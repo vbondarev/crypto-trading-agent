@@ -21,10 +21,10 @@ Input: `RequestContext`, verified Bybit instrument, closed OHLCV or attributable
 Run the [Python calculator](../../../tools/technical_indicators.py) once for each timeframe using the candle CSV from the Bybit collector or an equivalent export of the same trade-price series. The input must contain `start_ms,open,high,low,close,volume_base`. Use the trusted Bybit cutoff for a current analysis or the specified cutoff for a historical replay.
 
 ```powershell
-python tools/technical_indicators.py snapshot/candles/1h.csv --interval 1h --as-of 2026-11-22T17:00:15.653+03:00
+python tools/technical_indicators.py snapshot/candles/1h.csv --interval 1h --as-of 2026-11-22T17:00:15.653+03:00 --require-latest
 ```
 
-- The calculator checks OHLCV, alignment and continuity, and accepts candles whose closing time is strictly before the cutoff. Convert raw Bybit Kline to the CSV columns above after filtering out open or boundary candles and confirming the latest expected closed bar. Confirm the market and the source, including the cutoff, before running the calculator.
+- The calculator checks OHLCV, alignment and continuity, and accepts candles whose closing time is strictly before the cutoff. Convert raw Bybit Kline to the CSV columns above after filtering out open or boundary candles and confirming the latest expected closed bar. Confirm the market and the source, including the cutoff, before running the calculator. With --require-latest, a missing expected close fails validation. For current analysis, fetch that interval again from Bybit and retry with the same cutoff. If the gap persists, report the expected and last available close and limit dependent conclusions.
 - EMA20/50 use the mean of the first 20/50 closes as a seed. RSI(14) uses Wilder smoothing of gains and losses, with a flat series reported as 50. ATR(14) includes `High - Low` for the first candle, seeds with the mean of the first 14 true ranges and uses Wilder smoothing thereafter. ATR percent uses the last Close. RVOL divides the last base volume by the median of the previous 20 candles. A zero median or insufficient input produces `null` for the affected value.
 - Keep the output's input hash, first open, last close and candle count with the evidence. State the units and round only in the report. Confirm the history is long enough for the requested analysis before citing a value. TA-Lib is an optional independent check. Its default ATR skips the first candle's true range, so align that convention before comparing.
 
