@@ -4,15 +4,27 @@ import json
 import math
 from pathlib import Path
 from .indicators import MINUTE, aggregate
+from .validated_candles import cache_location, read_cache, write_cache
+
+
+def _check_source_digest(path, digest, spec, evidence):
+    if digest != spec['sha256']:
+        raise ValueError('Input hash mismatch: '+str(path))
+    evidence[str(path)] = digest
+
+
+def _verify_sources(specs, directory, evidence):
+    for spec in specs:
+        path = (directory / spec['path']).resolve()
+        with path.open('rb') as handle:
+            digest = hashlib.file_digest(handle, 'sha256').hexdigest()
+        _check_source_digest(path, digest, spec, evidence)
 
 
 def read_source(spec, directory, evidence):
     path = (directory / spec['path']).resolve()
     payload = path.read_bytes()
-    digest = hashlib.sha256(payload).hexdigest()
-    if digest != spec['sha256']:
-        raise ValueError('Input hash mismatch: '+str(path))
-    evidence[str(path)] = digest
+    _check_source_digest(path, hashlib.sha256(payload).hexdigest(), spec, evidence)
     obj = json.loads(payload)
     if isinstance(obj, dict):
         if obj.get('retCode') != 0:
@@ -53,12 +65,20 @@ def load_data(config, directory):
             raise ValueError('Instrument identity mismatch: '+key)
     if market['contractType'] != 'LinearPerpetual' or ds['source_interval_minutes'] != 1:
         raise ValueError('Only linear perpetuals and 1-minute source bars are supported')
-    rows = read_bars(ds['trade'], directory, evidence, 7)
-    marks = read_bars(ds['mark'], directory, evidence, 5)
-    check_continuity(rows, 1)
-    check_continuity(marks, 1)
-    if [r[0] for r in rows] != [r[0] for r in marks]:
-        raise ValueError('Trade and Mark timelines differ')
+    path, key = cache_location(directory, ds['trade'], ds['mark'])
+    cached = read_cache(path, key)
+    if cached is None:
+        rows = read_bars(ds['trade'], directory, evidence, 7)
+        marks = read_bars(ds['mark'], directory, evidence, 5)
+        check_continuity(rows, 1)
+        check_continuity(marks, 1)
+        if [r[0] for r in rows] != [r[0] for r in marks]:
+            raise ValueError('Trade and Mark timelines differ')
+    else:
+        _verify_sources(ds['trade'], directory, evidence)
+        _verify_sources(ds['mark'], directory, evidence)
+        rows, marks = cached
+    full_rows, full_marks = rows, marks
     start, end = config['period']['start_ms'], config['period']['end_ms']
     if 'minute_start_ms' in ds:
         first = ds['minute_start_ms']
@@ -83,4 +103,6 @@ def load_data(config, directory):
         bars = read_bars([spec], directory, evidence, 7)
         check_continuity(bars, source_minutes)
         warm[int(interval)] = aggregate(bars, int(interval), source_minutes)
+    if cached is None:
+        write_cache(path, key, full_rows, full_marks)
     return rows, marks, funding, item, warm, evidence
