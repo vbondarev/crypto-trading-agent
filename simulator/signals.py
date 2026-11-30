@@ -1,5 +1,6 @@
 """Flexible comparisons synchronized at the union of argument candle closes."""
-import bisect
+from bisect import bisect_right
+from functools import partial
 import json
 import math
 from .indicators import MINUTE, aggregate, ema, rsi, mfi, macd_trend, psar
@@ -54,18 +55,47 @@ class ClosedSeries:
         if arg['name'] == 'Constant':
             return arg['value']
         ends, values = self.series(arg)
-        i = bisect.bisect_right(ends,timestamp)-1-arg.get('shift',0)
-        return values[i] if i >= 0 else None
+        return _value_at(ends, values, arg.get('shift', 0), timestamp)
+
+
+def _value_at(ends, values, shift, timestamp):
+    index = bisect_right(ends, timestamp) - 1 - shift
+    return values[index] if index >= 0 else None
 
 
 def evaluate_condition(condition, timestamp, source):
-    a, b = source.at(condition['left'],timestamp), source.at(condition['right'],timestamp)
+    return _compare(condition, source.at(condition['left'], timestamp),
+                    source.at(condition['right'], timestamp))
+
+
+def _compare(condition, a, b):
     if a is None or b is None or not math.isfinite(a) or not math.isfinite(b):
         return False
     operator = condition['operator']
     if operator == 'lt': return a < b
     if operator == 'gt': return a > b
     raise ValueError('Unsupported comparison: '+operator)
+
+
+def _prepare_argument(arg, source, intervals):
+    if arg['name'] == 'Constant':
+        return lambda _timestamp: arg['value']
+    shift = arg.get('shift', 0)
+    if not isinstance(shift, int) or shift < 0:
+        raise ValueError('Shift must be a non-negative integer')
+    ends, values = source.series(arg)
+    intervals.add(arg['tf'])
+    return partial(_value_at, ends, values, shift)
+
+
+def _prepare_condition(condition, source, intervals):
+    left_at = _prepare_argument(condition['left'], source, intervals)
+    right_at = _prepare_argument(condition['right'], source, intervals)
+
+    def matches(timestamp):
+        return _compare(condition, left_at(timestamp), right_at(timestamp))
+
+    return matches
 
 
 def validate_group_schedules(groups, schedules):
@@ -93,6 +123,7 @@ def signal_events(groups, source, start, end, schedule='union_closes', legacy_tf
     Comparisons remain states until the argument next closes, rather than
     becoming momentary pulses at the slowest timeframe close. This event
     scheduler does not claim platform parity for arbitrary named signal types.
+    Indicator series are resolved during setup and reused at each clock event.
     """
     if schedule not in ('union_closes','legacy_trigger_only','per_group'):
         raise ValueError('Unknown evaluation schedule')
@@ -102,17 +133,12 @@ def signal_events(groups, source, start, end, schedule='union_closes', legacy_tf
         validate_group_schedules(groups,group_schedules)
     elif group_schedules is not None:
         raise ValueError('Group schedules require per_group mode')
+    prepared_groups = []
     argument_intervals = []
     for group in groups:
         intervals = set()
-        for condition in group:
-            for side in ('left','right'):
-                arg = condition[side]
-                if arg['name'] != 'Constant':
-                    if not isinstance(arg.get('shift',0),int) or arg.get('shift',0)<0:
-                        raise ValueError('Shift must be a non-negative integer')
-                    source.series(arg)
-                    intervals.add(arg['tf'])
+        prepared_groups.append([_prepare_condition(condition, source, intervals)
+                                for condition in group])
         argument_intervals.append(intervals)
 
     def close_times(intervals):
@@ -121,11 +147,11 @@ def signal_events(groups, source, start, end, schedule='union_closes', legacy_tf
 
     if schedule == 'per_group':
         events = set()
-        for group, spec, intervals in zip(groups,group_schedules,argument_intervals):
+        for group, spec, intervals in zip(prepared_groups, group_schedules, argument_intervals):
             if spec['mode'] == 'fixed_closes':
                 intervals = spec['intervals']
             events.update(t for t in close_times(intervals)
-                          if all(evaluate_condition(c,t,source) for c in group))
+                          if all(matches(t) for matches in group))
         return events
     if schedule == 'legacy_trigger_only':
         if type(legacy_tf) is not int or legacy_tf <= 0:
@@ -134,4 +160,4 @@ def signal_events(groups, source, start, end, schedule='union_closes', legacy_tf
     else:
         intervals = set().union(*argument_intervals)
     times = close_times(intervals)
-    return {t for t in times if any(all(evaluate_condition(c,t,source) for c in group) for group in groups)}
+    return {t for t in times if any(all(matches(t) for matches in group) for group in prepared_groups)}
