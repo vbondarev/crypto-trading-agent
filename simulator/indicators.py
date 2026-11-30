@@ -1,7 +1,12 @@
 """Coin-independent closed OHLCV calculations with explicit parameters."""
 from datetime import datetime, timezone
+from operator import itemgetter
 
 MINUTE = 60000
+_HIGH = itemgetter(2)
+_LOW = itemgetter(3)
+_VOLUME = itemgetter(5)
+_TURNOVER = itemgetter(6)
 
 
 def iso(t):
@@ -10,34 +15,41 @@ def iso(t):
 
 def aggregate(rows, minutes, source_minutes=1):
     """Keep only complete, contiguous, UTC-aligned buckets; retain volume."""
-    width = minutes * MINUTE
     if minutes <= 0 or minutes % source_minutes:
         raise ValueError('Target interval must be a multiple of source interval')
+    width = minutes * MINUTE
+    source_width = source_minutes * MINUTE
+    bucket_size = minutes // source_minutes
     result, bucket = [], []
-    previous = None
+    bucket_end = previous = None
     for row in rows:
-        if previous is not None and row[0] <= previous:
+        timestamp = row[0]
+        if previous is not None and timestamp <= previous:
             raise ValueError('Rows must be strictly chronological')
-        previous = row[0]
-        start = row[0] // width * width
-        if bucket and start != bucket[0][0] // width * width:
-            finish_bucket(bucket, result, minutes, source_minutes)
+        if bucket and timestamp < bucket_end:
+            if timestamp - previous == source_width:
+                bucket.append(row)
+            else:
+                bucket.clear()
+        else:
+            if bucket and len(bucket) == bucket_size:
+                result.append(_ohlcv(bucket))
             bucket = []
-        bucket.append(row)
-    if bucket:
-        finish_bucket(bucket, result, minutes, source_minutes)
+            if timestamp % width == 0:
+                bucket.append(row)
+                bucket_end = timestamp + width
+        previous = timestamp
+
+    if bucket and len(bucket) == bucket_size:
+        result.append(_ohlcv(bucket))
     return result
 
 
-def finish_bucket(bucket, result, minutes, source_minutes):
-    width = minutes * MINUTE
-    if len(bucket) != minutes // source_minutes or bucket[0][0] % width:
-        return
-    if any(b[0] - a[0] != source_minutes * MINUTE for a, b in zip(bucket, bucket[1:])):
-        return
-    result.append([bucket[0][0], bucket[0][1], max(b[2] for b in bucket),
-                   min(b[3] for b in bucket), bucket[-1][4],
-                   sum(b[5] for b in bucket), sum(b[6] for b in bucket)])
+def _ohlcv(bucket):
+    # Keep built-in summation in input order for exact volume and turnover parity.
+    return [bucket[0][0], bucket[0][1], max(map(_HIGH, bucket)),
+            min(map(_LOW, bucket)), bucket[-1][4], sum(map(_VOLUME, bucket)),
+            sum(map(_TURNOVER, bucket))]
 
 
 def ema(values, period):
