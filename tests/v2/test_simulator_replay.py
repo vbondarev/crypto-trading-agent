@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from simulator.indicators import MINUTE, aggregate
 from simulator.run import PreparedReplay, replay, replay_prepared
-from simulator.signals import ClosedSeries
+from simulator.signals import ClosedSeries, signal_events
 
 
 def price_below(minutes, price):
@@ -52,6 +52,32 @@ class PreparedReplayTests(unittest.TestCase):
             actual = [replay_prepared(case, prepared) for case in strategies]
         self.assertEqual(actual, expected)
         self.assertEqual([call.args[1] for call in aggregate_bars.call_args_list], [240, 60])
+
+
+    def test_signal_clocks_reuse_bound_series_with_shifted_and_missing_values(self):
+        prices = [100.0] * 4 + [80.0] * 4 + [110.0] * 4
+        rows = [[i * MINUTE, price, price, price, price, 1.0, price]
+                for i, price in enumerate(prices)]
+        shifted = price_below(2, 95)
+        shifted['left']['shift'] = 1
+        groups = [[shifted], [price_below(1, 90)], [price_below(1, float('nan'))]]
+        schedules = [
+            ('union_closes', None, None, {5, 6, 7, 8, 9, 10}),
+            ('legacy_trigger_only', 3, None, {6, 9}),
+            ('per_group', None, [
+                {'mode': 'argument_closes'},
+                {'mode': 'fixed_closes', 'intervals': [2]},
+                {'mode': 'fixed_closes', 'intervals': [3]},
+            ], {6, 8, 10}),
+        ]
+        for mode, legacy_tf, group_schedules, expected in schedules:
+            with self.subTest(schedule=mode):
+                source = ClosedSeries(rows, {})
+                with patch.object(source, 'series', wraps=source.series) as series:
+                    signals = signal_events(groups, source, MINUTE, 11 * MINUTE,
+                                            mode, legacy_tf, group_schedules)
+                self.assertEqual(signals, {minute * MINUTE for minute in expected})
+                self.assertEqual(series.call_count, 3)
 
 
 if __name__ == '__main__':
