@@ -16,3 +16,4 @@ reports/private/
 Thumbs.db
 .idea/
 .vscode/
+.simulator-cache/
