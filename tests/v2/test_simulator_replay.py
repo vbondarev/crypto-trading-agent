@@ -80,5 +80,23 @@ class PreparedReplayTests(unittest.TestCase):
                 self.assertEqual(series.call_count, 3)
 
 
+class AggregationTests(unittest.TestCase):
+    def test_skips_partial_gapped_and_off_grid_intervals(self):
+        minutes = [2, 4, 6, 10, 12, 14, 16, 17, 18, 20, 22, 24, 26]
+        volumes = {18: 1e16, 20: 1.0, 22: 1.0}
+        turnovers = {18: 0.1, 20: 0.2, 22: 0.3}
+        rows = ([minute * MINUTE, 100 + minute, 101 + minute, 99 + minute,
+                 100 + minute, volumes.get(minute, 1), turnovers.get(minute, 1)]
+                for minute in minutes)
+        self.assertEqual(aggregate(rows, 6, source_minutes=2), [[
+            18 * MINUTE, 118, 123, 117, 122, sum(volumes.values()), sum(turnovers.values()),
+        ]])
+
+    def test_validates_order_even_when_an_interval_is_incomplete(self):
+        row = [MINUTE, 100, 101, 99, 100, 1, 100]
+        with self.assertRaisesRegex(ValueError, 'strictly chronological'):
+            aggregate([row, row], 6, source_minutes=2)
+
+
 if __name__ == '__main__':
     unittest.main()
