@@ -30,7 +30,19 @@ def validate_config(cfg):
 def step(v,size,up=False):
     return (math.ceil(v/size-1e-9) if up else math.floor(v/size+1e-9))*size
 
-def simulate(data,events,exits,cfg,start,end, *, on_minute=None):
+def _position_snapshot(position):
+    if position is None:
+        return None
+    filled = position['filled']
+    return dict(entry_utc=iso(position['entry_ms']), filled=filled,
+                grid_size=len(position['orders']), quantity=position['q'],
+                average_entry=position['cost']/position['q'],
+                next_order_price=(position['orders'][filled][0]
+                                  if filled < len(position['orders']) else None))
+
+
+def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None,
+             diagnose_at=None):
     validate_config(cfg)
     maker,taker=cfg['maker_fee'],cfg['taker_fee']
     rows,marks,funding,instrument=data
@@ -43,10 +55,18 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None):
     mode=cfg['mode'];exit_kind=cfg['exit'];gate=cfg['pnl']
     stop=cfg['stop'];budget=cfg['deposit_usdt'];position=None;realized=0.;peak=0.;dd=0.;mpu=0.;net_mpu=0.;max_notional=0.
     trades=[];curve=[];entries=0;missed=0;rejects=[];fund=0.;fees=0.;occupied=0;loss_streak=0;max_streak=0;blocked_reentries=0
-    add_events=exits.get(cfg.get('add'),set())
+    if add_events is None:
+        add_events=exits.get(cfg.get('add'),set())
     resting_limit=cfg.get('max_resting_limits')
+    diagnostic = None
     for idx in range(first,last):
         bar=rows[idx];mark=marks[idx];t,o,h,l,c=bar;close_t=t+MINUTE;closed_this_bar=False
+        if close_t == diagnose_at:
+            diagnostic = dict(at_utc=iso(close_t), open=o, high=h, low=l, close=c,
+                              mark_close=mark[4], position_before=_position_snapshot(position),
+                              position_after=None, entry_signal=close_t in events,
+                              add_signal=mode=='SIGNAL' and close_t in add_events,
+                              entry_outcome='no_signal', exit_check=None)
         if position and t in funding and position['entry_ms']<t:
             payment=-side*position['q']*mark[1]*funding[t]
             position['funding']+=payment;fund+=payment
@@ -66,6 +86,13 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None):
                     p=c*(1+side*slip)
                     share=position['allocation'][position['filled']]
                     q=step(share/p,qty_step)
+                    if q < min_qty or p * q < min_notional:
+                        if close_t == diagnose_at:
+                            diagnostic['rejected_add'] = dict(
+                                order=position['filled'], price=p, quantity=q,
+                                notional=p*q,
+                            )
+                        break
                 position['q']+=q;position['cost']+=p*q;position['filled']+=1;fills+=1;position['last_fill']=p
                 fee=p*q*(taker if mode=='SIGNAL' else maker)
                 position['fees']+=fee;fees+=fee
@@ -83,7 +110,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None):
                 stop_hit=(c<=stop_level if side==1 else c>=stop_level) if cfg.get('stop_close') else (l<=stop_level if side==1 else h>=stop_level)
             market_price=c
             if cfg.get('next_open') and idx+1<len(rows):market_price=rows[idx+1][1]
-            take=False;fill=None;reason=None;exit_fee_rate=taker
+            target=None;fill=None;reason=None;exit_fee_rate=taker
             if stop_hit:
                 fill=(c if cfg.get('stop_close') else (min(o,stop_level) if side==1 else max(o,stop_level)))*(1-side*slip)
                 reason='STOP'
@@ -96,6 +123,14 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None):
                     fill=target;reason='TP';exit_fee_rate=maker
             elif close_t in exits[exit_kind] and side*(c/avg-1)>=gate:
                 fill=market_price*(1-side*slip);reason='SIGNAL'
+            if close_t == diagnose_at:
+                diagnostic['exit_check'] = dict(
+                    position_after_adds=_position_snapshot(position), adds_in_minute=fills,
+                    mode=exit_kind, signal=exit_kind!='fixed' and close_t in exits[exit_kind],
+                    pnl_fraction=side*(c/avg-1), min_pnl_fraction=gate,
+                    stop_price=stop_level, stop_hit=stop_hit, fixed_tp_price=target,
+                    exit_reason=reason, exit_price=fill,
+                )
             adverse=l if side==1 else h
             mark_adverse=mark[3] if side==1 else mark[2]
             if stop_hit:
@@ -132,9 +167,22 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None):
                     q=step(allocations[j]/p,qty_step)
                     if q<min_qty or p*q<min_notional:rejects.append(dict(t=iso(close_t),order=j,quantity=q))
                     orders.append((p,q))
-                if rejects and rejects[-1]['t']==iso(close_t):continue
+                if rejects and rejects[-1]['t']==iso(close_t):
+                    if close_t == diagnose_at:
+                        diagnostic['entry_outcome'] = 'grid_rejected'
+                        diagnostic['rejected_orders'] = [
+                            order for order in rejects if order['t'] == iso(close_t)
+                        ]
+                    continue
                 p,q=orders[0];fee=p*q*taker;fees+=fee
                 position=dict(entry_ms=close_t,anchor=price,last_fill=price,q=q,cost=p*q,orders=orders,allocation=allocations,filled=1,fees=fee,funding=0.,mpu=0.)
+        if close_t == diagnose_at:
+            diagnostic['position_after'] = _position_snapshot(position)
+            if diagnostic['entry_signal']:
+                if position and position['entry_ms'] == close_t:
+                    diagnostic['entry_outcome'] = 'opened'
+                else:
+                    diagnostic['entry_outcome'] = 'position_open' if position else 'same_bar_reentry_blocked'
         net_open=0.
         if position:net_open=side*(position['q']*mark[4]-position['cost'])-position['fees']+position['funding']-position['q']*mark[4]*taker
         equity=realized+net_open;peak=max(peak,equity);dd=max(dd,peak-equity)
@@ -152,6 +200,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None):
                 open_position=None if not position else dict(entry_utc=iso(position['entry_ms']),filled=position['filled'],
                                                             average_entry=position['cost']/position['q'],quantity=position['q'],
                                                             net=net_open,days=(end-position['entry_ms'])/86400000,mpu=-position['mpu']))
+    if diagnose_at is not None:
+        result['diagnostic'] = diagnostic
     assert abs(sum(t['net'] for t in trades)-realized)<1e-7
     assert len(trades)+result['open_count']+missed==entries-len({r['t'] for r in rejects})
     return result,trades,curve

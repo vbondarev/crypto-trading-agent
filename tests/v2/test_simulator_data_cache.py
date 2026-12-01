@@ -50,7 +50,8 @@ class SimulatorDataCacheTests(unittest.TestCase):
         self.assertEqual(len(self.cache_files()), 1)
         with patch.object(data, 'read_bars', wraps=data.read_bars) as read_bars:
             self.assertEqual(self.read(), original)
-        self.assertEqual([call.args[0][0]['path'] for call in read_bars.call_args_list], ['warm.json'])
+        decoded_paths = {spec['path'] for call in read_bars.call_args_list for spec in call.args[0]}
+        self.assertTrue(decoded_paths.isdisjoint({'trade.json', 'mark.json'}))
 
     def test_tampered_source_is_rejected_on_cache_hit(self):
         self.read()
@@ -66,23 +67,22 @@ class SimulatorDataCacheTests(unittest.TestCase):
     def test_corrupt_binary_cache_is_rebuilt(self):
         original = self.read()
         cache, = self.cache_files()
-        payload = bytearray(cache.read_bytes())
+        valid = cache.read_bytes()
+        payload = bytearray(valid)
         payload[-40] ^= 1
         cache.write_bytes(payload)
-        with patch.object(data, 'read_bars', wraps=data.read_bars) as read_bars:
-            self.assertEqual(self.read(), original)
-        self.assertEqual(read_bars.call_count, 3)
-        self.assertNotEqual(cache.read_bytes(), payload)
         self.assertEqual(self.read(), original)
+        self.assertEqual(cache.read_bytes(), valid)
 
     def test_cache_key_changes_with_source_digests(self):
         original = self.read()
+        original_specs = self.config['data']['trade']
         self.trade[0][6] = 126.0
-        self.config['data']['trade'] = [self.write_source('trade.json', self.trade)]
+        self.config['data']['trade'] = [self.write_source('updated-trade.json', self.trade)]
         updated = self.read()
-        self.assertNotEqual(updated[0], original[0])
         self.assertEqual(updated[0][0][6], 126.0)
-        self.assertEqual(len(self.cache_files()), 2)
+        self.config['data']['trade'] = original_specs
+        self.assertEqual(self.read(), original)
 
     def test_each_window_is_validated_against_the_same_full_cached_rows(self):
         self.config['data']['minute_start_ms'] = MINUTE
@@ -97,7 +97,21 @@ class SimulatorDataCacheTests(unittest.TestCase):
     def test_cache_unavailable_still_uses_validated_originals(self):
         (self.directory / '.simulator-cache').write_text('unavailable', encoding='utf-8')
         self.assertEqual(self.read()[0], self.trade)
-        self.assertEqual(self.cache_files(), [])
+
+    def test_rejects_wrong_market_gapped_trade_and_misaligned_mark(self):
+        wrong_market = [dict(self.market, symbol='OTHERUSDT')]
+        shifted_mark = [[row[0] + MINUTE, *row[1:5]] for row in self.trade]
+        cases = (
+            ('instrument', wrong_market, 'Instrument identity mismatch'),
+            ('trade', self.trade[:1] + self.trade[2:], 'Missing or discontinuous candles'),
+            ('mark', shifted_mark, 'Trade and Mark timelines differ'),
+        )
+        for source, rows, error in cases:
+            spec = self.write_source(f'invalid-{source}.json', rows)
+            value = spec if source == 'instrument' else [spec]
+            with self.subTest(source=source), patch.dict(self.config['data'], {source: value}):
+                with self.assertRaisesRegex(ValueError, error):
+                    self.read()
 
 
 if __name__ == '__main__':

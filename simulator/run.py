@@ -1,12 +1,23 @@
-"""Offline configurable replay. python -m simulator.run --config ... --out ..."""
+"""Offline configurable replay. python -m simulator.run --config ... --out ...
+
+SIGNAL orders can use strategy.add_groups for a shared confirmation filter
+on all later orders. In per_group mode, set strategy.group_schedules.add
+to one schedule per filter group. Other schedules use argument candle closes.
+
+With comparison_deals configured, results.json includes the first observable
+Veles divergence and a local replay trace at that minute when available.
+"""
 import argparse
 import csv
 import hashlib
 import json
+from collections import OrderedDict
+from datetime import datetime
 from pathlib import Path
+from threading import Lock
 from .core import simulate, validate_config
 from .data import load_data
-from .signals import ClosedSeries, signal_events, validate_group_schedules
+from .signals import ClosedSeries, describe_signal_checks, signal_events, validate_group_schedules
 from .compare import compare_deals
 
 
@@ -14,16 +25,26 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def strategy_schedule(strategy):
+def strategy_schedule(strategy, engine_mode):
     mode = strategy['evaluation_schedule']
     if mode not in ('per_group', 'union_closes', 'legacy_trigger_only'):
         raise ValueError('Unknown evaluation schedule: '+str(mode))
+    stages = ('entry', 'exit')
+    if 'add_groups' in strategy:
+        if engine_mode != 'SIGNAL':
+            raise ValueError('add_groups requires SIGNAL order mode')
+        groups = strategy['add_groups']
+        if not isinstance(groups, list) or not groups or any(
+            not isinstance(group, list) or not group for group in groups
+        ):
+            raise ValueError('add_groups requires non-empty filter groups')
+        stages += ('add',)
     if mode == 'per_group':
         schedules = strategy.get('group_schedules')
-        if not isinstance(schedules, dict) or set(schedules) != {'entry', 'exit'}:
-            raise ValueError('per_group requires entry and exit group schedules')
-        for side in ('entry', 'exit'):
-            validate_group_schedules(strategy[side+'_groups'],schedules[side])
+        if not isinstance(schedules, dict) or set(schedules) != set(stages):
+            raise ValueError('per_group requires group schedules for '+', '.join(stages))
+        for stage in stages:
+            validate_group_schedules(strategy[stage+'_groups'], schedules[stage])
         return schedules
     if 'group_schedules' in strategy:
         raise ValueError('Group schedules require per_group mode')
@@ -37,16 +58,37 @@ def read_config(path):
     validate_config(dict(config['engine'],allow_entry_on_exit_bar=config['execution']['allow_entry_on_exit_bar']))
     if not 0 <= config['engine']['reinvest'] <= 1:
         raise ValueError('Reinvestment must be a fraction between 0 and 1')
-    strategy_schedule(config['strategy'])
+    strategy_schedule(config['strategy'], config['engine']['mode'])
     return config
 
 
 class PreparedReplay:
-    """Share candles and indicator series for one read-only market dataset."""
+    """Share candles, indicators and recent signals for one read-only dataset."""
+
+    _SIGNAL_CACHE_SIZE = 8
 
     def __init__(self, source, marks, funding, instrument):
         self.source = source
         self.execution_data = ([row[:5] for row in source.rows], marks, funding, instrument)
+        self._signal_cache = OrderedDict()
+        self._signal_cache_lock = Lock()
+
+    def signal_events(self, groups, start, end, schedule, *, legacy_tf=None, group_schedules=None):
+        key = json.dumps((groups, start, end, schedule, legacy_tf, group_schedules),
+                         sort_keys=True, separators=(',', ':'))
+        with self._signal_cache_lock:
+            cached = self._signal_cache.get(key)
+            if cached is not None:
+                self._signal_cache.move_to_end(key)
+                return cached
+        events = frozenset(signal_events(groups, self.source, start, end, schedule,
+                                        legacy_tf=legacy_tf, group_schedules=group_schedules))
+        with self._signal_cache_lock:
+            self._signal_cache[key] = events
+            self._signal_cache.move_to_end(key)
+            if len(self._signal_cache) > self._SIGNAL_CACHE_SIZE:
+                self._signal_cache.popitem(last=False)
+        return events
 
 
 def replay(config, rows, marks, funding, instrument, warm, schedule=None, *, on_minute=None):
@@ -54,20 +96,43 @@ def replay(config, rows, marks, funding, instrument, warm, schedule=None, *, on_
     return replay_prepared(config, prepared, schedule, on_minute=on_minute)
 
 
-def replay_prepared(config, prepared, schedule=None, *, on_minute=None):
+def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose_at=None):
     start, end = config['period']['start_ms'], config['period']['end_ms']
+    if diagnose_at is not None and not start < diagnose_at <= end:
+        raise ValueError('Diagnostic minute is outside the replay period')
     strategy, engine = config['strategy'], config['engine']
     execution = config['execution']
-    schedules = strategy_schedule(strategy)
+    schedules = strategy_schedule(strategy, engine['mode'])
     entry_mode = schedule or strategy['evaluation_schedule']
-    source = prepared.source
-    entry = signal_events(strategy['entry_groups'],source,start,end,
-        entry_mode,legacy_tf=execution.get('legacy_trigger_tf'),
+    legacy_tf = execution.get('legacy_trigger_tf') if entry_mode=='legacy_trigger_only' else None
+    entry = prepared.signal_events(strategy['entry_groups'], start, end, entry_mode,
+        legacy_tf=legacy_tf,
         group_schedules=schedules.get('entry') if entry_mode=='per_group' else None)
-    exit_events = signal_events(strategy['exit_groups'],source,start,end,
-        'per_group' if schedules else 'union_closes',group_schedules=schedules.get('exit'))
+    action_schedule = 'per_group' if schedules else 'union_closes'
+    exit_events = prepared.signal_events(strategy['exit_groups'], start, end,
+        action_schedule,group_schedules=schedules.get('exit'))
+    add_events = None
+    if 'add_groups' in strategy:
+        add_events = prepared.signal_events(strategy['add_groups'], start, end,
+            action_schedule, group_schedules=schedules.get('add'))
     options = dict(engine,allow_entry_on_exit_bar=True if schedule=='legacy_trigger_only' else execution['allow_entry_on_exit_bar'])
-    result, trades, curve = simulate(prepared.execution_data,entry,{engine['exit']:exit_events},options,start,end,on_minute=on_minute)
+    replay_end = diagnose_at if diagnose_at is not None else end
+    result, trades, curve = simulate(prepared.execution_data, entry,
+        {engine['exit']:exit_events}, options, start, replay_end,
+        on_minute=on_minute, add_events=add_events, diagnose_at=diagnose_at)
+    diagnostic = result.get('diagnostic')
+    if diagnostic is not None:
+        clocks = {'entry': entry_mode, 'exit': action_schedule}
+        if 'add_groups' in strategy:
+            clocks['add'] = action_schedule
+        diagnostic['signal_checks'] = {
+            stage: describe_signal_checks(
+                strategy[stage+'_groups'], prepared.source, start, end, diagnose_at, mode,
+                legacy_tf=legacy_tf if stage == 'entry' else None,
+                group_schedules=schedules.get(stage) if mode == 'per_group' else None,
+            )
+            for stage, mode in clocks.items()
+        }
     closed_net = sum(t['net']-t['funding'] for t in trades)
     positive = sum(max(0,t['net']-t['funding']) for t in trades)
     negative = -sum(min(0,t['net']-t['funding']) for t in trades)
@@ -81,7 +146,7 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None):
         economic_net=result['total_net']-sum(billed.values()),
         profit_factor=positive/negative if negative else None,
         schedule=entry_mode)
-    return result, trades, curve, entry
+    return result, trades, curve, set(entry)
 
 
 def write_rows(path, rows):
@@ -135,8 +200,20 @@ def run(config_path, out):
         deal_path = (config_path.parent/deal_spec['path']).resolve()
         if digest(deal_path) != deal_spec['sha256']:
             raise ValueError('Platform deal evidence hash mismatch')
-        evidence[str(deal_path)] = digest(deal_path)
-        comparison['deals'] = compare_deals(deal_path,trades)
+        evidence[str(deal_path)] = deal_spec['sha256']
+        deals = compare_deals(deal_path, trades, local_open=results[-1]['open_position'])
+        comparison['deals'] = deals
+        difference = deals['first_difference']
+        if difference is not None:
+            timestamp = int(datetime.fromisoformat(difference['at_utc']).timestamp() * 1000)
+            start, end = config['period']['start_ms'], config['period']['end_ms']
+            difference['local_trace'] = None
+            if start < timestamp <= end:
+                replay_result, _, _, _ = replay_prepared(config, prepared, schedule, diagnose_at=timestamp)
+                difference['local_trace'] = replay_result['diagnostic']
+                difference['local_trace_status'] = 'captured' if difference['local_trace'] else 'no_minute'
+            else:
+                difference['local_trace_status'] = 'outside_local_period'
     artifact = dict(status='DRAFT / NO_TRADE_READY',config=config,config_sha256=digest(config_path),
         source_sha256={p.name:digest(p) for p in Path(__file__).parent.glob('*.py')},
         inputs_sha256=evidence,results=results,comparison=comparison,
