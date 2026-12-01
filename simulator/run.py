@@ -1,4 +1,9 @@
-"""Offline configurable replay. python -m simulator.run --config ... --out ..."""
+"""Offline configurable replay. python -m simulator.run --config ... --out ...
+
+SIGNAL orders can use strategy.add_groups for a shared confirmation filter
+on all later orders. In per_group mode, set strategy.group_schedules.add
+to one schedule per filter group. Other schedules use argument candle closes.
+"""
 import argparse
 import csv
 import hashlib
@@ -14,16 +19,26 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def strategy_schedule(strategy):
+def strategy_schedule(strategy, engine_mode):
     mode = strategy['evaluation_schedule']
     if mode not in ('per_group', 'union_closes', 'legacy_trigger_only'):
         raise ValueError('Unknown evaluation schedule: '+str(mode))
+    stages = ('entry', 'exit')
+    if 'add_groups' in strategy:
+        if engine_mode != 'SIGNAL':
+            raise ValueError('add_groups requires SIGNAL order mode')
+        groups = strategy['add_groups']
+        if not isinstance(groups, list) or not groups or any(
+            not isinstance(group, list) or not group for group in groups
+        ):
+            raise ValueError('add_groups requires non-empty filter groups')
+        stages += ('add',)
     if mode == 'per_group':
         schedules = strategy.get('group_schedules')
-        if not isinstance(schedules, dict) or set(schedules) != {'entry', 'exit'}:
-            raise ValueError('per_group requires entry and exit group schedules')
-        for side in ('entry', 'exit'):
-            validate_group_schedules(strategy[side+'_groups'],schedules[side])
+        if not isinstance(schedules, dict) or set(schedules) != set(stages):
+            raise ValueError('per_group requires group schedules for '+', '.join(stages))
+        for stage in stages:
+            validate_group_schedules(strategy[stage+'_groups'], schedules[stage])
         return schedules
     if 'group_schedules' in strategy:
         raise ValueError('Group schedules require per_group mode')
@@ -37,7 +52,7 @@ def read_config(path):
     validate_config(dict(config['engine'],allow_entry_on_exit_bar=config['execution']['allow_entry_on_exit_bar']))
     if not 0 <= config['engine']['reinvest'] <= 1:
         raise ValueError('Reinvestment must be a fraction between 0 and 1')
-    strategy_schedule(config['strategy'])
+    strategy_schedule(config['strategy'], config['engine']['mode'])
     return config
 
 
@@ -58,16 +73,23 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None):
     start, end = config['period']['start_ms'], config['period']['end_ms']
     strategy, engine = config['strategy'], config['engine']
     execution = config['execution']
-    schedules = strategy_schedule(strategy)
+    schedules = strategy_schedule(strategy, engine['mode'])
     entry_mode = schedule or strategy['evaluation_schedule']
     source = prepared.source
     entry = signal_events(strategy['entry_groups'],source,start,end,
         entry_mode,legacy_tf=execution.get('legacy_trigger_tf'),
         group_schedules=schedules.get('entry') if entry_mode=='per_group' else None)
+    action_schedule = 'per_group' if schedules else 'union_closes'
     exit_events = signal_events(strategy['exit_groups'],source,start,end,
-        'per_group' if schedules else 'union_closes',group_schedules=schedules.get('exit'))
+        action_schedule,group_schedules=schedules.get('exit'))
+    add_events = None
+    if 'add_groups' in strategy:
+        add_events = signal_events(strategy['add_groups'], source, start, end,
+            action_schedule, group_schedules=schedules.get('add'))
     options = dict(engine,allow_entry_on_exit_bar=True if schedule=='legacy_trigger_only' else execution['allow_entry_on_exit_bar'])
-    result, trades, curve = simulate(prepared.execution_data,entry,{engine['exit']:exit_events},options,start,end,on_minute=on_minute)
+    result, trades, curve = simulate(prepared.execution_data, entry,
+        {engine['exit']:exit_events}, options, start, end,
+        on_minute=on_minute, add_events=add_events)
     closed_net = sum(t['net']-t['funding'] for t in trades)
     positive = sum(max(0,t['net']-t['funding']) for t in trades)
     negative = -sum(min(0,t['net']-t['funding']) for t in trades)

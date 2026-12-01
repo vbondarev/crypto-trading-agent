@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from simulator.indicators import MINUTE, aggregate
-from simulator.run import PreparedReplay, replay, replay_prepared
+from simulator.run import PreparedReplay, replay, replay_prepared, strategy_schedule
 from simulator.signals import ClosedSeries, signal_events
 
 
@@ -53,6 +53,81 @@ class PreparedReplayTests(unittest.TestCase):
         self.assertEqual(actual, expected)
         self.assertEqual([call.args[1] for call in aggregate_bars.call_args_list], [240, 60])
 
+    def test_signal_add_uses_its_own_filter_offset_and_clock(self):
+        candles = [
+            (100, 100), (98.5, 98.5), (100, 98.5), (100, 99.5),
+            (98.5, 98.5), (100, 98), (105, 105), (97, 97),
+        ]
+        rows = [[i * MINUTE, o, max(o, c), min(o, c), c, 1.0, c]
+                for i, (o, c) in enumerate(candles)]
+        instrument = {
+            'priceFilter': {'tickSize': '.01'},
+            'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'},
+        }
+        entry = price_below(1, 99.9)
+        entry['operator'] = 'gt'
+        add = price_below(1, 99.4)
+        add['left']['source'] = 'OPEN'
+        add['operator'] = 'gt'
+        open_config = {
+            'period': {'start_ms': 0, 'end_ms': len(rows) * MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False},
+            'engine': {
+                'deposit_usdt': 60, 'leverage': 3, 'maker_fee': 0,
+                'taker_fee': 0, 'offsets': [0, 0.01], 'weights': [0.4, 0.6],
+                'mode': 'SIGNAL', 'side': 1, 'exit': 'tp', 'add': 'tp',
+                'pnl': 0.04, 'stop': None, 'slippage': 0, 'reinvest': 0,
+            },
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+        }
+        groups = {
+            'entry_groups': [[entry]],
+            'exit_groups': [[price_below(1, 200)]],
+            'add_groups': [[add]],
+        }
+        strategies = (
+            dict(groups, evaluation_schedule='union_closes'),
+            dict(groups, evaluation_schedule='per_group', group_schedules={
+                'entry': [{'mode': 'argument_closes'}],
+                'exit': [{'mode': 'argument_closes'}],
+                'add': [{'mode': 'fixed_closes', 'intervals': [2]}],
+            }),
+        )
+        prepared = PreparedReplay(ClosedSeries(rows, {}), rows, {}, instrument)
+        for strategy, add_minute, add_quantity in zip(strategies, (3, 6), (1.09, 1.10)):
+            with self.subTest(schedule=strategy['evaluation_schedule']):
+                quantities = {}
+
+                def record_quantity(timestamp, equity, realized, quantity, mark):
+                    quantities[timestamp // MINUTE] = quantity
+
+                result, trades, _, _ = replay_prepared(
+                    dict(open_config, strategy=strategy), prepared, on_minute=record_quantity,
+                )
+                self.assertEqual(result['closed'], 1)
+                self.assertEqual(trades[0]['filled'], 2)
+                self.assertEqual(trades[0]['exit_reason'], 'SIGNAL')
+                self.assertEqual([quantities[i] for i in range(1, add_minute)],
+                                 [0.72] * (add_minute - 1))
+                self.assertAlmostEqual(quantities[add_minute], 0.72 + add_quantity)
+                self.assertEqual(quantities[7], 0)
+
+    def test_signal_add_groups_validate_mode_and_schedule(self):
+        groups = [[price_below(1, 99)]]
+        strategy = {
+            'entry_groups': groups, 'exit_groups': groups, 'add_groups': groups,
+            'evaluation_schedule': 'per_group',
+            'group_schedules': {
+                'entry': [{'mode': 'argument_closes'}],
+                'exit': [{'mode': 'argument_closes'}],
+            },
+        }
+        with self.assertRaisesRegex(ValueError, 'requires SIGNAL'):
+            strategy_schedule(strategy, 'SIMPLE')
+        with self.assertRaisesRegex(ValueError, 'group schedules for entry, exit, add'):
+            strategy_schedule(strategy, 'SIGNAL')
+        with self.assertRaisesRegex(ValueError, 'non-empty filter groups'):
+            strategy_schedule(dict(strategy, add_groups=[[]]), 'SIGNAL')
 
     def test_signal_clocks_reuse_bound_series_with_shifted_and_missing_values(self):
         prices = [100.0] * 4 + [80.0] * 4 + [110.0] * 4

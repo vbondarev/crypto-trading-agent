@@ -30,7 +30,7 @@ def validate_config(cfg):
 def step(v,size,up=False):
     return (math.ceil(v/size-1e-9) if up else math.floor(v/size+1e-9))*size
 
-def simulate(data,events,exits,cfg,start,end, *, on_minute=None):
+def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None):
     validate_config(cfg)
     maker,taker=cfg['maker_fee'],cfg['taker_fee']
     rows,marks,funding,instrument=data
@@ -43,7 +43,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None):
     mode=cfg['mode'];exit_kind=cfg['exit'];gate=cfg['pnl']
     stop=cfg['stop'];budget=cfg['deposit_usdt'];position=None;realized=0.;peak=0.;dd=0.;mpu=0.;net_mpu=0.;max_notional=0.
     trades=[];curve=[];entries=0;missed=0;rejects=[];fund=0.;fees=0.;occupied=0;loss_streak=0;max_streak=0;blocked_reentries=0
-    add_events=exits.get(cfg.get('add'),set())
+    if add_events is None:
+        add_events=exits.get(cfg.get('add'),set())
     resting_limit=cfg.get('max_resting_limits')
     for idx in range(first,last):
         bar=rows[idx];mark=marks[idx];t,o,h,l,c=bar;close_t=t+MINUTE;closed_this_bar=False
