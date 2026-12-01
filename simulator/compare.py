@@ -3,7 +3,47 @@ import csv
 from datetime import datetime, timezone, timedelta
 
 
-def compare_deals(platform_path, local_trades):
+def _first_difference(actual, local, local_open):
+    candidates = []
+    for entry in actual.keys() | local.keys():
+        platform_deal = actual.get(entry)
+        local_deal = local.get(entry)
+        # The Veles CSV lists closed deals. A currently open local deal alone
+        # does not establish that an entry is missing on the platform.
+        if local_open is not None and entry == local_open['entry']:
+            local_deal = local_open
+        if platform_deal is None or local_deal is None:
+            candidates.append((entry, 'entry', entry, ['entry'], platform_deal, local_deal))
+            continue
+        compared = ('exit',) if local_deal['exit'] is None else ('exit', 'reason', 'filled')
+        fields = [key for key in compared
+                  if platform_deal[key] != local_deal[key]]
+        if fields:
+            known_exits = [deal['exit'] for deal in (platform_deal, local_deal)
+                           if deal['exit'] is not None]
+            # Grid totals are only observable at exit in the comparison CSV.
+            kind = 'grid_count' if fields == ['filled'] else 'exit'
+            candidates.append((min(known_exits), kind, entry, fields, platform_deal, local_deal))
+    if not candidates:
+        return None
+
+    at, kind, entry, fields, veles, replay = min(
+        candidates, key=lambda x: (x[0], x[1] == 'entry', x[2]),
+    )
+
+    def describe(deal):
+        if deal is None:
+            return None
+        return dict(entry_utc=deal['entry'].astimezone(timezone.utc).isoformat(),
+                    exit_utc=deal['exit'].astimezone(timezone.utc).isoformat() if deal['exit'] else None,
+                    exit_reason=deal['reason'], filled=deal['filled'])
+
+    return dict(kind=kind, at_utc=at.astimezone(timezone.utc).isoformat(),
+                entry_utc=entry.astimezone(timezone.utc).isoformat(), fields=fields,
+                veles=describe(veles), local=describe(replay))
+
+
+def compare_deals(platform_path, local_trades, *, local_open=None):
     with platform_path.open(encoding='utf-8') as handle:
         platform = list(csv.DictReader(handle))
     zone = timezone(timedelta(hours=3))
@@ -11,16 +51,31 @@ def compare_deals(platform_path, local_trades):
         return datetime.strptime(text,'%d.%m.%Y %H:%M').replace(tzinfo=zone)
     actual = {parse(t['entry_msk']):t for t in platform}
     local = {datetime.fromisoformat(t['entry_utc']):t for t in local_trades}
+    observed_deals = {
+        entry: dict(entry=entry, exit=parse(t['exit_msk']), reason=t['reason'],
+                    filled=int(t['grid'].split('/')[0]))
+        for entry, t in actual.items()
+    }
+    simulated_deals = {
+        entry: dict(entry=entry, exit=datetime.fromisoformat(t['exit_utc']),
+                    reason=t['exit_reason'], filled=t['filled'])
+        for entry, t in local.items()
+    }
+    open_deal = None
+    if local_open is not None:
+        open_deal = dict(entry=datetime.fromisoformat(local_open['entry_utc']),
+                         exit=None, reason=None, filled=local_open['filled'])
     shared = sorted(actual.keys() & local.keys())
     rows = []
     for start in shared:
-        a,b = actual[start],local[start]
-        expected_end, observed_end = parse(a['exit_msk']),datetime.fromisoformat(b['exit_utc'])
+        a, b = observed_deals[start], simulated_deals[start]
+        expected_end, observed_end = a['exit'], b['exit']
         rows.append(dict(entry_utc=start.isoformat(),platform_exit=expected_end.isoformat(),
             local_exit=observed_end.isoformat(),exit_seconds_delta=(observed_end-expected_end).total_seconds(),
-            platform_reason=a['reason'],local_reason=b['exit_reason'],
-            platform_grid=int(a['grid'].split('/')[0]),local_grid=b['filled'],
-            platform_net_rounded=float(a['net_usdt']),local_net=b['net']-b['funding']))
+            platform_reason=a['reason'],local_reason=b['reason'],
+            platform_grid=a['filled'],local_grid=b['filled'],
+            platform_net_rounded=float(actual[start]['net_usdt']),
+            local_net=local[start]['net']-local[start]['funding']))
     return dict(platform_rows=len(actual),local_rows=len(local),matching_entries=len(shared),
         matching_exit_times=sum(t['exit_seconds_delta']==0 for t in rows),
         matching_exit_reasons=sum(t['platform_reason']==t['local_reason'] for t in rows),
@@ -28,5 +83,8 @@ def compare_deals(platform_path, local_trades):
         only_platform_entries=[t.isoformat() for t in sorted(actual.keys()-local.keys())],
         only_local_entries=[t.isoformat() for t in sorted(local.keys()-actual.keys())],
         displayed_platform_net_sum=sum(float(t['net_usdt']) for t in platform),
-        note='UI net values rounded to 0.01 USDT; time values displayed to minute; this is not a tick-precision export',
+        note=('Counts use closed deals. Unmatched entries refer to the supplied CSV. '
+              'UI net values are rounded to 0.01 USDT and timestamps to minutes. '
+              'Grid totals do not identify individual fill times.'),
+        first_difference=_first_difference(observed_deals, simulated_deals, open_deal),
         rows=rows)

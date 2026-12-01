@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from simulator.indicators import MINUTE, aggregate
+from simulator.indicators import MINUTE, aggregate, ema, macd_trend, mfi, psar, rsi
 from simulator.run import PreparedReplay, replay, replay_prepared, strategy_schedule
 from simulator.signals import ClosedSeries, signal_events
 
@@ -16,7 +16,7 @@ def price_below(minutes, price):
 
 
 class PreparedReplayTests(unittest.TestCase):
-    def test_batch_reuses_indicators_and_keeps_each_strategy_independent(self):
+    def test_batch_reuses_indicators_and_signals_and_keeps_strategies_independent(self):
         prices = [100.0] * 240 + [90.0] * 240 + [80.0] * 240
         rows = [[i * MINUTE, p, p + 1, p - 1, p, 10.0, 10.0 * p]
                 for i, p in enumerate(prices)]
@@ -46,12 +46,46 @@ class PreparedReplayTests(unittest.TestCase):
         expected = [replay(case, rows, rows, {}, instrument, {}) for case in strategies]
         self.assertNotEqual(expected[0][3], expected[1][3])
         self.assertTrue(expected[0][1])
+        changed_engine = dict(strategies[0], engine=dict(config['engine'], stop=0.05, reinvest=0))
+        expected_changed = replay(changed_engine, rows, rows, {}, instrument, {})
 
         prepared = PreparedReplay(ClosedSeries(rows, {}), rows, {}, instrument)
-        with patch('simulator.signals.aggregate', wraps=aggregate) as aggregate_bars:
+        with (
+            patch('simulator.signals.aggregate', wraps=aggregate) as aggregate_bars,
+            patch('simulator.run.signal_events', wraps=signal_events) as calculate_signals,
+        ):
             actual = [replay_prepared(case, prepared) for case in strategies]
-        self.assertEqual(actual, expected)
+            self.assertEqual(actual, expected)
+            actual[0][3].clear()
+            self.assertEqual(replay_prepared(changed_engine, prepared), expected_changed)
         self.assertEqual([call.args[1] for call in aggregate_bars.call_args_list], [240, 60])
+        self.assertEqual(calculate_signals.call_count, 3)
+
+    def test_cache_distinguishes_period_and_both_kinds_of_clock(self):
+        rows = [[i * MINUTE, 100, 100, 100, 100, 1.0, 100.0] for i in range(12)]
+        prepared = PreparedReplay(ClosedSeries(rows, {}), rows, {}, {})
+        groups = [[price_below(1, 101)]]
+        with patch('simulator.run.signal_events', wraps=signal_events) as calculate_signals:
+            for start, end in ((0, 12), (3, 12), (3, 9)):
+                self.assertEqual(
+                    prepared.signal_events(groups, start * MINUTE, end * MINUTE, 'union_closes'),
+                    {minute * MINUTE for minute in range(max(start, 1), end)},
+                )
+            for interval in (2, 3):
+                expected = {minute * MINUTE for minute in range(interval, 12, interval)}
+                self.assertEqual(prepared.signal_events(
+                    groups, 0, 12 * MINUTE, 'legacy_trigger_only', legacy_tf=interval,
+                ), expected)
+                self.assertEqual(prepared.signal_events(
+                    groups, 0, 12 * MINUTE, 'per_group',
+                    group_schedules=[{'mode': 'fixed_closes', 'intervals': [interval]}],
+                ), expected)
+            no_matches = [[price_below(1, 50)]]
+            for _ in range(2):
+                self.assertFalse(prepared.signal_events(no_matches, 0, 12 * MINUTE, 'union_closes'))
+        self.assertEqual(calculate_signals.call_count, 8)
+        with self.assertRaisesRegex(ValueError, 'Legacy trigger interval must be a positive integer'):
+            prepared.signal_events(groups, 0, 12 * MINUTE, 'legacy_trigger_only', legacy_tf=2.0)
 
     def test_signal_add_uses_its_own_filter_offset_and_clock(self):
         candles = [
@@ -153,6 +187,12 @@ class PreparedReplayTests(unittest.TestCase):
                                             mode, legacy_tf, group_schedules)
                 self.assertEqual(signals, {minute * MINUTE for minute in expected})
                 self.assertEqual(series.call_count, 3)
+                cutoff = 9 * MINUTE
+                prefix = ClosedSeries(rows[:9], {})
+                self.assertEqual(
+                    signal_events(groups, prefix, MINUTE, cutoff, mode, legacy_tf, group_schedules),
+                    {timestamp for timestamp in signals if timestamp < cutoff},
+                )
 
 
 class AggregationTests(unittest.TestCase):
@@ -171,6 +211,31 @@ class AggregationTests(unittest.TestCase):
         row = [MINUTE, 100, 101, 99, 100, 1, 100]
         with self.assertRaisesRegex(ValueError, 'strictly chronological'):
             aggregate([row, row], 6, source_minutes=2)
+
+
+class IndicatorTests(unittest.TestCase):
+    def test_indicator_warm_up_and_values(self):
+        prices = [10, 11, 10, 12, 13, 12]
+        rows = [[i * MINUTE, p, p, p, p, 1, p] for i, p in enumerate(prices)]
+        cases = (
+            ('EMA', ema(prices, 3), [None, None, 31/3, 67/6, 145/12, 289/24]),
+            ('RSI', rsi(prices, 3), [None, None, None, 75, 900/11, 1800/31]),
+            ('MFI', mfi(rows, 3), [None, None, 1100/21, 2300/33, 2500/35, 2500/37]),
+            ('MACD', macd_trend(prices, 2, 3, 2), [None, None, None, 7/36, 19/162, -97/1944]),
+        )
+        for name, actual, expected in cases:
+            with self.subTest(indicator=name):
+                self.assertEqual(len(actual), len(expected))
+                for value, target in zip(actual, expected):
+                    if target is None:
+                        self.assertIsNone(value)
+                    else:
+                        self.assertAlmostEqual(value, target)
+
+    def test_sar_reverses_in_both_directions(self):
+        prices = [10, 12, 13, 9, 8, 15]
+        rows = [[i * MINUTE, p, p + 1, p - 1, p, 1, p] for i, p in enumerate(prices)]
+        self.assertEqual(psar(rows, 0.02, 0.02, 0.2), [None, 9, 9, 14, 14, 7])
 
 
 if __name__ == '__main__':

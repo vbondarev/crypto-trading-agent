@@ -3,7 +3,7 @@ from bisect import bisect_right
 from functools import partial
 import json
 import math
-from .indicators import MINUTE, aggregate, ema, rsi, mfi, macd_trend, psar
+from .indicators import MINUTE, aggregate, ema, iso, rsi, mfi, macd_trend, psar
 
 
 class ClosedSeries:
@@ -117,6 +117,68 @@ def validate_group_schedules(groups, schedules):
         raise ValueError('Invalid group schedule: '+repr(spec))
 
 
+def _evaluation_intervals(argument_intervals, schedule, legacy_tf, group_schedules):
+    if schedule == 'per_group':
+        return [spec['intervals'] if spec['mode'] == 'fixed_closes' else intervals
+                for intervals, spec in zip(argument_intervals, group_schedules)]
+    if schedule == 'legacy_trigger_only':
+        if type(legacy_tf) is not int or legacy_tf <= 0:
+            raise ValueError('Legacy trigger interval must be a positive integer')
+        shared = {legacy_tf}
+    else:
+        shared = set().union(*argument_intervals)
+    return [shared] * len(argument_intervals)
+
+
+def describe_signal_checks(groups, source, start, end, timestamp, schedule,
+                           *, legacy_tf=None, group_schedules=None):
+    """Show the last scheduled check for each filter group at or before a minute."""
+    arguments = [
+        {condition[side]['tf'] for condition in group for side in ('left', 'right')
+         if condition[side]['name'] != 'Constant'}
+        for group in groups
+    ]
+    clocks = _evaluation_intervals(arguments, schedule, legacy_tf, group_schedules)
+    cutoff = min(timestamp, end - 1)
+    result = []
+    for number, (group, intervals) in enumerate(zip(groups, clocks), start=1):
+        last_check = None
+        for interval in intervals:
+            width = interval * MINUTE
+            bars = source.candles(interval)
+            index = bisect_right(bars, cutoff - width, key=lambda bar: bar[0]) - 1
+            if index >= 0:
+                close_time = bars[index][0] + width
+                if close_time >= start and (last_check is None or close_time > last_check):
+                    last_check = close_time
+        filters = []
+        for condition in group:
+            left = _describe_argument(condition['left'], source, last_check)
+            right = _describe_argument(condition['right'], source, last_check)
+            filters.append(dict(left=left, operator=condition['operator'], right=right,
+                                matched=None if last_check is None else
+                                _compare(condition, left['value'], right['value'])))
+        result.append(dict(group=number, intervals_minutes=sorted(intervals),
+                           checked_at_utc=iso(last_check) if last_check is not None else None,
+                           checked_at_event=last_check == timestamp,
+                           matched=None if last_check is None else all(f['matched'] for f in filters),
+                           filters=filters))
+    return dict(schedule=schedule, groups=result)
+
+
+def _describe_argument(arg, source, timestamp):
+    value = candle_close = None
+    if arg['name'] == 'Constant':
+        value = arg['value']
+    elif timestamp is not None:
+        ends, values = source.series(arg)
+        index = bisect_right(ends, timestamp) - 1 - arg.get('shift', 0)
+        if index >= 0:
+            value, candle_close = values[index], iso(ends[index])
+    return dict(parameters=dict(arg), value=value if value is not None and math.isfinite(value) else None,
+                candle_close_utc=candle_close)
+
+
 def signal_events(groups, source, start, end, schedule='union_closes', legacy_tf=None, group_schedules=None):
     """One event for simultaneous closes; never use a forming/future candle.
 
@@ -141,23 +203,19 @@ def signal_events(groups, source, start, end, schedule='union_closes', legacy_tf
                                 for condition in group])
         argument_intervals.append(intervals)
 
+    evaluation_intervals = _evaluation_intervals(
+        argument_intervals, schedule, legacy_tf, group_schedules,
+    )
+
     def close_times(intervals):
         return {b[0]+tf*MINUTE for tf in intervals for b in source.candles(tf)
                 if start <= b[0]+tf*MINUTE < end}
 
     if schedule == 'per_group':
         events = set()
-        for group, spec, intervals in zip(prepared_groups, group_schedules, argument_intervals):
-            if spec['mode'] == 'fixed_closes':
-                intervals = spec['intervals']
+        for group, intervals in zip(prepared_groups, evaluation_intervals):
             events.update(t for t in close_times(intervals)
                           if all(matches(t) for matches in group))
         return events
-    if schedule == 'legacy_trigger_only':
-        if type(legacy_tf) is not int or legacy_tf <= 0:
-            raise ValueError('Legacy trigger interval must be a positive integer')
-        intervals = {legacy_tf}
-    else:
-        intervals = set().union(*argument_intervals)
-    times = close_times(intervals)
+    times = close_times(evaluation_intervals[0])
     return {t for t in times if any(all(matches(t) for matches in group) for group in prepared_groups)}
