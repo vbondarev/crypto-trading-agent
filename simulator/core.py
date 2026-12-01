@@ -86,6 +86,13 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                     p=c*(1+side*slip)
                     share=position['allocation'][position['filled']]
                     q=step(share/p,qty_step)
+                    if q < min_qty or p * q < min_notional:
+                        if close_t == diagnose_at:
+                            diagnostic['rejected_add'] = dict(
+                                order=position['filled'], price=p, quantity=q,
+                                notional=p*q,
+                            )
+                        break
                 position['q']+=q;position['cost']+=p*q;position['filled']+=1;fills+=1;position['last_fill']=p
                 fee=p*q*(taker if mode=='SIGNAL' else maker)
                 position['fees']+=fee;fees+=fee

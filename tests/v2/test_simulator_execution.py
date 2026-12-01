@@ -105,6 +105,24 @@ class ExecutionTests(unittest.TestCase):
                     {'t': iso(MINUTE), 'order': 0, 'quantity': 0.1},
                 ])
 
+    def test_signal_add_rechecks_exchange_minimums_at_fill_price(self):
+        rows = bars([100, 83, 78])
+        config = dict(BASE_CONFIG, mode='SIGNAL', deposit_usdt=11,
+                      offsets=[0, 0.1], weights=[1, 1], taker_fee=0.001)
+        result, trades, _ = simulate(
+            (rows, rows, {}, INSTRUMENT), {MINUTE}, {}, config, 0, 3 * MINUTE,
+            add_events={2 * MINUTE, 3 * MINUTE}, diagnose_at=2 * MINUTE,
+        )
+
+        self.assertEqual(trades, [])
+        diagnostic = result['diagnostic']
+        self.assertEqual(diagnostic['exit_check']['adds_in_minute'], 0)
+        self.assertEqual(diagnostic['position_after']['filled'], 1)
+        self.assertAlmostEqual(diagnostic['rejected_add']['notional'], 4.98)
+        self.assertEqual(result['open_position']['filled'], 2)
+        self.assertAlmostEqual(result['open_position']['quantity'], 0.12)
+        self.assertAlmostEqual(result['fees'], 0.01046)
+
     def test_platform_fee_caps_per_month_and_reduces_economic_net(self):
         start = int(datetime(2025, 1, 31, 23, 55, tzinfo=timezone.utc).timestamp() * 1000)
         prices = [100, 110, 100, 110, 100, 110, 110]
