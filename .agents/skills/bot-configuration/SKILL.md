@@ -15,7 +15,7 @@ Input: `RequestContext`, `CoinProfile`, `StrategyProposal`, user budget, account
 
    - Compare candidates using the same criteria: the event each condition confirms, why it fits the market scenario, and whether Veles can express it. Verify exact fields and values using the adapter. Honor user constraints on the candidate set, such as excluding fixed price thresholds.
    - When historical testing is requested, check simulator support separately. Compare supported candidates on the same data and observation window using the same outcome rules. Report signal counts and outcome shares, and identify any candidate whose historical behavior could not be checked.
-   - Carry forward up to three evidence-backed candidates for separate bot drafts or further testing. For each, state its exact parameters, the market scenario it fits, and why it was retained. Explain the choice of trigger when recommending one candidate.
+   - Carry forward up to three evidence-backed candidates for separate bot drafts or further testing. For each, state its exact parameters, the market scenario it fits, and why it was retained. Explain the choice of trigger when recommending one candidate. For historical tests of complete trade configurations, carry every retained entry into the [entry and mode comparison](#veles-entry-and-mode-comparison).
 
    For Veles DCA entry conditions, use the reference for the chosen tab: [simple indicators](../../../docs/reference/veles-dca-simple-indicators.md) or [flexible indicators](../../../docs/reference/veles-dca-flexible-indicators.md). Distinguish the indicator tab, preset or individual filters, and order mode. For a sequence, verify event order and reset separately from the documented comparisons.
    For Veles DCA orders, use the [trading modes reference](../../../docs/reference/veles-dca-trading-modes.md). Distinguish a platform preset, manually entered orders and a simulated grid. Check each planned opening order against contract limits after rounding and verify the reference price for order offsets.
@@ -34,6 +34,16 @@ When a Veles mode is unspecified, use the same market thesis, first-entry confir
 - For expanded searches in any mode, follow the [configuration search limits](#veles-configuration-search-limits).
 - For each mode, show its best supported candidate or the specific obstacle. Check documented fields and actual form evidence separately. Assess protection after each fill, including partial fills, the greatest reachable exposure, compliance with shared ceilings and execution costs. Actual exposure and budget use may vary by mode.
 - Select the mode and order count after comparing the candidates. When outcomes are comparable, prefer fewer execution dependencies. If a material field or behavior remains unverified, state the conditional result and the verification it depends on. Apply the existing risk and readiness gates.
+
+### Veles entry and mode comparison
+
+When historical testing covers complete trade configurations, pair each retained entry condition with each trading mode in scope. If the user leaves the mode open, include SIMPLE, CUSTOM and SIGNAL for every entry. Three retained entries across all three modes produce nine pairs. If the user specifies a mode, test that mode for every retained entry.
+
+For each pair, use the mode-specific selection procedure and replay the feasible configurations supported by the test method. In an expanded search, apply the configuration minimum and stopping rules independently to each pair. Preserve the exact entry rule and its raw signal set across modes for that entry. If a mode requires a different bot-wide indicator type, verify equivalence before treating the signal sets as the same. Record pairs blocked by platform rules, risk gates or replay limitations with the reason and any evidence still needed.
+
+Use the same market data, test periods, exit and invalidation rules, budget, leverage, cost model and end-of-period valuation across pairs. Report the raw signal count per entry and compare net result over the common period and per original signal, drawdown and maximum exposure. Rank complete entry-and-mode combinations after comparing the pairs. Use the standalone entry test to form the shortlist.
+
+In the decision trace, show a matrix with the entry IDs as rows and the modes in scope as columns. For each pair, record the number of configurations compared, the best supported configuration and its metrics, or the reason it was excluded or remains unverified. Include the test evidence and explain the final selection relative to the closest alternatives.
 
 ### Veles configuration search limits
 
