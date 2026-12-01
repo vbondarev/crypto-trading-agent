@@ -31,8 +31,27 @@ Input: `RequestContext`, `CoinProfile`, `StrategyProposal`, user budget, account
 When a Veles mode is unspecified, use the same market thesis, first-entry confirmation, exit and invalidation rules, protection requirements and known budget and loss ceilings for all candidates. Identify unknown ceilings. Keep the order count and build-up plan open until the comparison.
 
 - Evaluate SIMPLE using the [grid selection procedure](#veles-simple-grid-selection) and evaluate CUSTOM using the [manual grid selection procedure](#veles-custom-grid-selection). Evaluate SIGNAL using the [signal add selection procedure](#veles-signal-add-selection).
+- For expanded searches in any mode, follow the [configuration search limits](#veles-configuration-search-limits).
 - For each mode, show its best supported candidate or the specific obstacle. Check documented fields and actual form evidence separately. Assess protection after each fill, including partial fills, the greatest reachable exposure, compliance with shared ceilings and execution costs. Actual exposure and budget use may vary by mode.
 - Select the mode and order count after comparing the candidates. When outcomes are comparable, prefer fewer execution dependencies. If a material field or behavior remains unverified, state the conditional result and the verification it depends on. Apply the existing risk and readiness gates.
+
+### Veles configuration search limits
+
+For an expanded configuration search, use the same first-entry rule and shared comparison criteria for each mode under review. Aim to compare at least **6 SIMPLE**, **8 CUSTOM** and **10 SIGNAL** configurations in the initial round for the respective mode.
+
+| Mode | How to form the initial set |
+|---|---|
+| SIMPLE | Compare different order counts at the same coverage and budget, then vary coverage, martingale or the distribution of levels where the change is material. |
+| CUSTOM | Include the feasible single-order baseline. Compare different order counts where justified, then vary offsets at fixed shares and shares at fixed levels. |
+| SIGNAL | Include a feasible no-add baseline for comparison. Compare distinct filters for the first add at the same offset and share, then compare offsets, allocations and further adds where justified. |
+
+Count full configurations, including the applicable baseline once. Collapse duplicates when executable settings match after rounding or when a replay shows the same signals, executions and risk-relevant behavior over the comparison period. Compare every materially distinct feasible configuration available if the initial minimum cannot be met. Record the shortfall and its reason. Apply the existing scenario, platform and risk gates throughout.
+
+1. Before comparing, state what change in net result per original signal, drawdown and maximum exposure would be material. Record the comparison method and basis for those criteria.
+2. After the initial round, expand only for a specific improvement hypothesis. Compare two or three nearby configurations of the current leader when enough distinct candidates are feasible. Stop if the round yields no material improvement within the risk limits, if there are no further supported candidates, or after two expansion rounds. Prefer simpler execution when results are comparable.
+3. When historical testing is requested and sufficient data are available, freeze the leading configurations and verify them on a later period held out from tuning. Record whether the advantage held up and keep that period out of the search.
+
+For each mode, record the minimum and the counts formed, passed screening after deduplication, and actually compared. Record exclusions and duplicates, any shortfall and its cause, the hypothesis and outcome of each expansion round, and the reason the search stopped. When historical testing is used, record the tuning and validation periods and the validation outcome.
 
 ### Veles SIMPLE grid selection
 
