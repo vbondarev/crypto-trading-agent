@@ -1,5 +1,20 @@
 """Offline configurable replay. python -m simulator.run --config ... --out ...
 
+Optional engine settings for a limit first entry:
+- first_order_offset is a fraction (0.01 means 1%). Zero is the market default.
+- pull_up is the favorable move as a positive fraction from the signal price
+  reference, or null to disable. It applies until the first limit fills.
+- limit_entry_priority is pull_up (default) or fill. It resolves candles that
+  touch both thresholds when the open does not decide the outcome. Replay with
+  both settings to measure sensitivity to the missing intraminute order.
+- max_resting_limits counts the first order among initial limit slots.
+  After execution, freed slots are replenished for the following minute.
+
+The reference is the signal close or the next open when engine.next_open is set.
+The submitted limit grid starts matching on the following minute. The first
+limit fills at its rounded limit price and pays the modeled maker fee. The
+remaining offsets still use the first order price as their base.
+
 SIGNAL orders can use strategy.add_groups for a shared confirmation filter
 on all later orders. In per_group mode, set strategy.group_schedules.add
 to one schedule per filter group. Other schedules use argument candle closes.
@@ -219,7 +234,9 @@ def run(config_path, out):
         inputs_sha256=evidence,results=results,comparison=comparison,
         limitations=['One-minute OHLC has no intrabar tick path, queue, partial fills or latency',
                      'No account portfolio or Cross liquidation model',
-                     'Grid pull-up does not apply while holding a position; market first order has zero initial offset',
+                     ('Limit entry and pull-up use the signal price reference and OHLC execution order assumptions'
+                      if config['engine'].get('first_order_offset') else
+                      'Grid pull-up does not apply while holding a position; market first order has zero initial offset'),
                      'Closed-state synchronization is implemented; exact Veles numerical and execution parity is a separate validation'])
     (out/'results.json').write_text(json.dumps(artifact,indent=2),encoding='utf-8')
     return artifact

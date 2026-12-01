@@ -26,6 +26,16 @@ def validate_config(cfg):
     resting_limit = cfg.get('max_resting_limits')
     if resting_limit is not None and (type(resting_limit) is not int or resting_limit < 1):
         raise ValueError('Maximum resting limits must be a positive integer')
+    first_offset = cfg.get('first_order_offset', 0)
+    if (type(first_offset) not in (int, float) or not math.isfinite(first_offset)
+            or first_offset < 0 or (cfg['side'] == 1 and first_offset >= 1)):
+        raise ValueError('First order offset must be a nonnegative fraction below 1 for LONG')
+    pull_up = cfg.get('pull_up')
+    if pull_up is not None and (type(pull_up) not in (int, float)
+                                or not math.isfinite(pull_up) or pull_up <= 0):
+        raise ValueError('Pull-up must be a positive fraction or null')
+    if cfg.get('limit_entry_priority', 'pull_up') not in ('fill', 'pull_up'):
+        raise ValueError('Limit entry priority must be fill or pull_up')
 
 def step(v,size,up=False):
     return (math.ceil(v/size-1e-9) if up else math.floor(v/size+1e-9))*size
@@ -39,6 +49,41 @@ def _position_snapshot(position):
                 average_entry=position['cost']/position['q'],
                 next_order_price=(position['orders'][filled][0]
                                   if filled < len(position['orders']) else None))
+
+
+def _open_position(entry_ms, anchor, orders, allocations, fee):
+    price, quantity = orders[0]
+    return dict(entry_ms=entry_ms, anchor=anchor, last_fill=price, q=quantity,
+                cost=price*quantity, orders=orders, allocation=allocations, filled=1,
+                fees=fee, funding=0., mpu=0.)
+
+
+def _pending_entry_snapshot(pending):
+    if pending is None:
+        return None
+    price, quantity = pending['orders'][0]
+    return dict(signal_utc=iso(pending['signal_ms']), reference_price=pending['reference'],
+                limit_price=price, quantity=quantity, pull_up_price=pending['pull_up_price'])
+
+
+def _limit_entry_outcome(pending, side, open_price, high, low, priority):
+    limit_price = pending['orders'][0][0]
+    pull_up_price = pending['pull_up_price']
+    if side * (open_price - limit_price) <= 0:
+        return 'fill', False
+    if pull_up_price is not None and side * (open_price - pull_up_price) >= 0:
+        return 'pull_up', False
+
+    adverse, favorable = (low, high) if side == 1 else (high, low)
+    hit_limit = side * (adverse - limit_price) <= 0
+    hit_pull_up = pull_up_price is not None and side * (favorable - pull_up_price) >= 0
+    if hit_limit and hit_pull_up:
+        return priority, True
+    if hit_limit:
+        return 'fill', False
+    if hit_pull_up:
+        return 'pull_up', False
+    return 'waiting', False
 
 
 def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None,
@@ -58,6 +103,12 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     if add_events is None:
         add_events=exits.get(cfg.get('add'),set())
     resting_limit=cfg.get('max_resting_limits')
+    first_offset = cfg.get('first_order_offset', 0)
+    pull_up = cfg.get('pull_up')
+    limit_priority = cfg.get('limit_entry_priority', 'pull_up')
+    pending = None
+    active_order_end = 0
+    pull_up_cancellations = ambiguous_entries = 0
     diagnostic = None
     for idx in range(first,last):
         bar=rows[idx];mark=marks[idx];t,o,h,l,c=bar;close_t=t+MINUTE;closed_this_bar=False
@@ -67,21 +118,37 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                               position_after=None, entry_signal=close_t in events,
                               add_signal=mode=='SIGNAL' and close_t in add_events,
                               entry_outcome='no_signal', exit_check=None)
+            if first_offset:
+                diagnostic['pending_entry_before'] = _pending_entry_snapshot(pending)
         if position and t in funding and position['entry_ms']<t:
             payment=-side*position['q']*mark[1]*funding[t]
             position['funding']+=payment;fund+=payment
+        filled_limit_entry = False
+        if pending is not None:
+            outcome, ambiguous = _limit_entry_outcome(pending, side, o, h, l, limit_priority)
+            ambiguous_entries += ambiguous
+            if close_t == diagnose_at:
+                diagnostic['limit_entry_check'] = dict(outcome=outcome, ambiguous=ambiguous)
+            if outcome == 'pull_up':
+                pull_up_cancellations += 1
+                pending = None
+            elif outcome == 'fill':
+                price, quantity = pending['orders'][0]
+                fee = price * quantity * maker
+                fees += fee
+                position = _open_position(close_t, price, pending['orders'], pending['allocations'], fee)
+                filled_limit_entry = True
+                # The first limit shares the initial resting slots. Signal adds
+                # become eligible only after the minute that opened the position.
+                active_order_end = 1 if mode == 'SIGNAL' else min(len(offsets), resting_limit or len(offsets))
+                pending = None
         if position:
             occupied+=1;fills=0
-            while position['filled']<len(offsets):
-                # A platform replacement cannot fill before it is submitted.
-                # With 1m data, the optional cap assumes replacements are
-                # available starting on the following minute.
-                if resting_limit is not None and fills>=resting_limit:
-                    break
+            while position['filled'] < active_order_end:
                 p,q=position['orders'][position['filled']]
                 hit=l<=p if side==1 else h>=p
                 if mode=='SIGNAL':hit=close_t in add_events and (c<=p if side==1 else c>=p)
-                if not hit or (cfg.get('one_fill') and fills) or (mode=='SIGNAL' and fills):break
+                if not hit or (cfg.get('one_fill') and (fills or filled_limit_entry)) or (mode=='SIGNAL' and fills):break
                 if mode=='SIGNAL':
                     p=c*(1+side*slip)
                     share=position['allocation'][position['filled']]
@@ -96,6 +163,10 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 position['q']+=q;position['cost']+=p*q;position['filled']+=1;fills+=1;position['last_fill']=p
                 fee=p*q*(taker if mode=='SIGNAL' else maker)
                 position['fees']+=fee;fees+=fee
+            # Refill slots at the end of the minute. New orders can only be
+            # matched against the next minute's prices.
+            if fills or filled_limit_entry:
+                active_order_end = min(len(offsets), position['filled'] + (resting_limit or len(offsets)))
             q=position['q'];cost=position['cost'];avg=cost/q
             active_stop=position['filled']==len(offsets)
             stop_level=None;stop_hit=False
@@ -119,7 +190,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 target=step(avg*(1+side*gate),tick,side==1)
                 # If a new limit filled in this minute, do not assume TP happened
                 # afterwards: wait for the next bar. Stop always has priority.
-                if not fills and (h>=target if side==1 else l<=target):
+                if not (fills or filled_limit_entry) and (h>=target if side==1 else l<=target):
                     fill=target;reason='TP';exit_fee_rate=maker
             elif close_t in exits[exit_kind] and side*(c/avg-1)>=gate:
                 fill=market_price*(1-side*slip);reason='SIGNAL'
@@ -152,20 +223,27 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 position=None;closed_this_bar=True
         if close_t in events:
             entries+=1
-            if position:missed+=1
+            if position or pending is not None:
+                missed += 1
+                if close_t == diagnose_at and pending is not None:
+                    diagnostic['entry_outcome'] = 'limit_entry_pending'
             elif closed_this_bar and not cfg['allow_entry_on_exit_bar']:
                 missed+=1;blocked_reentries+=1
             else:
                 raw_entry=c
                 if cfg.get('next_open') and idx+1<len(rows):raw_entry=rows[idx+1][1]
-                price=raw_entry*(1+side*slip)
+                round_up = side == -1 and cfg.get('limit_rounding') != 'floor'
+                if first_offset:
+                    price = step(raw_entry * (1 - side * first_offset), tick, round_up)
+                else:
+                    price = raw_entry * (1 + side * slip)
                 allocations=[budget*cfg['leverage']*w/sum(weights) for w in weights]
                 orders=[]
                 for j,offset in enumerate(offsets):
-                    round_up=(side==-1) if cfg.get('limit_rounding')!='floor' else False
                     p=price if j==0 else step(price*(1-side*offset),tick,round_up)
-                    q=step(allocations[j]/p,qty_step)
-                    if q<min_qty or p*q<min_notional:rejects.append(dict(t=iso(close_t),order=j,quantity=q))
+                    q=step(allocations[j]/p,qty_step) if p > 0 else 0
+                    if p <= 0 or q < min_qty or p*q < min_notional:
+                        rejects.append(dict(t=iso(close_t),order=j,quantity=q))
                     orders.append((p,q))
                 if rejects and rejects[-1]['t']==iso(close_t):
                     if close_t == diagnose_at:
@@ -174,11 +252,23 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                             order for order in rejects if order['t'] == iso(close_t)
                         ]
                     continue
-                p,q=orders[0];fee=p*q*taker;fees+=fee
-                position=dict(entry_ms=close_t,anchor=price,last_fill=price,q=q,cost=p*q,orders=orders,allocation=allocations,filled=1,fees=fee,funding=0.,mpu=0.)
+                if first_offset:
+                    pull_up_price = None
+                    if pull_up is not None:
+                        pull_up_price = step(raw_entry * (1 + side * pull_up), tick, side == 1)
+                    pending = dict(signal_ms=close_t, reference=raw_entry, orders=orders,
+                                   allocations=allocations, pull_up_price=pull_up_price)
+                    if close_t == diagnose_at:
+                        diagnostic['entry_outcome'] = 'limit_entry_submitted'
+                else:
+                    p,q=orders[0];fee=p*q*taker;fees+=fee
+                    position = _open_position(close_t, price, orders, allocations, fee)
+                    active_order_end = min(len(offsets), 1 + (resting_limit or len(offsets)))
         if close_t == diagnose_at:
             diagnostic['position_after'] = _position_snapshot(position)
-            if diagnostic['entry_signal']:
+            if first_offset:
+                diagnostic['pending_entry_after'] = _pending_entry_snapshot(pending)
+            if diagnostic['entry_signal'] and diagnostic['entry_outcome'] == 'no_signal':
                 if position and position['entry_ms'] == close_t:
                     diagnostic['entry_outcome'] = 'opened'
                 else:
@@ -200,8 +290,14 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 open_position=None if not position else dict(entry_utc=iso(position['entry_ms']),filled=position['filled'],
                                                             average_entry=position['cost']/position['q'],quantity=position['q'],
                                                             net=net_open,days=(end-position['entry_ms'])/86400000,mpu=-position['mpu']))
+    if first_offset:
+        result.update(pending_entry=_pending_entry_snapshot(pending),
+                      pull_up_cancellations=pull_up_cancellations,
+                      ambiguous_limit_entries=ambiguous_entries)
     if diagnose_at is not None:
         result['diagnostic'] = diagnostic
     assert abs(sum(t['net'] for t in trades)-realized)<1e-7
-    assert len(trades)+result['open_count']+missed==entries-len({r['t'] for r in rejects})
+    rejected_entries = len({r['t'] for r in rejects})
+    assert (len(trades) + result['open_count'] + missed + rejected_entries
+            + pull_up_cancellations + int(pending is not None) == entries)
     return result,trades,curve
