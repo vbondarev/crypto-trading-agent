@@ -25,12 +25,13 @@ def bars(prices):
 
 
 def run_case(rows, entries, *, marks=None, funding=None, instrument=INSTRUMENT,
-             on_minute=None, diagnose_at=None, add_events=None, stop_events=None, **overrides):
+             on_minute=None, diagnose_at=None, add_events=None, stop_events=None,
+             track_retention=False, **overrides):
     data = (rows, rows if marks is None else marks, funding or {}, instrument)
     return simulate(data, {minute * MINUTE for minute in entries}, {},
                     dict(BASE_CONFIG, **overrides), 0, len(rows) * MINUTE,
                     on_minute=on_minute, diagnose_at=diagnose_at, add_events=add_events,
-                    stop_events=stop_events)
+                    stop_events=stop_events, track_retention=track_retention)
 
 
 class VelesExitTests(unittest.TestCase):
@@ -60,7 +61,7 @@ class VelesExitTests(unittest.TestCase):
             rows, [1], deposit_usdt=200, offsets=[0, .05], weights=[.5, .5],
             exit='partial', take_profits=[{'offset': .02, 'share': .4},
                                          {'offset': .04, 'share': .6}],
-            break_even={'basis': 'average', 'offset': 0},
+            break_even={'basis': 'average', 'offset': 0}, track_retention=True,
         )
         trade, = trades
         self.assertEqual(trade['filled'], 1)
@@ -68,6 +69,8 @@ class VelesExitTests(unittest.TestCase):
         self.assertEqual(result['break_even_exits'], 1)
         self.assertEqual(trade['exit_price'], 99.5)
         self.assertAlmostEqual(trade['net'], .5)
+        self.assertAlmostEqual(trade['peak_net_usdt'], 2.6)
+        self.assertAlmostEqual(trade['peak_giveback_usdt'], 2.1)
 
     def test_second_take_moves_break_even_to_preceding_take_only_in_that_mode(self):
         rows = bars([100, 102, 104, 103])

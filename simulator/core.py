@@ -100,9 +100,10 @@ def _position_snapshot(position):
                                   and filled < len(position['orders']) else None))
 
 
-def _open_position(entry_ms, anchor, orders, allocations, fee):
+def _open_position(entry_ms, anchor, orders, allocations, fee, *, signal_ms=None):
     price, quantity = orders[0]
-    return dict(entry_ms=entry_ms, anchor=anchor, last_fill=price, q=quantity,
+    return dict(entry_ms=entry_ms, signal_ms=entry_ms if signal_ms is None else signal_ms,
+                anchor=anchor, last_fill=price, q=quantity,
                 cost=price*quantity, orders=orders, allocation=allocations, filled=1,
                 fees=fee, funding=0., mpu=0.)
 
@@ -136,7 +137,8 @@ def _limit_entry_outcome(pending, side, open_price, high, low, priority):
 
 
 def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None,
-             diagnose_at=None, stop_events=None):
+             diagnose_at=None, track_retention=False, on_trade_value=None,
+             stop_events=None):
     validate_config(cfg)
     maker,taker=cfg['maker_fee'],cfg['taker_fee']
     rows,marks,funding,instrument=data
@@ -193,7 +195,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 price, quantity = pending['orders'][0]
                 fee = price * quantity * maker
                 fees += fee
-                position = _open_position(close_t, price, pending['orders'], pending['allocations'], fee)
+                position = _open_position(close_t, price, pending['orders'], pending['allocations'],
+                                          fee, signal_ms=pending['signal_ms'])
                 filled_limit_entry = True
                 # The first limit shares the initial resting slots. Signal adds
                 # become eligible only after the minute that opened the position.
@@ -360,6 +363,12 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                                  price_pnl=price_pnl,fees=total_fees,funding=exit_funding,net=net,mpu=position['mpu'],exit_reason=reason)
                     if partial_exit:
                         trade['exit_fills'] = [*partial_fills, leg]
+                    if track_retention:
+                        best = max(position.get('peak_net', net), net)
+                        trade.update(signal_ms=position['signal_ms'], exit_ms=close_t,
+                                     peak_net_usdt=best, peak_giveback_usdt=best-net)
+                    if on_trade_value is not None:
+                        on_trade_value(close_t, net)
                     trades.append(trade)
                     position=None;closed_this_bar=True
         if close_t in events:
@@ -416,6 +425,16 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                     diagnostic['entry_outcome'] = 'position_open' if position else 'same_bar_reentry_blocked'
         net_open=0.
         if position:net_open=side*(position['q']*mark[4]-position['cost'])-position['fees']+position['funding']-position['q']*mark[4]*taker
+        if position and (track_retention or on_trade_value is not None):
+            # A trade already closed this minute contributes its actual fill only.
+            close_price = c * (1 - side * slip)
+            close_notional = position['q'] * close_price
+            close_net = (side * (close_notional - position['cost']) - position['fees']
+                         + position['funding'] - close_notional * taker + position.get('partial_net', 0.))
+            if track_retention:
+                position['peak_net'] = max(position.get('peak_net', close_net), close_net)
+            if on_trade_value is not None:
+                on_trade_value(close_t, close_net)
         equity=realized+net_open;peak=max(peak,equity);dd=max(dd,peak-equity)
         if on_minute is not None:
             quantity=side*position['q'] if position else 0.
