@@ -11,6 +11,8 @@ Optional engine settings for a limit first entry:
   After execution, freed slots are replenished for the following minute.
 
 The reference is the signal close or the next open when engine.next_open is set.
+The next open must fall inside the replay window. An execution deferred beyond
+the cutoff is reported in next_open_deferrals and leaves position and fees intact.
 The submitted limit grid starts matching on the following minute. The first
 limit fills at its rounded limit price and pays the modeled maker fee. The
 remaining offsets still use the first order price as their base.
@@ -20,18 +22,28 @@ on all later orders. In per_group mode, set strategy.group_schedules.add
 to one schedule per filter group. Other schedules use argument candle closes.
 An eligible add fills at the signal close or the following open with next_open.
 Exits on the existing position take priority at that boundary. Protection
-armed by the add starts checking prices in the following minute.
+armed by the add starts checking prices in the following minute. Exchange
+rejections at the attempted add price appear in rejected_adds and set
+order_rejections_observed even without a diagnostic timestamp. The order
+execution assessment rejects the replay when an order was rejected.
 
 For a signal take-profit, engine.pnl=null disables the minimum P&L check.
 Zero keeps the nonnegative price move check. Fixed take-profit requires a
-numeric target. Its price is floored to the instrument tick size.
+numeric target. Its price is floored to the instrument tick size. A signal
+take at the close cancels an unfilled entry after limit and pull-up matching.
+It skips the P&L threshold while flat. A new entry at that same boundary
+follows the simulator's allow_entry_on_exit_bar setting.
 
 Partial take-profits use engine.exit="partial" and engine.take_profits with
 ordered {"offset": 0.01, "share": 0.5} rows. Shares total 1, and the final
 level closes the rounded remainder. Omit strategy.exit_groups for this mode.
-The first take follows the first fill. After entry, averaging or a take, a
-new take can fill from the next minute. Without break-even, a later add is
-allocated across the remaining takes in proportion to their remaining shares.
+The first take follows the first fill. An already active take reached on the
+open executes before later extrema, adds and close-based signals, unless an
+active resting stop also triggers on the open. A later stop uses the remaining
+quantity. With ambiguous OHLC touches the existing stop precedence applies.
+After entry, averaging or a take, a new take can fill from the next minute.
+Without break-even, a later add is allocated across the remaining takes in
+proportion to their remaining shares.
 
 Optional engine.break_even accepts {"basis": "average", "offset": 0} or
 "take_profit" as the basis. The first take cancels remaining adds and arms
@@ -164,14 +176,17 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
                                   signal_stop=engine.get('signal_stop') is not None)
     entry_mode = schedule or strategy['evaluation_schedule']
     legacy_tf = execution.get('legacy_trigger_tf') if entry_mode=='legacy_trigger_only' else None
-    entry = prepared.signal_events(strategy['entry_groups'], start, end, entry_mode,
+    # Event schedules use an exclusive millisecond bound. Preserve the final
+    # close for next-open deferrals even though its execution is outside the window.
+    schedule_end = end + 1 if engine.get('next_open') else end
+    entry = prepared.signal_events(strategy['entry_groups'], start, schedule_end, entry_mode,
         legacy_tf=legacy_tf,
         group_schedules=schedules.get('entry') if entry_mode=='per_group' else None)
     action_schedule = 'per_group' if schedules else 'union_closes'
     action_stages = [] if engine['exit'] == 'partial' else ['exit']
     action_stages.extend(stage for stage in ('add', 'stop') if stage+'_groups' in strategy)
     action_events = {
-        stage: prepared.signal_events(strategy[stage+'_groups'], start, end,
+        stage: prepared.signal_events(strategy[stage+'_groups'], start, schedule_end,
                                       action_schedule, group_schedules=schedules.get(stage))
         for stage in action_stages
     }
@@ -186,12 +201,21 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
         clocks = {'entry': entry_mode, **dict.fromkeys(action_stages, action_schedule)}
         diagnostic['signal_checks'] = {
             stage: describe_signal_checks(
-                strategy[stage+'_groups'], prepared.source, start, end, diagnose_at, mode,
+                strategy[stage+'_groups'], prepared.source, start, schedule_end, diagnose_at, mode,
                 legacy_tf=legacy_tf if stage == 'entry' else None,
                 group_schedules=schedules.get(stage) if mode == 'per_group' else None,
             )
             for stage, mode in clocks.items()
         }
+    rejection_reasons = [
+        reason for field, reason in (
+            ('rejected', 'entry_grid_order_rejected'),
+            ('rejected_adds', 'signal_add_order_rejected'),
+            ('rejected_take_levels', 'partial_take_order_rejected'),
+        ) if result.get(field)
+    ]
+    if rejection_reasons:
+        result['order_execution_assessment'] = dict(status='REJECTED', reasons=rejection_reasons)
     closed_net = sum(t['net']-t['funding'] for t in trades)
     positive = sum(max(0,t['net']-t['funding']) for t in trades)
     negative = -sum(min(0,t['net']-t['funding']) for t in trades)

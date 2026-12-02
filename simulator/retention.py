@@ -84,16 +84,31 @@ def summarize_trades(trades):
                 exits_with_missed_move=sum(value > 0 for value in missed))
 
 
-def validate_exit_result(net, risk_pass, retention_pass, strong_observations, minimum_strong):
-    if strong_observations < minimum_strong:
-        return 'UNVERIFIED', 'insufficient_strong_continuations'
+def describe_exit_validation(net, risk_pass, retention_pass, strong_observations, minimum_strong,
+                             *, risk_breaches=()):
+    insufficient = strong_observations < minimum_strong
+    if risk_breaches:
+        reasons = ['risk_limits_failed', *risk_breaches]
+        if insufficient:
+            reasons.append('insufficient_strong_continuations')
+        return 'REJECTED', reasons
+    if insufficient:
+        return 'UNVERIFIED', ['insufficient_strong_continuations']
     if not risk_pass:
-        return 'REJECTED', 'risk_limits_failed'
+        return 'REJECTED', ['risk_limits_failed']
     if net <= 0:
-        return 'REJECTED', 'nonpositive_net'
+        return 'REJECTED', ['nonpositive_net']
     if not retention_pass:
-        return 'REJECTED', 'profit_retention_failed'
-    return 'PASSED', 'profit_risk_and_retention_passed'
+        return 'REJECTED', ['profit_retention_failed']
+    return 'PASSED', ['profit_risk_and_retention_passed']
+
+
+def validate_exit_result(net, risk_pass, retention_pass, strong_observations, minimum_strong):
+    # Keep the two-field contract for callers without measured breach details.
+    status, reasons = describe_exit_validation(
+        net, risk_pass, retention_pass, strong_observations, minimum_strong,
+    )
+    return status, reasons[0]
 
 
 def annotate_reference(data, config, trade_groups, end, horizon, threshold):

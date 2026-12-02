@@ -10,7 +10,7 @@ from statistics import median
 from .core import simulate
 from .data import load_data
 from .indicators import MINUTE, iso
-from .retention import annotate_reference, read_entry_signals, summarize_trades, validate_exit_result
+from .retention import annotate_reference, describe_exit_validation, read_entry_signals, summarize_trades
 from .run import PreparedReplay, write_rows
 from .signals import ClosedSeries
 
@@ -65,11 +65,16 @@ def compare_window(data, signals, events, engine, cases, window, rules):
         retention = summarize_trades(trades)
         strong = summarize_trades([trade for trade in trades if trade['strong_continuation']])
         rejected_takes = outcome.get('rejected_take_levels', 0)
-        risk_pass = bool(trades) and (
-            max(-worst, outcome['net_floating_mpu']) <= rules['loss_limit_usdt']
-            and outcome['equity_dd'] <= rules['drawdown_limit_usdt']
-            and not outcome['rejected'] and not rejected_takes
-        )
+        risk_breaches = []
+        if -worst > rules['loss_limit_usdt']:
+            risk_breaches.append('closed_loss_limit_exceeded')
+        if outcome['net_floating_mpu'] > rules['loss_limit_usdt']:
+            risk_breaches.append('adverse_mark_limit_exceeded')
+        if outcome['equity_dd'] > rules['drawdown_limit_usdt']:
+            risk_breaches.append('drawdown_limit_exceeded')
+        if outcome['order_rejections_observed']:
+            risk_breaches.append('order_rejected')
+        risk_pass = bool(trades) and not risk_breaches
         retention_pass = (
             retention['giveback_mean_usdt'] is not None
             and retention['giveback_mean_usdt'] <= rules['mean_giveback_limit_usdt']
@@ -94,6 +99,7 @@ def compare_window(data, signals, events, engine, cases, window, rules):
             blocked_take_profit_signals=outcome.get('blocked_take_profit_signals', 0),
             stop_exits_after_blocked_take_profit=outcome.get('stop_exits_after_blocked_take_profit', 0),
             retention=retention, strong_retention=strong, risk_pass=risk_pass,
+            risk_breaches=risk_breaches,
             retention_pass=retention_pass,
         ))
         journals[case_id] = trades
@@ -141,7 +147,8 @@ def run(manifest_path, signals_path, plan_path, output):
             raise ValueError(f'Saved entry count changed for {pair["id"]}')
         pair_report = dict(id=pair['id'], entry_id=entry_id, windows={},
                            selection_validated=False, validation_status='NOT_CHECKED',
-                           validation_reason='no_training_selection')
+                           validation_reason='no_training_selection',
+                           validation_reasons=['no_training_selection'])
         selected_cases = []
         for label, window in windows.items():
             window_cases = cases if label == 'train' else selected_cases
@@ -158,20 +165,29 @@ def run(manifest_path, signals_path, plan_path, output):
             elif label == 'validation' and selected_cases:
                 if summaries:
                     chosen = summaries[0]
-                    status, reason = validate_exit_result(
+                    status, reasons = describe_exit_validation(
                         chosen['net_usdt'], chosen['risk_pass'], chosen['retention_pass'],
                         chosen['strong_retention']['missed_evaluable'],
                         plan['rules']['minimum_strong_observations'],
+                        risk_breaches=chosen['risk_breaches'],
                     )
                 else:
-                    status, reason = 'UNVERIFIED', 'no_entry_signals'
-                pair_report.update(selection_validated=status == 'PASSED',
-                                   validation_status=status, validation_reason=reason)
+                    status, reasons = 'UNVERIFIED', ['no_entry_signals']
+                    case_id, take_id, stop_id, *_ = selected_cases[0]
+                    flat_rows.append(dict(
+                        pair=pair['id'], window=label, case=case_id, take=take_id, protection=stop_id,
+                        raw_signals=0, validation_status=status, validation_reasons=json.dumps(reasons),
+                    ))
+                pair_report.update(selection_validated=status == 'PASSED', validation_status=status,
+                                   validation_reason=reasons[0], validation_reasons=reasons)
             for row in summaries:
                 flat_rows.append(dict(pair=pair['id'], window=label, **{
                     key: value for key, value in row.items()
-                    if key not in ('engine', 'retention', 'strong_retention')
-                }, mean_giveback_usdt=row['retention']['giveback_mean_usdt'],
+                    if key not in ('engine', 'retention', 'strong_retention', 'risk_breaches')
+                }, risk_breaches=json.dumps(row['risk_breaches']),
+                    validation_status=pair_report['validation_status'] if label == 'validation' else '',
+                    validation_reasons=json.dumps(pair_report['validation_reasons']) if label == 'validation' else '',
+                    mean_giveback_usdt=row['retention']['giveback_mean_usdt'],
                     strong_median_missed_usdt=row['strong_retention']['missed_median_usdt'],
                     strong_observations=row['strong_retention']['missed_evaluable']))
             for case_id, trades in journals.items():
