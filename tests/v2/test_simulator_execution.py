@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from simulator.core import simulate
 from simulator.indicators import MINUTE, iso
-from simulator.run import replay
+from simulator.run import replay, strategy_schedule
 
 
 INSTRUMENT = {
@@ -25,11 +25,194 @@ def bars(prices):
 
 
 def run_case(rows, entries, *, marks=None, funding=None, instrument=INSTRUMENT,
-             on_minute=None, diagnose_at=None, add_events=None, **overrides):
+             on_minute=None, diagnose_at=None, add_events=None, stop_events=None, **overrides):
     data = (rows, rows if marks is None else marks, funding or {}, instrument)
     return simulate(data, {minute * MINUTE for minute in entries}, {},
                     dict(BASE_CONFIG, **overrides), 0, len(rows) * MINUTE,
-                    on_minute=on_minute, diagnose_at=diagnose_at, add_events=add_events)
+                    on_minute=on_minute, diagnose_at=diagnose_at, add_events=add_events,
+                    stop_events=stop_events)
+
+
+class VelesExitTests(unittest.TestCase):
+    def test_sol_control_takes_before_add_and_next_level_waits(self):
+        instrument = dict(INSTRUMENT, lotSizeFilter={'qtyStep': '.1', 'minOrderQty': '.1',
+                                                     'minNotionalValue': '5'})
+        rows = bars([71.46, 71.81, 72.17])
+        rows[1][2] = 73.0
+        result, trades, _ = run_case(
+            rows, [1], instrument=instrument, offsets=[0, .4], weights=[.5, .5],
+            exit='partial', take_profits=[{'offset': .005, 'share': .5},
+                                         {'offset': .01, 'share': .5}],
+        )
+        trade, = trades
+        self.assertEqual(trade['filled'], 1)
+        self.assertEqual(result['partial_tp_fills'], 1)
+        self.assertEqual([fill['utc'] for fill in trade['exit_fills']], [iso(2*MINUTE), iso(3*MINUTE)])
+        self.assertEqual([round(fill['price'], 2) for fill in trade['exit_fills']], [71.81, 72.17])
+        for leg in trade['exit_fills']:
+            self.assertAlmostEqual(leg['quantity'], .3)
+
+    def test_first_take_arms_break_even_next_minute_and_cancels_adds(self):
+        rows = bars([100, 103, 95])
+        rows[1][3] = 99
+        rows[2][1:4] = [99.5, 99.5, 94]
+        result, trades, _ = run_case(
+            rows, [1], deposit_usdt=200, offsets=[0, .05], weights=[.5, .5],
+            exit='partial', take_profits=[{'offset': .02, 'share': .4},
+                                         {'offset': .04, 'share': .6}],
+            break_even={'basis': 'average', 'offset': 0},
+        )
+        trade, = trades
+        self.assertEqual(trade['filled'], 1)
+        self.assertEqual(trade['exit_reason'], 'BREAK_EVEN')
+        self.assertEqual(result['break_even_exits'], 1)
+        self.assertEqual(trade['exit_price'], 99.5)
+        self.assertAlmostEqual(trade['net'], .5)
+
+    def test_second_take_moves_break_even_to_preceding_take_only_in_that_mode(self):
+        rows = bars([100, 102, 104, 103])
+        rows[3][3] = 101
+        takes = [{'offset': .02, 'share': .3}, {'offset': .04, 'share': .3},
+                 {'offset': .06, 'share': .4}]
+        result, trades, _ = run_case(rows, [1], exit='partial', take_profits=takes,
+                                     break_even={'basis': 'take_profit', 'offset': 0})
+        self.assertEqual(result['break_even_exits'], 1)
+        self.assertEqual(trades[0]['exit_price'], 102)
+        self.assertAlmostEqual(trades[0]['net'], 2.6)
+        result, trades, _ = run_case(rows, [1], exit='partial', take_profits=takes,
+                                     break_even={'basis': 'average', 'offset': 0})
+        self.assertFalse(trades)
+        self.assertEqual(result['open_position']['break_even_price'], 100)
+        self.assertAlmostEqual(result['open_position']['quantity'], .4)
+        self.assertAlmostEqual(result['realized_net'], 1.8)
+
+    def test_short_break_even_adjusts_toward_profit_for_positive_offset(self):
+        rows = bars([100, 98, 99.5])
+        rows[2][1] = rows[2][3] = 98.5
+        result, trades, _ = run_case(
+            rows, [1], side=-1, exit='partial',
+            take_profits=[{'offset': .02, 'share': .5}, {'offset': .04, 'share': .5}],
+            break_even={'basis': 'average', 'offset': .01},
+        )
+        self.assertEqual(result['break_even_exits'], 1)
+        self.assertEqual(trades[0]['exit_price'], 99)
+        self.assertAlmostEqual(trades[0]['net'], 1.5)
+
+    def test_later_add_without_break_even_updates_remaining_quantity_and_price(self):
+        rows = bars([100, 102, 95, 101])
+        rows[2][2] = 102
+        result, trades, _ = run_case(
+            rows, [1], deposit_usdt=200, offsets=[0, .05], weights=[.5, .5],
+            exit='partial', take_profits=[{'offset': .02, 'share': .4},
+                                          {'offset': .04, 'share': .6}],
+        )
+        trade, = trades
+        self.assertEqual(trade['filled'], 2)
+        self.assertEqual(trade['exit_utc'], iso(4*MINUTE))
+        self.assertAlmostEqual(trade['exit_fills'][1]['quantity'], 1.65)
+        self.assertAlmostEqual(trade['exit_price'], 100.69)
+        self.assertAlmostEqual(trade['net'], result['realized_net'])
+
+    def test_partial_fees_and_funding_reconcile_when_position_is_open(self):
+        rows = bars([100, 102, 101, 101])
+        result, trades, _ = run_case(
+            rows, [1], exit='partial', maker_fee=.001, taker_fee=.002,
+            funding={2*MINUTE: .01}, take_profits=[{'offset': .02, 'share': .5},
+                                                 {'offset': .04, 'share': .5}],
+        )
+        self.assertFalse(trades)
+        self.assertAlmostEqual(result['realized_net'], .849)
+        self.assertAlmostEqual(result['funding'], -.505)
+        self.assertAlmostEqual(result['fees'], .251)
+        self.assertAlmostEqual(result['open_net'], -.206)
+        self.assertAlmostEqual(result['total_net'], .643)
+
+    def test_signal_stop_closes_only_remaining_quantity_after_partial_take(self):
+        rows = bars([100, 102, 99, 99])
+        result, trades, _ = run_case(
+            rows, [1], marks=bars([100, 102, 101, 99]), funding={2*MINUTE: .01},
+            exit='partial', maker_fee=.001, taker_fee=.002,
+            take_profits=[{'offset': .02, 'share': .5}, {'offset': .04, 'share': .5}],
+            signal_stop={'offset': None}, stop_events={3*MINUTE},
+        )
+        trade, = trades
+        self.assertEqual(trade['exit_reason'], 'SIGNAL_STOP')
+        self.assertEqual([leg['quantity'] for leg in trade['exit_fills']], [.5, .5])
+        self.assertAlmostEqual(trade['price_pnl'], .5)
+        self.assertAlmostEqual(trade['fees'], .35)
+        self.assertAlmostEqual(trade['funding'], -.505)
+        self.assertAlmostEqual(trade['net'], -.355)
+        self.assertAlmostEqual(result['realized_net'], trade['net'])
+
+    def test_signal_stop_uses_updated_average_before_full_grid_in_both_directions(self):
+        for side, prices in ((1, [100, 98, 97, 96]), (-1, [100, 102, 103, 104])):
+            with self.subTest(side=side):
+                result, trades, _ = run_case(
+                    bars(prices), [1], side=side, offsets=[0, .02, .08],
+                    weights=[1, 1, 1], deposit_usdt=300, stop=.02,
+                    signal_stop={'offset': -.02}, stop_events={2*MINUTE, 4*MINUTE},
+                )
+                trade, = trades
+                self.assertEqual(result['signal_stop_exits'], 1)
+                self.assertEqual(trade['exit_reason'], 'SIGNAL_STOP')
+                self.assertEqual(trade['exit_utc'], iso(4*MINUTE))
+                self.assertEqual(trade['filled'], 2)
+                self.assertEqual(trade['exit_price'], prices[-1])
+
+    def test_resting_stop_has_priority_and_positive_signal_offset_checks_profit(self):
+        result, trades, _ = run_case(
+            bars([100, 94]), [1], stop=.05, signal_stop={'offset': None},
+            stop_events={2*MINUTE},
+        )
+        self.assertEqual(result['signal_stop_exits'], 0)
+        self.assertEqual(trades[0]['exit_reason'], 'STOP')
+        self.assertEqual(run_case(bars([100, 101, 102]), [1], signal_stop={'offset': .02},
+                                  stop_events={2*MINUTE, 3*MINUTE})[1][0]['exit_price'], 102)
+
+    def test_partial_take_under_minimum_is_rejected(self):
+        instrument = dict(INSTRUMENT, lotSizeFilter={'qtyStep': '.1', 'minOrderQty': '.1'})
+        result, trades, _ = run_case(
+            bars([100, 103]), [1], deposit_usdt=10, instrument=instrument,
+            exit='partial', take_profits=[{'offset': .02, 'share': .5},
+                                          {'offset': .04, 'share': .5}],
+        )
+        self.assertFalse(trades)
+        self.assertEqual(result['rejected_take_levels'], 1)
+        self.assertEqual(result['open_position']['quantity'], .1)
+
+    def test_replay_schedules_independent_stop_filter_with_partial_exit(self):
+        close = {'name': 'Candle', 'tf': 1, 'source': 'CLOSE', 'method': 'closed'}
+        entry = {'left': close, 'operator': 'gt', 'right': {'name': 'Constant', 'value': 99}}
+        stop = {'left': close, 'operator': 'lt', 'right': {'name': 'Constant', 'value': 97}}
+        clock = [{'mode': 'argument_closes'}]
+        rows = [[*row, 1, row[4]] for row in bars([100, 95, 96])]
+        strategy = dict(evaluation_schedule='per_group', entry_groups=[[entry]],
+                        stop_groups=[[stop]], group_schedules={'entry': clock, 'stop': clock})
+        engine = dict(BASE_CONFIG, exit='partial', signal_stop={'offset': None}, stop=.02,
+                      offsets=[0, .1], weights=[.5, .5],
+                      take_profits=[{'offset': .01, 'share': .5}, {'offset': .02, 'share': .5}])
+        del engine['pnl']
+        config = dict(period={'start_ms': 0, 'end_ms': len(rows)*MINUTE}, engine=engine,
+                      execution={'allow_entry_on_exit_bar': False}, strategy=strategy,
+                      service_fee_model={'monthly_cap_usdt': 0, 'positive_gross_share': 0})
+        result, trades, _, _ = replay(config, rows, rows, {}, INSTRUMENT, {})
+        self.assertEqual(result['signal_stop_exits'], 1)
+        self.assertEqual(trades[0]['filled'], 1)
+        self.assertEqual(trades[0]['exit_price'], 95)
+        self.assertEqual(trades[0]['exit_fills'][0]['reason'], 'SIGNAL_STOP')
+        with self.assertRaisesRegex(ValueError, 'supplied together'):
+            strategy_schedule(strategy, 'CUSTOM', exit_kind='partial')
+
+    def test_invalid_partial_exit_settings_fail_before_simulation(self):
+        takes = [{'offset': .02, 'share': .4}, {'offset': .04, 'share': .6}]
+        for settings in (
+            {'take_profits': [{'offset': .02, 'share': .4}]},
+            {'take_profits': list(reversed(takes))},
+            {'break_even': {'basis': 'unknown', 'offset': 0}},
+            {'signal_stop': {'offset': 0}},
+        ):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                run_case(bars([100]), [1], **(dict(exit='partial', take_profits=takes) | settings))
 
 
 class ExecutionTests(unittest.TestCase):

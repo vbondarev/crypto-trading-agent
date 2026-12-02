@@ -19,6 +19,28 @@ SIGNAL orders can use strategy.add_groups for a shared confirmation filter
 on all later orders. In per_group mode, set strategy.group_schedules.add
 to one schedule per filter group. Other schedules use argument candle closes.
 
+Partial take-profits use engine.exit="partial" and engine.take_profits with
+ordered {"offset": 0.01, "share": 0.5} rows. Shares total 1, and the final
+level closes the rounded remainder. Omit strategy.exit_groups for this mode.
+The first take follows the first fill. After entry, averaging or a take, a
+new take can fill from the next minute. Without break-even, a later add is
+allocated across the remaining takes in proportion to their remaining shares.
+
+Optional engine.break_even accepts {"basis": "average", "offset": 0} or
+"take_profit" as the basis. The first take cancels remaining adds and arms
+the stop at the average. In "take_profit" mode a later take moves the stop
+to the take preceding the one just filled. The signed deviation is measured
+in the favorable direction. This is a price trigger before execution costs.
+
+Optional engine.signal_stop={"offset": -0.02} uses strategy.stop_groups
+and, in per_group mode, strategy.group_schedules.stop. Its offset is based
+on the position average after any fills. A negative threshold requires a
+move at least that far against the position, a positive one a favorable
+move at least that far. null disables the threshold inside the object.
+The exit is market at the signal close (or the engine's next-open setting).
+Resting stops take priority if touched that minute, then the signal stop,
+then take-profit. This is the replay policy for ambiguous minute candles.
+
 With comparison_deals configured, results.json includes the first observable
 Veles divergence and a local replay trace at that minute when available.
 """
@@ -40,11 +62,13 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def strategy_schedule(strategy, engine_mode):
+def strategy_schedule(strategy, engine_mode, *, exit_kind=None, signal_stop=False):
     mode = strategy['evaluation_schedule']
     if mode not in ('per_group', 'union_closes', 'legacy_trigger_only'):
         raise ValueError('Unknown evaluation schedule: '+str(mode))
-    stages = ('entry', 'exit')
+    stages = ('entry',) if exit_kind == 'partial' else ('entry', 'exit')
+    if exit_kind == 'partial' and strategy.get('exit_groups'):
+        raise ValueError('Partial take-profits do not use exit_groups')
     if 'add_groups' in strategy:
         if engine_mode != 'SIGNAL':
             raise ValueError('add_groups requires SIGNAL order mode')
@@ -54,6 +78,15 @@ def strategy_schedule(strategy, engine_mode):
         ):
             raise ValueError('add_groups requires non-empty filter groups')
         stages += ('add',)
+    if signal_stop != ('stop_groups' in strategy):
+        raise ValueError('Signal stop engine settings and strategy.stop_groups must be supplied together')
+    if signal_stop:
+        groups = strategy['stop_groups']
+        if not isinstance(groups, list) or not groups or any(
+            not isinstance(group, list) or not group for group in groups
+        ):
+            raise ValueError('stop_groups requires non-empty filter groups')
+        stages += ('stop',)
     if mode == 'per_group':
         schedules = strategy.get('group_schedules')
         if not isinstance(schedules, dict) or set(schedules) != set(stages):
@@ -73,7 +106,9 @@ def read_config(path):
     validate_config(dict(config['engine'],allow_entry_on_exit_bar=config['execution']['allow_entry_on_exit_bar']))
     if not 0 <= config['engine']['reinvest'] <= 1:
         raise ValueError('Reinvestment must be a fraction between 0 and 1')
-    strategy_schedule(config['strategy'], config['engine']['mode'])
+    engine = config['engine']
+    strategy_schedule(config['strategy'], engine['mode'], exit_kind=engine['exit'],
+                      signal_stop=engine.get('signal_stop') is not None)
     return config
 
 
@@ -117,29 +152,30 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
         raise ValueError('Diagnostic minute is outside the replay period')
     strategy, engine = config['strategy'], config['engine']
     execution = config['execution']
-    schedules = strategy_schedule(strategy, engine['mode'])
+    schedules = strategy_schedule(strategy, engine['mode'], exit_kind=engine['exit'],
+                                  signal_stop=engine.get('signal_stop') is not None)
     entry_mode = schedule or strategy['evaluation_schedule']
     legacy_tf = execution.get('legacy_trigger_tf') if entry_mode=='legacy_trigger_only' else None
     entry = prepared.signal_events(strategy['entry_groups'], start, end, entry_mode,
         legacy_tf=legacy_tf,
         group_schedules=schedules.get('entry') if entry_mode=='per_group' else None)
     action_schedule = 'per_group' if schedules else 'union_closes'
-    exit_events = prepared.signal_events(strategy['exit_groups'], start, end,
-        action_schedule,group_schedules=schedules.get('exit'))
-    add_events = None
-    if 'add_groups' in strategy:
-        add_events = prepared.signal_events(strategy['add_groups'], start, end,
-            action_schedule, group_schedules=schedules.get('add'))
+    action_stages = [] if engine['exit'] == 'partial' else ['exit']
+    action_stages.extend(stage for stage in ('add', 'stop') if stage+'_groups' in strategy)
+    action_events = {
+        stage: prepared.signal_events(strategy[stage+'_groups'], start, end,
+                                      action_schedule, group_schedules=schedules.get(stage))
+        for stage in action_stages
+    }
     options = dict(engine,allow_entry_on_exit_bar=True if schedule=='legacy_trigger_only' else execution['allow_entry_on_exit_bar'])
     replay_end = diagnose_at if diagnose_at is not None else end
     result, trades, curve = simulate(prepared.execution_data, entry,
-        {engine['exit']:exit_events}, options, start, replay_end,
-        on_minute=on_minute, add_events=add_events, diagnose_at=diagnose_at)
+        {engine['exit']:action_events.get('exit', set())}, options, start, replay_end,
+        on_minute=on_minute, add_events=action_events.get('add'), diagnose_at=diagnose_at,
+        stop_events=action_events.get('stop'))
     diagnostic = result.get('diagnostic')
     if diagnostic is not None:
-        clocks = {'entry': entry_mode, 'exit': action_schedule}
-        if 'add_groups' in strategy:
-            clocks['add'] = action_schedule
+        clocks = {'entry': entry_mode, **dict.fromkeys(action_stages, action_schedule)}
         diagnostic['signal_checks'] = {
             stage: describe_signal_checks(
                 strategy[stage+'_groups'], prepared.source, start, end, diagnose_at, mode,
