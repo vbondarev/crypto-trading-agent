@@ -191,11 +191,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     def ordinary_stop():
         if stop is None or position['filled'] != len(offsets):
             return None
-        # With SIGNAL the last fill can be beyond its minimum offset.
-        if cfg.get('stop_basis') == 'last_fill_percent':
+        if mode == 'SIGNAL' or cfg.get('stop_basis') == 'last_fill_percent':
             level = position['last_fill']*(1-side*stop)
-        elif mode == 'SIGNAL':
-            level = position['last_fill']-side*position['anchor']*stop
         else:
             level = position['anchor']*(1-side*(offsets[-1]+stop))
         return step(level, tick, side == -1)

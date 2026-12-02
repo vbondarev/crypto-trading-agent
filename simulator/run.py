@@ -27,6 +27,13 @@ rejections at the attempted add price appear in rejected_adds and set
 order_rejections_observed even without a diagnostic timestamp. The order
 execution assessment rejects the replay when an order was rejected.
 
+The ordinary percentage stop in SIGNAL becomes active after all planned
+orders have filled. Its basis is the actual last fill price, including the
+modeled slippage at entry. For a single-order grid it uses that first fill.
+This SIGNAL behavior also applies to saved configurations that specify
+stop_basis="anchor_additive".
+The percentage basis was verified in the SOLUSDT Bybit Futures G07 backtest.
+
 For a signal take-profit, engine.pnl=null disables the minimum P&L check.
 Zero keeps the nonnegative price move check. Fixed take-profit requires a
 numeric target. Its price is floored to the instrument tick size. A signal

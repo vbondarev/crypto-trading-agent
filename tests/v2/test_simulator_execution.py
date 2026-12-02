@@ -163,7 +163,7 @@ class VelesExitTests(unittest.TestCase):
             rows, [1], exit='partial', take_profits=takes, stop=.05, diagnose_at=3*MINUTE, **settings,
         )
         trade, = trades
-        self.assertEqual((trade['exit_reason'], trade['exit_price'], trade['filled']), ('STOP', 97, 2))
+        self.assertEqual((trade['exit_reason'], trade['exit_price'], trade['filled']), ('STOP', 96.9, 2))
         self.assertEqual(result['diagnostic']['exit_check']['adds_in_minute'], 1)
         self.assertEqual(result['diagnostic']['signal_add_fill']['signal_utc'], iso(2*MINUTE))
 
@@ -568,8 +568,32 @@ class ExecutionTests(unittest.TestCase):
         self.assertFalse(diagnostic['exit_check']['stop_hit'])
         self.assertEqual(diagnostic['position_after']['filled'], 2)
         self.assertEqual(trades[0]['exit_reason'], 'STOP')
-        self.assertEqual(trades[0]['exit_price'], 90)
+        self.assertEqual(trades[0]['exit_price'], 90.25)
         self.assertEqual(trades[0]['exit_utc'], iso(4 * MINUTE))
+
+    def test_signal_mode_ordinary_stop_uses_last_next_open_fill(self):
+        for side, stop_price in ((1, 89.90), (-1, 110.49)):
+            with self.subTest(side=side):
+                rows = bars([100, 100-5*side, 100-7*side, 100-9*side])
+                rows[1][1:4] = [100, max(100, rows[1][4]), min(100, rows[1][4])]
+                first_add_open = 100-5.2*side
+                rows[2][1:4] = [first_add_open, max(first_add_open, rows[2][4]),
+                               min(first_add_open, rows[2][4])]
+                final_open = 100-7.79*side
+                edge = stop_price-.1*side
+                rows[3][1:4] = [final_open, max(final_open, rows[3][4], edge),
+                               min(final_open, rows[3][4], edge)]
+                result, trades, _ = run_case(
+                    rows, [1], side=side, mode='SIGNAL', deposit_usdt=300,
+                    offsets=[0, .02, .04], weights=[1, 1, 1], stop=.025,
+                    stop_basis='anchor_additive', next_open=True,
+                    add_events={2*MINUTE, 3*MINUTE}, diagnose_at=3*MINUTE,
+                )
+                trade, = trades
+                self.assertIsNone(result['diagnostic']['exit_check']['stop_price'])
+                self.assertAlmostEqual(result['diagnostic']['signal_add_fill']['price'], final_open)
+                self.assertEqual((trade['filled'], trade['exit_reason']), (3, 'STOP'))
+                self.assertAlmostEqual(trade['exit_price'], stop_price)
 
     def test_signal_add_uses_next_open_when_configured(self):
         rows = bars([100, 100, 97])
