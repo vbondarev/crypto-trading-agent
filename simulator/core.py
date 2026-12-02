@@ -1,6 +1,7 @@
 """Coin-independent one-position linear USDT replay. Explicit sizing and costs."""
 import bisect
 import math
+from decimal import Decimal
 from .indicators import iso, MINUTE
 
 
@@ -10,9 +11,12 @@ def validate_config(cfg):
     partial = cfg['exit'] == 'partial'
     if not partial and 'pnl' not in cfg:
         raise ValueError('Missing engine parameter: pnl')
+    pnl = cfg.get('pnl')
+    if cfg['exit'] == 'fixed' and pnl is None:
+        raise ValueError('Fixed take-profit requires a numeric pnl target')
     for key in ('deposit_usdt','leverage','maker_fee','taker_fee','slippage','reinvest'):
         if not math.isfinite(cfg[key]): raise ValueError('Non-finite engine parameter: '+key)
-    if 'pnl' in cfg and not math.isfinite(cfg['pnl']):
+    if pnl is not None and not math.isfinite(pnl):
         raise ValueError('Non-finite engine parameter: pnl')
     if cfg['side'] not in (-1,1) or cfg['mode'] not in ('SIMPLE','CUSTOM','SIGNAL'):
         raise ValueError('Invalid direction or mode')
@@ -22,7 +26,7 @@ def validate_config(cfg):
         raise ValueError('Invalid grid weights')
     if cfg['offsets'][0]!=0 or any(b<a for a,b in zip(cfg['offsets'],cfg['offsets'][1:])):
         raise ValueError('Grid offsets must start at zero and be monotone')
-    if min(cfg['maker_fee'],cfg['taker_fee'],cfg.get('pnl', 0))<0:
+    if min(cfg['maker_fee'],cfg['taker_fee'],pnl if pnl is not None else 0)<0:
         raise ValueError('Negative cost or profit threshold')
     if cfg['stop'] is not None and cfg['stop']<=0:
         raise ValueError('Stop must be positive or null')
@@ -144,7 +148,10 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     rows,marks,funding,instrument=data
     timestamps=[r[0] for r in rows]
     first=bisect.bisect_left(timestamps,start);last=bisect.bisect_left(timestamps,end)
-    tick=float(instrument['priceFilter']['tickSize']);qty_step=float(instrument['lotSizeFilter']['qtyStep'])
+    price_increment = Decimal(str(instrument['priceFilter']['tickSize']))
+    tick = float(price_increment)
+    tick_places = -price_increment.normalize().as_tuple().exponent
+    qty_step = float(instrument['lotSizeFilter']['qtyStep'])
     min_qty=float(instrument['lotSizeFilter']['minOrderQty']);min_notional=float(instrument['lotSizeFilter'].get('minNotionalValue',0))
     side=cfg['side'];slip=cfg['slippage'];reinvest=cfg['reinvest']
     offsets=cfg['offsets'];weights=cfg['weights']
@@ -157,6 +164,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     if (stop_events is not None) != (signal_stop is not None):
         raise ValueError('Signal stop configuration and stop events must be supplied together')
     partial_take_fills = 0
+    blocked_take_profit_signals = 0
+    stop_exits_after_blocked_take_profit = 0
     rejected_take_levels = set()
     trades=[];curve=[];entries=0;missed=0;rejects=[];fund=0.;fees=0.;occupied=0;loss_streak=0;max_streak=0;blocked_reentries=0
     if add_events is None:
@@ -204,24 +213,12 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 pending = None
         if position:
             occupied+=1;fills=0
-            while position['filled'] < active_order_end:
+            while mode != 'SIGNAL' and position['filled'] < active_order_end:
                 p,q=position['orders'][position['filled']]
                 hit=l<=p if side==1 else h>=p
-                if mode=='SIGNAL':hit=close_t in add_events and (c<=p if side==1 else c>=p)
-                if not hit or (cfg.get('one_fill') and (fills or filled_limit_entry)) or (mode=='SIGNAL' and fills):break
-                if mode=='SIGNAL':
-                    p=c*(1+side*slip)
-                    share=position['allocation'][position['filled']]
-                    q=step(share/p,qty_step)
-                    if q < min_qty or p * q < min_notional:
-                        if close_t == diagnose_at:
-                            diagnostic['rejected_add'] = dict(
-                                order=position['filled'], price=p, quantity=q,
-                                notional=p*q,
-                            )
-                        break
+                if not hit or (cfg.get('one_fill') and (fills or filled_limit_entry)):break
                 position['q']+=q;position['cost']+=p*q;position['filled']+=1;fills+=1;position['last_fill']=p
-                fee=p*q*(taker if mode=='SIGNAL' else maker)
+                fee = p*q*maker
                 position['fees']+=fee;fees+=fee
             # Refill slots at the end of the minute. New orders can only be
             # matched against the next minute's prices.
@@ -266,8 +263,9 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
             elif signal_stop_hit:
                 fill=market_price*(1-side*slip);reason='SIGNAL_STOP'
             elif exit_kind=='fixed':
-                # Round away from entry so the requested gross price profit is met.
-                target=step(avg*(1+side*gate),tick,side==1)
+                # Floor to the price step, as observed for the Veles SOLUSDT LONG.
+                # Normalize the float so an equal candle high or low counts as a touch.
+                target = round(step(avg*(1+side*gate), tick), tick_places)
                 # If a new limit filled in this minute, do not assume TP happened
                 # afterwards: wait for the next bar. Stop always has priority.
                 if not (fills or filled_limit_entry) and (h>=target if side==1 else l<=target):
@@ -291,8 +289,13 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                                                                      quantity=exit_quantity)
                     else:
                         fill=target;reason='TP';exit_fee_rate=maker
-            elif profit_signal and move>=gate:
-                fill=market_price*(1-side*slip);reason='SIGNAL'
+            elif profit_signal:
+                if gate is None or move >= gate:
+                    fill = market_price*(1-side*slip)
+                    reason = 'SIGNAL'
+                else:
+                    blocked_take_profit_signals += 1
+                    position['take_profit_blocked'] = True
             if close_t == diagnose_at:
                 diagnostic['exit_check'] = dict(
                     position_after_adds=_position_snapshot(position), adds_in_minute=fills,
@@ -370,7 +373,41 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                     if on_trade_value is not None:
                         on_trade_value(close_t, net)
                     trades.append(trade)
+                    if position.get('take_profit_blocked') and reason in ('STOP', 'BREAK_EVEN', 'SIGNAL_STOP'):
+                        stop_exits_after_blocked_take_profit += 1
                     position=None;closed_this_bar=True
+
+            # Apply close-based market adds after evaluating exits on the old position.
+            # A stop armed by this fill can only see prices from the subsequent minute.
+            if (mode == 'SIGNAL' and fill is None and not filled_limit_entry
+                    and close_t in add_events and position['filled'] < active_order_end
+                    and (not cfg.get('next_open') or idx + 1 < last)):
+                order = position['filled']
+                threshold_price = position['orders'][order][0]
+                if side*(c-threshold_price) <= 0:
+                    price = market_price*(1+side*slip)
+                    quantity = step(position['allocation'][order]/price, qty_step)
+                    notional = price*quantity
+                    if quantity < min_qty or notional < min_notional:
+                        if close_t == diagnose_at:
+                            diagnostic['rejected_add'] = dict(
+                                order=order, price=price, quantity=quantity, notional=notional,
+                            )
+                    else:
+                        fee = notional*taker
+                        position['q'] += quantity
+                        position['cost'] += notional
+                        position['filled'] += 1
+                        active_order_end = min(len(offsets), position['filled'] + (resting_limit or len(offsets)))
+                        position['last_fill'] = price
+                        position['fees'] += fee
+                        fees += fee
+                        max_notional = max(max_notional, position['cost'])
+                        if close_t == diagnose_at:
+                            diagnostic['exit_check'].update(
+                                adds_in_minute=1, position_after_adds=_position_snapshot(position),
+                            )
+                            diagnostic['signal_add_fill'] = dict(price=price, quantity=quantity)
         if close_t in events:
             entries+=1
             if position or pending is not None:
@@ -454,6 +491,9 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
         result.update(pending_entry=_pending_entry_snapshot(pending),
                       pull_up_cancellations=pull_up_cancellations,
                       ambiguous_limit_entries=ambiguous_entries)
+    if exit_kind not in ('fixed', 'partial', 'reference'):
+        result.update(blocked_take_profit_signals=blocked_take_profit_signals,
+                      stop_exits_after_blocked_take_profit=stop_exits_after_blocked_take_profit)
     if signal_stop is not None:
         result['signal_stop_exits'] = sum(t['exit_reason'] == 'SIGNAL_STOP' for t in trades)
     if partial_exit:

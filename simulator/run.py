@@ -18,6 +18,13 @@ remaining offsets still use the first order price as their base.
 SIGNAL orders can use strategy.add_groups for a shared confirmation filter
 on all later orders. In per_group mode, set strategy.group_schedules.add
 to one schedule per filter group. Other schedules use argument candle closes.
+An eligible add fills at the signal close or the following open with next_open.
+Exits on the existing position take priority at that boundary. Protection
+armed by the add starts checking prices in the following minute.
+
+For a signal take-profit, engine.pnl=null disables the minimum P&L check.
+Zero keeps the nonnegative price move check. Fixed take-profit requires a
+numeric target. Its price is floored to the instrument tick size.
 
 Partial take-profits use engine.exit="partial" and engine.take_profits with
 ordered {"offset": 0.01, "share": 0.5} rows. Shares total 1, and the final
@@ -34,7 +41,8 @@ in the favorable direction. This is a price trigger before execution costs.
 
 Optional engine.signal_stop={"offset": -0.02} uses strategy.stop_groups
 and, in per_group mode, strategy.group_schedules.stop. Its offset is based
-on the position average after any fills. A negative threshold requires a
+on the position average after eligible resting grid fills and before
+any signal add at the same close. A negative threshold requires a
 move at least that far against the position, a positive one a favorable
 move at least that far. null disables the threshold inside the object.
 The exit is market at the signal close (or the engine's next-open setting).

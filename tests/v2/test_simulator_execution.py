@@ -35,6 +35,45 @@ def run_case(rows, entries, *, marks=None, funding=None, instrument=INSTRUMENT,
 
 
 class VelesExitTests(unittest.TestCase):
+    def test_disabled_signal_profit_threshold_can_exit_at_a_loss(self):
+        rows = bars([100, 98, 101])
+        events = {'indicator': {2*MINUTE, 3*MINUTE}}
+        for gate, expected in ((None, 98), (0, 101)):
+            with self.subTest(gate=gate):
+                config = dict(BASE_CONFIG, exit='indicator', pnl=gate)
+                result, trades, _ = simulate((rows, rows, {}, INSTRUMENT), {MINUTE}, events,
+                                        config, 0, 3*MINUTE)
+                self.assertEqual(trades[0]['exit_reason'], 'SIGNAL')
+                self.assertEqual(trades[0]['exit_price'], expected)
+                self.assertEqual(result['blocked_take_profit_signals'], int(gate is not None))
+                self.assertEqual(result['stop_exits_after_blocked_take_profit'], 0)
+        with self.assertRaisesRegex(ValueError, 'numeric pnl target'):
+            run_case(rows, [1], pnl=None)
+
+    def test_reports_stop_after_a_profit_threshold_blocked_the_exit(self):
+        rows = bars([100, 98, 94])
+        config = dict(BASE_CONFIG, exit='indicator', pnl=.002, stop=.05)
+        events = {'indicator': {2*MINUTE, 3*MINUTE}}
+
+        result, trades, _ = simulate((rows, rows, {}, INSTRUMENT), {MINUTE}, events,
+                                     config, 0, 3*MINUTE)
+
+        self.assertEqual(trades[0]['exit_reason'], 'STOP')
+        self.assertEqual(result['blocked_take_profit_signals'], 1)
+        self.assertEqual(result['stop_exits_after_blocked_take_profit'], 1)
+
+    def test_simple_take_uses_veles_price_step_and_exits_on_an_exact_touch(self):
+        for entry, target in ((126.88, 128.14), (71.61, 72.32)):
+            with self.subTest(entry=entry):
+                rows = bars([entry, entry])
+                rows[1][2] = target
+
+                result, trades, _ = run_case(rows, [1], pnl=0.01)
+
+                self.assertEqual(result['closed'], 1)
+                self.assertEqual(trades[0]['exit_price'], target)
+                self.assertEqual(trades[0]['exit_utc'], iso(2 * MINUTE))
+
     def test_sol_control_takes_before_add_and_next_level_waits(self):
         instrument = dict(INSTRUMENT, lotSizeFilter={'qtyStep': '.1', 'minOrderQty': '.1',
                                                      'minNotionalValue': '5'})
@@ -308,6 +347,49 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(result['open_position']['filled'], 2)
         self.assertAlmostEqual(result['open_position']['quantity'], 0.12)
         self.assertAlmostEqual(result['fees'], 0.01046)
+
+    def test_signal_add_cannot_retroactively_trigger_the_new_stop(self):
+        rows = bars([100, 95, 97, 89])
+        rows[1][1:4] = [99, 100, 88]
+        rows[3][1:4] = [97, 98, 89]
+
+        result, trades, _ = run_case(
+            rows, [1], mode='SIGNAL', offsets=[0, .02], weights=[1, 1],
+            stop=.05, add_events={2 * MINUTE}, diagnose_at=2 * MINUTE,
+        )
+
+        diagnostic = result['diagnostic']
+        self.assertEqual(diagnostic['signal_add_fill']['price'], 95)
+        self.assertFalse(diagnostic['exit_check']['stop_hit'])
+        self.assertEqual(diagnostic['position_after']['filled'], 2)
+        self.assertEqual(trades[0]['exit_reason'], 'STOP')
+        self.assertEqual(trades[0]['exit_price'], 90)
+        self.assertEqual(trades[0]['exit_utc'], iso(4 * MINUTE))
+
+    def test_signal_add_uses_next_open_when_configured(self):
+        rows = bars([100, 100, 97])
+        rows[1][3:5] = [93, 95]
+
+        result, _, _ = run_case(
+            rows, [1], mode='SIGNAL', offsets=[0, .02], weights=[1, 1],
+            next_open=True, add_events={2 * MINUTE}, diagnose_at=2 * MINUTE,
+        )
+
+        self.assertEqual(result['diagnostic']['signal_add_fill']['price'], 97)
+        self.assertEqual(result['open_position']['filled'], 2)
+
+    def test_resting_take_executes_before_a_signal_add_at_the_same_close(self):
+        rows = bars([100, 95])
+        rows[1][1:4] = [99, 106, 94]
+
+        result, trades, _ = run_case(
+            rows, [1], mode='SIGNAL', offsets=[0, .02], weights=[1, 1],
+            pnl=.05, add_events={2 * MINUTE}, diagnose_at=2 * MINUTE,
+        )
+
+        self.assertEqual(result['diagnostic']['exit_check']['adds_in_minute'], 0)
+        self.assertEqual(trades[0]['filled'], 1)
+        self.assertEqual(trades[0]['exit_price'], 105)
 
     def test_first_limit_starts_after_the_signal_and_uses_maker_fee(self):
         for side, limit in ((1, 95), (-1, 105)):

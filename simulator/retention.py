@@ -84,6 +84,32 @@ def summarize_trades(trades):
                 exits_with_missed_move=sum(value > 0 for value in missed))
 
 
+def validate_exit_result(net, risk_pass, retention_pass, strong_observations, minimum_strong):
+    if strong_observations < minimum_strong:
+        return 'UNVERIFIED', 'insufficient_strong_continuations'
+    if not risk_pass:
+        return 'REJECTED', 'risk_limits_failed'
+    if net <= 0:
+        return 'REJECTED', 'nonpositive_net'
+    if not retention_pass:
+        return 'REJECTED', 'profit_retention_failed'
+    return 'PASSED', 'profit_risk_and_retention_passed'
+
+
+def annotate_reference(data, config, trade_groups, end, horizon, threshold):
+    """Compare every exit from the same entry with one ordinary-stop path."""
+    timestamps = [row[0] for row in data[0]]
+    trades_by_signal = defaultdict(list)
+    for trades in trade_groups:
+        for trade in trades:
+            trades_by_signal[trade['signal_ms']].append(trade)
+    for signal_trades in trades_by_signal.values():
+        values, complete = reference_values(data, timestamps, config, signal_trades[0], end, horizon)
+        for trade in signal_trades:
+            trade.update(measure_reference(trade, values, complete, threshold))
+    return trades_by_signal
+
+
 def compare(data, signals, start, end, plan, output):
     base = plan['engine']
     if base['mode'] not in ('SIMPLE', 'CUSTOM') or base['reinvest'] or base.get('next_open'):
@@ -97,23 +123,16 @@ def compare(data, signals, start, end, plan, output):
     targets = plan['targets']
     if len(targets) != 2 or not 0 < targets[0] < targets[1]:
         raise ValueError('Provide exactly two increasing take-profit fractions')
-    timestamps = [row[0] for row in data[0]]
     replays = []
-    trades_by_signal = defaultdict(list)
     for name, target in zip(('near', 'far'), targets):
         config = dict(base, exit='fixed', pnl=target)
         validate_config(config)
         result, trades, curve = simulate(data, signals, {}, config, start, end,
                                          track_retention=True)
-        for trade in trades:
-            trades_by_signal[trade['signal_ms']].append(trade)
         replays.append((name, result, trades, curve))
     reference_config = dict(base, pnl=0.)
-    for signal_trades in trades_by_signal.values():
-        values, complete = reference_values(data, timestamps, reference_config, signal_trades[0],
-                                            end, horizon)
-        for trade in signal_trades:
-            trade.update(measure_reference(trade, values, complete, threshold))
+    trades_by_signal = annotate_reference(data, reference_config, [item[2] for item in replays],
+                                          end, horizon, threshold)
 
     results = []
     for name, result, trades, curve in replays:
