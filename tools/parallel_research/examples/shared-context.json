@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "request_id": "synthetic-example",
+  "market": {
+    "symbol": "DEMOUSDT",
+    "market_type": "SYNTHETIC"
+  },
+  "engine_commit": "0000000000000000000000000000000000000000",
+  "window": {
+    "start_ms": 1893456000000,
+    "end_ms": 1893542400000
+  },
+  "artifacts_from_manifest_directory": {
+    "1_protocol": [
+      {
+        "path": "protocol.md",
+        "sha256": "e6b6ad0de69e35655d86724459c76c008ff8ddf13ae3b34864e4b16bcdac9ad3"
+      }
+    ],
+    "2_market": [
+      {
+        "path": "market.md",
+        "sha256": "720aa0f1c646b46bc4c573a76d3172ab00add7b5cebff2b2ca699648411c6c2a"
+      }
+    ],
+    "3_technical_and_scenario": [
+      {
+        "path": "scenario.md",
+        "sha256": "0f6fb216e45ff178845e00fa0be0b52d848c4c87116639330e1df153d6c8c88d"
+      }
+    ]
+  },
+  "agent_start_stage": 4
+}
