@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from simulator.compare import compare_deals
 from simulator.indicators import MINUTE
-from simulator.run import PreparedReplay, digest, replay_prepared, run
+from simulator.run import PreparedReplay, digest, replay_prepared, run, write_rows
 from simulator.signals import ClosedSeries
 
 
@@ -114,17 +114,60 @@ class DealComparisonTests(unittest.TestCase):
             self.assertEqual(trades, [])
             self.assertIn(2*MINUTE, scheduled)
             self.assertTrue(result['diagnostic']['entry_signal'])
-            self.assertEqual(result['diagnostic']['entry_outcome'], 'next_open_outside_window')
-            self.assertIsNone(result['open_position'])
+            self.assertEqual(result['diagnostic']['entry_outcome'], 'opened')
+            self.assertEqual(result['open_position']['average_entry'], excluded_open)
+            self.assertEqual(result['next_open_deferrals'], [])
             outputs.append(result)
             exact_window = dict(settings, period={'start_ms': 0, 'end_ms': 2*MINUTE})
             exact, _, _, scheduled = replay_prepared(exact_window, prepared, diagnose_at=2*MINUTE)
-            self.assertEqual(exact, result)
+            self.assertEqual(exact['diagnostic']['entry_outcome'], 'next_open_outside_window')
+            self.assertIsNone(exact['open_position'])
             self.assertEqual(scheduled, {2*MINUTE})
             plain, _, _, scheduled = replay_prepared(exact_window, prepared)
-            self.assertEqual(plain['next_open_deferrals'], result['next_open_deferrals'])
+            self.assertEqual(plain['next_open_deferrals'], exact['next_open_deferrals'])
             self.assertEqual(scheduled, {2*MINUTE})
-        self.assertEqual(outputs[0], outputs[1])
+        self.assertNotEqual(outputs[0]['open_position'], outputs[1]['open_position'])
+
+    def test_replay_coverage_excludes_a_check_on_the_opening_boundary(self):
+        settings = {
+            'period': {'start_ms': MINUTE, 'end_ms': 2*MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False},
+            'engine': dict(deposit_usdt=100, leverage=1, mode='SIMPLE', side=1, maker_fee=0,
+                           taker_fee=0, offsets=[0], weights=[1], exit='fixed', pnl=.01,
+                           stop=None, slippage=0, reinvest=0),
+            'strategy': {'entry_groups': [[close_below(105)]], 'exit_groups': [[close_below(0)]],
+                         'evaluation_schedule': 'union_closes'},
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+        }
+        rows = [[i*MINUTE, p, p, p, p, 1, p] for i, p in enumerate((100, 110, 106))]
+        instrument = {'priceFilter': {'tickSize': '.01'},
+                      'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'}}
+        prepared = PreparedReplay(ClosedSeries(rows, {}), rows, {}, instrument)
+        result, _, _, scheduled = replay_prepared(settings, prepared)
+        self.assertEqual(scheduled, set())
+        self.assertEqual(result['raw_entry_signals'], 0)
+        self.assertEqual(result['signal_coverage']['entry'], {
+            'status': 'INCOMPLETE', 'groups': [{'checked': 0, 'undefined': 0}],
+        })
+
+    def test_empty_export_clears_trades_from_a_previous_run(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'trades.csv'
+            write_rows(path, [{'quantity': 1}])
+            self.assertIn('1', path.read_text(encoding='utf-8'))
+            write_rows(path, [])
+            self.assertEqual(path.read_bytes(), b'')
+
+    def test_signal_coverage_reports_undefined_indicator_through_cache(self):
+        rows = [[t * MINUTE, 100, 100, 100, 100, 1, 100] for t in range(5)]
+        argument = {'name': 'Relative Strength Index', 'method': 'closed', 'tf': 1, 'period': 14}
+        groups = [[{'left': argument, 'operator': 'gt', 'right': {'name': 'Constant', 'value': 50}}]]
+        prepared = PreparedReplay(ClosedSeries(rows, {}), rows, {}, {})
+        for _ in range(2):
+            coverage = {}
+            result = prepared.signal_events(groups, 0, 5 * MINUTE, 'union_closes', coverage=coverage)
+            self.assertFalse(result)
+            self.assertEqual(coverage, {'status': 'INCOMPLETE', 'groups': [{'checked': 4, 'undefined': 4}]})
 
     def test_configured_signal_replay_exports_rejected_add_and_keeps_retry(self):
         prices = [100, 83, 78, 120]

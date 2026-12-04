@@ -69,8 +69,12 @@ def evaluate_condition(condition, timestamp, source):
 
 
 def _compare(condition, a, b):
+    return _comparison_state(condition, a, b) is True
+
+
+def _comparison_state(condition, a, b):
     if a is None or b is None or not math.isfinite(a) or not math.isfinite(b):
-        return False
+        return None
     operator = condition['operator']
     if operator == 'lt': return a < b
     if operator == 'gt': return a > b
@@ -93,7 +97,7 @@ def _prepare_condition(condition, source, intervals):
     right_at = _prepare_argument(condition['right'], source, intervals)
 
     def matches(timestamp):
-        return _compare(condition, left_at(timestamp), right_at(timestamp))
+        return _comparison_state(condition, left_at(timestamp), right_at(timestamp))
 
     return matches
 
@@ -157,11 +161,11 @@ def describe_signal_checks(groups, source, start, end, timestamp, schedule,
             right = _describe_argument(condition['right'], source, last_check)
             filters.append(dict(left=left, operator=condition['operator'], right=right,
                                 matched=None if last_check is None else
-                                _compare(condition, left['value'], right['value'])))
+                                _comparison_state(condition, left['value'], right['value'])))
         result.append(dict(group=number, intervals_minutes=sorted(intervals),
                            checked_at_utc=iso(last_check) if last_check is not None else None,
                            checked_at_event=last_check == timestamp,
-                           matched=None if last_check is None else all(f['matched'] for f in filters),
+                           matched=_group_state(f['matched'] for f in filters),
                            filters=filters))
     return dict(schedule=schedule, groups=result)
 
@@ -179,7 +183,18 @@ def _describe_argument(arg, source, timestamp):
                 candle_close_utc=candle_close)
 
 
-def signal_events(groups, source, start, end, schedule='union_closes', legacy_tf=None, group_schedules=None):
+def _group_state(states):
+    unresolved = False
+    for state in states:
+        if state is False:
+            return False
+        if state is None:
+            unresolved = True
+    return None if unresolved else True
+
+
+def signal_events(groups, source, start, end, schedule='union_closes', legacy_tf=None,
+                  group_schedules=None, *, coverage=None):
     """One event for simultaneous closes; never use a forming/future candle.
 
     Comparisons remain states until the argument next closes, rather than
@@ -211,11 +226,26 @@ def signal_events(groups, source, start, end, schedule='union_closes', legacy_tf
         return {b[0]+tf*MINUTE for tf in intervals for b in source.candles(tf)
                 if start <= b[0]+tf*MINUTE < end}
 
-    if schedule == 'per_group':
-        events = set()
-        for group, intervals in zip(prepared_groups, evaluation_intervals):
-            events.update(t for t in close_times(intervals)
-                          if all(matches(t) for matches in group))
-        return events
-    times = close_times(evaluation_intervals[0])
-    return {t for t in times if any(all(matches(t) for matches in group) for group in prepared_groups)}
+    groups_coverage = []
+    events = set()
+    times_by_clock = {}
+    for group, intervals in zip(prepared_groups, evaluation_intervals):
+        clock = frozenset(intervals)
+        if clock not in times_by_clock:
+            times_by_clock[clock] = close_times(intervals)
+        times = times_by_clock[clock]
+        unresolved = 0
+        for t in times:
+            state = _group_state(matches(t) for matches in group)
+            if state is True:
+                events.add(t)
+            elif state is None:
+                unresolved += 1
+        groups_coverage.append(dict(checked=len(times), undefined=unresolved))
+    if coverage is not None:
+        coverage.update(
+            status=('INCOMPLETE' if any(g['undefined'] or not g['checked'] for g in groups_coverage)
+                    else 'COMPLETE'),
+            groups=groups_coverage,
+        )
+    return events

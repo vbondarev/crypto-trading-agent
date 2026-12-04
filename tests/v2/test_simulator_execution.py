@@ -35,6 +35,7 @@ def run_case(rows, entries, *, marks=None, funding=None, instrument=INSTRUMENT,
 
 
 class VelesExitTests(unittest.TestCase):
+
     def test_custom_stop_can_use_actual_last_fill_and_preserve_legacy_default(self):
         rows = bars([100, 98.6, 96])
         rows[2][3] = 95.8
@@ -47,6 +48,138 @@ class VelesExitTests(unittest.TestCase):
         self.assertEqual(legacy['diagnostic']['exit_check']['ordinary_stop_basis'], 'anchor_additive')
         self.assertEqual(veles['diagnostic']['exit_check']['ordinary_stop_basis'], 'last_fill_percent')
 
+    def test_rejected_initial_entry_still_reports_equity_and_trace(self):
+        equity_samples = []
+        result, trades, curve = run_case(
+            bars([100]), [1], deposit_usdt=1, diagnose_at=MINUTE,
+            on_minute=lambda *point: equity_samples.append(point),
+        )
+        self.assertEqual(trades, [])
+        self.assertEqual(result['open_net'], 0)
+        self.assertEqual(result['diagnostic']['entry_outcome'], 'grid_rejected')
+        self.assertEqual(len(equity_samples), 1)
+        self.assertEqual(curve[-1]['total_net'], 0)
+
+    def test_new_market_position_reports_notional_and_marked_cost_at_cutoff(self):
+        result, _, _ = run_case(bars([100]), [1], taker_fee=.01)
+        self.assertEqual(result['max_notional'], 100)
+        self.assertEqual(result['net_floating_mpu'], 2)
+
+    def test_next_open_entry_uses_mark_of_the_actual_execution(self):
+        seen = []
+        result, _, _ = run_case(
+            bars([100, 110]), [1], next_open=True,
+            on_minute=lambda *row: seen.append(row),
+        )
+        self.assertEqual(result['equity_dd'], 0)
+        self.assertEqual(seen[0], (MINUTE, 0, 0, .9, 110))
+
+    def test_funding_boundary_includes_a_previously_filled_limit_order(self):
+        rows = bars([100, 95, 100])
+        result, _, _ = run_case(rows, [1], first_order_offset=.05,
+                                funding={2*MINUTE: .01})
+        self.assertAlmostEqual(result['funding'], -1.05)
+
+    def test_funding_boundary_uses_position_before_the_next_open_add(self):
+        rows = bars([100, 90, 87, 90])
+        result, _, _ = run_case(
+            rows, [1], next_open=True, mode='SIGNAL', offsets=[0, .02],
+            weights=[1, 1], add_events={3*MINUTE}, funding={3*MINUTE: .01},
+        )
+        self.assertEqual(result['open_position']['filled'], 2)
+        self.assertAlmostEqual(result['funding'], -.495)
+
+    def test_drawdown_includes_the_known_opening_mark_peak(self):
+        rows = bars([100, 90])
+        rows[1] = [MINUTE, 130, 130, 90, 90]
+        result, _, _ = run_case(rows, [1], pnl=.50)
+        self.assertEqual(result['equity_dd'], 40)
+
+    def test_next_open_signal_stop_uses_mark_for_floating_loss(self):
+        rows = bars([100, 100, 80])
+        result, trades, _ = run_case(
+            rows, [1], marks=bars([100, 100, 100]), next_open=True,
+            signal_stop={'offset': None}, stop_events={2*MINUTE},
+        )
+        self.assertEqual(trades[0]['net'], -20)
+        self.assertEqual(result['net_floating_mpu'], 0)
+        self.assertEqual(result['equity_dd'], 20)
+
+    def test_next_open_mark_revalues_old_quantity_before_signal_add(self):
+        result, _, _ = run_case(
+            bars([100, 100, 97, 80]), [1], marks=bars([100, 100, 100, 90]),
+            next_open=True, mode='SIGNAL', offsets=[0, .02], weights=[1, 1],
+            add_events={3*MINUTE},
+        )
+        self.assertEqual(result['open_position']['filled'], 2)
+        self.assertEqual(result['net_floating_mpu'], 5)
+        self.assertEqual(result['equity_dd'], 5)
+
+    def test_rejected_next_open_add_keeps_the_new_mark_for_valuation(self):
+        instrument = dict(INSTRUMENT, lotSizeFilter=dict(INSTRUMENT['lotSizeFilter'], minOrderQty='.3'))
+        equity = []
+        result, _, _ = run_case(
+            bars([100, 100, 97, 200]), [1], marks=bars([100, 100, 100, 200]),
+            next_open=True, mode='SIGNAL', offsets=[0, .02], weights=[1, 1],
+            add_events={3*MINUTE}, pnl=2, instrument=instrument,
+            on_minute=lambda *point: equity.append(point),
+        )
+        self.assertEqual(len(result['rejected_adds']), 1)
+        self.assertEqual(result['open_position']['filled'], 1)
+        self.assertEqual(result['equity_dd'], 0)
+        self.assertEqual(equity[2], (3*MINUTE, 50, 0, .5, 200))
+
+    def test_next_open_signal_exit_preserves_the_previous_mark_close_peak(self):
+        rows = bars([100, 100, 100])
+        marks = bars([100, 130, 100])
+        marks[1][1:4] = [100, 130, 100]
+        result, trades, _ = run_case(
+            rows, [1], marks=marks, next_open=True, signal_stop={'offset': None},
+            stop_events={2*MINUTE},
+        )
+        self.assertEqual(trades[0]['net'], 0)
+        self.assertEqual(result['equity_dd'], 30)
+
+    def test_limit_entry_filled_at_open_uses_known_mark_for_the_peak(self):
+        rows = bars([100, 90])
+        rows[1][1:4] = [94, 95, 90]
+        marks = bars([100, 90])
+        marks[1][1:4] = [120, 120, 90]
+        result, _, _ = run_case(rows, [1], marks=marks, first_order_offset=.05, pnl=.50)
+        self.assertAlmostEqual(result['equity_dd'], 31.5)
+
+    def test_immediately_filled_stop_has_no_hypothetical_favorable_peak(self):
+        rows = bars([100, 94])
+        result, trades, _ = run_case(rows, [1], marks=bars([100, 130]), stop=.05)
+        self.assertEqual(trades[0]['exit_price'], 94)
+        self.assertEqual(result['equity_dd'], 6)
+
+    def test_gap_stop_keeps_known_mark_at_the_open(self):
+        rows = bars([100, 94])
+        marks = bars([100, 80])
+        result, trades, _ = run_case(rows, [1], marks=marks, stop=.05)
+        self.assertEqual(trades[0]['exit_price'], 94)
+        self.assertEqual(result['net_floating_mpu'], 20)
+        self.assertEqual(result['equity_dd'], 20)
+
+    def test_close_stop_keeps_intraminute_mark_drawdown(self):
+        rows = bars([100, 94])
+        marks = [rows[0], [MINUTE, 100, 100, 80, 94]]
+        result, trades, _ = run_case(rows, [1], marks=marks, stop=.05, stop_close=True)
+        self.assertEqual(trades[0]['exit_reason'], 'STOP')
+        self.assertEqual(result['net_floating_mpu'], 20)
+        self.assertEqual(result['equity_dd'], 20)
+
+    def test_exact_signal_profit_gate_and_rounded_short_stop(self):
+        rows = bars([100, 100.1])
+        _, trades, _ = simulate(
+            (rows, rows, {}, INSTRUMENT), {MINUTE}, {'signal': {2*MINUTE}},
+            dict(BASE_CONFIG, exit='signal', pnl=.001), 0, 2*MINUTE,
+        )
+        self.assertEqual(trades[0]['exit_reason'], 'SIGNAL')
+        rows = bars([90, 90.07])
+        _, trades, _ = run_case(rows, [1], side=-1, stop=.0007)
+        self.assertEqual(trades[0]['exit_price'], 90.07)
     def test_disabled_signal_profit_threshold_can_exit_at_a_loss(self):
         rows = bars([100, 98, 101])
         events = {'indicator': {2*MINUTE, 3*MINUTE}}

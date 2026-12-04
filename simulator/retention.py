@@ -85,15 +85,16 @@ def summarize_trades(trades):
 
 
 def describe_exit_validation(net, risk_pass, retention_pass, strong_observations, minimum_strong,
-                             *, risk_breaches=()):
-    insufficient = strong_observations < minimum_strong
+                             *, risk_breaches=(), signal_coverage_pass=True):
+    gaps = []
+    if not signal_coverage_pass:
+        gaps.append('incomplete_exit_filter_coverage')
+    if strong_observations < minimum_strong:
+        gaps.append('insufficient_strong_continuations')
     if risk_breaches:
-        reasons = ['risk_limits_failed', *risk_breaches]
-        if insufficient:
-            reasons.append('insufficient_strong_continuations')
-        return 'REJECTED', reasons
-    if insufficient:
-        return 'UNVERIFIED', ['insufficient_strong_continuations']
+        return 'REJECTED', ['risk_limits_failed', *risk_breaches, *gaps]
+    if gaps:
+        return 'UNVERIFIED', gaps
     if not risk_pass:
         return 'REJECTED', ['risk_limits_failed']
     if net <= 0:

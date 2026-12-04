@@ -3,7 +3,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from .indicators import MINUTE, aggregate
+from .indicators import MINUTE, aggregate, validate_window
 from .validated_candles import cache_location, read_cache, write_cache
 
 
@@ -21,7 +21,7 @@ def _verify_sources(specs, directory, evidence):
         _check_source_digest(path, digest, spec, evidence)
 
 
-def read_source(spec, directory, evidence):
+def read_source(spec, directory, evidence, *, market=None):
     path = (directory / spec['path']).resolve()
     payload = path.read_bytes()
     _check_source_digest(path, hashlib.sha256(payload).hexdigest(), spec, evidence)
@@ -29,14 +29,20 @@ def read_source(spec, directory, evidence):
     if isinstance(obj, dict):
         if obj.get('retCode') != 0:
             raise ValueError('Invalid cached API response: '+str(path))
-        return obj['result']['list']
+        result = obj['result']
+        if market is not None:
+            expected = {'symbol': market['symbol'], 'category': 'linear'}
+            for key, value in expected.items():
+                if key in result and result[key] != value:
+                    raise ValueError(f'Market metadata mismatch ({key}): {path}')
+        return result['list']
     return obj
 
 
-def read_bars(specs, directory, evidence, columns):
+def read_bars(specs, directory, evidence, columns, *, market=None):
     merged = {}
     for spec in specs:
-        for raw in read_source(spec, directory, evidence):
+        for raw in read_source(spec, directory, evidence, market=market):
             row = [int(raw[0]), *map(float, raw[1:columns])]
             t, o, h, l, c = row[:5]
             if len(row) != columns or t % MINUTE or not all(math.isfinite(v) for v in row):
@@ -56,20 +62,34 @@ def check_continuity(rows, interval):
         raise ValueError('Missing or discontinuous candles')
 
 
+def funding_coverage(funding, instrument, start, end):
+    interval = instrument.get('fundingInterval')
+    observed = {stamp for stamp in funding if start <= stamp < end}
+    if interval is None or int(interval) <= 0:
+        return {'status': 'UNVERIFIED', 'observed': len(observed)}
+    cadence = int(interval) * MINUTE
+    expected = set(range(-(-start // cadence) * cadence, end, cadence))
+    return {'status': 'COMPLETE' if expected == observed else 'INCOMPLETE',
+            'observed': len(observed), 'expected': len(expected),
+            'missing': len(expected-observed), 'off_cadence': len(observed-expected)}
+
+
 def load_data(config, directory):
     ds, evidence = config['data'], {}
+    start, end = config['period']['start_ms'], config['period']['end_ms']
+    validate_window(start, end)
     market = config['market']
-    item = read_source(ds['instrument'], directory, evidence)[0]
+    item = read_source(ds['instrument'], directory, evidence, market=market)[0]
     for key in ('symbol','contractType','settleCoin'):
         if item[key] != market[key]:
             raise ValueError('Instrument identity mismatch: '+key)
     if market['contractType'] != 'LinearPerpetual' or ds['source_interval_minutes'] != 1:
         raise ValueError('Only linear perpetuals and 1-minute source bars are supported')
-    path, key = cache_location(directory, ds['trade'], ds['mark'])
+    path, key = cache_location(directory, ds['trade'], ds['mark'], market)
     cached = read_cache(path, key)
     if cached is None:
-        rows = read_bars(ds['trade'], directory, evidence, 7)
-        marks = read_bars(ds['mark'], directory, evidence, 5)
+        rows = read_bars(ds['trade'], directory, evidence, 7, market=market)
+        marks = read_bars(ds['mark'], directory, evidence, 5, market=market)
         check_continuity(rows, 1)
         check_continuity(marks, 1)
         if [r[0] for r in rows] != [r[0] for r in marks]:
@@ -79,18 +99,17 @@ def load_data(config, directory):
         _verify_sources(ds['mark'], directory, evidence)
         rows, marks = cached
     full_rows, full_marks = rows, marks
-    start, end = config['period']['start_ms'], config['period']['end_ms']
     if 'minute_start_ms' in ds:
         first = ds['minute_start_ms']
         if type(first) is not int or first % MINUTE or not rows[0][0] <= first < start:
             raise ValueError('Minute history start must be an available minute before the test')
         skip = (first-rows[0][0])//MINUTE
         rows, marks = rows[skip:], marks[skip:]
-    if start >= end or rows[0][0] >= start or rows[-1][0]+MINUTE < end:
+    if rows[0][0] >= start or rows[-1][0]+MINUTE < end:
         raise ValueError('History does not cover replay period and warm-up')
     funding = {}
     for spec in ds['funding']:
-        for raw in read_source(spec, directory, evidence):
+        for raw in read_source(spec, directory, evidence, market=market):
             if raw['symbol'] != market['symbol']:
                 raise ValueError('Funding symbol mismatch')
             t, rate = int(raw['fundingRateTimestamp']), float(raw['fundingRate'])
@@ -100,7 +119,7 @@ def load_data(config, directory):
     warm = {}
     for interval, spec in ds['warm'].items():
         source_minutes = spec['source_interval_minutes']
-        bars = read_bars([spec], directory, evidence, 7)
+        bars = read_bars([spec], directory, evidence, 7, market=market)
         check_continuity(bars, source_minutes)
         warm[int(interval)] = aggregate(bars, int(interval), source_minutes)
     if cached is None:

@@ -98,6 +98,23 @@ class SimulatorDataCacheTests(unittest.TestCase):
         (self.directory / '.simulator-cache').write_text('unavailable', encoding='utf-8')
         self.assertEqual(self.read()[0], self.trade)
 
+    def test_rejects_embedded_wrong_market_and_off_minute_window(self):
+        spec = self.write_source('foreign-trade.json', {
+            'retCode': 0, 'result': {'symbol': 'OTHERUSDT', 'category': 'linear', 'list': self.trade},
+        })
+        with patch.dict(self.config['data'], {'trade': [spec]}):
+            with self.assertRaisesRegex(ValueError, 'Market metadata mismatch'):
+                self.read()
+        self.config['period']['end_ms'] -= 1
+        with self.assertRaisesRegex(ValueError, 'minute-aligned'):
+            self.read()
+
+    def test_funding_coverage_distinguishes_missing_from_zero(self):
+        schedule = {'fundingInterval': 2}
+        self.assertEqual(data.funding_coverage({}, schedule, 0, 4 * MINUTE)['missing'], 2)
+        present = {0: 0, 2 * MINUTE: 0}
+        self.assertEqual(data.funding_coverage(present, schedule, 0, 4 * MINUTE)['status'], 'COMPLETE')
+
     def test_rejects_wrong_market_gapped_trade_and_misaligned_mark(self):
         wrong_market = [dict(self.market, symbol='OTHERUSDT')]
         shifted_mark = [[row[0] + MINUTE, *row[1:5]] for row in self.trade]

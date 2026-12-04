@@ -8,11 +8,29 @@ from pathlib import Path
 from unittest.mock import patch
 
 from simulator.indicators import MINUTE
-from simulator.exit_matrix import compare_window, exit_cases, run
-from simulator.retention import compare, measure_reference, read_entry_signals, validate_exit_result
+from simulator.exit_matrix import choose_on_training, compare_window, exit_cases, run
+from simulator.retention import compare, describe_exit_validation, measure_reference, read_entry_signals, validate_exit_result
 
 
 class RetentionTests(unittest.TestCase):
+    def test_incomplete_filter_coverage_is_the_primary_validation_reason(self):
+        self.assertEqual(
+            describe_exit_validation(5, True, True, 3, 2, signal_coverage_pass=False),
+            ('UNVERIFIED', ['incomplete_exit_filter_coverage']),
+        )
+        self.assertEqual(
+            describe_exit_validation(5, False, True, 3, 2, risk_breaches=['order_rejected'],
+                                     signal_coverage_pass=False),
+            ('REJECTED', ['risk_limits_failed', 'order_rejected', 'incomplete_exit_filter_coverage']),
+        )
+
+    def test_training_selection_excludes_incomplete_exit_signal_coverage(self):
+        incomplete = dict(case='signal', net_usdt=10, risk_pass=True, retention_pass=True,
+                          signal_coverage_pass=False, net_per_signal_usdt=2, drawdown_usdt=1)
+        covered = dict(incomplete, case='fixed', signal_coverage_pass=True, net_per_signal_usdt=1)
+        self.assertEqual(choose_on_training([incomplete, covered]), covered)
+        self.assertIsNone(choose_on_training([incomplete]))
+
     def test_exit_matrix_runs_takes_and_independent_stops_on_one_reference(self):
         prices = [100, 102, 104, 97]
         rows = [[index * MINUTE, price, price, price, price]
