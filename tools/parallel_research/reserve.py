@@ -5,9 +5,11 @@ from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
+from tempfile import NamedTemporaryFile
 
 
 STAGES = ("entry", "grid", "exit")
@@ -45,6 +47,17 @@ def normalise(value):
         }
         if parameters.get("logic") == "AND" and isinstance(parameters.get("conditions"), list):
             parameters["conditions"].sort(key=canonical_json)
+        if parameters.get("logic") == "OR_OF_AND" and isinstance(parameters.get("groups"), list):
+            groups = [sorted(group, key=canonical_json) for group in parameters["groups"]]
+            if "group_schedules" in parameters:
+                schedules = parameters["group_schedules"]
+                if not isinstance(schedules, list) or len(schedules) != len(groups):
+                    raise ValueError("Supply one schedule per filter group")
+                pairs = sorted(zip(groups, schedules, strict=True), key=canonical_json)
+                parameters["groups"] = [group for group, _ in pairs]
+                parameters["group_schedules"] = [schedule for _, schedule in pairs]
+            else:
+                parameters["groups"] = sorted(groups, key=canonical_json)
         return parameters
     if isinstance(value, list):
         return [normalise(item) for item in value]
@@ -144,6 +157,54 @@ def check(root, stage, parameters):
     return {"stage": stage, "sha256": digest, **(exclusion or {"status": "AVAILABLE"})}
 
 
+def publish_json_once(path, payload):
+    """Publish a complete file without replacing a concurrent winner."""
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=path.parent,
+                                prefix=".pending-", suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            if os.name == "nt":
+                temporary.rename(path)  # Windows rename fails if the target exists.
+            else:
+                path.hardlink_to(temporary)
+        except FileExistsError:
+            return False
+        return True
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def contains_grouped_filters(value):
+    if isinstance(value, dict):
+        return value.get("logic") == "OR_OF_AND" or any(map(contains_grouped_filters, value.values()))
+    return isinstance(value, list) and any(map(contains_grouped_filters, value))
+
+
+def find_existing_claim(path, stage, parameters):
+    if path.is_file():
+        return path
+    if contains_grouped_filters(parameters):
+        # Old batches can contain claims named by the pre-normalisation digest.
+        for claim in path.parent.glob("*.json"):
+            try:
+                legacy = read_json(claim)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                # A partial legacy write has no parameters to compare. Keep it for audit.
+                continue
+            old_parameters = legacy.get("parameters") if isinstance(legacy, dict) else None
+            if isinstance(old_parameters, dict) and old_parameters:
+                if fingerprint(canonical_parameters(stage, old_parameters)) == path.stem:
+                    return claim
+    return None
+
+
 def start_batch(root, batch):
     directory = batch_path(root, batch)
     if (directory / "closed.json").exists():
@@ -152,12 +213,8 @@ def start_batch(root, batch):
     controls = load_controls(snapshot if snapshot.is_file() else root / "shared-controls.json")
     for stage in STAGES:
         (directory / stage).mkdir(parents=True, exist_ok=True)
-    try:
-        with snapshot.open("x", encoding="utf-8", newline="\n") as stream:
-            json.dump(controls, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-    except FileExistsError:
-        pass
+    if not snapshot.is_file():
+        publish_json_once(snapshot, controls)
     return {"status": "PREPARED", "batch": batch, "controls_file": snapshot.relative_to(root).as_posix()}
 
 
@@ -190,20 +247,13 @@ def reserve(root, batch, iteration, stage, parameters, *, control=False):
     if control:
         return {**record, "status": "CONTROL_NOT_DEFINED"}
     path = folder / f"{digest}.json"
-    try:
-        stream = path.open("x", encoding="utf-8", newline="\n")
-    except FileExistsError:
-        status = "ALREADY_RESERVED"
-    except PermissionError:
-        if not path.is_file():
-            raise
+    existing = find_existing_claim(path, stage, parameters)
+    if existing is not None:
+        path = existing
         status = "ALREADY_RESERVED"
     else:
-        with stream:
-            payload = {**record, "parameters": parameters, "reserved_at_utc": utc_now()}
-            json.dump(payload, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-        status = "RESERVED"
+        payload = {**record, "parameters": parameters, "reserved_at_utc": utc_now()}
+        status = "RESERVED" if publish_json_once(path, payload) else "ALREADY_RESERVED"
     if closed.exists():
         status = "BATCH_CLOSED"
     return {**record, "status": status, "reservation_file": path.relative_to(root).as_posix()}
@@ -217,12 +267,7 @@ def close_batch(root, batch):
     directory = batch_path(root, batch)
     if not directory.is_dir():
         raise FileNotFoundError(f"Batch does not exist: {batch}")
-    try:
-        with (directory / "closed.json").open("x", encoding="utf-8", newline="\n") as stream:
-            json.dump({"batch": batch, "closed_at_utc": utc_now()}, stream)
-            stream.write("\n")
-    except FileExistsError:
-        pass
+    publish_json_once(directory / "closed.json", {"batch": batch, "closed_at_utc": utc_now()})
     return {"status": "CLOSED", "batch": batch}
 
 

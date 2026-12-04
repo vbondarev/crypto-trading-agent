@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools.parallel_research import reserve, verify_context
 
@@ -65,6 +66,92 @@ class ReservationTests(unittest.TestCase):
         self.assertEqual(reserve.reserve(self.root, "batch-001", 2, "exit", threshold)["status"], "PERMANENT_EXCLUSION")
         threshold["take_profit"]["minimum_pnl_fraction"] = 0
         self.assertEqual(reserve.reserve(self.root, "batch-001", 2, "exit", threshold)["status"], "RESERVED")
+
+    def test_interrupted_write_does_not_publish_batch_or_claim(self):
+        batch = "batch-001"
+        directory = reserve.batch_path(self.root, batch)
+
+        def interrupt(_payload, stream, **_options):
+            stream.write('{"incomplete":')
+            raise OSError("simulated interrupted write")
+
+        with patch.object(reserve.json, "dump", side_effect=interrupt):
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                reserve.start_batch(self.root, batch)
+        self.assertFalse((directory / "controls.json").exists())
+        self.assertFalse(list(directory.glob(".pending-*")))
+        self.assertEqual(reserve.start_batch(self.root, batch)["status"], "PREPARED")
+
+        with patch.object(reserve.json, "dump", side_effect=interrupt):
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                reserve.reserve(self.root, batch, 2, "entry", self.candidate)
+        self.assertFalse(list((directory / "entry").iterdir()))
+        result = reserve.reserve(self.root, batch, 3, "entry", self.candidate)
+        self.assertEqual(result["status"], "RESERVED")
+        self.assertEqual(reserve.read_json(self.root / result["reservation_file"])["iteration"], 3)
+
+        with patch.object(reserve.json, "dump", side_effect=interrupt):
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                reserve.close_batch(self.root, batch)
+        self.assertFalse((directory / "closed.json").exists())
+        self.assertEqual(reserve.close_batch(self.root, batch)["status"], "CLOSED")
+
+    def test_permuted_filter_groups_share_one_reservation_and_registry_exclusion(self):
+        a, b, c = ({"indicator": label} for label in ("A", "B", "C"))
+        first = {"logic": "OR_OF_AND", "groups": [[a, b], [c]]}
+        alternative = {"logic": "OR_OF_AND", "groups": [[c], [b, a]]}
+        outcomes = self.concurrent_requests("batch-001", "entry", (first, alternative))
+        self.assertCountEqual([result["status"] for _, result in outcomes], ["RESERVED", "ALREADY_RESERVED"])
+        self.assertEqual(len({result["sha256"] for _, result in outcomes}), 1)
+        self.registry["exclusions"]["entry"].append({"id": "grouped-entry", "sources": [], "parameters": first})
+        (self.root / "registry.json").write_text(json.dumps(self.registry), encoding="utf-8")
+        self.assertEqual(reserve.check(self.root, "entry", alternative)["exclusion_id"], "grouped-entry")
+
+    def test_filter_group_schedule_moves_with_its_group(self):
+        a, b = {"indicator": "A"}, {"indicator": "B"}
+        first = {"logic": "OR_OF_AND", "groups": [[a], [b]], "group_schedules": [30, 60]}
+        equivalent = {"logic": "OR_OF_AND", "groups": [[b], [a]], "group_schedules": [60, 30]}
+        different = dict(equivalent, group_schedules=[30, 60])
+        self.assertEqual(reserve.normalise(first), reserve.normalise(equivalent))
+        self.assertNotEqual(reserve.normalise(first), reserve.normalise(different))
+
+    def test_previously_stored_grouped_claim_is_reused_after_normalisation(self):
+        a, b = {"indicator": "A"}, {"indicator": "B"}
+        batch = "batch-001"
+        reserve.start_batch(self.root, batch)
+        original = {"logic": "OR_OF_AND", "groups": [[b], [a]]}
+        legacy_digest = reserve.fingerprint(original)
+        claim = reserve.batch_path(self.root, batch) / "entry" / f"{legacy_digest}.json"
+        claim.write_text(json.dumps({"parameters": original, "iteration": 2}), encoding="utf-8")
+        result = reserve.reserve(self.root, batch, 3, "entry", {"logic": "OR_OF_AND", "groups": [[a], [b]]})
+        self.assertNotEqual(result["sha256"], legacy_digest)
+        self.assertEqual(result["status"], "ALREADY_RESERVED")
+        self.assertEqual(self.root / result["reservation_file"], claim)
+        self.assertEqual(list(claim.parent.glob("*.json")), [claim])
+
+    def test_incomplete_legacy_claim_does_not_block_unrelated_grouped_candidate(self):
+        batch = "batch-001"
+        reserve.start_batch(self.root, batch)
+        directory = reserve.batch_path(self.root, batch) / "entry"
+        legacy = directory / ("a" * 64 + ".json")
+        legacy.write_text('{"iteration":', encoding="utf-8")
+        candidate = {"logic": "OR_OF_AND", "groups": [[{"indicator": "A"}], [{"indicator": "B"}]]}
+        result = reserve.reserve(self.root, batch, 3, "entry", candidate)
+        self.assertEqual(result["status"], "RESERVED")
+        self.assertEqual(legacy.read_text(encoding="utf-8"), '{"iteration":')
+        direct = directory / f"{reserve.fingerprint(reserve.normalise(candidate))}.json"
+        direct.write_text('{"iteration":', encoding="utf-8")
+        self.assertEqual(reserve.reserve(self.root, batch, 4, "entry", candidate)["status"], "ALREADY_RESERVED")
+
+    def test_legacy_lookup_keeps_boolean_and_numeric_parameters_distinct(self):
+        batch = "batch-001"
+        reserve.start_batch(self.root, batch)
+        directory = reserve.batch_path(self.root, batch) / "entry"
+        old = {"logic": "OR_OF_AND", "groups": [[{"value": True}], [{"indicator": "A"}]]}
+        claim = directory / f"{reserve.fingerprint(old)}.json"
+        claim.write_text(json.dumps({"parameters": old}), encoding="utf-8")
+        numeric = {"logic": "OR_OF_AND", "groups": [[{"indicator": "A"}], [{"value": 1}]]}
+        self.assertEqual(reserve.reserve(self.root, batch, 3, "entry", numeric)["status"], "RESERVED")
 
     def test_ordered_grids_keep_distinct_signatures(self):
         reserve.start_batch(self.root, "batch-001")
