@@ -8,11 +8,29 @@ from pathlib import Path
 from unittest.mock import patch
 
 from simulator.indicators import MINUTE
-from simulator.exit_matrix import compare_window, exit_cases, run
-from simulator.retention import compare, measure_reference, read_entry_signals, validate_exit_result
+from simulator.exit_matrix import choose_on_training, compare_window, exit_cases, run
+from simulator.retention import compare, describe_exit_validation, measure_reference, read_entry_signals, validate_exit_result
 
 
 class RetentionTests(unittest.TestCase):
+    def test_incomplete_filter_coverage_is_the_primary_validation_reason(self):
+        self.assertEqual(
+            describe_exit_validation(5, True, True, 3, 2, signal_coverage_pass=False),
+            ('UNVERIFIED', ['incomplete_exit_filter_coverage']),
+        )
+        self.assertEqual(
+            describe_exit_validation(5, False, True, 3, 2, risk_breaches=['order_rejected'],
+                                     signal_coverage_pass=False),
+            ('REJECTED', ['risk_limits_failed', 'order_rejected', 'incomplete_exit_filter_coverage']),
+        )
+
+    def test_training_selection_excludes_incomplete_exit_signal_coverage(self):
+        incomplete = dict(case='signal', net_usdt=10, risk_pass=True, retention_pass=True,
+                          signal_coverage_pass=False, net_per_signal_usdt=2, drawdown_usdt=1)
+        covered = dict(incomplete, case='fixed', signal_coverage_pass=True, net_per_signal_usdt=1)
+        self.assertEqual(choose_on_training([incomplete, covered]), covered)
+        self.assertIsNone(choose_on_training([incomplete]))
+
     def test_exit_matrix_runs_takes_and_independent_stops_on_one_reference(self):
         prices = [100, 102, 104, 97]
         rows = [[index * MINUTE, price, price, price, price]
@@ -142,6 +160,47 @@ class RetentionTests(unittest.TestCase):
                        return_value=(rows, [row[:5] for row in rows], {}, instrument, {}, {})):
                 run(manifest_path, signals_path, plan_path, root / 'out')
             pair, = json.loads((root / 'out' / 'results.json').read_bytes())['pairs']
+
+            adverse_marks = [row[:5] for row in rows]
+            adverse_marks[7][3] = 80
+            with patch('simulator.exit_matrix.load_data',
+                       return_value=(rows, adverse_marks, {}, instrument, {}, {})):
+                run(manifest_path, signals_path, plan_path, root / 'risk')
+            rejected, = json.loads((root / 'risk' / 'results.json').read_bytes())['pairs']
+            with (root / 'risk' / 'matrix.csv').open(encoding='utf-8', newline='') as report:
+                validation_row, = (row for row in csv.DictReader(report) if row['window'] == 'validation')
+
+            plan['pairs'][0]['expected_signals'] = 1
+            plan_path.write_text(json.dumps(plan), encoding='utf-8')
+            signals_path.write_text(
+                f'entry_id,signal_close_ms,signal_close_usdt\nentry,{2*MINUTE},100\n',
+                encoding='utf-8',
+            )
+            with patch('simulator.exit_matrix.load_data',
+                       return_value=(rows, [row[:5] for row in rows], {}, instrument, {}, {})):
+                run(manifest_path, signals_path, plan_path, root / 'empty')
+            empty, = json.loads((root / 'empty' / 'results.json').read_bytes())['pairs']
+            with (root / 'empty' / 'matrix.csv').open(encoding='utf-8', newline='') as report:
+                empty_row, = (row for row in csv.DictReader(report) if row['window'] == 'validation')
+
+        self.assertEqual(empty['selected_on_training'], 'far/regular')
+        self.assertEqual(empty['windows']['validation'], [])
+        self.assertEqual(empty['validation_status'], 'UNVERIFIED')
+        self.assertEqual(empty['validation_reasons'], ['no_entry_signals'])
+        self.assertEqual(empty_row['case'], 'far/regular')
+        self.assertEqual(empty_row['validation_status'], 'UNVERIFIED')
+        self.assertEqual(json.loads(empty_row['validation_reasons']), ['no_entry_signals'])
+        self.assertEqual(rejected['selected_on_training'], 'far/regular')
+        self.assertEqual([row['case'] for row in rejected['windows']['validation']], ['far/regular'])
+        self.assertEqual(rejected['windows']['validation'][0]['closed'], 0)
+        self.assertEqual(rejected['validation_status'], 'REJECTED')
+        self.assertEqual(rejected['validation_reason'], 'risk_limits_failed')
+        self.assertEqual(rejected['validation_reasons'], [
+            'risk_limits_failed', 'adverse_mark_limit_exceeded', 'drawdown_limit_exceeded',
+            'insufficient_strong_continuations',
+        ])
+        self.assertEqual(validation_row['validation_status'], 'REJECTED')
+        self.assertEqual(json.loads(validation_row['validation_reasons']), rejected['validation_reasons'])
         self.assertEqual(pair['selected_on_training'], 'far/regular')
         self.assertEqual({row['case'] for row in pair['windows']['train']}, {'near/regular', 'far/regular'})
         self.assertEqual([row['case'] for row in pair['windows']['validation']], ['far/regular'])

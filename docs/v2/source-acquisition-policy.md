@@ -14,6 +14,10 @@ Use this as a narrow operational companion to the canonical `docs/data-sources.m
 | Derivatives | Official funding/OI where comparable; supported CoinGlass/CoinAnk view with time/model | Liquidation heatmap and inferred liquidation pools are estimates, not actual exchange fills |
 | Platform fields | Selected mode's current official P01 plus actual user P02 | Do not invent form fields or treat a help page as current account UI |
 
+## Asset research and cross-venue evidence
+
+Follow the [asset-specific source rules](../data-sources.md#162-выбор-источников-по-активу-и-межбиржевая-сверка) for relevant project, network and event evidence. Use a second venue when it can affect the market assessment. Record the finding and the decision it informs, or the gap and the conclusion it limits. For parallel historical research, include the dated evidence, cutoff and coverage gaps in the shared market review before candidate selection.
+
 ## Public Bybit data for technical analysis
 
 For a current Bybit USDT perpetual analysis, first request market data from `https://api.bybit.com` with the tools available in the session. Use public `GET` requests without authentication. The access status reflects actual responses in that session.

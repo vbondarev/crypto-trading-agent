@@ -6,16 +6,16 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 # Bump the version when the binary format or source validation changes.
-_MAGIC = b'SIMBARS1'
+_MAGIC = b'SIMBARS2'
 _HEADER = struct.Struct('<8s32sQ')
 _TRADE = struct.Struct('<q6d')
 _MARK = struct.Struct('<q4d')
 _CHECKSUM_SIZE = hashlib.sha256().digest_size
 
 
-def cache_location(directory, trade_specs, mark_specs):
+def cache_location(directory, trade_specs, mark_specs, market):
     hashes = [[spec['sha256'] for spec in specs] for specs in (trade_specs, mark_specs)]
-    key = hashlib.sha256(_MAGIC + json.dumps(hashes, separators=(',', ':')).encode('ascii')).digest()
+    key = hashlib.sha256(_MAGIC + json.dumps([market, hashes], sort_keys=True, separators=(',', ':')).encode('ascii')).digest()
     return directory / '.simulator-cache' / f'{key.hex()}.bin', key
 
 

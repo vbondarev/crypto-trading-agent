@@ -45,6 +45,8 @@ Before the next phase, check:
 
 **If no adequate evidence:** useful `CoinProfile` may have UNKNOWN/INSUFFICIENT; explicit WAIT and missing-data reasons are a **completed analysis** outcome. Do not force bot configuration.
 
+For [parallel historical research](../../tools/parallel_research/README.md), the coordinator freezes one protocol, market review and technical scenario for the batch. Each agent uses that evidence and starts its own candidate search at stage 4 of the research procedure.
+
 ## 5. Strategy → bot handoff
 
 **bot-configuration** runs only when:

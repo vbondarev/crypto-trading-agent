@@ -11,6 +11,8 @@ Optional engine settings for a limit first entry:
   After execution, freed slots are replenished for the following minute.
 
 The reference is the signal close or the next open when engine.next_open is set.
+The next open must fall inside the replay window. An execution deferred beyond
+the cutoff is reported in next_open_deferrals and leaves position and fees intact.
 The submitted limit grid starts matching on the following minute. The first
 limit fills at its rounded limit price and pays the modeled maker fee. The
 remaining offsets still use the first order price as their base.
@@ -20,18 +22,38 @@ on all later orders. In per_group mode, set strategy.group_schedules.add
 to one schedule per filter group. Other schedules use argument candle closes.
 An eligible add fills at the signal close or the following open with next_open.
 Exits on the existing position take priority at that boundary. Protection
-armed by the add starts checking prices in the following minute.
+armed by the add starts checking prices in the following minute. Exchange
+rejections at the attempted add price appear in rejected_adds and set
+order_rejections_observed even without a diagnostic timestamp. The order
+execution assessment rejects the replay when an order was rejected.
+
+The ordinary percentage stop in SIGNAL becomes active after all planned
+orders have filled. Its basis is the actual last fill price, including the
+modeled slippage at entry. For a single-order grid it uses that first fill.
+This SIGNAL behavior also applies to saved configurations that specify
+stop_basis="anchor_additive".
+The percentage basis was verified in the SOLUSDT Bybit Futures G07 backtest.
+For the verified Veles Bybit Futures LONG CUSTOM configuration, set
+engine.stop_basis="last_fill_percent" explicitly. Legacy CUSTOM and SIMPLE
+configurations retain the additive offset from the first-order anchor.
 
 For a signal take-profit, engine.pnl=null disables the minimum P&L check.
 Zero keeps the nonnegative price move check. Fixed take-profit requires a
-numeric target. Its price is floored to the instrument tick size.
+numeric target. Its price is floored to the instrument tick size. A signal
+take at the close cancels an unfilled entry after limit and pull-up matching.
+It skips the P&L threshold while flat. A new entry at that same boundary
+follows the simulator's allow_entry_on_exit_bar setting.
 
 Partial take-profits use engine.exit="partial" and engine.take_profits with
 ordered {"offset": 0.01, "share": 0.5} rows. Shares total 1, and the final
 level closes the rounded remainder. Omit strategy.exit_groups for this mode.
-The first take follows the first fill. After entry, averaging or a take, a
-new take can fill from the next minute. Without break-even, a later add is
-allocated across the remaining takes in proportion to their remaining shares.
+The first take follows the first fill. An already active take reached on the
+open executes before later extrema, adds and close-based signals, unless an
+active resting stop also triggers on the open. A later stop uses the remaining
+quantity. With ambiguous OHLC touches the existing stop precedence applies.
+After entry, averaging or a take, a new take can fill from the next minute.
+Without break-even, a later add is allocated across the remaining takes in
+proportion to their remaining shares.
 
 Optional engine.break_even accepts {"basis": "average", "offset": 0} or
 "take_profit" as the basis. The first take cancels remaining adds and arms
@@ -49,6 +71,10 @@ The exit is market at the signal close (or the engine's next-open setting).
 Resting stops take priority if touched that minute, then the signal stop,
 then take-profit. This is the replay policy for ambiguous minute candles.
 
+The closed balance drawdown uses price P&L less exchange fees at each deal
+close, with a second calculation that truncates each deal to cents for UI
+comparison. Equity drawdown separately includes changes in open positions.
+
 With comparison_deals configured, results.json includes the first observable
 Veles divergence and a local replay trace at that minute when available.
 """
@@ -61,9 +87,9 @@ from datetime import datetime
 from pathlib import Path
 from threading import Lock
 from .core import simulate, validate_config
-from .data import load_data
+from .data import funding_coverage, load_data
 from .signals import ClosedSeries, describe_signal_checks, signal_events, validate_group_schedules
-from .compare import compare_deals
+from .compare import closed_balance_metrics, compare_deals
 
 
 def digest(path):
@@ -131,21 +157,28 @@ class PreparedReplay:
         self._signal_cache = OrderedDict()
         self._signal_cache_lock = Lock()
 
-    def signal_events(self, groups, start, end, schedule, *, legacy_tf=None, group_schedules=None):
+    def signal_events(self, groups, start, end, schedule, *, legacy_tf=None, group_schedules=None,
+                      coverage=None):
         key = json.dumps((groups, start, end, schedule, legacy_tf, group_schedules),
                          sort_keys=True, separators=(',', ':'))
         with self._signal_cache_lock:
             cached = self._signal_cache.get(key)
             if cached is not None:
                 self._signal_cache.move_to_end(key)
-                return cached
-        events = frozenset(signal_events(groups, self.source, start, end, schedule,
-                                        legacy_tf=legacy_tf, group_schedules=group_schedules))
-        with self._signal_cache_lock:
-            self._signal_cache[key] = events
-            self._signal_cache.move_to_end(key)
-            if len(self._signal_cache) > self._SIGNAL_CACHE_SIZE:
-                self._signal_cache.popitem(last=False)
+        if cached is None:
+            observed = {}
+            events = frozenset(signal_events(groups, self.source, start, end, schedule,
+                                            legacy_tf=legacy_tf, group_schedules=group_schedules,
+                                            coverage=observed))
+            with self._signal_cache_lock:
+                cached = self._signal_cache.setdefault(key, (events, observed))
+                self._signal_cache.move_to_end(key)
+                if len(self._signal_cache) > self._SIGNAL_CACHE_SIZE:
+                    self._signal_cache.popitem(last=False)
+        events, observed = cached
+        if coverage is not None:
+            coverage.update(status=observed['status'],
+                            groups=[dict(group) for group in observed['groups']])
         return events
 
 
@@ -164,34 +197,54 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
                                   signal_stop=engine.get('signal_stop') is not None)
     entry_mode = schedule or strategy['evaluation_schedule']
     legacy_tf = execution.get('legacy_trigger_tf') if entry_mode=='legacy_trigger_only' else None
-    entry = prepared.signal_events(strategy['entry_groups'], start, end, entry_mode,
+    # Event schedules use an exclusive millisecond bound. Preserve the final
+    # close for next-open deferrals even though its execution is outside the window.
+    schedule_end = end + 1 if engine.get('next_open') else end
+    # The opening boundary precedes the first evaluated minute close.
+    schedule_start = start + 1
+    signal_coverage = {'entry': {}}
+    entry = prepared.signal_events(strategy['entry_groups'], schedule_start, schedule_end, entry_mode,
         legacy_tf=legacy_tf,
-        group_schedules=schedules.get('entry') if entry_mode=='per_group' else None)
+        group_schedules=schedules.get('entry') if entry_mode=='per_group' else None,
+        coverage=signal_coverage['entry'])
     action_schedule = 'per_group' if schedules else 'union_closes'
     action_stages = [] if engine['exit'] == 'partial' else ['exit']
     action_stages.extend(stage for stage in ('add', 'stop') if stage+'_groups' in strategy)
-    action_events = {
-        stage: prepared.signal_events(strategy[stage+'_groups'], start, end,
-                                      action_schedule, group_schedules=schedules.get(stage))
-        for stage in action_stages
-    }
+    action_events = {}
+    for stage in action_stages:
+        signal_coverage[stage] = {}
+        action_events[stage] = prepared.signal_events(
+            strategy[stage+'_groups'], schedule_start, schedule_end, action_schedule,
+            group_schedules=schedules.get(stage), coverage=signal_coverage[stage],
+        )
     options = dict(engine,allow_entry_on_exit_bar=True if schedule=='legacy_trigger_only' else execution['allow_entry_on_exit_bar'])
-    replay_end = diagnose_at if diagnose_at is not None else end
     result, trades, curve = simulate(prepared.execution_data, entry,
-        {engine['exit']:action_events.get('exit', set())}, options, start, replay_end,
+        {engine['exit']:action_events.get('exit', set())}, options, start, end,
         on_minute=on_minute, add_events=action_events.get('add'), diagnose_at=diagnose_at,
         stop_events=action_events.get('stop'))
+    result['signal_coverage'] = signal_coverage
+    _, _, funding, instrument = prepared.execution_data
+    result['funding_coverage'] = funding_coverage(funding, instrument, start, end)
     diagnostic = result.get('diagnostic')
     if diagnostic is not None:
         clocks = {'entry': entry_mode, **dict.fromkeys(action_stages, action_schedule)}
         diagnostic['signal_checks'] = {
             stage: describe_signal_checks(
-                strategy[stage+'_groups'], prepared.source, start, end, diagnose_at, mode,
+                strategy[stage+'_groups'], prepared.source, schedule_start, schedule_end, diagnose_at, mode,
                 legacy_tf=legacy_tf if stage == 'entry' else None,
                 group_schedules=schedules.get(stage) if mode == 'per_group' else None,
             )
             for stage, mode in clocks.items()
         }
+    rejection_reasons = [
+        reason for field, reason in (
+            ('rejected', 'entry_grid_order_rejected'),
+            ('rejected_adds', 'signal_add_order_rejected'),
+            ('rejected_take_levels', 'partial_take_order_rejected'),
+        ) if result.get(field)
+    ]
+    if rejection_reasons:
+        result['order_execution_assessment'] = dict(status='REJECTED', reasons=rejection_reasons)
     closed_net = sum(t['net']-t['funding'] for t in trades)
     positive = sum(max(0,t['net']-t['funding']) for t in trades)
     negative = -sum(min(0,t['net']-t['funding']) for t in trades)
@@ -204,16 +257,16 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
     result.update(platform_closed_net=closed_net, service_fee=sum(billed.values()),
         economic_net=result['total_net']-sum(billed.values()),
         profit_factor=positive/negative if negative else None,
-        schedule=entry_mode)
+        schedule=entry_mode, **closed_balance_metrics(trades))
     return result, trades, curve, set(entry)
 
 
 def write_rows(path, rows):
-    if not rows:
-        return
-    with path.open('w',newline='',encoding='utf-8') as handle:
-        writer = csv.DictWriter(handle,fieldnames=list(rows[0]))
-        writer.writeheader(); writer.writerows(rows)
+    with path.open('w', newline='', encoding='utf-8') as handle:
+        if rows:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
 
 
 def run(config_path, out):
@@ -247,7 +300,9 @@ def run(config_path, out):
         actual = reference['platform_results']
         corrected = results[-1]
         comparison = dict(reference_url=reference['url'],platform=actual,
-            local=[{k:r[k] for k in ('name','platform_closed_net','mpu','equity_dd','closed','stop_exits','open_count','economic_net')} for r in results],
+            local=[{k:r[k] for k in ('name','platform_closed_net','mpu','equity_dd',
+                                    'closed_balance_drawdown_usdt','closed_balance_drawdown_ui_usdt',
+                                    'closed','stop_exits','open_count','economic_net')} for r in results],
             net_delta=corrected['platform_closed_net']-actual['closed_net_usdt'],
             closed_delta=corrected['closed']-actual['closed_trades'],
             stop_delta=corrected['stop_exits']-actual['stop_exits'],

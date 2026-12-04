@@ -9,6 +9,12 @@ _VOLUME = itemgetter(5)
 _TURNOVER = itemgetter(6)
 
 
+def validate_window(start, end):
+    if (type(start) is not int or type(end) is not int
+            or start >= end or start % MINUTE or end % MINUTE):
+        raise ValueError('Expected an ordered, minute-aligned replay window')
+
+
 def iso(t):
     return datetime.fromtimestamp(t / 1000, timezone.utc).isoformat()
 

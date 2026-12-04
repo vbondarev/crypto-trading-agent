@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 from simulator.compare import compare_deals
 from simulator.indicators import MINUTE
-from simulator.run import digest, run
+from simulator.run import PreparedReplay, digest, replay_prepared, run, write_rows
+from simulator.signals import ClosedSeries
 
 
 HEADER = 'entry_msk,exit_msk,reason,net_usdt,grid\n'
@@ -25,6 +26,28 @@ def close_below(price):
 
 
 class DealComparisonTests(unittest.TestCase):
+    def test_drawdown_compares_full_precision_with_truncated_closed_net(self):
+        def deal(entry, exit_, net, funding):
+            return dict(entry_utc=f'2025-01-01T00:{entry}:00+00:00',
+                        exit_utc=f'2025-01-01T00:{exit_}:00+00:00',
+                        exit_reason='SIGNAL', filled=1, net=net, funding=funding)
+
+        local = [deal('10', '15', -1.259, .01), deal('00', '05', 1.239, .01),
+                 deal('05', '10', -2.017, .01)]
+        with TemporaryDirectory() as directory:
+            platform = Path(directory) / 'deals.csv'
+            platform.write_text(HEADER +
+                                '01.01.2025 03:10,01.01.2025 03:15,SIGNAL,-1.26,1/1\n' +
+                                '01.01.2025 03:00,01.01.2025 03:05,SIGNAL,1.22,1/1\n' +
+                                '01.01.2025 03:05,01.01.2025 03:10,SIGNAL,-2.02,1/1\n',
+                                encoding='utf-8')
+            result = compare_deals(platform, local)
+
+        self.assertEqual(result['platform_closed_balance_drawdown_ui_usdt'], 3.28)
+        self.assertEqual(result['local_closed_balance'], dict(closed_balance_drawdown_usdt=3.296,
+                              closed_balance_drawdown_ui_usdt=3.28, closed_net_ui_usdt=-2.06))
+        self.assertEqual(result['closed_balance_drawdown_ui_delta_usdt'], 0)
+
     def test_earlier_exit_difference_precedes_unmatched_entries(self):
         local = [dict(entry_utc='2025-01-01T00:00:00+00:00',
                       exit_utc='2025-01-01T00:12:00+00:00',
@@ -66,6 +89,123 @@ class DealComparisonTests(unittest.TestCase):
         self.assertEqual(result['matching_grid_fills'], 0)
         self.assertEqual(open_deal['fields'], ['exit'])
         self.assertIsNone(open_deal['local']['exit_utc'])
+
+    def test_next_open_diagnostic_keeps_last_signal_without_using_excluded_open(self):
+        above = close_below(101)
+        above['operator'] = 'gt'
+        settings = {
+            'period': {'start_ms': 0, 'end_ms': 3*MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False},
+            'engine': dict(deposit_usdt=100, leverage=1, mode='SIMPLE', side=1, maker_fee=0,
+                           taker_fee=0, offsets=[0], weights=[1], exit='fixed', pnl=.01,
+                           stop=None, slippage=0, reinvest=0, next_open=True),
+            'strategy': {'entry_groups': [[above]], 'exit_groups': [[close_below(0)]],
+                         'evaluation_schedule': 'union_closes'},
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+        }
+        instrument = {'priceFilter': {'tickSize': '.01'},
+                      'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'}}
+        outputs = []
+        for excluded_open in (120, 150):
+            rows = [[0, 100, 100, 100, 100, 1, 100], [MINUTE, 102, 102, 102, 102, 1, 102],
+                    [2*MINUTE, excluded_open, excluded_open, 103, 103, 1, 103]]
+            prepared = PreparedReplay(ClosedSeries(rows, {}), rows, {}, instrument)
+            result, trades, _, scheduled = replay_prepared(settings, prepared, diagnose_at=2*MINUTE)
+            self.assertEqual(trades, [])
+            self.assertIn(2*MINUTE, scheduled)
+            self.assertTrue(result['diagnostic']['entry_signal'])
+            self.assertEqual(result['diagnostic']['entry_outcome'], 'opened')
+            self.assertEqual(result['open_position']['average_entry'], excluded_open)
+            self.assertEqual(result['next_open_deferrals'], [])
+            outputs.append(result)
+            exact_window = dict(settings, period={'start_ms': 0, 'end_ms': 2*MINUTE})
+            exact, _, _, scheduled = replay_prepared(exact_window, prepared, diagnose_at=2*MINUTE)
+            self.assertEqual(exact['diagnostic']['entry_outcome'], 'next_open_outside_window')
+            self.assertIsNone(exact['open_position'])
+            self.assertEqual(scheduled, {2*MINUTE})
+            plain, _, _, scheduled = replay_prepared(exact_window, prepared)
+            self.assertEqual(plain['next_open_deferrals'], exact['next_open_deferrals'])
+            self.assertEqual(scheduled, {2*MINUTE})
+        self.assertNotEqual(outputs[0]['open_position'], outputs[1]['open_position'])
+
+    def test_replay_coverage_excludes_a_check_on_the_opening_boundary(self):
+        settings = {
+            'period': {'start_ms': MINUTE, 'end_ms': 2*MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False},
+            'engine': dict(deposit_usdt=100, leverage=1, mode='SIMPLE', side=1, maker_fee=0,
+                           taker_fee=0, offsets=[0], weights=[1], exit='fixed', pnl=.01,
+                           stop=None, slippage=0, reinvest=0),
+            'strategy': {'entry_groups': [[close_below(105)]], 'exit_groups': [[close_below(0)]],
+                         'evaluation_schedule': 'union_closes'},
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+        }
+        rows = [[i*MINUTE, p, p, p, p, 1, p] for i, p in enumerate((100, 110, 106))]
+        instrument = {'priceFilter': {'tickSize': '.01'},
+                      'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'}}
+        prepared = PreparedReplay(ClosedSeries(rows, {}), rows, {}, instrument)
+        result, _, _, scheduled = replay_prepared(settings, prepared)
+        self.assertEqual(scheduled, set())
+        self.assertEqual(result['raw_entry_signals'], 0)
+        self.assertEqual(result['signal_coverage']['entry'], {
+            'status': 'INCOMPLETE', 'groups': [{'checked': 0, 'undefined': 0}],
+        })
+
+    def test_empty_export_clears_trades_from_a_previous_run(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'trades.csv'
+            write_rows(path, [{'quantity': 1}])
+            self.assertIn('1', path.read_text(encoding='utf-8'))
+            write_rows(path, [])
+            self.assertEqual(path.read_bytes(), b'')
+
+    def test_signal_coverage_reports_undefined_indicator_through_cache(self):
+        rows = [[t * MINUTE, 100, 100, 100, 100, 1, 100] for t in range(5)]
+        argument = {'name': 'Relative Strength Index', 'method': 'closed', 'tf': 1, 'period': 14}
+        groups = [[{'left': argument, 'operator': 'gt', 'right': {'name': 'Constant', 'value': 50}}]]
+        prepared = PreparedReplay(ClosedSeries(rows, {}), rows, {}, {})
+        for _ in range(2):
+            coverage = {}
+            result = prepared.signal_events(groups, 0, 5 * MINUTE, 'union_closes', coverage=coverage)
+            self.assertFalse(result)
+            self.assertEqual(coverage, {'status': 'INCOMPLETE', 'groups': [{'checked': 4, 'undefined': 4}]})
+
+    def test_configured_signal_replay_exports_rejected_add_and_keeps_retry(self):
+        prices = [100, 83, 78, 120]
+        rows = [[i*MINUTE, p, p, p, p, 1, p] for i, p in enumerate(prices)]
+        instrument = {
+            'priceFilter': {'tickSize': '.01'},
+            'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01', 'minNotionalValue': '5'},
+        }
+        config = {
+            'schema_version': 1, 'market': {'symbol': 'fixture'},
+            'period': {'start_ms': 0, 'end_ms': len(rows)*MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False},
+            'engine': dict(deposit_usdt=11, leverage=1, mode='SIGNAL', side=1, maker_fee=0,
+                           taker_fee=0, offsets=[0, .1], weights=[1, 1], exit='fixed',
+                           pnl=.1, stop=None, slippage=0, reinvest=0),
+            'strategy': {'entry_groups': [[close_below(101)]], 'exit_groups': [[close_below(0)]],
+                         'add_groups': [[close_below(85)]], 'evaluation_schedule': 'union_closes'},
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path = root/'config.json'
+            config_path.write_text(json.dumps(config), encoding='utf-8')
+            with (patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
+                  redirect_stdout(StringIO())):
+                run(config_path, root/'out')
+            result, = json.loads((root/'out/results.json').read_bytes())['results']
+        self.assertNotIn('diagnostic', result)
+        self.assertEqual(result['rejected'], [])
+        self.assertTrue(result['order_rejections_observed'])
+        self.assertEqual(result['order_execution_assessment'], {
+            'status': 'REJECTED', 'reasons': ['signal_add_order_rejected'],
+        })
+        rejection, = result['rejected_adds']
+        self.assertEqual((rejection['price'], rejection['quantity']), (83, .06))
+        self.assertEqual(rejection['minimums_failed'], ['notional'])
+        self.assertIsNone(rejection['protection']['ordinary_stop'])
+        self.assertEqual(result['closed'], 1)
 
     def test_run_reports_filter_values_from_last_scheduled_check(self):
         prices = [100, 100, 98, 98, 104, 104]

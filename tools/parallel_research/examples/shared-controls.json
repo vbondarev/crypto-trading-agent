@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "controls": [
+    {
+      "id": "no-add-custom",
+      "stage": "grid",
+      "parameters": {
+        "trading_mode": "CUSTOM",
+        "order_count": 1,
+        "first_order": {
+          "type": "MARKET",
+          "offset_fraction": "0"
+        },
+        "offset_reference": "FIRST_EXECUTED_ORDER_PRICE",
+        "orders": [
+          {
+            "offset_fraction": "0",
+            "allocation_fraction": "1"
+          }
+        ],
+        "active_add_limits": "ALL_PLANNED"
+      }
+    },
+    {
+      "id": "no-add-signal",
+      "stage": "grid",
+      "parameters": {
+        "trading_mode": "SIGNAL",
+        "order_count": 1,
+        "first_order": {
+          "type": "MARKET",
+          "offset_fraction": "0"
+        },
+        "offset_reference": "FIRST_EXECUTED_ORDER_PRICE",
+        "orders": [
+          {
+            "offset_fraction": "0",
+            "allocation_fraction": "1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "baseline-exit-flexible",
+      "stage": "exit",
+      "parameters": {
+        "take_profit": {
+          "mode": "SIMPLE",
+          "offset_fraction": "0.014",
+          "price_reference": "POSITION_AVERAGE"
+        },
+        "ordinary_stop": {
+          "activation": "AFTER_LAST_PLANNED_ORDER_FILLS",
+          "trigger": "PRICE_TOUCH",
+          "distance_fraction": "0.02",
+          "tested_price_formula": "last_fill_price * (1 - distance_fraction) for SIGNAL; first_fill_price * (1 - last_grid_offset_fraction - distance_fraction) otherwise"
+        },
+        "early_stop": null,
+        "break_even": false
+      }
+    }
+  ]
+}
