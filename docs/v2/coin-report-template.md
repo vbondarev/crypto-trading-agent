@@ -32,5 +32,15 @@ Recommendation: LONG / SHORT / WAIT; alternatives, why; confidence not a profit 
 ## 7. Veles or GinArea proposal (only if requested and platform selected)
 Specify mode, IN/OUT, grid/range, order amount and unit, entry/exit rules, costs and reserves using **actual evidence-backed** P01/P02 fields. Include `risk_screen`, missing proof, `DRAFT|NEEDS_DATA|NOT_RECOMMENDED|VERIFIED_FOR_MANUAL_REVIEW` with exact reasons. If known hard risk breach, state REJECTED and omit executable grid; final only with verified form and full relevant portfolio. Never claim placed order.
 
+For a proposed bot, include the strategy decision status separately from risk and draft readiness. Report the [operating conditions](../../.agents/skills/strategy-synthesis/SKILL.md#bot-operating-conditions) with their evidence.
+
+| Decision | What to report |
+|---|---|
+| Start | When new cycles are allowed and what confirms the first order. Show any pending start condition under `RECOMMENDED_CONDITIONAL`. |
+| Pause and resume | What blocks new cycles, what happens to pending and future adds and protection of the open position, and what allows new cycles to resume. |
+| Exit and reassessment | The take-profit and stop-loss triggers and the conditions that require re-evaluating the strategy. |
+
+Mark any rules requiring manual platform verification or missing from the historical replay.
+
 ## 8. Missing data and next action
 One most important missing fact or user selection if any, plus concrete changes requiring AD-009 RECHECK. Do not demand private full T02 for informational research.

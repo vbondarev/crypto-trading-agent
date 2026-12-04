@@ -12,6 +12,10 @@ Select *exactly one* adapter: `docs/v2/adapters/veles.md` or `docs/v2/adapters/g
 
 Distinguish first IN nominal amount, equity, planned initial margin, leverage, number of remaining IN orders, grid steps, fees, funding and total future reserve. Include order min quantity/precision only if actual instrument rules available. Full per-bot worst loss must be demonstrable; a proposed stop trigger cannot bound market slippage or Cross liquidation by itself.
 
+Check each planned entry and add after rounding against the target contract's price and quantity increments, minimum quantity and notional, and any applicable limits. For an order expected to take liquidity, use a time-stamped order-book snapshot when available. Record the quoted spread and compare the rounded size with the visible depth on the execution side within the relevant price range. Record the time, side, size and any effect on the allocation, number of adds or execution-cost allowance.
+
+For a historical replay, use only book data available at the relevant decision time. If no suitable historical snapshot is available, mark depth as unverified and state the spread or slippage assumptions used in the replay.
+
 ## Gate 2: risk precedence
 - **Known** H04 ACTIVE, daily loss ≥3% Moscow-day, HWM DD ≥15%, excessive planned account IM >30%, position count >3, leverage >5×, bot worst loss >5%, or insufficient total reserve => `NOT_RECOMMENDED/REJECTED` new/ADD, even if unrelated P02 fields unknown.
 - Actual applicable Mark liquidation adverse gap ≥15% required for final risk validation, not the displayed Cross estimate alone.

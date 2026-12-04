@@ -17,6 +17,16 @@ Input: `RequestContext`, `MarketEvidenceBundle`, `TechnicalEvidenceBundle`, opti
 6. Ask only necessary account information for personalised portfolio-level or final bot approval. An ordinary coin overview **does not** require complete T02. If existing positions/averaging/recovery, use the portfolio-analysis reference and signed H01, H02/H03 NOT_CHECKED and H04 UNKNOWN semantics.
 7. For Veles with an unspecified mode, hand off the market thesis, entry, exit, invalidation, protection requirements and known risk ceilings with the build-up plan and order count open for the [mode comparison](../bot-configuration/SKILL.md#veles-mode-selection). Present rationale, alternatives and user choice. **Do not silently choose platform or execute a trade.** Pass StrategyProposal to bot-configuration only if the user requested/selected the platform and conditions permit a draft.
 
+## Bot operating conditions
+
+When the user requests a bot proposal and the evidence supports LONG or SHORT, specify the following before mapping platform settings or comparing configurations.
+
+- **Start.** State what permits a new trade cycle and what confirms its first order. If the strategy is justified and its start condition is still pending, use `decision_status=RECOMMENDED_CONDITIONAL`. Use `WAIT` when evidence does not support a strategy and apply the existing risk vetoes.
+- **Pause and resume.** State when to block new cycles, which pending add orders to keep or cancel and whether new adds are allowed during the pause, which protections apply to an open position, and what evidence allows new cycles to resume.
+- **Exit and reassessment.** Specify the take-profit and stop-loss rules for closing an open trade. State separately which market or risk change invalidates the strategy and requires reassessment before another cycle.
+
+Treat a rule that lacks a confirmed platform mapping as a manual verification item. For historical comparisons, fix any shared rules before candidate selection and apply the same rules to each candidate. In the decision trace, record the applicable rule, observation time and evidence, and resulting action for skipped cycles, pause, resumption and exit. Identify any rules the simulator cannot reproduce and state which rules the reported results actually include.
+
 ## Validation / dependency
 Schemas: `docs/v2/contracts/{request-context,market-evidence,technical-evidence,coin-profile,strategy-proposal}.schema.json`. Canonical **unchanged** risk source `docs/risk-management.md`, `docs/reference/risk-assessment.md`, `docs/reference/portfolio-analysis.md`, `docs/reference/strategy-planning.md`; AD-009 applies. Never conflate a v2 prose gate with real Cross/UTA modeling or F/A/H/R stress proof.
 
