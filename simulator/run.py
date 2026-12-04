@@ -34,6 +34,10 @@ This SIGNAL behavior also applies to saved configurations that specify
 stop_basis="anchor_additive".
 The percentage basis was verified in the SOLUSDT Bybit Futures G07 backtest.
 
+For the verified Veles Bybit Futures LONG CUSTOM configuration, set
+engine.stop_basis="last_fill_percent" explicitly. Legacy CUSTOM and SIMPLE
+configurations retain the additive offset from the first-order anchor.
+
 For a signal take-profit, engine.pnl=null disables the minimum P&L check.
 Zero keeps the nonnegative price move check. Fixed take-profit requires a
 numeric target. Its price is floored to the instrument tick size. A signal
@@ -68,6 +72,10 @@ The exit is market at the signal close (or the engine's next-open setting).
 Resting stops take priority if touched that minute, then the signal stop,
 then take-profit. This is the replay policy for ambiguous minute candles.
 
+The closed balance drawdown uses price P&L less exchange fees at each deal
+close, with a second calculation that truncates each deal to cents for UI
+comparison. Equity drawdown separately includes changes in open positions.
+
 With comparison_deals configured, results.json includes the first observable
 Veles divergence and a local replay trace at that minute when available.
 """
@@ -82,7 +90,7 @@ from threading import Lock
 from .core import simulate, validate_config
 from .data import load_data
 from .signals import ClosedSeries, describe_signal_checks, signal_events, validate_group_schedules
-from .compare import compare_deals
+from .compare import closed_balance_metrics, compare_deals
 
 
 def digest(path):
@@ -235,7 +243,7 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
     result.update(platform_closed_net=closed_net, service_fee=sum(billed.values()),
         economic_net=result['total_net']-sum(billed.values()),
         profit_factor=positive/negative if negative else None,
-        schedule=entry_mode)
+        schedule=entry_mode, **closed_balance_metrics(trades))
     return result, trades, curve, set(entry)
 
 
@@ -278,7 +286,9 @@ def run(config_path, out):
         actual = reference['platform_results']
         corrected = results[-1]
         comparison = dict(reference_url=reference['url'],platform=actual,
-            local=[{k:r[k] for k in ('name','platform_closed_net','mpu','equity_dd','closed','stop_exits','open_count','economic_net')} for r in results],
+            local=[{k:r[k] for k in ('name','platform_closed_net','mpu','equity_dd',
+                                    'closed_balance_drawdown_usdt','closed_balance_drawdown_ui_usdt',
+                                    'closed','stop_exits','open_count','economic_net')} for r in results],
             net_delta=corrected['platform_closed_net']-actual['closed_net_usdt'],
             closed_delta=corrected['closed']-actual['closed_trades'],
             stop_delta=corrected['stop_exits']-actual['stop_exits'],

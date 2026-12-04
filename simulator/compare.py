@@ -1,6 +1,31 @@
 """Compare normalized UI deal rows, without optimizing strategy parameters."""
 import csv
 from datetime import datetime, timezone, timedelta
+from decimal import Decimal, ROUND_DOWN
+
+
+CENT = Decimal('0.01')
+
+
+def _drawdown(amounts):
+    balance = peak = maximum = Decimal(0)
+    for amount in amounts:
+        balance += amount
+        peak = max(peak, balance)
+        maximum = max(maximum, peak - balance)
+    return float(maximum)
+
+
+def closed_balance_metrics(trades):
+    """Compare the realized platform Net curve at full and UI precision."""
+    ordered = sorted(trades, key=lambda trade: (datetime.fromisoformat(trade['exit_utc']),
+                                                datetime.fromisoformat(trade['entry_utc'])))
+    amounts = [Decimal(str(t['net'] - t['funding'])) for t in ordered]
+    # Suppress binary arithmetic noise at exact cent boundaries for UI formatting.
+    displayed = [round(amount, 12).quantize(CENT, rounding=ROUND_DOWN) for amount in amounts]
+    return dict(closed_balance_drawdown_usdt=_drawdown(amounts),
+                closed_balance_drawdown_ui_usdt=_drawdown(displayed),
+                closed_net_ui_usdt=float(sum(displayed)))
 
 
 def _first_difference(actual, local, local_open):
@@ -76,6 +101,11 @@ def compare_deals(platform_path, local_trades, *, local_open=None):
             platform_grid=a['filled'],local_grid=b['filled'],
             platform_net_rounded=float(actual[start]['net_usdt']),
             local_net=local[start]['net']-local[start]['funding']))
+    platform_ordered = sorted(platform, key=lambda trade: (parse(trade['exit_msk']),
+                                                            parse(trade['entry_msk'])))
+    platform_amounts = (Decimal(trade['net_usdt']) for trade in platform_ordered)
+    platform_drawdown = _drawdown(platform_amounts)
+    local_metrics = closed_balance_metrics(local_trades)
     return dict(platform_rows=len(actual),local_rows=len(local),matching_entries=len(shared),
         matching_exit_times=sum(t['exit_seconds_delta']==0 for t in rows),
         matching_exit_reasons=sum(t['platform_reason']==t['local_reason'] for t in rows),
@@ -83,8 +113,14 @@ def compare_deals(platform_path, local_trades, *, local_open=None):
         only_platform_entries=[t.isoformat() for t in sorted(actual.keys()-local.keys())],
         only_local_entries=[t.isoformat() for t in sorted(local.keys()-actual.keys())],
         displayed_platform_net_sum=sum(float(t['net_usdt']) for t in platform),
+        platform_closed_balance_drawdown_ui_usdt=platform_drawdown,
+        local_closed_balance=local_metrics,
+        closed_balance_drawdown_ui_delta_usdt=(
+            round(local_metrics['closed_balance_drawdown_ui_usdt'] - platform_drawdown, 2)),
         note=('Counts use closed deals. Unmatched entries refer to the supplied CSV. '
-              'UI net values are rounded to 0.01 USDT and timestamps to minutes. '
+              'UI net values have cent precision and timestamps have minute precision. '
+              'Drawdowns cover supplied deals ordered by close and then open. '
+              'Local UI values are truncated toward zero. '
               'Grid totals do not identify individual fill times.'),
         first_difference=_first_difference(observed_deals, simulated_deals, open_deal),
         rows=rows)

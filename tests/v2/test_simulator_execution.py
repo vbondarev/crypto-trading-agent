@@ -35,6 +35,18 @@ def run_case(rows, entries, *, marks=None, funding=None, instrument=INSTRUMENT,
 
 
 class VelesExitTests(unittest.TestCase):
+    def test_custom_stop_can_use_actual_last_fill_and_preserve_legacy_default(self):
+        rows = bars([100, 98.6, 96])
+        rows[2][3] = 95.8
+        grid = dict(offsets=[0, .0135], weights=[.71, .29], stop=.0275)
+        legacy, legacy_trades, _ = run_case(rows, [1], diagnose_at=3*MINUTE, **grid)
+        veles, veles_trades, _ = run_case(rows, [1], diagnose_at=3*MINUTE,
+                                         stop_basis='last_fill_percent', **grid)
+        self.assertEqual(legacy_trades[0]['exit_price'], 95.90)
+        self.assertEqual(veles_trades[0]['exit_price'], 95.93)
+        self.assertEqual(legacy['diagnostic']['exit_check']['ordinary_stop_basis'], 'anchor_additive')
+        self.assertEqual(veles['diagnostic']['exit_check']['ordinary_stop_basis'], 'last_fill_percent')
+
     def test_disabled_signal_profit_threshold_can_exit_at_a_loss(self):
         rows = bars([100, 98, 101])
         events = {'indicator': {2*MINUTE, 3*MINUTE}}

@@ -188,10 +188,13 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     rejected_adds = []
     opening_add = None
 
+    use_last_fill = mode == 'SIGNAL' or cfg.get('stop_basis') == 'last_fill_percent'
+    stop_basis = 'last_fill_percent' if use_last_fill else 'anchor_additive'
+
     def ordinary_stop():
         if stop is None or position['filled'] != len(offsets):
             return None
-        if mode == 'SIGNAL' or cfg.get('stop_basis') == 'last_fill_percent':
+        if use_last_fill:
             level = position['last_fill']*(1-side*stop)
         else:
             level = position['anchor']*(1-side*(offsets[-1]+stop))
@@ -480,7 +483,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                     position_after_adds=_position_snapshot(position), adds_in_minute=fills,
                     mode=exit_kind, signal=profit_signal,
                     pnl_fraction=move, min_pnl_fraction=gate,
-                    stop_price=stop_level, stop_hit=stop_hit, fixed_tp_price=target if not partial_exit else None,
+                    stop_price=stop_level, stop_hit=stop_hit, ordinary_stop_basis=stop_basis,
+                    fixed_tp_price=target if not partial_exit else None,
                     exit_reason=reason, exit_price=fill,
                 )
                 if signal_stop is not None:

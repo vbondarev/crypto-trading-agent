@@ -26,6 +26,28 @@ def close_below(price):
 
 
 class DealComparisonTests(unittest.TestCase):
+    def test_drawdown_compares_full_precision_with_truncated_closed_net(self):
+        def deal(entry, exit_, net, funding):
+            return dict(entry_utc=f'2025-01-01T00:{entry}:00+00:00',
+                        exit_utc=f'2025-01-01T00:{exit_}:00+00:00',
+                        exit_reason='SIGNAL', filled=1, net=net, funding=funding)
+
+        local = [deal('10', '15', -1.259, .01), deal('00', '05', 1.239, .01),
+                 deal('05', '10', -2.017, .01)]
+        with TemporaryDirectory() as directory:
+            platform = Path(directory) / 'deals.csv'
+            platform.write_text(HEADER +
+                                '01.01.2025 03:10,01.01.2025 03:15,SIGNAL,-1.26,1/1\n' +
+                                '01.01.2025 03:00,01.01.2025 03:05,SIGNAL,1.22,1/1\n' +
+                                '01.01.2025 03:05,01.01.2025 03:10,SIGNAL,-2.02,1/1\n',
+                                encoding='utf-8')
+            result = compare_deals(platform, local)
+
+        self.assertEqual(result['platform_closed_balance_drawdown_ui_usdt'], 3.28)
+        self.assertEqual(result['local_closed_balance'], dict(closed_balance_drawdown_usdt=3.296,
+                              closed_balance_drawdown_ui_usdt=3.28, closed_net_ui_usdt=-2.06))
+        self.assertEqual(result['closed_balance_drawdown_ui_delta_usdt'], 0)
+
     def test_earlier_exit_difference_precedes_unmatched_entries(self):
         local = [dict(entry_utc='2025-01-01T00:00:00+00:00',
                       exit_utc='2025-01-01T00:12:00+00:00',
