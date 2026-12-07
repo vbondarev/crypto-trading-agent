@@ -214,7 +214,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
             level = position['last_fill']*(1-side*stop)
         else:
             level = position['anchor']*(1-side*(offsets[-1]+stop))
-        return round_price(level, side == -1)
+        # Veles floors ordinary stop levels to the price tick, including SHORT.
+        return round_price(level)
 
     def resting_stop_at_open(price):
         stop_level = ordinary_stop()

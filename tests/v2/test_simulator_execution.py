@@ -172,16 +172,28 @@ class VelesExitTests(unittest.TestCase):
         self.assertEqual(result['net_floating_mpu'], 20)
         self.assertEqual(result['equity_dd'], 20)
 
-    def test_exact_signal_profit_gate_and_rounded_short_stop(self):
+    def test_exact_signal_profit_gate(self):
         rows = bars([100, 100.1])
         _, trades, _ = simulate(
             (rows, rows, {}, INSTRUMENT), {MINUTE}, {'signal': {2*MINUTE}},
             dict(BASE_CONFIG, exit='signal', pnl=.001), 0, 2*MINUTE,
         )
         self.assertEqual(trades[0]['exit_reason'], 'SIGNAL')
-        rows = bars([90, 90.07])
-        _, trades, _ = run_case(rows, [1], side=-1, stop=.0007)
-        self.assertEqual(trades[0]['exit_price'], 90.07)
+
+    def test_short_stop_fills_on_exact_touch_of_rounded_down_level(self):
+        instrument = dict(INSTRUMENT, priceFilter={'tickSize': '.0001'})
+        rows = bars([1.4159, 1.4859, 1.4860, 1.4867])
+        rows[1][2] = 1.4865
+        rows[2][2] = 1.4866
+        _, trades, _ = run_case(
+            rows, [1], instrument=instrument, side=-1,
+            stop=.05, stop_basis='last_fill_percent',
+        )
+        trade, = trades
+        self.assertEqual(trade['exit_reason'], 'STOP')
+        self.assertEqual(trade['exit_price'], 1.4866)
+        self.assertEqual(trade['exit_utc'], iso(3 * MINUTE))
+
     def test_disabled_signal_profit_threshold_can_exit_at_a_loss(self):
         rows = bars([100, 98, 101])
         events = {'indicator': {2*MINUTE, 3*MINUTE}}
@@ -817,7 +829,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(trades[0]['exit_utc'], iso(4 * MINUTE))
 
     def test_signal_mode_ordinary_stop_uses_last_next_open_fill(self):
-        for side, stop_price in ((1, 89.90), (-1, 110.49)):
+        for side, stop_price in ((1, 89.90), (-1, 110.48)):
             with self.subTest(side=side):
                 rows = bars([100, 100-5*side, 100-7*side, 100-9*side])
                 rows[1][1:4] = [100, max(100, rows[1][4]), min(100, rows[1][4])]
