@@ -194,6 +194,30 @@ class VelesExitTests(unittest.TestCase):
         self.assertEqual(trade['exit_price'], 1.4866)
         self.assertEqual(trade['exit_utc'], iso(3 * MINUTE))
 
+    def test_short_grid_sizes_limit_adds_before_rounding_prices(self):
+        instrument = dict(INSTRUMENT, priceFilter={'tickSize': '.0001'},
+                          lotSizeFilter=dict(INSTRUMENT['lotSizeFilter'], qtyStep='.1'))
+        cases = (
+            (1.3087, [(1.3087, 38.9), (1.3283, 22.9)]),
+            (1.3926, [(1.3926, 36.5), (1.4134, 21.6), (1.4343, 14.1)]),
+        )
+        for entry, fills in cases:
+            with self.subTest(entry=entry):
+                rows = bars([entry] * len(fills))
+                for row, (price, _) in zip(rows, fills, strict=True):
+                    row[2] = price
+                result, _, _ = run_case(
+                    rows, [1], instrument=instrument, side=-1, limit_rounding='floor',
+                    deposit_usdt=20.3677, leverage=5,
+                    offsets=[0, .015, .03], weights=[.5, .3, .2],
+                )
+                position = result['open_position']
+                quantity = sum(qty for _, qty in fills)
+                cost = sum(price * qty for price, qty in fills)
+                self.assertEqual(position['filled'], len(fills))
+                self.assertAlmostEqual(position['quantity'], quantity)
+                self.assertAlmostEqual(position['average_entry'], cost / quantity)
+
     def test_disabled_signal_profit_threshold_can_exit_at_a_loss(self):
         rows = bars([100, 98, 101])
         events = {'indicator': {2*MINUTE, 3*MINUTE}}
@@ -896,6 +920,19 @@ class ExecutionTests(unittest.TestCase):
                 self.assertAlmostEqual(position['average_entry'], limit)
                 self.assertAlmostEqual(result['fees'], limit * position['quantity'] * 0.001)
                 self.assertIsNone(result['pending_entry'])
+
+    def test_first_limit_sizes_order_before_rounding_price(self):
+        instrument = dict(INSTRUMENT, priceFilter={'tickSize': '.0001'},
+                          lotSizeFilter=dict(INSTRUMENT['lotSizeFilter'], qtyStep='.1'))
+        rows = bars([1.3087, 1.3087])
+        rows[1][2] = 1.3283
+        result, _, _ = run_case(
+            rows, [1], instrument=instrument, side=-1, limit_rounding='floor',
+            deposit_usdt=30.55155, first_order_offset=.015,
+        )
+        position = result['open_position']
+        self.assertAlmostEqual(position['quantity'], 22.9)
+        self.assertAlmostEqual(position['average_entry'], 1.3283)
 
     def test_pull_up_cancels_and_waits_for_a_new_signal(self):
         rows = bars([100, 100, 104, 91, 100, 95])

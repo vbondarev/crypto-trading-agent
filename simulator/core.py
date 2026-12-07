@@ -598,14 +598,16 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 raw_entry = market_price
                 round_up = side == -1 and cfg.get('limit_rounding') != 'floor'
                 if first_offset:
-                    price = round_price(raw_entry * (1 - side * first_offset), round_up)
+                    unrounded_entry = raw_entry * (1 - side * first_offset)
+                    price = round_price(unrounded_entry, round_up)
                 else:
-                    price = raw_entry * (1 + side * slip)
+                    unrounded_entry = price = raw_entry * (1 + side * slip)
                 allocations=[budget*cfg['leverage']*w/sum(weights) for w in weights]
                 orders=[]
                 for j,offset in enumerate(offsets):
-                    p=price if j==0 else round_price(price*(1-side*offset), round_up)
-                    q=step(allocations[j]/p,qty_step) if p > 0 else 0
+                    unrounded_price = unrounded_entry if j == 0 else price * (1 - side * offset)
+                    p = price if j == 0 else round_price(unrounded_price, round_up)
+                    q = step(allocations[j] / unrounded_price, qty_step) if p > 0 else 0
                     if p <= 0 or q < min_qty or p*q < min_notional:
                         rejects.append(dict(t=iso(close_t),order=j,quantity=q))
                     orders.append((p,q))
