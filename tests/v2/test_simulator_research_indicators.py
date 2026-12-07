@@ -55,12 +55,12 @@ class ResearchIndicatorTests(unittest.TestCase):
         self.assertEqual(values[:3], [None] * 3)
         self.assertEqual(values[3:], [50 / 3, 0, 200 / 3])
 
-    def test_relative_volatility_uses_both_change_series(self):
-        source = ClosedSeries(candles([100, 102, 101, 105, 105, 105, 105]), {})
-        values = source.series(argument('Relative Volatility Index', period=2))[1]
-        self.assertEqual(values[:2], [None, None])
-        self.assertAlmostEqual(values[2], 100 * 2 / 3)
-        self.assertEqual(values[-1], 50)
+    def test_relative_volatility_smooths_directions_and_treats_equal_close_as_down(self):
+        source = ClosedSeries(candles([100, 102] * 8 + [102]), {})
+        values = source.series(argument('Relative Volatility Index', period=3))[1]
+        self.assertEqual(values[:15], [None] * 15)
+        self.assertAlmostEqual(values[15], 50)
+        self.assertAlmostEqual(values[16], 50 * 13 / 15)
 
     def test_super_smoother_recurrence_on_an_impulse(self):
         source = ClosedSeries(candles([100, 100, 110, 100]), {})
@@ -90,6 +90,24 @@ class ResearchIndicatorTests(unittest.TestCase):
                 turtle = source.series(argument(f'Turtle Zone ({band})', period=4, inner_amp=2))[1]
                 self.assertEqual(turtle[:3], [None] * 3)
                 self.assertAlmostEqual(turtle[-1], 100 * (101 / 99) ** (2 * sign))
+
+    def test_rvi_and_turtle_zone_against_veles_solusdt_chart(self):
+        path = Path(__file__).with_name('fixtures') / 'solusdt-veles-rvi-turtle-15m.json'
+        sample = json.loads(path.read_bytes())
+        interval = sample['interval_minutes']
+        # The fixture contains the actual aggregated OHLC, including 1,000
+        # pre-sample bars. The indicators do not use the volume columns.
+        source = ClosedSeries([], {})
+        source.bars[interval] = [[sample['start_ms'] + i * interval * MINUTE, *ohlc, 0, 0]
+                                 for i, ohlc in enumerate(sample['ohlc'])]
+        titles = ('Relative Volatility Index', 'Turtle Zone (Lower)', 'Turtle Zone (Upper)')
+        series = [source.series(dict(name=name, tf=interval, method='closed'))[1] for name in titles]
+        for index, expected in sample['observed_by_index'].items():
+            with self.subTest(index=index):
+                rvi, lower, upper = (values[int(index)] for values in series)
+                self.assertEqual(round(rvi, 2), expected[0])
+                self.assertAlmostEqual(lower, expected[1], delta=0.0006)
+                self.assertAlmostEqual(upper, expected[2], delta=0.0006)
 
     def test_calendar_changes_at_utc_close_and_honors_shifts(self):
         start = int(datetime(2026, 5, 31, 23, 58, tzinfo=timezone.utc).timestamp() * 1000)

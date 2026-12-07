@@ -265,12 +265,17 @@ def connors_rsi(close, rsi_length, up_down_length, roc_length):
 
 
 def relative_volatility(close, period):
-    """Local RVI: rolling deviations of the positive and negative change series."""
-    changes = [b - a for a, b in zip(close, close[1:])]
-    up = rolling([max(x, 0) for x in changes], period, pstdev)
-    down = rolling([max(-x, 0) for x in changes], period, pstdev)
-    return [None] + [None if a is None else (100 * a / (a + b) if a + b else 50.0)
-                    for a, b in zip(up, down)]
+    """Directional close standard deviation smoothed by EMA(14)."""
+    deviation = rolling(close, period, pstdev)
+    first = min(len(close), max(1, period - 1))
+    up, down = [], []
+    for index in range(first, len(close)):
+        rising = close[index] > close[index - 1]
+        up.append(deviation[index] if rising else 0.0)
+        down.append(0.0 if rising else deviation[index])
+    return [None] * first + [
+        100 * a / (a + b) if a is not None and a + b else None
+        for a, b in zip(ema(up, 14), ema(down, 14))]
 
 
 def super_smoother(values, period):
@@ -309,14 +314,16 @@ def mean_reversion_channel(bars, period, k, *, band):
 
 
 def turtle_zone(bars, period, inner_amp, *, band):
-    """Local inner zone model based on the author's logarithmic channel description."""
+    """Inner zone around a SuperSmoother of log(HLC3), widened by smoothed log true range."""
     log_prices = [(t, o, math.log(h), math.log(l), math.log(c)) for t, o, h, l, c, _, _ in bars]
     log_typical = [math.log((h + l + c) / 3) for _, _, h, l, c, _, _ in bars]
     center = super_smoother(log_typical, period)
-    width = wilder(true_ranges(log_prices), period)
+    width = super_smoother(true_ranges(log_prices), period)
     direction = {'lower': -1, 'middle': 0, 'upper': 1}[band]
-    return [None if spread is None else math.exp(value + direction * inner_amp * spread)
-            for value, spread in zip(center, width)]
+    start = min(len(bars), period - 1)
+    return [None] * start + [
+        math.exp(value + direction * inner_amp * spread)
+        for value, spread in zip(center[start:], width[start:])]
 
 
 def calendar_values(bars, tf, *, field):
