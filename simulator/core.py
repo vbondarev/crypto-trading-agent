@@ -175,7 +175,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     resting_limit=cfg.get('max_resting_limits')
     first_offset = cfg.get('first_order_offset', 0)
     pull_up = cfg.get('pull_up')
-    limit_priority = cfg.get('limit_entry_priority', 'pull_up')
+    limit_priority = 'fill' if full_candle else cfg.get('limit_entry_priority', 'pull_up')
     pending = None
     active_order_end = 0
     pull_up_cancellations = ambiguous_entries = 0
