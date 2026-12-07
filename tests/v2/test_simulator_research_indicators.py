@@ -55,6 +55,34 @@ class ResearchIndicatorTests(unittest.TestCase):
         self.assertEqual(values[:3], [None] * 3)
         self.assertEqual(values[3:], [50 / 3, 0, 200 / 3])
 
+    def test_alma_weights_toward_the_configured_end_of_the_window(self):
+        source = ClosedSeries(candles([100, 101, 107]), {})
+        earlier, middle = math.exp(-2), math.exp(-.5)
+        expected = (100 * earlier + 101 * middle + 107) / (earlier + middle + 1)
+        _, values = source.series(argument('Arnaud Legoux Moving Average', period=3, offset=1, sigma=3))
+        self.assertEqual(values[:2], [None, None])
+        self.assertAlmostEqual(values[2], expected)
+
+    def test_cci_normalizes_mean_deviation_and_handles_flat_windows(self):
+        source = ClosedSeries(candles([100, 103, 106, 106, 106]), {})
+        _, values = source.series(argument('Commodity Channel Index', period=3))
+        self.assertEqual(values[:2], [None, None])
+        self.assertAlmostEqual(values[2], 100)
+        self.assertEqual(values[-1], 0)
+
+    def test_vortex_distinguishes_directional_moves_and_zero_range(self):
+        for prices, spread, expected in (
+            ([100, 103, 104], 1, (8 / 6, 2 / 6)),
+            ([104, 101, 100], 1, (2 / 6, 8 / 6)),
+            ([100, 100, 100], 0, (0, 0)),
+        ):
+            source = ClosedSeries(candles(prices, spread), {})
+            for direction, value in zip(('+', '-'), expected):
+                with self.subTest(prices=prices, direction=direction):
+                    _, values = source.series(argument(f'Vortex ({direction})', period=2))
+                    self.assertEqual(values[:2], [None, None])
+                    self.assertAlmostEqual(values[2], value)
+
     def test_relative_volatility_smooths_directions_and_treats_equal_close_as_down(self):
         source = ClosedSeries(candles([100, 102] * 8 + [102]), {})
         values = source.series(argument('Relative Volatility Index', period=3))[1]
@@ -130,18 +158,132 @@ class ResearchIndicatorTests(unittest.TestCase):
         detector = source.series(argument('Volume Spike Detector', period=2))[1]
         self.assertEqual(detector, [None, None, 2, 1.5, 0])
 
-    def test_bands_percentage_and_lag_use_explicit_units(self):
+    def test_moving_averages_have_distinct_weights_and_warmup(self):
+        source = ClosedSeries(candles([100, 104, 102, 108, 106]), {})
+        for name, settings, warmup, expected in (
+            ('Simple Moving Average', dict(period=2), 1, 107),
+            ('Weighted Moving Average', dict(period=2), 1, 320 / 3),
+            ('Smoothed Moving Average', dict(period=2), 1, 105.5),
+            ('Hull Moving Average', dict(period=4), 4, 4843 / 45),
+            ('Hull Volume Moving Average', dict(period=4), 4, 5),
+            ('Volume Weighted Moving Average', dict(period=2), 1, 962 / 9),
+            ('Least Squares Moving Average', dict(period=3, offset=0), 2, 322 / 3),
+            ('Least Squares Moving Average', dict(period=3, offset=1), 2, 316 / 3),
+        ):
+            with self.subTest(name=name, settings=settings):
+                _, values = source.series(argument(name, **settings))
+                self.assertEqual(values[:warmup], [None] * warmup)
+                self.assertIsNotNone(values[warmup])
+                self.assertAlmostEqual(values[-1], expected)
+
+        rows = candles([100, 104])
+        for row in rows:
+            row[5] = 0
+        _, values = ClosedSeries(rows, {}).series(argument('Volume Weighted Moving Average', period=2))
+        self.assertEqual(values, [None, 104])
+
+    def test_price_bands_and_channels_use_their_own_spreads(self):
         source = ClosedSeries(candles([100, 110, 120]), {})
-        self.assertEqual(source.series(argument('Bollinger Bands (Lower)', period=2, k=2))[1],
-                         [None, 95, 105])
-        self.assertAlmostEqual(source.series(argument('Bollinger Bands (Width)', period=2))[1][1],
-                               100 * 20 / 105)
-        self.assertEqual(source.series(argument('Donchian Channel (Middle)', period=2))[1],
-                         [None, 105, 115])
-        self.assertAlmostEqual(source.series(argument('Rate of Change', period=2))[1][2], 20)
-        self.assertEqual(source.series(argument('Average True Range (%)', period=1))[1][0], 2)
-        self.assertIsNone(source.series(argument('Relative Volume (Previous Median)', period=2))[1][1])
-        self.assertEqual(source.series(argument('Relative Volume (Previous Median)', period=2))[1][2], 2)
+        for family, expected in (
+            ('Bollinger Bands', (105, 115, 125)),
+            ('Donchian Channel', (109, 115, 121)),
+            ('Keltner Channel', (97.5, 115, 132.5)),
+        ):
+            for band, price in zip(('Lower', 'Middle', 'Upper'), expected):
+                with self.subTest(family=family, band=band):
+                    _, values = source.series(argument(f'{family} ({band})', period=2))
+                    self.assertIsNone(values[0])
+                    self.assertAlmostEqual(values[2], price)
+        for name, settings, expected in (
+            ('Keltner Channel (Upper)', dict(period=2, atr_period=1), 137),
+            ('Bollinger Bands (Width)', dict(period=2), 2000 / 115),
+            ('Ichimoku Conversion Line', dict(period=2), 115),
+            ('Ichimoku Base Line', dict(period=3), 110),
+        ):
+            with self.subTest(name=name):
+                self.assertAlmostEqual(source.series(argument(name, **settings))[1][2], expected)
+
+    def test_price_changes_and_true_range_use_correct_units(self):
+        rows = candles([100, 110, 120])
+        rows[-1][1:4] = [115, 121, 115]
+        source = ClosedSeries(rows, {})
+        for name, settings, expected in (
+            ('Rate of Change', dict(period=2), 20),
+            ('Price Change (% Open to Close)', {}, 100 / 23),
+            ('Average True Range', dict(period=2), 8.75),
+            ('Average True Range (%)', dict(period=2), 175 / 24),
+        ):
+            with self.subTest(name=name):
+                self.assertAlmostEqual(source.series(argument(name, **settings))[1][-1], expected)
+
+    def test_volume_ratios_distinguish_current_average_and_previous_median(self):
+        rows = candles([100] * 4)
+        for row, volume in zip(rows, (1, 2, 9, 3)):
+            row[5] = volume
+        rows[-1][6] = 321
+        source = ClosedSeries(rows, {})
+        for name, expected in (
+            ('Volume Ratio (SMA)', [None, None, 9 / 4, 9 / 14]),
+            ('Volume Ratio (Previous SMA)', [None, None, None, .75]),
+            ('Relative Volume (Previous Median)', [None, None, None, 1.5]),
+        ):
+            with self.subTest(name=name):
+                _, values = source.series(argument(name, period=3))
+                for value, target in zip(values, expected, strict=True):
+                    if target is None:
+                        self.assertIsNone(value)
+                    else:
+                        self.assertAlmostEqual(value, target)
+        self.assertEqual(source.series(argument('Nominal Volume'))[1][-1], 321)
+
+    def test_range_and_momentum_oscillators_on_turns_and_flat_prices(self):
+        for prices, spread, expected in (
+            ([100, 103, 101, 101], 1, (50, 37.5, -50, -100)),
+            ([100] * 4, 0, (50, 50, -50, 0)),
+        ):
+            source = ClosedSeries(candles(prices, spread), {})
+            for name, value in zip(
+                ('Stochastic (%K)', 'Stochastic (%D)', 'Williams %R', 'Chande Momentum Oscillator'),
+                expected,
+            ):
+                with self.subTest(prices=prices, name=name):
+                    settings = dict(period=2)
+                    if name == 'Stochastic (%D)':
+                        settings['smooth_d'] = 2
+                    self.assertAlmostEqual(source.series(argument(name, **settings))[1][-1], value)
+
+    def test_stochastic_rsi_scales_the_rsi_series_before_smoothing(self):
+        source = ClosedSeries(candles([100, 102, 101, 103, 102, 104]), {})
+        settings = dict(rsi_period=1, stoch_period=2, smooth_k=1)
+        self.assertEqual(source.series(argument('Stochastic RSI (%K)', **settings))[1],
+                         [None, None, 0, 100, 0, 100])
+        self.assertEqual(source.series(argument('Stochastic RSI (%D)', smooth_d=2, **settings))[1],
+                         [None, None, None, 50, 50, 50])
+
+    def test_directional_and_price_oscillators_use_the_intended_series(self):
+        source = ClosedSeries(candles([100, 103, 103, 101]), {})
+        self.assertEqual(source.series(argument('Average Directional Index', period=1, smoothing=2))[1],
+                         [None, None, 50, 75])
+        source = ClosedSeries(candles(list(range(100, 134))), {})
+        self.assertEqual(source.series(argument('Awesome Oscillator'))[1], [None] * 33 + [14.5])
+        source = ClosedSeries(candles([100, 102, 101, 103]), {})
+        for name, settings, expected in (
+            ('MACD', dict(fast=1, slow=2), 2 / 3),
+            ('MACD (Signal)', dict(fast=1, slow=2, period=2), 11 / 18),
+        ):
+            with self.subTest(name=name):
+                self.assertAlmostEqual(source.series(argument(name, **settings))[1][-1], expected)
+
+    def test_chaikin_and_balance_of_power_use_volume_and_open_respectively(self):
+        rows = candles([100] * 3)
+        rows[0][1:4] = [99, 100, 98]
+        rows[1][1:4] = [101, 102, 100]
+        rows[2][1:4] = [100, 100, 100]
+        source = ClosedSeries(rows, {})
+        self.assertEqual(source.series(argument('Balance of Power'))[1], [.5, -.5, 0])
+        line = source.series(argument('Chaikin Oscillator', fast=1, slow=2))[1]
+        self.assertEqual(line[:2], [None, -1])
+        self.assertAlmostEqual(line[2], -1 / 3)
 
     def test_supertrend_matches_archived_reversal_example(self):
         rows = candles([100] * 12 + [110, 110, 90, 90])

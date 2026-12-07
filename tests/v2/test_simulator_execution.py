@@ -2,10 +2,12 @@
 
 import unittest
 from datetime import datetime, timezone
+from itertools import product
 
 from simulator.core import simulate
 from simulator.indicators import MINUTE, iso
-from simulator.run import replay, strategy_schedule
+from simulator.run import PreparedReplay, replay, replay_prepared, strategy_schedule
+from simulator.signals import ClosedSeries
 
 
 INSTRUMENT = {
@@ -25,10 +27,10 @@ def bars(prices):
 
 
 def run_case(rows, entries, *, marks=None, funding=None, instrument=INSTRUMENT,
-             on_minute=None, diagnose_at=None, add_events=None, stop_events=None,
+             on_minute=None, diagnose_at=None, add_events=None, stop_events=None, exits=None,
              track_retention=False, **overrides):
     data = (rows, rows if marks is None else marks, funding or {}, instrument)
-    return simulate(data, {minute * MINUTE for minute in entries}, {},
+    return simulate(data, {minute * MINUTE for minute in entries}, exits or {},
                     dict(BASE_CONFIG, **overrides), 0, len(rows) * MINUTE,
                     on_minute=on_minute, diagnose_at=diagnose_at, add_events=add_events,
                     stop_events=stop_events, track_retention=track_retention)
@@ -305,10 +307,18 @@ class VelesExitTests(unittest.TestCase):
 
         rows[2][1:5] = [102, 103, 90, 94]
         result, trades, _ = run_case(
-            rows, [1], exit='partial', take_profits=takes, stop=.05, diagnose_at=3*MINUTE, **settings,
+            rows, [1], exit='partial', take_profits=takes, stop=.05, funding={2*MINUTE: .001},
+            diagnose_at=3*MINUTE, **settings,
         )
         trade, = trades
         self.assertEqual((trade['exit_reason'], trade['exit_price'], trade['filled']), ('STOP', 96.9, 2))
+        take, stop = trade['exit_fills']
+        self.assertEqual((take['reason'], take['price'], take['quantity']), ('TP', 101, .5))
+        self.assertEqual((stop['reason'], stop['price']), ('STOP', 96.9))
+        self.assertAlmostEqual(stop['quantity'], 1.48)
+        self.assertAlmostEqual(trade['funding'], -.102)
+        self.assertAlmostEqual(trade['net'], take['net'] + stop['net'])
+        self.assertEqual(result['open_count'], 0)
         self.assertEqual(result['diagnostic']['exit_check']['adds_in_minute'], 1)
         self.assertEqual(result['diagnostic']['signal_add_fill']['signal_utc'], iso(2*MINUTE))
 
@@ -369,6 +379,8 @@ class VelesExitTests(unittest.TestCase):
                     add_events={2*MINUTE}, stop_events=stops, diagnose_at=2*MINUTE,
                 )
                 self.assertEqual(trades, [])
+                self.assertEqual(result['fees'], 0)
+                self.assertEqual(result['realized_net'], 0)
                 self.assertEqual(result['open_position']['filled'], 1)
                 self.assertEqual(result['next_open_deferrals'], [dict(t=iso(2*MINUTE), action=action)])
 
@@ -595,6 +607,53 @@ class VelesExitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'supplied together'):
             strategy_schedule(strategy, 'CUSTOM', exit_kind='partial')
 
+    def test_replay_applies_add_and_stop_crossovers_only_with_an_open_position(self):
+        for side in (1, -1):
+            with self.subTest(side=side):
+                prices = [92, 79, 75, 95, 89, 100, 90, 80, 79, 90, 80, 80]
+                if side == -1:
+                    prices = [200 - price for price in prices]
+                rows = [[*row, 1, row[4]] for row in bars(prices)]
+                close = {'name': 'Candle', 'tf': 1, 'source': 'CLOSE', 'method': 'closed'}
+                favorable = 'cross_up' if side == 1 else 'cross_down'
+                adverse = 'cross_down' if side == 1 else 'cross_up'
+                levels = (92, 90, 80) if side == 1 else (108, 110, 120)
+                groups = {
+                    stage + '_groups': [[dict(left=close, operator=operator,
+                                              right=dict(name='Constant', value=level))]]
+                    for stage, operator, level in zip(
+                        ('entry', 'add', 'stop'), (favorable, adverse, adverse), levels,
+                    )
+                }
+                engine = dict(BASE_CONFIG, side=side, mode='SIGNAL', exit='partial',
+                              deposit_usdt=200, offsets=[0, .05], weights=[1, 1],
+                              signal_stop={'offset': None},
+                              take_profits=[{'offset': .5, 'share': 1}])
+                config = dict(period=dict(start_ms=0, end_ms=len(rows)*MINUTE), engine=engine,
+                              execution=dict(allow_entry_on_exit_bar=False),
+                              strategy=dict(evaluation_schedule='union_closes', **groups),
+                              service_fee_model=dict(monthly_cap_usdt=0, positive_gross_share=0))
+                prepared = PreparedReplay(ClosedSeries(rows, {}), rows, {}, INSTRUMENT)
+
+                idle, _, _, _ = replay_prepared(config, prepared, diagnose_at=2*MINUTE)
+                trace = idle['diagnostic']
+                for stage in ('add', 'stop'):
+                    self.assertTrue(trace['signal_checks'][stage]['groups'][0]['matched'])
+                self.assertIsNone(trace['position_before'])
+                self.assertIsNone(trace['position_after'])
+                self.assertNotIn('signal_add_fill', trace)
+
+                added, trades, _, _ = replay_prepared(config, prepared, diagnose_at=5*MINUTE)
+                trace = added['diagnostic']
+                self.assertTrue(trace['signal_checks']['add']['groups'][0]['matched'])
+                self.assertEqual(trace['signal_add_fill'],
+                                 dict(price=89 if side == 1 else 111, quantity=1.12 if side == 1 else .9))
+                trade, = trades
+                self.assertEqual((trade['entry_utc'], trade['exit_utc']), (iso(4*MINUTE), iso(9*MINUTE)))
+                self.assertEqual((trade['filled'], trade['exit_reason'], trade['exit_price']),
+                                 (2, 'SIGNAL_STOP', 79 if side == 1 else 121))
+                self.assertEqual(added['open_count'], 0)
+
     def test_invalid_partial_exit_settings_fail_before_simulation(self):
         takes = [{'offset': .02, 'share': .4}, {'offset': .04, 'share': .6}]
         for settings in (
@@ -608,6 +667,47 @@ class VelesExitTests(unittest.TestCase):
 
 
 class ExecutionTests(unittest.TestCase):
+    def test_direction_mode_exit_and_market_execution_matrix(self):
+        cases = product((1, -1), ('SIMPLE', 'CUSTOM', 'SIGNAL'),
+                        ('fixed', 'signal', 'partial'), (False, True))
+        for side, mode, exit_kind, next_open in cases:
+            with self.subTest(side=side, mode=mode, exit=exit_kind, next_open=next_open):
+                adverse, favorable = (80, 120) if side == 1 else (125, 75)
+                next_price = favorable - side
+                rows = bars([100, adverse, adverse, favorable, next_price, next_price])
+                rows[1][1:4] = [100, max(100, adverse), min(100, adverse)]
+                rows[3][1:4] = [adverse, max(adverse, favorable), min(adverse, favorable)]
+                exit_settings = {}
+                if exit_kind == 'partial':
+                    exit_settings['take_profits'] = [
+                        {'offset': .125, 'share': .5}, {'offset': .25, 'share': .5},
+                    ]
+                result, trades, _ = run_case(
+                    rows, [1], side=side, mode=mode, exit=exit_kind, next_open=next_open,
+                    deposit_usdt=1000, offsets=[0, abs(adverse - 100)/100], weights=[1, 1], pnl=.1,
+                    add_events={2*MINUTE} if mode == 'SIGNAL' else None,
+                    exits={'signal': {4*MINUTE}},
+                    **exit_settings,
+                )
+                trade, = trades
+                self.assertEqual(result['open_count'], 0)
+                self.assertEqual(trade['entry_utc'], iso(MINUTE))
+                self.assertEqual(trade['filled'], 2)
+                self.assertAlmostEqual(trade['notional'], 1000)
+                self.assertAlmostEqual(trade['quantity'], 5 + 500/adverse)
+                self.assertEqual(trade['exit_utc'], iso((5 if exit_kind == 'partial' else 4)*MINUTE))
+                self.assertEqual(trade['exit_reason'], 'SIGNAL' if exit_kind == 'signal' else 'TP')
+                if exit_kind == 'signal':
+                    self.assertEqual(trade['exit_price'], next_price if next_open else favorable)
+                elif exit_kind == 'partial':
+                    prices = [100, 111.11] if side == 1 else [97.23, 83.34]
+                    quantities = [5.62, 5.63] if side == 1 else [4.5, 4.5]
+                    self.assertEqual([leg['price'] for leg in trade['exit_fills']], prices)
+                    for leg, quantity in zip(trade['exit_fills'], quantities, strict=True):
+                        self.assertAlmostEqual(leg['quantity'], quantity)
+                else:
+                    self.assertEqual(trade['exit_price'], 97.77 if side == 1 else 100)
+
     def test_stop_waits_for_full_grid_then_wins_over_take_profit(self):
         for side, basis, expected_stop, partial_quantity in (
             (1, 'anchor_additive', 91.00, 2.02),
@@ -809,27 +909,29 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(result['pending_entry']['limit_price'], 95)
         self.assertEqual(result['pending_entry']['pull_up_price'], 103)
 
-    def test_both_thresholds_in_one_minute_follow_priority_after_open(self):
+    def test_first_limit_and_pull_up_follow_open_or_intrabar_priority(self):
         for side in (1, -1):
-            rows = bars([100, 100])
-            rows[1][2:4] = [106, 94]
-            for priority, outcome in (('fill', 'fill'), ('pull_up', 'pull_up')):
-                with self.subTest(side=side, priority=priority):
+            for opening, priority, outcome, ambiguous in (
+                (100, 'fill', 'fill', 1),
+                (100, 'pull_up', 'pull_up', 1),
+                (100 - side * 6, 'pull_up', 'fill', 0),
+                (100 + side * 4, 'fill', 'pull_up', 0),
+            ):
+                with self.subTest(side=side, opening=opening, priority=priority):
+                    rows = bars([100, 100])
+                    rows[1][1:4] = [opening, 106, 94]
                     result, _, _ = run_case(
                         rows, [1], side=side, first_order_offset=0.05, pull_up=0.03,
-                        limit_entry_priority=priority, diagnose_at=2 * MINUTE,
+                        limit_entry_priority=priority, maker_fee=.001, diagnose_at=2 * MINUTE,
                     )
-                    self.assertEqual(result['ambiguous_limit_entries'], 1)
+                    self.assertEqual(result['ambiguous_limit_entries'], ambiguous)
                     self.assertEqual(result['open_count'], int(outcome == 'fill'))
                     self.assertEqual(result['pull_up_cancellations'], int(outcome == 'pull_up'))
-                    self.assertEqual(result['diagnostic']['limit_entry_check']['outcome'], outcome)
-
-        rows[1][1] = 94
-        result, _, _ = run_case(
-            rows, [1], first_order_offset=0.05, pull_up=0.03, limit_entry_priority='pull_up',
-        )
-        self.assertEqual(result['ambiguous_limit_entries'], 0)
-        self.assertEqual(result['open_count'], 1)
+                    self.assertEqual(result['diagnostic']['limit_entry_check'],
+                                     dict(outcome=outcome, ambiguous=bool(ambiguous)))
+                    if outcome == 'pull_up':
+                        self.assertEqual(result['fees'], 0)
+                        self.assertIsNone(result['pending_entry'])
 
     def test_refill_waits_until_following_minute_and_first_limit_uses_a_slot(self):
         rows = bars([100, 80, 80, 80])

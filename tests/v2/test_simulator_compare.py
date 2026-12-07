@@ -1,6 +1,8 @@
 """Regression coverage for targeted Veles divergence diagnostics."""
 
 import json
+import subprocess
+import sys
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -207,19 +209,20 @@ class DealComparisonTests(unittest.TestCase):
         self.assertIsNone(rejection['protection']['ordinary_stop'])
         self.assertEqual(result['closed'], 1)
 
-    def test_run_reports_filter_values_from_last_scheduled_check(self):
+    def test_cli_compares_metrics_and_deals_with_verified_sources(self):
         prices = [100, 100, 98, 98, 104, 104]
         rows = [[i*MINUTE, p, p, p, p, 1, p] for i, p in enumerate(prices)]
-        instrument = {
+        market = {'symbol': 'FIXTUREUSDT', 'contractType': 'LinearPerpetual', 'settleCoin': 'USDT'}
+        instrument = dict(market, **{
             'priceFilter': {'tickSize': '.01'},
             'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'},
-        }
+        })
         exit_condition = close_below(103)
         exit_condition['operator'] = 'gt'
         config = {
             'schema_version': 1,
-            'market': {'symbol': 'XRPUSDT'},
-            'period': {'start_ms': 0, 'end_ms': len(rows)*MINUTE},
+            'market': market,
+            'period': {'start_ms': MINUTE, 'end_ms': len(rows)*MINUTE},
             'execution': {'allow_entry_on_exit_bar': False},
             'engine': {
                 'deposit_usdt': 20, 'leverage': 5, 'mode': 'SIMPLE', 'side': 1,
@@ -238,20 +241,57 @@ class DealComparisonTests(unittest.TestCase):
         }
         with TemporaryDirectory() as directory:
             root = Path(directory)
+
+            def save(name, payload):
+                file = root / name
+                file.write_text(json.dumps(payload), encoding='utf-8')
+                return dict(path=name, sha256=digest(file))
+
+            config['data'] = dict(
+                source_interval_minutes=1, instrument=save('instrument.json', [instrument]),
+                trade=[save('trade.json', rows)], mark=[save('mark.json', [row[:5] for row in rows])],
+                funding=[], warm={},
+            )
+            reference_url = 'https://example.invalid/backtests/fixture'
+            config['reference'] = save(
+                'reference.json', dict(url=reference_url, platform_results=dict(
+                    closed_net_usdt=6, closed_trades=1, stop_exits=0,
+                )),
+            )
             platform = root / 'deals.csv'
             platform.write_text(HEADER + '01.01.1970 03:03,01.01.1970 03:05,SIGNAL,6,1/1\n',
                                 encoding='utf-8')
             config['comparison_deals'] = {'path': platform.name, 'sha256': digest(platform)}
             path = root / 'config.json'
             path.write_text(json.dumps(config), encoding='utf-8')
-            with (
-                patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
-                redirect_stdout(StringIO()),
+            output = root / 'output'
+            completed = subprocess.run(
+                [sys.executable, '-B', '-m', 'simulator.run', '--config', str(path), '--out', str(output)],
+                cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            result = json.loads((output / 'results.json').read_text(encoding='utf-8'))
+            comparison = result['comparison']
+            self.assertEqual(comparison['reference_url'], reference_url)
+            self.assertEqual((comparison['closed_delta'], comparison['stop_delta']), (0, 0))
+            self.assertAlmostEqual(comparison['net_delta'], .12)
+            self.assertEqual(comparison['deals']['platform_rows'], 1)
+            self.assertEqual(comparison['deals']['local_rows'], 1)
+            self.assertEqual(comparison['deals']['matching_entries'], 0)
+            first = comparison['deals']['first_difference']
+
+            for key, error in (
+                ('reference', 'Platform evidence hash mismatch'),
+                ('comparison_deals', 'Platform deal evidence hash mismatch'),
             ):
-                result = run(path, root / 'output')
-            first = result['comparison']['deals']['first_difference']
-            self.assertEqual(first, json.loads((root / 'output/results.json').read_text(
-                encoding='utf-8'))['comparison']['deals']['first_difference'])
+                with self.subTest(tampered=key):
+                    file = root / config[key]['path']
+                    original = file.read_bytes()
+                    file.write_bytes(original + b'\n')
+                    with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, error):
+                        run(path, root / 'invalid')
+                    self.assertFalse((root / 'invalid/results.json').exists())
+                    file.write_bytes(original)
 
         self.assertEqual(result['results'][0]['closed'], 1)
         self.assertEqual(first['kind'], 'entry')
