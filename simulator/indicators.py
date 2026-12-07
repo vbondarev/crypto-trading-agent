@@ -119,7 +119,7 @@ def macd_trend(close, fast, slow, signal):
 
 
 def psar(bars, start, increment, maximum):
-    """Preserve the previous simulator's reversal-before-bounds convention."""
+    """Use the previous trend's extreme as the reversal SAR before applying bounds."""
     out = [None] * len(bars)
     if len(bars) < 2:
         return out
@@ -132,10 +132,10 @@ def psar(bars, start, increment, maximum):
         first = i == 1
         value += acceleration * (extreme-value)
         if up and value > r[3]:
-            up, value, extreme, acceleration = False, max(r[2], extreme), r[3], start
+            up, value, extreme, acceleration = False, extreme, r[3], start
             first = True
         elif not up and value < r[2]:
-            up, value, extreme, acceleration = True, min(r[3], extreme), r[2], start
+            up, value, extreme, acceleration = True, extreme, r[2], start
             first = True
         if not first:
             if up and r[2] > extreme:

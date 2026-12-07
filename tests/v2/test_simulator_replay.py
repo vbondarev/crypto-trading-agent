@@ -307,6 +307,17 @@ class IndicatorTests(unittest.TestCase):
         rows = [[i * MINUTE, p, p + 1, p - 1, p, 1, p] for i, p in enumerate(prices)]
         self.assertEqual(psar(rows, 0.02, 0.02, 0.2), [None, 9, 9, 14, 14, 7])
 
+    def test_sar_uses_previous_trend_extreme_on_reversal(self):
+        cases = (
+            ('down to up', [(10, 8, 9), (9, 7, 8), (11, 6, 8)], [None, 10, 7]),
+            ('up to down', [(12, 10, 11), (13, 11, 12), (14, 9, 12)], [None, 10, 13]),
+        )
+        for direction, candles, expected in cases:
+            with self.subTest(direction=direction):
+                rows = [[i * MINUTE, close, high, low, close, 1, close]
+                        for i, (high, low, close) in enumerate(candles)]
+                self.assertEqual(psar(rows, 0.02, 0.02, 0.2), expected)
+
 
 if __name__ == '__main__':
     unittest.main()
