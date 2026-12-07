@@ -60,9 +60,10 @@ configurations retain the additive offset from the first-order anchor.
 For a signal take-profit, engine.pnl=null disables the minimum P&L check.
 Zero keeps the nonnegative price move check. Fixed take-profit requires a
 numeric target. Its price is floored to the instrument tick size. A signal
-take at the close cancels an unfilled entry after limit and pull-up matching.
-It skips the P&L threshold while flat. A new entry at that same boundary
-follows the simulator's allow_entry_on_exit_bar setting.
+take in Full Candle applies to an open position only. In other modes a
+signal take at the close cancels an unfilled entry after limit and pull-up
+matching and skips the P&L threshold while flat. A new entry at that same
+boundary follows the simulator's allow_entry_on_exit_bar setting.
 With Full Candle, a price-based take can fill on the first limit entry's
 candle when its target is touched and no averaging order has filled there.
 

@@ -449,6 +449,24 @@ class VelesExitTests(unittest.TestCase):
         self.assertEqual(result['blocked_take_profit_signals'], 1)
         self.assertEqual(result['signal_exit_cancellations'], [])
 
+    def test_full_candle_signal_take_preserves_pending_limit(self):
+        rows = bars([100, 106, 95, 105])
+        result, trades, _ = run_case(
+            rows, [1], exits={'indicator': {2 * MINUTE, 4 * MINUTE}},
+            exit='indicator', pnl=None, first_order_offset=.05, full_candle=True,
+            diagnose_at=2 * MINUTE,
+        )
+
+        diagnostic = result['diagnostic']
+        self.assertEqual(diagnostic['pending_entry_before']['signal_utc'], iso(MINUTE))
+        self.assertEqual(diagnostic['pending_entry_before']['limit_price'], 95)
+        self.assertEqual(diagnostic['pending_entry_after'], diagnostic['pending_entry_before'])
+        self.assertEqual(result['signal_exit_cancellations'], [])
+        trade, = trades
+        self.assertEqual((trade['entry_utc'], trade['average_entry']), (iso(3 * MINUTE), 95))
+        self.assertEqual((trade['exit_utc'], trade['exit_price'], trade['exit_reason']),
+                         (iso(4 * MINUTE), 105, 'SIGNAL'))
+
     def test_pull_up_cancellation_is_counted_once_with_simultaneous_take_signal(self):
         config = dict(BASE_CONFIG, exit='indicator', pnl=None, first_order_offset=.05, pull_up=.02)
         rows = bars([100, 103, 94])

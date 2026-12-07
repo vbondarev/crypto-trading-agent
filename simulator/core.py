@@ -596,7 +596,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                                 observe_next_open(close_t, mark[4], valuation_price, valuation_mark)
                             if apply_signal_add(close_t, price):
                                 record_adverse(valuation_price, valuation_mark)
-        cancelled_this_bar = pending is not None and profit_signal
+        cancelled_this_bar = not full_candle and pending is not None and profit_signal
         if cancelled_this_bar:
             cancellation = dict(t=iso(close_t), entry_signal_utc=iso(pending['signal_ms']),
                                 reason='signal_take_profit')
