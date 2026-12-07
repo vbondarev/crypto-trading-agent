@@ -94,6 +94,9 @@ comparison. Equity drawdown separately includes changes in open positions.
 
 With comparison_deals configured, results.json includes the first observable
 Veles divergence and a local replay trace at that minute when available.
+Set comparison_deals.veles_calculation to "Full Candle" for a Veles minute
+journal in that mode. Fixed take-profit rows are compared at the candle's
+closing boundary, and their original Veles timestamps remain in the report.
 """
 import argparse
 import csv
@@ -332,7 +335,9 @@ def run(config_path, out):
         if digest(deal_path) != deal_spec['sha256']:
             raise ValueError('Platform deal evidence hash mismatch')
         evidence[str(deal_path)] = deal_spec['sha256']
-        deals = compare_deals(deal_path, trades, local_open=results[-1]['open_position'])
+        deals = compare_deals(deal_path, trades, local_open=results[-1]['open_position'],
+                              veles_calculation=deal_spec.get('veles_calculation'),
+                              exit_kind=config['engine']['exit'])
         comparison['deals'] = deals
         difference = deals['first_difference']
         if difference is not None:

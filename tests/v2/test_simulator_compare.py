@@ -28,6 +28,97 @@ def close_below(price):
 
 
 class DealComparisonTests(unittest.TestCase):
+    def test_only_fixed_full_candle_take_profit_uses_candle_boundary(self):
+        original = '2025-01-01T23:59:00+03:00'
+        boundary = '2025-01-02T00:00:00+03:00'
+        for calculation, exit_kind, reason, expected in (
+            ('Full Candle', 'fixed', 'TP', boundary),
+            (None, 'fixed', 'TP', original),
+            ('Tick', 'fixed', 'TP', original),
+            ('Full Candle', None, 'TP', original),
+            ('Full Candle', 'partial', 'TP', original),
+            ('Full Candle', 'fixed', 'STOP', original),
+            ('Full Candle', 'fixed', 'SIGNAL_STOP', original),
+            ('Full Candle', 'signal', 'SIGNAL', original),
+        ):
+            with self.subTest(calculation=calculation, exit_kind=exit_kind, reason=reason):
+                local = [dict(entry_utc='2025-01-01T20:55:00+00:00',
+                              exit_utc=boundary, exit_reason=reason, filled=1, net=1, funding=0)]
+                with TemporaryDirectory() as directory:
+                    platform = Path(directory) / 'deals.csv'
+                    platform.write_text(HEADER + f'01.01.2025 23:55,01.01.2025 23:59,{reason},1,1/1\n',
+                                        encoding='utf-8')
+                    result = compare_deals(platform, local, veles_calculation=calculation, exit_kind=exit_kind)
+                row, = result['rows']
+                offset = 60 if expected == boundary else 0
+                self.assertEqual(row['platform_exit'], original)
+                self.assertEqual(row['platform_exit_normalized'], expected)
+                self.assertEqual(row['platform_exit_adjustment_seconds'], offset)
+                self.assertEqual(row['local_exit'], boundary)
+                self.assertEqual(row['exit_seconds_delta'], 60 - offset)
+                self.assertEqual(result['matching_exit_times'], int(offset == 60))
+                if offset:
+                    self.assertIsNone(result['first_difference'])
+                else:
+                    self.assertEqual(result['first_difference']['fields'], ['exit'])
+
+    def test_full_candle_report_keeps_original_time_and_traces_a_real_delay(self):
+        rows = [[i*MINUTE, 100, high, 100, close, 1, close]
+                for i, (high, close) in enumerate(((100, 100), (100, 100), (100, 100),
+                                                  (100, 100), (102, 102)))]
+        instrument = {
+            'priceFilter': {'tickSize': '.01'},
+            'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'},
+        }
+        config = {
+            'schema_version': 1,
+            'period': {'start_ms': MINUTE, 'end_ms': len(rows)*MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False},
+            'engine': dict(deposit_usdt=100, leverage=1, maker_fee=0, taker_fee=0,
+                           offsets=[0], weights=[1], mode='CUSTOM', side=1,
+                           exit='fixed', pnl=.02, stop=None, slippage=0, reinvest=0),
+            'strategy': dict(evaluation_schedule='union_closes',
+                             entry_groups=[[close_below(101)]], exit_groups=[[close_below(0)]]),
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+            'market': {'symbol': 'FIXTUREUSDT'},
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for veles_exit, expected_matches in (('03:04', 1), ('03:03', 0)):
+                with self.subTest(veles_exit=veles_exit):
+                    platform = root / 'deals.csv'
+                    platform.write_text(HEADER + f'01.01.1970 03:02,01.01.1970 {veles_exit},TP,2,1/1\n',
+                                        encoding='utf-8')
+                    config['comparison_deals'] = dict(path=platform.name, sha256=digest(platform),
+                                                      veles_calculation='Full Candle')
+                    config_path = root / 'config.json'
+                    config_path.write_text(json.dumps(config), encoding='utf-8')
+                    output = root / 'output'
+                    with (
+                        patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
+                        redirect_stdout(StringIO()),
+                    ):
+                        run(config_path, output)
+                    result = json.loads((output / 'results.json').read_text(encoding='utf-8'))
+                    comparison = result['comparison']['deals']
+                    row, = comparison['rows']
+                    self.assertEqual(comparison['matching_exit_times'], expected_matches)
+                    self.assertEqual(row['platform_exit'], f'1970-01-01T{veles_exit}:00+03:00')
+                    self.assertEqual(row['local_exit'], '1970-01-01T00:05:00+00:00')
+                    self.assertEqual(row['exit_seconds_delta'], 0 if expected_matches else 60)
+                    self.assertIn('1970-01-01T00:05:00+00:00',
+                                  (output / 'configured-trades.csv').read_text(encoding='utf-8'))
+                    first = comparison['first_difference']
+                    if expected_matches:
+                        self.assertIsNone(first)
+                    else:
+                        self.assertEqual(first['fields'], ['exit'])
+                        self.assertEqual(first['veles']['exit_utc'], '1970-01-01T00:03:00+00:00')
+                        self.assertEqual(first['veles']['normalized_exit_utc'], '1970-01-01T00:04:00+00:00')
+                        self.assertEqual(first['at_utc'], '1970-01-01T00:04:00+00:00')
+                        self.assertEqual(first['local_trace_status'], 'captured')
+                        self.assertEqual(first['local_trace']['high'], 100)
+
     def test_drawdown_compares_full_precision_with_truncated_closed_net(self):
         def deal(entry, exit_, net, funding):
             return dict(entry_utc=f'2025-01-01T00:{entry}:00+00:00',

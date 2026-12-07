@@ -59,16 +59,20 @@ def _first_difference(actual, local, local_open):
     def describe(deal):
         if deal is None:
             return None
-        return dict(entry_utc=deal['entry'].astimezone(timezone.utc).isoformat(),
-                    exit_utc=deal['exit'].astimezone(timezone.utc).isoformat() if deal['exit'] else None,
-                    exit_reason=deal['reason'], filled=deal['filled'])
+        raw_exit = deal.get('raw_exit', deal['exit'])
+        result = dict(entry_utc=deal['entry'].astimezone(timezone.utc).isoformat(),
+                      exit_utc=raw_exit.astimezone(timezone.utc).isoformat() if raw_exit else None,
+                      exit_reason=deal['reason'], filled=deal['filled'])
+        if raw_exit != deal['exit']:
+            result['normalized_exit_utc'] = deal['exit'].astimezone(timezone.utc).isoformat()
+        return result
 
     return dict(kind=kind, at_utc=at.astimezone(timezone.utc).isoformat(),
                 entry_utc=entry.astimezone(timezone.utc).isoformat(), fields=fields,
                 veles=describe(veles), local=describe(replay))
 
 
-def compare_deals(platform_path, local_trades, *, local_open=None):
+def compare_deals(platform_path, local_trades, *, local_open=None, veles_calculation=None, exit_kind=None):
     with platform_path.open(encoding='utf-8') as handle:
         platform = list(csv.DictReader(handle))
     zone = timezone(timedelta(hours=3))
@@ -76,11 +80,15 @@ def compare_deals(platform_path, local_trades, *, local_open=None):
         return datetime.strptime(text,'%d.%m.%Y %H:%M').replace(tzinfo=zone)
     actual = {parse(t['entry_msk']):t for t in platform}
     local = {datetime.fromisoformat(t['entry_utc']):t for t in local_trades}
-    observed_deals = {
-        entry: dict(entry=entry, exit=parse(t['exit_msk']), reason=t['reason'],
-                    filled=int(t['grid'].split('/')[0]))
-        for entry, t in actual.items()
-    }
+    normalize_fixed_take = veles_calculation == 'Full Candle' and exit_kind == 'fixed'
+    observed_deals = {}
+    for entry, trade in actual.items():
+        raw_exit = parse(trade['exit_msk'])
+        reason = trade['reason']
+        # The minute label for this Veles take identifies the bar, while replay uses its closing boundary.
+        exit_time = raw_exit + timedelta(minutes=1) if normalize_fixed_take and reason == 'TP' else raw_exit
+        observed_deals[entry] = dict(entry=entry, raw_exit=raw_exit, exit=exit_time, reason=reason,
+                                     filled=int(trade['grid'].split('/')[0]))
     simulated_deals = {
         entry: dict(entry=entry, exit=datetime.fromisoformat(t['exit_utc']),
                     reason=t['exit_reason'], filled=t['filled'])
@@ -95,7 +103,10 @@ def compare_deals(platform_path, local_trades, *, local_open=None):
     for start in shared:
         a, b = observed_deals[start], simulated_deals[start]
         expected_end, observed_end = a['exit'], b['exit']
-        rows.append(dict(entry_utc=start.isoformat(),platform_exit=expected_end.isoformat(),
+        raw_platform_end = a['raw_exit']
+        rows.append(dict(entry_utc=start.isoformat(),platform_exit=raw_platform_end.isoformat(),
+            platform_exit_normalized=expected_end.isoformat(),
+            platform_exit_adjustment_seconds=(expected_end-raw_platform_end).total_seconds(),
             local_exit=observed_end.isoformat(),exit_seconds_delta=(observed_end-expected_end).total_seconds(),
             platform_reason=a['reason'],local_reason=b['reason'],
             platform_grid=a['filled'],local_grid=b['filled'],
@@ -119,6 +130,7 @@ def compare_deals(platform_path, local_trades, *, local_open=None):
             round(local_metrics['closed_balance_drawdown_ui_usdt'] - platform_drawdown, 2)),
         note=('Counts use closed deals. Unmatched entries refer to the supplied CSV. '
               'UI net values have cent precision and timestamps have minute precision. '
+              'Exit deltas use the normalized platform timestamp. '
               'Drawdowns cover supplied deals ordered by close and then open. '
               'Local UI values are truncated toward zero. '
               'Grid totals do not identify individual fill times.'),
