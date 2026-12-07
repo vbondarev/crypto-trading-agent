@@ -1,5 +1,6 @@
 """Coin-independent closed OHLCV calculations with explicit parameters."""
 from datetime import datetime, timezone
+from decimal import Decimal
 from operator import itemgetter
 
 MINUTE = 60000
@@ -87,12 +88,14 @@ def rsi(values, period):
 
 def mfi(bars, period):
     out = [None] * len(bars)
-    typical = [(b[2] + b[3] + b[4]) / 3 for b in bars]
+    # Compare decimal HLC sums so binary rounding cannot turn equal typical prices into a move.
+    price_totals = [sum(Decimal(str(price)) for price in bar[2:5]) for bar in bars]
     pos, neg = [0.], [0.]
     for i in range(1, len(bars)):
-        money = typical[i] * bars[i][5]
-        pos.append(money if typical[i] > typical[i - 1] else 0.)
-        neg.append(money if typical[i] < typical[i - 1] else 0.)
+        high, low, close, volume = bars[i][2:6]
+        money = (high + low + close) / 3 * volume
+        pos.append(money if price_totals[i] > price_totals[i - 1] else 0.)
+        neg.append(money if price_totals[i] < price_totals[i - 1] else 0.)
     for i in range(period - 1, len(bars)):
         a, b = sum(pos[i-period+1:i+1]), sum(neg[i-period+1:i+1])
         out[i] = 100 * a / (a + b) if a + b else 50.

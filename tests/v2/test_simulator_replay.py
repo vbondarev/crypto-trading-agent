@@ -285,6 +285,23 @@ class IndicatorTests(unittest.TestCase):
                     else:
                         self.assertAlmostEqual(value, target)
 
+    def test_mfi_ignores_equal_typical_prices_with_different_ohlc(self):
+        first = [77.94, 77.53, 77.57]
+        second = [77.89, 77.51, 77.64]
+        for previous, current in ((first, second), (second, first)):
+            with self.subTest(previous=previous, current=current):
+                rows = [[i * MINUTE, close, high, low, close, 121969.6, 0]
+                        for i, (high, low, close) in enumerate((previous, current))]
+                self.assertEqual(mfi(rows, 2), [None, 50])
+
+    def test_mfi_keeps_price_changes_smaller_than_one_cent(self):
+        prices = [0.00001234, 0.00001235, 0.00001234]
+        rows = [[i * MINUTE, price, price, price, price, 1, price]
+                for i, price in enumerate(prices)]
+        result = mfi(rows, 3)
+        self.assertEqual(result[:2], [None, None])
+        self.assertAlmostEqual(result[2], 100 * 1235 / (1235 + 1234))
+
     def test_sar_reverses_in_both_directions(self):
         prices = [10, 12, 13, 9, 8, 15]
         rows = [[i * MINUTE, p, p + 1, p - 1, p, 1, p] for i, p in enumerate(prices)]
