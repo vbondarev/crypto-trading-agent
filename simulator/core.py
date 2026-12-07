@@ -500,8 +500,10 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
             elif exit_kind == 'fixed' or partial_exit:
                 if not opening_take:
                     target = take_target(avg)
-                    # Without a known opening fill, do not reorder an ambiguous wick.
-                    if not (fills or filled_limit_entry) and (h>=target if side==1 else l<=target):
+                    # Full Candle can match a take after the first limit fill, even within this candle.
+                    # Averaging still delays the recalculated target until the next minute.
+                    if (not fills and (full_candle or not filled_limit_entry)
+                            and (h >= target if side == 1 else l <= target)):
                         quantity = take_quantity(close_t)
                         if quantity is not None:
                             exit_quantity = quantity

@@ -547,6 +547,38 @@ class VelesExitTests(unittest.TestCase):
                 self.assertAlmostEqual(result['fees'], .2 + .5*take_price*.001 + .5*100*.002)
                 self.assertAlmostEqual(trade['net'], .5*take_price*side - .5*100*side - result['fees'])
 
+    def test_full_candle_limit_entry_can_fill_tp1_and_break_even_in_the_same_minute(self):
+        rows = bars([100, 100])
+        rows[1][1:5] = [100, 106, 94, 100]
+        for side, limit, take_price in ((1, 98, 100.94), (-1, 102, 98.94)):
+            config = dict(BASE_CONFIG, side=side, deposit_usdt=2*limit, first_order_offset=.02,
+                          exit='partial', take_profits=[{'offset': .03, 'share': .5},
+                                                      {'offset': .06, 'share': .5}],
+                          break_even={'basis': 'average', 'offset': 0})
+            for full_candle in (False, True):
+                with self.subTest(side=side, full_candle=full_candle):
+                    result, trades, _ = simulate(
+                        (rows, rows, {}, INSTRUMENT), {MINUTE}, {}, config, 0, 2 * MINUTE,
+                        full_candle=full_candle, diagnose_at=2 * MINUTE,
+                    )
+                    self.assertEqual(result['diagnostic']['limit_entry_check']['outcome'], 'fill')
+                    if not full_candle:
+                        self.assertEqual(trades, [])
+                        self.assertEqual(result['open_position']['quantity'], 2)
+                        self.assertEqual(result['open_position']['exit_fills'], [])
+                        continue
+
+                    trade, = trades
+                    execution_time = iso(2 * MINUTE)
+                    self.assertEqual(trade['entry_utc'], execution_time)
+                    self.assertEqual(trade['average_entry'], limit)
+                    self.assertEqual(trade['quantity'], 2)
+                    self.assertEqual([(leg['reason'], leg['utc'], leg['price'], leg['quantity'])
+                                      for leg in trade['exit_fills']],
+                                     [('TP', execution_time, take_price, 1),
+                                      ('BREAK_EVEN', execution_time, limit, 1)])
+                    self.assertIsNone(result['open_position'])
+
     def test_second_take_moves_break_even_to_preceding_take_only_in_that_mode(self):
         rows = bars([100, 102, 104, 103])
         rows[3][3] = 101

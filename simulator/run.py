@@ -61,6 +61,8 @@ numeric target. Its price is floored to the instrument tick size. A signal
 take at the close cancels an unfilled entry after limit and pull-up matching.
 It skips the P&L threshold while flat. A new entry at that same boundary
 follows the simulator's allow_entry_on_exit_bar setting.
+With Full Candle, a price-based take can fill on the first limit entry's
+candle when its target is touched and no averaging order has filled there.
 
 Partial take-profits use engine.exit="partial" and engine.take_profits with
 ordered {"offset": 0.01, "share": 0.5} rows. Shares total 1, and the final
@@ -69,7 +71,7 @@ The first take follows the first fill. An already active take reached on the
 open executes before later extrema, adds and close-based signals, unless an
 active resting stop also triggers on the open. A later stop uses the remaining
 quantity. With ambiguous OHLC touches the existing stop precedence applies.
-After entry, averaging or a take, a new take can fill from the next minute.
+After averaging or a take, a new take can fill from the next minute.
 Without break-even, a later add is allocated across the remaining takes in
 proportion to their remaining shares.
 
