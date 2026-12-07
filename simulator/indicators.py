@@ -99,11 +99,19 @@ def mfi(bars, period):
     return out
 
 
-def macd_trend(close, fast, slow, signal):
+def macd_line(close, fast, slow):
     a, b = ema(close, fast), ema(close, slow)
-    line = [None if x is None or y is None else x-y for x, y in zip(a, b)]
+    return [None if x is None or y is None else x-y for x, y in zip(a, b)]
+
+
+def macd_signal(line, signal):
     first = next((i for i, v in enumerate(line) if v is not None), len(line))
-    sig = [None] * first + ema(line[first:], signal)
+    return [None] * first + ema(line[first:], signal)
+
+
+def macd_trend(close, fast, slow, signal):
+    line = macd_line(close, fast, slow)
+    sig = macd_signal(line, signal)
     return [None if x is None or y is None else x-y for x, y in zip(line, sig)]
 
 

@@ -1,5 +1,22 @@
 """Offline configurable replay. python -m simulator.run --config ... --out ...
 
+Closed-candle research indicators are listed with their local defaults in
+simulator.research_indicators.INDICATORS. For example, a SuperTrend argument
+is {"name": "SuperTrend", "tf": 15, "method": "closed", "period": 10, "k": 3}.
+Lengths are measured in bars, ROC period is the lag, and indicator outputs
+stated in percent use percentage points. Veles numerical parity is unverified.
+
+Calendar arguments use the candle's closing timestamp in UTC. Ichimoku Leading
+Spans A and B return the visible cloud with its 26-bar displacement. Lagging
+Span returns the close from lag_shift bars earlier (default 26), a causal
+numeric lag rather than the back-plotted chart line. Volume Spike Detector
+uses the current volume divided by the SMA including that bar.
+
+Condition operators also accept "cross_up" and "cross_down". A cross allows
+equality immediately before the close and requires a strict move beyond the
+other operand at the close. With mixed intervals each operand uses the latest
+closed value available before and at the scheduled boundary, honoring its shift.
+
 Optional engine settings for a limit first entry:
 - first_order_offset is a fraction (0.01 means 1%). Zero is the market default.
 - pull_up is the favorable move as a positive fraction from the signal price

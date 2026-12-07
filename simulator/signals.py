@@ -4,6 +4,10 @@ from functools import partial
 import json
 import math
 from .indicators import MINUTE, aggregate, ema, iso, rsi, mfi, macd_trend, psar
+from .research_indicators import calculate as calculate_research_indicator
+
+
+_CROSS_OPERATORS = ('cross_up', 'cross_down')
 
 
 class ClosedSeries:
@@ -47,7 +51,7 @@ class ClosedSeries:
             elif name == 'MACD (Trend)': values = macd_trend(close,arg['fast'],arg['slow'],arg['period'])
             elif name == 'Parabolic SAR': values = psar(bars,arg['start'],arg['increment'],arg['maximum'])
             elif name == 'Exponential Moving Average': values = ema(close,arg['period'])
-            else: raise ValueError('Unsupported indicator: '+name)
+            else: values = calculate_research_indicator(arg, bars, close)
             self.values[key] = ([b[0]+tf*MINUTE for b in bars],values)
         return self.values[key]
 
@@ -64,21 +68,34 @@ def _value_at(ends, values, shift, timestamp):
 
 
 def evaluate_condition(condition, timestamp, source):
-    return _compare(condition, source.at(condition['left'], timestamp),
-                    source.at(condition['right'], timestamp))
+    left_at = partial(source.at, condition['left'])
+    right_at = partial(source.at, condition['right'])
+    return _evaluate_at(condition['operator'], timestamp, left_at, right_at) is True
 
 
-def _compare(condition, a, b):
-    return _comparison_state(condition, a, b) is True
-
-
-def _comparison_state(condition, a, b):
+def _comparison_state(operator, a, b, previous=None):
     if a is None or b is None or not math.isfinite(a) or not math.isfinite(b):
         return None
-    operator = condition['operator']
     if operator == 'lt': return a < b
     if operator == 'gt': return a > b
+    if operator in _CROSS_OPERATORS:
+        previous_left, previous_right = previous
+        if (previous_left is None or previous_right is None
+                or not math.isfinite(previous_left) or not math.isfinite(previous_right)):
+            return None
+        if operator == 'cross_up':
+            return previous_left <= previous_right and a > b
+        return previous_left >= previous_right and a < b
     raise ValueError('Unsupported comparison: '+operator)
+
+
+def _evaluate_at(operator, timestamp, left_at, right_at):
+    # The instant before a close still has the old closed-candle values. At mixed
+    # timeframes only the argument that closes on this boundary can change.
+    previous = None
+    if operator in _CROSS_OPERATORS:
+        previous = left_at(timestamp - 1), right_at(timestamp - 1)
+    return _comparison_state(operator, left_at(timestamp), right_at(timestamp), previous)
 
 
 def _prepare_argument(arg, source, intervals):
@@ -95,11 +112,7 @@ def _prepare_argument(arg, source, intervals):
 def _prepare_condition(condition, source, intervals):
     left_at = _prepare_argument(condition['left'], source, intervals)
     right_at = _prepare_argument(condition['right'], source, intervals)
-
-    def matches(timestamp):
-        return _comparison_state(condition, left_at(timestamp), right_at(timestamp))
-
-    return matches
+    return partial(_evaluate_at, condition['operator'], left_at=left_at, right_at=right_at)
 
 
 def validate_group_schedules(groups, schedules):
@@ -159,9 +172,17 @@ def describe_signal_checks(groups, source, start, end, timestamp, schedule,
         for condition in group:
             left = _describe_argument(condition['left'], source, last_check)
             right = _describe_argument(condition['right'], source, last_check)
-            filters.append(dict(left=left, operator=condition['operator'], right=right,
-                                matched=None if last_check is None else
-                                _comparison_state(condition, left['value'], right['value'])))
+            operator = condition['operator']
+            details = dict(left=left, operator=operator, right=right, matched=None)
+            if last_check is not None:
+                previous = None
+                if operator in _CROSS_OPERATORS:
+                    previous_left = _describe_argument(condition['left'], source, last_check - 1)
+                    previous_right = _describe_argument(condition['right'], source, last_check - 1)
+                    details.update(previous_left=previous_left, previous_right=previous_right)
+                    previous = previous_left['value'], previous_right['value']
+                details['matched'] = _comparison_state(operator, left['value'], right['value'], previous)
+            filters.append(details)
         result.append(dict(group=number, intervals_minutes=sorted(intervals),
                            checked_at_utc=iso(last_check) if last_check is not None else None,
                            checked_at_event=last_check == timestamp,
@@ -197,8 +218,8 @@ def signal_events(groups, source, start, end, schedule='union_closes', legacy_tf
                   group_schedules=None, *, coverage=None):
     """One event for simultaneous closes; never use a forming/future candle.
 
-    Comparisons remain states until the argument next closes, rather than
-    becoming momentary pulses at the slowest timeframe close. This event
+    Strict inequalities remain states until the argument next closes. Crosses
+    are events on a close that changes the relation of the two operands. This
     scheduler does not claim platform parity for arbitrary named signal types.
     Indicator series are resolved during setup and reused at each clock event.
     """
