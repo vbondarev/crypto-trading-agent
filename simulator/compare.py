@@ -28,7 +28,7 @@ def closed_balance_metrics(trades):
                 closed_net_ui_usdt=float(sum(displayed)))
 
 
-def _first_difference(actual, local, local_open):
+def _first_difference(actual, local, local_open, *, missing_platform_fills=False):
     candidates = []
     for entry in actual.keys() | local.keys():
         platform_deal = actual.get(entry)
@@ -37,6 +37,8 @@ def _first_difference(actual, local, local_open):
         # does not establish that an entry is missing on the platform.
         if local_open is not None and entry == local_open['entry']:
             local_deal = local_open
+        if platform_deal is None and missing_platform_fills:
+            continue
         if platform_deal is None or local_deal is None:
             candidates.append((entry, 'entry', entry, ['entry'], platform_deal, local_deal))
             continue
@@ -59,10 +61,14 @@ def _first_difference(actual, local, local_open):
     def describe(deal):
         if deal is None:
             return None
+        raw_entry = deal.get('raw_entry', deal['entry'])
         raw_exit = deal.get('raw_exit', deal['exit'])
-        result = dict(entry_utc=deal['entry'].astimezone(timezone.utc).isoformat(),
+        result = dict(entry_utc=raw_entry.astimezone(timezone.utc).isoformat(),
                       exit_utc=raw_exit.astimezone(timezone.utc).isoformat() if raw_exit else None,
                       exit_reason=deal['reason'], filled=deal['filled'])
+        if deal.get('entry_fill') is not None:
+            result['entry_fill_utc'] = deal['entry_fill'].astimezone(timezone.utc).isoformat()
+            result['normalized_entry_utc'] = deal['entry'].astimezone(timezone.utc).isoformat()
         if raw_exit != deal['exit']:
             result['normalized_exit_utc'] = deal['exit'].astimezone(timezone.utc).isoformat()
         return result
@@ -72,23 +78,49 @@ def _first_difference(actual, local, local_open):
                 veles=describe(veles), local=describe(replay))
 
 
-def compare_deals(platform_path, local_trades, *, local_open=None, veles_calculation=None, exit_kind=None):
+def _displayed_net(text):
+    value = text.strip()
+    return None if value in ('', '-', '–', '—') else Decimal(value)
+
+
+def _platform_entry_times(deal):
+    fill = deal['entry_fill']
+    return dict(platform_entry=deal['raw_entry'].isoformat(),
+                platform_entry_fill=fill.isoformat() if fill is not None else None,
+                platform_entry_normalized=deal['entry'].isoformat())
+
+
+def compare_deals(platform_path, local_trades, *, local_open=None, veles_calculation=None, exit_kind=None,
+                  limit_entry=False):
     with platform_path.open(encoding='utf-8') as handle:
         platform = list(csv.DictReader(handle))
     zone = timezone(timedelta(hours=3))
     def parse(text):
         return datetime.strptime(text,'%d.%m.%Y %H:%M').replace(tzinfo=zone)
-    actual = {parse(t['entry_msk']):t for t in platform}
     local = {datetime.fromisoformat(t['entry_utc']):t for t in local_trades}
     normalize_fixed_take = veles_calculation == 'Full Candle' and exit_kind == 'fixed'
+    normalize_limit_entry = veles_calculation == 'Full Candle' and limit_entry
+    minute = timedelta(minutes=1)
     observed_deals = {}
-    for entry, trade in actual.items():
+    missing_platform_fills = []
+    for trade in platform:
+        raw_entry = parse(trade['entry_msk'])
+        fill_text = (trade.get('entry_fill_msk') or '').strip()
+        entry_fill = parse(fill_text) if fill_text else None
+        if limit_entry and entry_fill is None:
+            missing_platform_fills.append(raw_entry)
+            continue
+        entry = entry_fill or raw_entry
+        if normalize_limit_entry:
+            entry += minute
+        if entry in observed_deals:
+            raise ValueError(f'Duplicate Veles entry timestamp: {entry.isoformat()}')
         raw_exit = parse(trade['exit_msk'])
         reason = trade['reason']
-        # The minute label for this Veles take identifies the bar, while replay uses its closing boundary.
-        exit_time = raw_exit + timedelta(minutes=1) if normalize_fixed_take and reason == 'TP' else raw_exit
-        observed_deals[entry] = dict(entry=entry, raw_exit=raw_exit, exit=exit_time, reason=reason,
-                                     filled=int(trade['grid'].split('/')[0]))
+        exit_time = raw_exit + minute if normalize_fixed_take and reason == 'TP' else raw_exit
+        observed_deals[entry] = dict(entry=entry, raw_entry=raw_entry, entry_fill=entry_fill,
+                                     raw_exit=raw_exit, exit=exit_time, reason=reason,
+                                     filled=int(trade['grid'].split('/')[0]), net=_displayed_net(trade['net_usdt']))
     simulated_deals = {
         entry: dict(entry=entry, exit=datetime.fromisoformat(t['exit_utc']),
                     reason=t['exit_reason'], filled=t['filled'])
@@ -98,41 +130,49 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
     if local_open is not None:
         open_deal = dict(entry=datetime.fromisoformat(local_open['entry_utc']),
                          exit=None, reason=None, filled=local_open['filled'])
-    shared = sorted(actual.keys() & local.keys())
+    shared = sorted(observed_deals.keys() & local.keys())
     rows = []
     for start in shared:
         a, b = observed_deals[start], simulated_deals[start]
         expected_end, observed_end = a['exit'], b['exit']
         raw_platform_end = a['raw_exit']
-        rows.append(dict(entry_utc=start.isoformat(),platform_exit=raw_platform_end.isoformat(),
+        rows.append(dict(entry_utc=start.isoformat(), **_platform_entry_times(a),
+            local_entry=b['entry'].isoformat(), platform_exit=raw_platform_end.isoformat(),
             platform_exit_normalized=expected_end.isoformat(),
             platform_exit_adjustment_seconds=(expected_end-raw_platform_end).total_seconds(),
             local_exit=observed_end.isoformat(),exit_seconds_delta=(observed_end-expected_end).total_seconds(),
             platform_reason=a['reason'],local_reason=b['reason'],
             platform_grid=a['filled'],local_grid=b['filled'],
-            platform_net_rounded=float(actual[start]['net_usdt']),
+            platform_net_rounded=float(a['net']) if a['net'] is not None else None,
             local_net=local[start]['net']-local[start]['funding']))
     platform_ordered = sorted(platform, key=lambda trade: (parse(trade['exit_msk']),
                                                             parse(trade['entry_msk'])))
-    platform_amounts = (Decimal(trade['net_usdt']) for trade in platform_ordered)
-    platform_drawdown = _drawdown(platform_amounts)
+    platform_amounts = [_displayed_net(trade['net_usdt']) for trade in platform_ordered]
+    has_all_net = all(amount is not None for amount in platform_amounts)
+    platform_drawdown = _drawdown(platform_amounts) if has_all_net else None
     local_metrics = closed_balance_metrics(local_trades)
-    return dict(platform_rows=len(actual),local_rows=len(local),matching_entries=len(shared),
+    only_platform = sorted(observed_deals.keys() - local.keys())
+    unmatched_local = [t.isoformat() for t in sorted(local.keys() - observed_deals.keys())]
+    return dict(platform_rows=len(platform),local_rows=len(local),matching_entries=len(shared),
         matching_exit_times=sum(t['exit_seconds_delta']==0 for t in rows),
         matching_exit_reasons=sum(t['platform_reason']==t['local_reason'] for t in rows),
         matching_grid_fills=sum(t['platform_grid']==t['local_grid'] for t in rows),
-        only_platform_entries=[t.isoformat() for t in sorted(actual.keys()-local.keys())],
-        only_local_entries=[t.isoformat() for t in sorted(local.keys()-actual.keys())],
-        displayed_platform_net_sum=sum(float(t['net_usdt']) for t in platform),
+        only_platform_entries=[t.isoformat() for t in only_platform],
+        only_platform_entry_times=[_platform_entry_times(observed_deals[t]) for t in only_platform],
+        only_local_entries=[] if missing_platform_fills else unmatched_local,
+        local_entries_unverified=unmatched_local if missing_platform_fills else [],
+        platform_entries_without_fill=[t.isoformat() for t in sorted(missing_platform_fills)],
+        displayed_platform_net_sum=float(sum(platform_amounts)) if has_all_net else None,
         platform_closed_balance_drawdown_ui_usdt=platform_drawdown,
         local_closed_balance=local_metrics,
         closed_balance_drawdown_ui_delta_usdt=(
-            round(local_metrics['closed_balance_drawdown_ui_usdt'] - platform_drawdown, 2)),
+            None if platform_drawdown is None else round(local_metrics['closed_balance_drawdown_ui_usdt'] - platform_drawdown, 2)),
         note=('Counts use closed deals. Unmatched entries refer to the supplied CSV. '
-              'UI net values have cent precision and timestamps have minute precision. '
-              'Exit deltas use the normalized platform timestamp. '
+              'Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. '
+              'UI net values have cent precision. Entry and exit matching use normalized platform timestamps. '
               'Drawdowns cover supplied deals ordered by close and then open. '
               'Local UI values are truncated toward zero. '
               'Grid totals do not identify individual fill times.'),
-        first_difference=_first_difference(observed_deals, simulated_deals, open_deal),
+        first_difference=_first_difference(observed_deals, simulated_deals, open_deal,
+                                           missing_platform_fills=bool(missing_platform_fills)),
         rows=rows)

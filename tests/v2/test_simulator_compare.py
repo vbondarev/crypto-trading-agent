@@ -18,6 +18,7 @@ from simulator.signals import ClosedSeries
 
 
 HEADER = 'entry_msk,exit_msk,reason,net_usdt,grid\n'
+FILL_HEADER = HEADER.rstrip('\n') + ',entry_fill_msk\n'
 
 
 def close_below(price):
@@ -218,6 +219,74 @@ class DealComparisonTests(unittest.TestCase):
                         self.assertEqual(first['at_utc'], '1970-01-01T00:04:00+00:00')
                         self.assertEqual(first['local_trace_status'], 'captured')
                         self.assertEqual(first['local_trace']['high'], 100)
+
+    def test_cli_pairs_full_candle_limit_using_first_fill_and_keeps_raw_times(self):
+        rows = [[i * MINUTE, price, price, price, price, 1, price]
+                for i, price in enumerate((100, 99, 94, 105))]
+        instrument = {'priceFilter': {'tickSize': '.01'},
+                      'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'}}
+        config = {
+            'schema_version': 1, 'market': {'symbol': 'FIXTUREUSDT'},
+            'period': {'start_ms': 0, 'end_ms': 4 * MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False, 'veles_calculation': 'Full Candle'},
+            'engine': dict(deposit_usdt=100, leverage=1, maker_fee=0, taker_fee=0,
+                           mode='CUSTOM', side=1, offsets=[0], weights=[1], exit='fixed',
+                           first_order_offset=.05, pnl=.02, stop=None, slippage=0, reinvest=0),
+            'strategy': dict(evaluation_schedule='union_closes',
+                             entry_groups=[[close_below(101)]], exit_groups=[[close_below(0)]]),
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            platform = root / 'deals.csv'
+            platform.write_text(FILL_HEADER + '01.01.1970 03:01,01.01.1970 03:03,TP,—,1/1,01.01.1970 03:02\n',
+                                encoding='utf-8')
+            config['comparison_deals'] = dict(path=platform.name, sha256=digest(platform))
+            config_path = root / 'config.json'
+            config_path.write_text(json.dumps(config), encoding='utf-8')
+            with (patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
+                  redirect_stdout(StringIO())):
+                report = run(config_path, root / 'out')
+            with (root / 'out/configured-trades.csv').open(newline='', encoding='utf-8') as handle:
+                trade, = csv.DictReader(handle)
+
+        deals = report['comparison']['deals']
+        row, = deals['rows']
+        self.assertEqual((deals['matching_entries'], deals['matching_exit_times']), (1, 1))
+        self.assertIsNone(deals['first_difference'])
+        self.assertEqual(row['platform_entry'], '1970-01-01T03:01:00+03:00')
+        self.assertEqual(row['platform_entry_fill'], '1970-01-01T03:02:00+03:00')
+        self.assertEqual(row['platform_entry_normalized'], '1970-01-01T03:03:00+03:00')
+        self.assertEqual(row['local_entry'], '1970-01-01T00:03:00+00:00')
+        self.assertEqual(row['local_entry'], trade['entry_utc'])
+        self.assertIsNone(row['platform_net_rounded'])
+        self.assertIsNone(deals['displayed_platform_net_sum'])
+        self.assertIsNone(deals['closed_balance_drawdown_ui_delta_usdt'])
+
+    def test_limit_pairing_reports_missing_fill_and_detects_a_minute_difference(self):
+        local = [dict(entry_utc='2026-04-26T21:55:00+00:00', exit_utc='2026-04-26T21:55:00+00:00',
+                      exit_reason='BREAK_EVEN', filled=1, net=.01, funding=0)]
+        with TemporaryDirectory() as directory:
+            platform = Path(directory) / 'deals.csv'
+            deal = '27.04.2026 00:55,27.04.2026 00:55,BREAK_EVEN,.01,1/1,'
+            for fill in ('', '27.04.2026 00:53'):
+                with self.subTest(fill=fill):
+                    platform.write_text(FILL_HEADER + deal + fill + '\n', encoding='utf-8')
+                    result = compare_deals(platform, local, veles_calculation='Full Candle', limit_entry=True)
+                    self.assertEqual(result['matching_entries'], 0)
+                    if not fill:
+                        self.assertIsNone(result['first_difference'])
+                        self.assertEqual(result['platform_entries_without_fill'], ['2026-04-27T00:55:00+03:00'])
+                        self.assertEqual(result['local_entries_unverified'], ['2026-04-26T21:55:00+00:00'])
+                        self.assertEqual(result['only_local_entries'], [])
+                    else:
+                        first = result['first_difference']
+                        self.assertEqual(first['kind'], 'entry')
+                        self.assertEqual(first['at_utc'], '2026-04-26T21:54:00+00:00')
+                        self.assertEqual(first['veles']['entry_utc'], '2026-04-26T21:55:00+00:00')
+                        self.assertEqual(first['veles']['entry_fill_utc'], '2026-04-26T21:53:00+00:00')
+                        self.assertEqual(first['veles']['normalized_entry_utc'], first['at_utc'])
+                        self.assertEqual(result['only_local_entries'], ['2026-04-26T21:55:00+00:00'])
 
     def test_drawdown_compares_full_precision_with_truncated_closed_net(self):
         def deal(entry, exit_, net, funding):
