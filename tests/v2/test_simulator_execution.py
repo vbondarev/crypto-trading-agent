@@ -28,12 +28,12 @@ def bars(prices):
 
 def run_case(rows, entries, *, marks=None, funding=None, instrument=INSTRUMENT,
              on_minute=None, diagnose_at=None, add_events=None, stop_events=None, exits=None,
-             track_retention=False, **overrides):
+             track_retention=False, full_candle=False, **overrides):
     data = (rows, rows if marks is None else marks, funding or {}, instrument)
     return simulate(data, {minute * MINUTE for minute in entries}, exits or {},
                     dict(BASE_CONFIG, **overrides), 0, len(rows) * MINUTE,
                     on_minute=on_minute, diagnose_at=diagnose_at, add_events=add_events,
-                    stop_events=stop_events, track_retention=track_retention)
+                    stop_events=stop_events, track_retention=track_retention, full_candle=full_candle)
 
 
 class VelesExitTests(unittest.TestCase):
@@ -1052,7 +1052,36 @@ class ExecutionTests(unittest.TestCase):
                         self.assertEqual(result['fees'], 0)
                         self.assertIsNone(result['pending_entry'])
 
-    def test_full_candle_fills_first_limit_when_both_levels_are_touched_after_open(self):
+    def test_full_candle_pull_up_uses_close_while_limit_is_pending(self):
+        for side in (1, -1):
+            for opening_move, closing_move, cancelled in (
+                (0, 0, False), (4, 0, False), (0, 3, True), (0, 4, True),
+            ):
+                with self.subTest(side=side, opening_move=opening_move, closing_move=closing_move):
+                    limit = 100 - 5 * side
+                    low, high = sorted((100, 100 + 5 * side))
+                    rows = bars([100, 100, 100])
+                    rows[1][1:5] = [100 + opening_move * side, high, low, 100 + closing_move * side]
+                    low, high = sorted((100, limit))
+                    rows[2][2:5] = [high, low, limit]
+                    result, trades, _ = run_case(
+                        rows, [1], side=side, first_order_offset=.05, pull_up=.03,
+                        full_candle=True, diagnose_at=2 * MINUTE,
+                    )
+                    diagnostic = result['diagnostic']
+                    self.assertEqual(diagnostic['limit_entry_check'],
+                                     dict(outcome='pull_up' if cancelled else 'waiting', ambiguous=False))
+                    self.assertEqual(result['pull_up_cancellations'], int(cancelled))
+                    self.assertEqual(trades, [])
+                    if cancelled:
+                        self.assertIsNone(diagnostic['pending_entry_after'])
+                        self.assertIsNone(result['open_position'])
+                    else:
+                        self.assertEqual(diagnostic['pending_entry_after'], diagnostic['pending_entry_before'])
+                        self.assertAlmostEqual(result['open_position']['average_entry'], limit)
+                        self.assertEqual(result['open_position']['entry_utc'], iso(3 * MINUTE))
+
+    def test_full_candle_fills_limit_before_pull_up_at_close(self):
         entry = {
             'left': {'name': 'Candle', 'tf': 1, 'source': 'CLOSE', 'method': 'closed'},
             'operator': 'gt',
@@ -1076,15 +1105,11 @@ class ExecutionTests(unittest.TestCase):
                 }
                 prepared = PreparedReplay(ClosedSeries(rows, {}), [row[:5] for row in rows], {}, INSTRUMENT)
                 result, _, _, _ = replay_prepared(config, prepared, diagnose_at=2 * MINUTE)
-                outcome = 'pull_up' if opens_at_pull_up else 'fill'
                 self.assertEqual(result['diagnostic']['limit_entry_check'],
-                                 dict(outcome=outcome, ambiguous=not opens_at_pull_up))
-                self.assertEqual(result['pull_up_cancellations'], int(opens_at_pull_up))
-                if opens_at_pull_up:
-                    self.assertIsNone(result['open_position'])
-                else:
-                    self.assertAlmostEqual(result['open_position']['average_entry'], limit)
-                    self.assertEqual(result['open_position']['entry_utc'], iso(2 * MINUTE))
+                                 dict(outcome='fill', ambiguous=False))
+                self.assertEqual(result['pull_up_cancellations'], 0)
+                self.assertAlmostEqual(result['open_position']['average_entry'], limit)
+                self.assertEqual(result['open_position']['entry_utc'], iso(2 * MINUTE))
 
     def test_refill_waits_until_following_minute_and_first_limit_uses_a_slot(self):
         rows = bars([100, 80, 80, 80])

@@ -120,18 +120,21 @@ def _pending_entry_snapshot(pending):
                 limit_price=price, quantity=quantity, pull_up_price=pending['pull_up_price'])
 
 
-def _limit_entry_outcome(pending, side, open_price, high, low, priority):
+def _limit_entry_outcome(pending, side, bar, priority, *, full_candle):
+    _, open_price, high, low, close = bar
     limit_price = pending['orders'][0][0]
     pull_up_price = pending['pull_up_price']
     if side * (open_price - limit_price) <= 0:
         return 'fill', False
-    if pull_up_price is not None and side * (open_price - pull_up_price) >= 0:
+    if not full_candle and pull_up_price is not None and side * (open_price - pull_up_price) >= 0:
         return 'pull_up', False
 
     adverse, favorable = (low, high) if side == 1 else (high, low)
     hit_limit = side * (adverse - limit_price) <= 0
-    hit_pull_up = pull_up_price is not None and side * (favorable - pull_up_price) >= 0
-    if hit_limit and hit_pull_up:
+    pull_up_trigger = close if full_candle else favorable
+    hit_pull_up = pull_up_price is not None and side * (pull_up_trigger - pull_up_price) >= 0
+    # Full Candle matches the pending limit during the minute before checking pull-up at the close.
+    if not full_candle and hit_limit and hit_pull_up:
         return priority, True
     if hit_limit:
         return 'fill', False
@@ -175,7 +178,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     resting_limit=cfg.get('max_resting_limits')
     first_offset = cfg.get('first_order_offset', 0)
     pull_up = cfg.get('pull_up')
-    limit_priority = 'fill' if full_candle else cfg.get('limit_entry_priority', 'pull_up')
+    limit_priority = cfg.get('limit_entry_priority', 'pull_up')
     pending = None
     active_order_end = 0
     pull_up_cancellations = ambiguous_entries = 0
@@ -400,7 +403,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
             record_adverse(o, mark[1])
         filled_limit_entry = False
         if pending is not None:
-            outcome, ambiguous = _limit_entry_outcome(pending, side, o, h, l, limit_priority)
+            outcome, ambiguous = _limit_entry_outcome(pending, side, bar, limit_priority,
+                                                      full_candle=full_candle)
             ambiguous_entries += ambiguous
             if close_t == diagnose_at:
                 diagnostic['limit_entry_check'] = dict(outcome=outcome, ambiguous=ambiguous)

@@ -21,10 +21,12 @@ Optional engine settings for a limit first entry:
 - first_order_offset is a fraction (0.01 means 1%). Zero is the market default.
 - pull_up is the favorable move as a positive fraction from the signal price
   reference, or null to disable. It applies until the first limit fills.
-- When the open is between the two thresholds and both are touched, Full Candle
-  gives priority to the limit fill. In other modes, limit_entry_priority selects
-  pull_up (default) or fill. If the open already reaches a threshold, it decides
-  the outcome in every mode.
+- Full Candle matches the limit against the candle range, then checks any
+  pending limit for pull-up at the close. A close at or beyond the pull-up level
+  cancels the pending order.
+- In other modes, the open decides if it reaches either threshold.
+  limit_entry_priority selects pull_up (default) or fill when both levels are
+  touched after the open.
 - max_resting_limits counts the first order among initial limit slots.
   After execution, freed slots are replenished for the following minute.
 
