@@ -28,6 +28,55 @@ def close_below(price):
 
 
 class DealComparisonTests(unittest.TestCase):
+    def test_header_net_deducts_open_deal_fees_separately_from_closed_net(self):
+        rows = [[i * MINUTE, price, price, price, price, 1, price]
+                for i, price in enumerate((100, 100, 102, 100, 101))]
+        instrument = {
+            'priceFilter': {'tickSize': '.01'},
+            'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'},
+        }
+        config = {
+            'schema_version': 1,
+            'execution': {'allow_entry_on_exit_bar': False},
+            'engine': dict(deposit_usdt=100, leverage=1, maker_fee=.001, taker_fee=.0025,
+                           offsets=[0], weights=[1], mode='CUSTOM', side=1,
+                           exit='fixed', pnl=.02, stop=None, slippage=0, reinvest=0),
+            'strategy': dict(evaluation_schedule='union_closes',
+                             entry_groups=[[close_below(101.5)]], exit_groups=[[close_below(0)]]),
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+            'market': {'symbol': 'FIXTUREUSDT'},
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal = root / 'deals.csv'
+            journal.write_text(HEADER + '01.01.1970 03:02,01.01.1970 03:03,TP,1.65,1/1\n',
+                               encoding='utf-8')
+            config['comparison_deals'] = dict(path=journal.name, sha256=digest(journal))
+            for end, open_fee, header_net in ((3, 0, 1.65), (5, .25, 1.40)):
+                with self.subTest(open_fee=open_fee):
+                    config['period'] = dict(start_ms=MINUTE, end_ms=end * MINUTE)
+                    reference = root / 'reference.json'
+                    reference.write_text(json.dumps({
+                        'url': 'https://example.invalid/backtests/fixture',
+                        'platform_results': dict(header_net_usdt=header_net, closed_trades=1, stop_exits=0),
+                    }), encoding='utf-8')
+                    config['reference'] = dict(path=reference.name, sha256=digest(reference))
+                    path = root / 'config.json'
+                    path.write_text(json.dumps(config), encoding='utf-8')
+                    with (
+                        patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
+                        redirect_stdout(StringIO()),
+                    ):
+                        report = run(path, root / 'output')
+
+                    result, = report['results']
+                    self.assertAlmostEqual(result['platform_closed_net'], 1.648)
+                    self.assertAlmostEqual(result['open_deal_fees_usdt'], open_fee)
+                    self.assertAlmostEqual(result['platform_header_net'], 1.648 - open_fee)
+                    self.assertEqual(report['comparison']['header_net'],
+                                     dict(local_usdt=header_net, veles_usdt=header_net, delta_usdt=0))
+                    self.assertEqual(report['comparison']['deals']['displayed_platform_net_sum'], 1.65)
+
     def test_only_fixed_full_candle_take_profit_uses_candle_boundary(self):
         original = '2025-01-01T23:59:00+03:00'
         boundary = '2025-01-02T00:00:00+03:00'

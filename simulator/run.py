@@ -91,6 +91,9 @@ then take-profit. This is the replay policy for ambiguous minute candles.
 The closed balance drawdown uses price P&L less exchange fees at each deal
 close, with a second calculation that truncates each deal to cents for UI
 comparison. Equity drawdown separately includes changes in open positions.
+Platform header Net subtracts the exchange fees already paid on the open
+deal from closed-deal Net. Reference reports can expose the observed header
+as platform_results.header_net_usdt; older reports use closed_net_usdt.
 
 With comparison_deals configured, results.json includes the first observable
 Veles divergence and a local replay trace at that minute when available.
@@ -104,12 +107,13 @@ import hashlib
 import json
 from collections import OrderedDict
 from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from threading import Lock
 from .core import simulate, validate_config
 from .data import funding_coverage, load_data
 from .signals import ClosedSeries, describe_signal_checks, signal_events, validate_group_schedules
-from .compare import closed_balance_metrics, compare_deals
+from .compare import CENT, closed_balance_metrics, compare_deals
 
 
 def digest(path):
@@ -266,6 +270,10 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
     if rejection_reasons:
         result['order_execution_assessment'] = dict(status='REJECTED', reasons=rejection_reasons)
     closed_net = sum(t['net']-t['funding'] for t in trades)
+    open_deal_fees = 0.0
+    if result['open_position'] is not None:
+        # The fee ledger includes partial exits still attached to the open deal.
+        open_deal_fees = result['fees'] - sum(t['fees'] for t in trades)
     positive = sum(max(0,t['net']-t['funding']) for t in trades)
     negative = -sum(min(0,t['net']-t['funding']) for t in trades)
     model, billed = config['service_fee_model'], {}
@@ -274,7 +282,8 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
         fee = min(max(0,model['monthly_cap_usdt']-billed.get(month,0)),
                   model['positive_gross_share']*max(0,t['price_pnl']))
         billed[month] = billed.get(month,0)+fee
-    result.update(platform_closed_net=closed_net, service_fee=sum(billed.values()),
+    result.update(platform_closed_net=closed_net, open_deal_fees_usdt=open_deal_fees,
+        platform_header_net=closed_net-open_deal_fees, service_fee=sum(billed.values()),
         economic_net=result['total_net']-sum(billed.values()),
         profit_factor=positive/negative if negative else None,
         schedule=entry_mode, **closed_balance_metrics(trades))
@@ -319,14 +328,23 @@ def run(config_path, out):
         reference = json.loads(reference_path.read_text(encoding='utf-8'))
         actual = reference['platform_results']
         corrected = results[-1]
+        veles_header_net = (actual['header_net_usdt'] if 'header_net_usdt' in actual
+                            else actual['closed_net_usdt'])
+        local_header_net = Decimal(str(corrected['platform_header_net'])).quantize(
+            CENT, rounding=ROUND_HALF_UP,
+        )
         comparison = dict(reference_url=reference['url'],platform=actual,
-            local=[{k:r[k] for k in ('name','platform_closed_net','mpu','equity_dd',
+            local=[{k:r[k] for k in ('name','platform_closed_net','platform_header_net',
+                                    'open_deal_fees_usdt','mpu','equity_dd',
                                     'closed_balance_drawdown_usdt','closed_balance_drawdown_ui_usdt',
                                     'closed','stop_exits','open_count','economic_net')} for r in results],
-            net_delta=corrected['platform_closed_net']-actual['closed_net_usdt'],
+            header_net=dict(local_usdt=float(local_header_net), veles_usdt=veles_header_net,
+                            delta_usdt=float(local_header_net-Decimal(str(veles_header_net)))),
             closed_delta=corrected['closed']-actual['closed_trades'],
             stop_delta=corrected['stop_exits']-actual['stop_exits'],
             platform_parity_proven=False)
+        if 'closed_net_usdt' in actual:
+            comparison['net_delta'] = corrected['platform_closed_net']-actual['closed_net_usdt']
     if 'comparison_deals' in config:
         if comparison is None:
             comparison = {}
