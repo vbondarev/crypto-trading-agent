@@ -158,6 +158,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     offsets=cfg['offsets'];weights=cfg['weights']
     mode=cfg['mode'];exit_kind=cfg['exit'];gate=cfg.get('pnl')
     stop=cfg['stop'];budget=cfg['deposit_usdt'];position=None;realized=0.;peak=0.;dd=0.;mpu=0.;net_mpu=0.;max_notional=0.
+    minute_close_mpu = 0.0
     partial_exit = exit_kind == 'partial'
     takes = cfg.get('take_profits')
     break_even = cfg.get('break_even')
@@ -544,6 +545,9 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                     # exact Mark at execution is unavailable; retain the fill proxy.
                     mark_adverse = mark[1] if side*(o-stop_trigger) <= 0 else adverse
             record_adverse(adverse, mark_adverse)
+            # Veles' candle-based MPU can include the close of the stop minute.
+            close_pnl = side * (position['q'] * c - position['cost'])
+            minute_close_mpu = min(minute_close_mpu, close_pnl + position.get('partial_gross', 0.))
             if fill is not None:
                 if next_open and reason in ('SIGNAL', 'SIGNAL_STOP'):
                     observe_next_open(close_t, mark[4], market_price, marks[idx+1][1])
@@ -661,6 +665,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
         if close_t%86400000==0 or idx==last-1:curve.append(dict(utc=iso(close_t),realized=realized,open_net=net_open,total_net=equity,budget=budget))
     result=dict(start=iso(start),end=iso(end),days=(end-start)/86400000,config=cfg,closed=len(trades),open_count=int(position is not None),
                 realized_net=realized,open_net=net_open,total_net=realized+net_open,mpu=-mpu,net_floating_mpu=-net_mpu,equity_dd=dd,
+                minute_close_mpu_usdt=-minute_close_mpu,
                 stop_exits=sum(t['exit_reason'] in ('STOP', 'BREAK_EVEN', 'SIGNAL_STOP') for t in trades),wins=sum(t['net']>0 for t in trades),fees=fees,funding=fund,
                 max_notional=max_notional,budget_final=budget,raw_entry_signals=entries,missed=missed,rejected=rejects,
                 occupied_pct=occupied/((end-start)/MINUTE)*100,max_losing_streak=max_streak,

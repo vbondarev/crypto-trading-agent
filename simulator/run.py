@@ -94,6 +94,8 @@ comparison. Equity drawdown separately includes changes in open positions.
 Platform header Net subtracts the exchange fees already paid on the open
 deal from closed-deal Net. Reference reports can expose the observed header
 as platform_results.header_net_usdt; older reports use closed_net_usdt.
+The minute-close MPU records gross loss at trade candle closes for Veles
+comparison. Reference MPU is compared as a positive USDT amount.
 
 With comparison_deals configured, results.json includes the first observable
 Veles divergence and a local replay trace at that minute when available.
@@ -107,7 +109,7 @@ import hashlib
 import json
 from collections import OrderedDict
 from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 from pathlib import Path
 from threading import Lock
 from .core import simulate, validate_config
@@ -335,7 +337,7 @@ def run(config_path, out):
         )
         comparison = dict(reference_url=reference['url'],platform=actual,
             local=[{k:r[k] for k in ('name','platform_closed_net','platform_header_net',
-                                    'open_deal_fees_usdt','mpu','equity_dd',
+                                    'open_deal_fees_usdt','mpu','minute_close_mpu_usdt','equity_dd',
                                     'closed_balance_drawdown_usdt','closed_balance_drawdown_ui_usdt',
                                     'closed','stop_exits','open_count','economic_net')} for r in results],
             header_net=dict(local_usdt=float(local_header_net), veles_usdt=veles_header_net,
@@ -345,6 +347,16 @@ def run(config_path, out):
             platform_parity_proven=False)
         if 'closed_net_usdt' in actual:
             comparison['net_delta'] = corrected['platform_closed_net']-actual['closed_net_usdt']
+        if actual.get('mpu_usdt') is not None:
+            veles_mpu = abs(Decimal(str(actual['mpu_usdt'])))
+            # Strip binary noise before truncating to the report's precision.
+            local_mpu = Decimal(str(round(corrected['minute_close_mpu_usdt'], 12))).quantize(
+                CENT, rounding=ROUND_DOWN,
+            )
+            comparison['minute_close_mpu'] = dict(
+                local_usdt=float(local_mpu), veles_usdt=float(veles_mpu),
+                delta_usdt=float(local_mpu-veles_mpu),
+            )
     if 'comparison_deals' in config:
         if comparison is None:
             comparison = {}

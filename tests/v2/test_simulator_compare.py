@@ -1,5 +1,6 @@
 """Regression coverage for targeted Veles divergence diagnostics."""
 
+import csv
 import json
 import subprocess
 import sys
@@ -28,6 +29,56 @@ def close_below(price):
 
 
 class DealComparisonTests(unittest.TestCase):
+    def test_minute_close_mpu_is_compared_separately_on_stop_candle(self):
+        instrument = {
+            'priceFilter': {'tickSize': '.01'},
+            'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'},
+        }
+        config = {
+            'schema_version': 1,
+            'period': {'start_ms': MINUTE, 'end_ms': 3 * MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False},
+            'engine': dict(deposit_usdt=100, leverage=1, maker_fee=.001, taker_fee=.002,
+                           offsets=[0], weights=[1], mode='CUSTOM',
+                           exit='fixed', pnl=.5, stop=.02, slippage=0, reinvest=0),
+            'strategy': dict(evaluation_schedule='union_closes',
+                             entry_groups=[[close_below(101)]], exit_groups=[[close_below(0)]]),
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+            'market': {'symbol': 'FIXTUREUSDT'},
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / 'reference.json'
+            reference.write_text(json.dumps({
+                'url': 'https://example.invalid/backtests/fixture',
+                'platform_results': dict(header_net_usdt=-2.30, closed_trades=1,
+                                         stop_exits=1, mpu_usdt=-7.99),
+            }), encoding='utf-8')
+            config['reference'] = dict(path=reference.name, sha256=digest(reference))
+            path = root / 'config.json'
+            for side, close, stop in ((1, 92, 98), (-1, 108, 102)):
+                with self.subTest(side=side):
+                    config['engine']['side'] = side
+                    path.write_text(json.dumps(config), encoding='utf-8')
+                    rows = [[i * MINUTE, 100, 100, 100, 100, 1, 100] for i in range(3)]
+                    rows[-1][1:5] = [100, 110, 90, close]
+                    marks = [[i * MINUTE, 100, 100, 100, 100] for i in range(3)]
+                    with (
+                        patch('simulator.run.load_data', return_value=(rows, marks, {}, instrument, {}, {})),
+                        redirect_stdout(StringIO()),
+                    ):
+                        report = run(path, root / 'output')
+
+                    result, = report['results']
+                    self.assertEqual(result['mpu'], 2)
+                    self.assertEqual(result['minute_close_mpu_usdt'], 8)
+                    self.assertEqual(report['comparison']['minute_close_mpu'],
+                                     dict(local_usdt=8, veles_usdt=7.99, delta_usdt=.01))
+                    self.assertEqual(result['stop_exits'], 1)
+                    with (root / 'output/configured-trades.csv').open(newline='', encoding='utf-8') as stream:
+                        trade, = csv.DictReader(stream)
+                    self.assertEqual(float(trade['exit_price']), stop)
+
     def test_header_net_deducts_open_deal_fees_separately_from_closed_net(self):
         rows = [[i * MINUTE, price, price, price, price, 1, price]
                 for i, price in enumerate((100, 100, 102, 100, 101))]
