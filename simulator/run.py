@@ -77,6 +77,10 @@ Optional engine.break_even accepts {"basis": "average", "offset": 0} or
 the stop at the average. In "take_profit" mode a later take moves the stop
 to the take preceding the one just filled. The signed deviation is measured
 in the favorable direction. This is a price trigger before execution costs.
+With execution.veles_calculation set to "Full Candle", the new stop from the
+first take can fill on that candle if its adverse extreme reaches the stop.
+When the execution setting is absent, comparison_deals.veles_calculation
+supplies the mode for existing replay configurations.
 
 Optional engine.signal_stop={"offset": -0.02} uses strategy.stop_groups
 and, in per_group mode, strategy.group_schedules.stop. Its offset is based
@@ -244,10 +248,11 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
             group_schedules=schedules.get(stage), coverage=signal_coverage[stage],
         )
     options = dict(engine,allow_entry_on_exit_bar=True if schedule=='legacy_trigger_only' else execution['allow_entry_on_exit_bar'])
+    calculation = execution.get('veles_calculation', config.get('comparison_deals', {}).get('veles_calculation'))
     result, trades, curve = simulate(prepared.execution_data, entry,
         {engine['exit']:action_events.get('exit', set())}, options, start, end,
         on_minute=on_minute, add_events=action_events.get('add'), diagnose_at=diagnose_at,
-        stop_events=action_events.get('stop'))
+        stop_events=action_events.get('stop'), full_candle=calculation == 'Full Candle')
     result['signal_coverage'] = signal_coverage
     _, _, funding, instrument = prepared.execution_data
     result['funding_coverage'] = funding_coverage(funding, instrument, start, end)

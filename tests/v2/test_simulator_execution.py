@@ -509,6 +509,44 @@ class VelesExitTests(unittest.TestCase):
         self.assertAlmostEqual(trade['peak_net_usdt'], 2.6)
         self.assertAlmostEqual(trade['peak_giveback_usdt'], 2.1)
 
+    def test_full_candle_first_take_can_trigger_break_even_on_same_candle(self):
+        close = {'name': 'Candle', 'tf': 1, 'source': 'CLOSE', 'method': 'closed'}
+        entry_groups = [[{'left': close, 'operator': 'gt',
+                          'right': {'name': 'Constant', 'value': 0}}]]
+        for side, take_at_open, calculation in product((1, -1), (False, True),
+                                                        ('Full Candle', 'Candle Body', None)):
+            with self.subTest(side=side, take_at_open=take_at_open, calculation=calculation):
+                take_price = 100 + 2 * side
+                opening_price = take_price if take_at_open else 100 - side
+                rows = [[i*MINUTE, 100, 100, 100, 100, 1, 100] for i in range(3)]
+                rows[1][1:5] = [opening_price, 103, 97, 100 + side]
+                config = {
+                    'period': {'start_ms': 0, 'end_ms': 3 * MINUTE},
+                    'execution': {'allow_entry_on_exit_bar': False},
+                    'strategy': {'entry_groups': entry_groups, 'evaluation_schedule': 'union_closes'},
+                    'engine': dict(BASE_CONFIG, side=side, exit='partial', maker_fee=.001, taker_fee=.002,
+                                   take_profits=[{'offset': .02, 'share': .5}, {'offset': .04, 'share': .5}],
+                                   break_even={'basis': 'average', 'offset': 0}),
+                    'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+                }
+                if calculation is not None:
+                    if take_at_open:
+                        config['comparison_deals'] = {'veles_calculation': calculation}
+                    else:
+                        config['execution']['veles_calculation'] = calculation
+                marks = [row[:5] for row in rows]
+                result, trades, _, _ = replay(config, rows, marks, {}, INSTRUMENT, {})
+                trade, = trades
+                take, protection = trade['exit_fills']
+                expected_stop_time = 2 if calculation == 'Full Candle' else 3
+                self.assertEqual((take['reason'], take['utc'], take['price'], take['quantity']),
+                                 ('TP', iso(2*MINUTE), take_price, .5))
+                self.assertEqual((protection['reason'], protection['utc'], protection['price'],
+                                  protection['quantity']),
+                                 ('BREAK_EVEN', iso(expected_stop_time*MINUTE), 100, .5))
+                self.assertAlmostEqual(result['fees'], .2 + .5*take_price*.001 + .5*100*.002)
+                self.assertAlmostEqual(trade['net'], .5*take_price*side - .5*100*side - result['fees'])
+
     def test_second_take_moves_break_even_to_preceding_take_only_in_that_mode(self):
         rows = bars([100, 102, 104, 103])
         rows[3][3] = 101

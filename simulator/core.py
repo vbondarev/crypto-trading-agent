@@ -142,7 +142,7 @@ def _limit_entry_outcome(pending, side, open_price, high, low, priority):
 
 def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None,
              diagnose_at=None, track_retention=False, on_trade_value=None,
-             stop_events=None):
+             stop_events=None, full_candle=False):
     validate_config(cfg)
     validate_window(start, end)
     maker,taker=cfg['maker_fee'],cfg['taker_fee']
@@ -468,8 +468,9 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 active_order_end = min(len(offsets), position['filled'] + (resting_limit or len(offsets)))
             q=position['q'];cost=position['cost'];avg=cost/q
             partial_fills = position.get('partial_fills', ())
-            # Protection created by an opening take is eligible next minute.
-            break_even_level = opening_break_even if opening_take else position.get('break_even_price')
+            break_even_level = position.get('break_even_price')
+            if opening_take and not (full_candle and len(partial_fills) == 1):
+                break_even_level = opening_break_even
             stop_level = ordinary_stop()
             adverse_price = l if side == 1 else h
             stop_trigger_price = c if stop_close else adverse_price
@@ -552,6 +553,18 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 if next_open and reason in ('SIGNAL', 'SIGNAL_STOP'):
                     observe_next_open(close_t, mark[4], market_price, marks[idx+1][1])
                 apply_exit(fill, reason, exit_fee_rate, exit_quantity, close_t)
+                if (full_candle and reason == 'TP' and position is not None
+                        and len(position.get('partial_fills', ())) == 1):
+                    armed_level = position.get('break_even_price')
+                    if armed_level is not None and side*(adverse_price-armed_level) <= 0:
+                        # The stop starts at the take fill and cannot use the earlier candle open.
+                        stop_price = (min(fill, armed_level) if side == 1
+                                      else max(fill, armed_level)) * (1 - side*slip)
+                        if close_t == diagnose_at:
+                            diagnostic['exit_check']['break_even_after_take'] = dict(
+                                stop_price=armed_level, exit_price=stop_price, quantity=position['q'],
+                            )
+                        apply_exit(stop_price, 'BREAK_EVEN', taker, position['q'], close_t)
                 closed_this_bar = position is None
 
             # Apply close-based market adds after evaluating exits on the old position.
