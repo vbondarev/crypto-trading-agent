@@ -369,7 +369,9 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
             if break_even is not None:
                 basis = (partial_fills[-1]['price']
                          if break_even['basis'] == 'take_profit' and partial_fills else avg)
-                position['break_even_price'] = round_price(basis*(1+side*break_even['offset']), side == -1)
+                # Veles floors the SHORT break-even level in Full Candle.
+                position['break_even_price'] = round_price(basis*(1+side*break_even['offset']),
+                                                          side == -1 and not full_candle)
                 position['averaging_cancelled'] = True
                 active_order_end = position['filled']
             position.setdefault('partial_fills', []).append(leg)

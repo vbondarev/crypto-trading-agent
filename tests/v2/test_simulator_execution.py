@@ -708,6 +708,39 @@ class VelesExitTests(unittest.TestCase):
         self.assertEqual(trades[0]['exit_price'], 99)
         self.assertAlmostEqual(trades[0]['net'], 1.5)
 
+    def test_full_candle_short_break_even_matches_avax_exact_touch(self):
+        # AVAXUSDT SHORT 2013691898, 11 November. The grid fills put the basis between 8.628 and 8.629.
+        candles = (
+            (8.577, 8.579, 8.571, 8.578),  # 10:59, signal boundary
+            (8.578, 8.582, 8.570, 8.581),  # 11:00, orders become active
+            (8.579, 8.595, 8.578, 8.591),  # 11:03, first limit
+            (8.654, 8.666, 8.654, 8.659),  # 11:15, grid add
+            (8.594, 8.597, 8.585, 8.592),  # 11:28, first take
+            (8.618, 8.628, 8.616, 8.619),  # 11:43, exact break-even touch
+            (8.624, 8.629, 8.619, 8.621),  # 12:51, touches the next tick
+        )
+        instrument = dict(INSTRUMENT, priceFilter={'tickSize': '.001'},
+                          lotSizeFilter=dict(INSTRUMENT['lotSizeFilter'], qtyStep='.1'))
+        for high, exit_minute in ((8.628, 6), (8.627, 7)):
+            with self.subTest(high=high):
+                rows = [[minute * MINUTE, *ohlc] for minute, ohlc in enumerate(candles)]
+                rows[5][2] = high
+                result, trades, _ = run_case(
+                    rows, [1], side=-1, full_candle=True, next_open=True, instrument=instrument,
+                    first_order_offset=.002, pull_up=.005, offsets=[0, .01], weights=[.5, .5],
+                    stop=.015, stop_basis='last_fill_percent', exit='partial',
+                    take_profits=[{'offset': .005, 'share': .5}, {'offset': .01, 'share': .5}],
+                    break_even={'basis': 'average', 'offset': 0}, diagnose_at=exit_minute * MINUTE,
+                )
+                trade, = trades
+                first_take, stop = trade['exit_fills']
+                self.assertEqual(trade['filled'], 2)
+                self.assertEqual(first_take['price'], 8.585)
+                self.assertEqual((stop['reason'], stop['price'], stop['utc']),
+                                 ('BREAK_EVEN', 8.628, iso(exit_minute * MINUTE)))
+                self.assertEqual(result['diagnostic']['exit_check']['break_even_price'], 8.628)
+                self.assertAlmostEqual(stop['quantity'], 5.8)
+
     def test_later_add_without_break_even_updates_remaining_quantity_and_price(self):
         rows = bars([100, 102, 95, 101])
         rows[2][2] = 102
