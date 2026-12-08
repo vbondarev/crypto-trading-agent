@@ -1,7 +1,7 @@
 """Coin-independent one-position linear USDT replay. Explicit sizing and costs."""
 import bisect
 import math
-from decimal import Decimal
+from decimal import Decimal, ROUND_CEILING
 from .indicators import iso, MINUTE, validate_window
 
 
@@ -472,7 +472,14 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
         if first_offset:
             pull_up_price = None
             if pull_up is not None:
-                pull_up_price = round_price(reference * (1 + side * pull_up), side == 1)
+                price_scale = instrument.get('priceScale')
+                if custom_limit_grid and side == -1 and price_scale is not None:
+                    # The cancellation threshold is a price comparison, independent of the order tick.
+                    precision = Decimal(1).scaleb(-int(price_scale))
+                    raw_pull_up = Decimal(str(reference)) * (1 - Decimal(str(pull_up)))
+                    pull_up_price = float(raw_pull_up.quantize(precision, rounding=ROUND_CEILING))
+                else:
+                    pull_up_price = round_price(reference * (1 + side * pull_up), side == 1 or custom_limit_grid)
             pending = dict(signal_ms=stamp, reference=reference, orders=orders,
                            allocations=allocations, pull_up_price=pull_up_price)
             if stamp == diagnose_at:

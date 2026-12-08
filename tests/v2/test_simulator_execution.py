@@ -1236,6 +1236,84 @@ class ExecutionTests(unittest.TestCase):
                         self.assertAlmostEqual(result['open_position']['average_entry'], limit)
                         self.assertEqual(result['open_position']['entry_utc'], iso(3 * MINUTE))
 
+    def test_full_candle_short_custom_rounds_pull_up_to_next_tick(self):
+        cases = (
+            ('2026-09-29', (68.34, 68.34, 68.22, 68.22),
+             (68.08, 68.11, 67.97, 68.01), (68.01, 68.04, 67.99, 68.00),
+             (68.38, 68.52, 68.38, 68.50), 68.00, 68.47),
+            ('2026-12-01', (43.37, 43.37, 43.32, 43.32),
+             (43.17, 43.17, 43.16, 43.17), (43.19, 43.19, 43.15, 43.16),
+             (43.42, 43.45, 43.42, 43.45), 43.16, 43.45),
+        )
+        for date, first, wick, cancellation, later_entry, threshold, limit in cases:
+            for touches_limit in (False, True):
+                with self.subTest(date=date, touches_limit=touches_limit):
+                    # Keep only the signal boundary and the relevant historical candles.
+                    rows = bars([first[0]])
+                    rows.extend([i * MINUTE, *prices] for i, prices in
+                                enumerate((first, wick, cancellation, later_entry), start=1))
+                    if touches_limit:
+                        rows[3][2] = limit
+                    result, _, _ = run_case(
+                        rows, [1], side=-1, next_open=True, full_candle=True,
+                        first_order_offset=.002, pull_up=.005, diagnose_at=4 * MINUTE,
+                        offsets=[0, .01], weights=[.5, .5],
+                    )
+                    diagnostic = result['diagnostic']
+                    pending = diagnostic['pending_entry_before']
+                    self.assertEqual(pending['pull_up_price'], threshold)
+                    self.assertEqual(pending['limit_price'], limit)
+                    self.assertIsNone(diagnostic['pending_entry_after'])
+                    expected = 'fill' if touches_limit else 'pull_up'
+                    self.assertEqual(diagnostic['limit_entry_check']['outcome'], expected)
+                    self.assertEqual(result['pull_up_cancellations'], int(not touches_limit))
+                    if touches_limit:
+                        self.assertEqual(result['open_position']['average_entry'], limit)
+                    else:
+                        self.assertIsNone(result['open_position'])
+
+    def test_full_candle_short_custom_pull_up_uses_instrument_price_scale(self):
+        cases = (
+            ('2013692002 2026-10-05', .005, (120.99, 121, 120.87, 120.97),
+             (120.40, 120.43, 120.33, 120.39), (120.39, 120.39, 120.24, 120.26),
+             120.386, 121.23),
+            ('2013692002 2026-10-12', .005, (112.11, 112.22, 112.11, 112.19),
+             (111.57, 111.61, 111.56, 111.56), (111.56, 111.57, 111.55, 111.55),
+             111.550, 112.33),
+            ('2013692002 2026-10-23', .005, (104.56, 104.66, 104.56, 104.66),
+             (104.12, 104.14, 104.03, 104.04), (104.04, 104.09, 104.03, 104.03),
+             104.038, 104.76),
+            ('2013692002 2026-11-29', .005, (72.54, 72.65, 72.45, 72.46),
+             (72.21, 72.26, 72.18, 72.18), (72.20, 72.20, 72.13, 72.15),
+             72.178, 72.68),
+            ('2013799841 2026-11-23', .001, (70.76, 70.78, 70.70, 70.70),
+             (70.70, 70.74, 70.69, 70.71), (70.71, 70.73, 70.68, 70.69),
+             70.690, 70.90),
+        )
+        # The exchange price scale also applies when the tick is serialized without trailing zeros.
+        instrument = dict(INSTRUMENT, priceScale='3')
+        for case, pull_up, first, before, cancellation, threshold, limit in cases:
+            with self.subTest(case=case):
+                # Keep the opening candle, a prior threshold probe, and the Veles cancellation candle.
+                rows = bars([first[0]])
+                rows.extend([minute * MINUTE, *prices] for minute, prices in
+                            enumerate((first, before, cancellation), start=1))
+                result, trades, _ = run_case(
+                    rows, [1], side=-1, next_open=True, full_candle=True, instrument=instrument,
+                    first_order_offset=.002, pull_up=pull_up, diagnose_at=4 * MINUTE,
+                    offsets=[0, .01], weights=[.5, .5],
+                )
+                diagnostic = result['diagnostic']
+                pending = diagnostic['pending_entry_before']
+                self.assertIsNotNone(pending)
+                self.assertEqual(pending['pull_up_price'], threshold)
+                self.assertEqual(pending['limit_price'], limit)
+                self.assertEqual(diagnostic['limit_entry_check'], dict(outcome='pull_up', ambiguous=False))
+                self.assertEqual(result['pull_up_cancellations'], 1)
+                self.assertIsNone(diagnostic['pending_entry_after'])
+                self.assertIsNone(result['open_position'])
+                self.assertEqual(trades, [])
+
     def test_full_candle_fills_limit_before_pull_up_at_close(self):
         entry = {
             'left': {'name': 'Candle', 'tf': 1, 'source': 'CLOSE', 'method': 'closed'},
