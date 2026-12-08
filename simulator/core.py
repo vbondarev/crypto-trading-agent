@@ -708,7 +708,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                         reason = 'BREAK_EVEN'
                 closed_this_bar = position is None
                 resting_stop = reason == 'STOP' and not stop_close
-                market_reentry = not first_offset and exit_kind == 'fixed' and reason == 'TP'
+                market_reentry = not first_offset and ((exit_kind == 'fixed' and reason == 'TP')
+                                                      or (side == 1 and resting_stop))
                 short_limit_reentry = short_custom_limit_entry and (resting_stop or reason == 'BREAK_EVEN')
                 closed_by_resting_exit = closed_this_bar and (market_reentry or short_limit_reentry)
 

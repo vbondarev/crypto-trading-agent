@@ -999,6 +999,33 @@ class ExecutionTests(unittest.TestCase):
                     self.assertEqual(trades[1]['average_entry'], next_price)
                     self.assertEqual(trades[1]['exit_price'], 101.25)
 
+    def test_full_candle_distinguishes_prior_candle_stop_from_stop_at_next_open(self):
+        cases = (
+            ('stop_in_previous_candle', 95, 96, False, 'STOP', 'opened', 2, 95),
+            ('stop_at_next_open', 95.01, 96, False, None, 'position_open', 3, 94.90),
+            ('stop_on_previous_close', 95, 95, True, 'STOP', 'same_bar_reentry_blocked', 2, 95),
+        )
+        for case, low, close, stop_close, exit_at_signal, outcome, stop_minute, stop_price in cases:
+            with self.subTest(case=case):
+                rows = bars([100, 96, 95.6])
+                rows[1][1:5] = [100, 100, low, close]
+                rows[2][1:4] = [94.90, 96, 94.8]
+                result, trades, _ = run_case(
+                    rows, [1, 2], full_candle=True, next_open=True, stop=.05,
+                    stop_close=stop_close, diagnose_at=2 * MINUTE,
+                )
+                self.assertEqual(result['diagnostic']['exit_check']['exit_reason'], exit_at_signal)
+                self.assertEqual(result['diagnostic']['entry_outcome'], outcome)
+                trade, = trades
+                self.assertEqual(trade['exit_reason'], 'STOP')
+                self.assertEqual(trade['exit_utc'], iso(stop_minute * MINUTE))
+                self.assertEqual(trade['exit_price'], stop_price)
+                if outcome == 'opened':
+                    self.assertEqual(result['open_position']['entry_utc'], iso(2 * MINUTE))
+                    self.assertAlmostEqual(result['open_position']['average_entry'], 94.90)
+                else:
+                    self.assertIsNone(result['open_position'])
+
     def test_full_candle_short_limit_reentry_distinguishes_stop_candles(self):
         cases = (
             # SOLUSDT SHORT 2013692002, 1 October. TP1 arms the break-even stop.
