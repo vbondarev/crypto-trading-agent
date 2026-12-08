@@ -114,7 +114,11 @@ which rounds the header to the nearest cent.
 The minute-close MPU records gross loss at trade candle closes for Veles
 comparison. In Full Candle it includes the exit candle's trade close when a
 fixed take closes the full position at the open, using the position before
-the exit. Reference MPU is compared as a positive USDT amount.
+the exit. Veles comparison rounds the loss fraction to 18 decimal places
+before multiplying it by the position notional at the maximum loss.
+Set reference.mpu_rounding to "half_up" for nearest-cent rounding or leave
+the default "truncate" to drop fractions of a cent. MPU is compared as a
+positive USDT amount.
 
 With comparison_deals configured, results.json includes the first observable
 Veles divergence and a local replay trace at that minute when available.
@@ -131,7 +135,7 @@ import hashlib
 import json
 from collections import OrderedDict
 from datetime import datetime
-from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP, localcontext
 from pathlib import Path
 from threading import Lock
 from .core import simulate, validate_config
@@ -140,7 +144,8 @@ from .signals import ClosedSeries, describe_signal_checks, signal_events, valida
 from .compare import CENT, closed_balance_metrics, compare_deals
 
 
-HEADER_NET_ROUNDING = {'half_up': ROUND_HALF_UP, 'truncate': ROUND_DOWN}
+CENT_ROUNDING = {'half_up': ROUND_HALF_UP, 'truncate': ROUND_DOWN}
+MPU_FRACTION_PRECISION = Decimal('1e-18')
 
 
 def digest(path):
@@ -276,7 +281,8 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
     result, trades, curve = simulate(prepared.execution_data, entry,
         {engine['exit']:action_events.get('exit', set())}, options, start, end,
         on_minute=on_minute, add_events=action_events.get('add'), diagnose_at=diagnose_at,
-        stop_events=action_events.get('stop'), full_candle=full_candle)
+        stop_events=action_events.get('stop'), full_candle=full_candle,
+        track_reference_mpu='reference' in config)
     result['signal_coverage'] = signal_coverage
     _, _, funding, instrument = prepared.execution_data
     result['funding_coverage'] = funding_coverage(funding, instrument, start, end)
@@ -335,8 +341,11 @@ def run(config_path, out):
     config = read_config(config_path)
     reference_spec = config.get('reference', {})
     header_rounding = reference_spec.get('header_net_rounding', 'half_up')
-    if not isinstance(header_rounding, str) or header_rounding not in HEADER_NET_ROUNDING:
+    if not isinstance(header_rounding, str) or header_rounding not in CENT_ROUNDING:
         raise ValueError('reference.header_net_rounding must be half_up or truncate')
+    mpu_rounding = reference_spec.get('mpu_rounding', 'truncate')
+    if not isinstance(mpu_rounding, str) or mpu_rounding not in CENT_ROUNDING:
+        raise ValueError('reference.mpu_rounding must be half_up or truncate')
     rows, marks, funding, instrument, warm, evidence = load_data(config,config_path.parent)
     print('INPUT VERIFIED:',config['market']['symbol'],len(rows),'minute bars',flush=True)
     out.mkdir(exist_ok=True,parents=True)
@@ -370,7 +379,7 @@ def run(config_path, out):
         if header_rounding == 'truncate':
             # Strip binary noise before truncating values at exact cent boundaries.
             local_header_net = round(local_header_net, 12)
-        local_header_net = local_header_net.quantize(CENT, rounding=HEADER_NET_ROUNDING[header_rounding])
+        local_header_net = local_header_net.quantize(CENT, rounding=CENT_ROUNDING[header_rounding])
         comparison = dict(reference_url=reference['url'],platform=actual,
             local=[{k:r[k] for k in ('name','platform_closed_net','platform_header_net',
                                     'open_deal_fees_usdt','mpu','minute_close_mpu_usdt','equity_dd',
@@ -386,10 +395,15 @@ def run(config_path, out):
             comparison['net_delta'] = corrected['platform_closed_net']-actual['closed_net_usdt']
         if actual.get('mpu_usdt') is not None:
             veles_mpu = abs(Decimal(str(actual['mpu_usdt'])))
-            # Strip binary noise before truncating to the report's precision.
-            local_mpu = Decimal(str(round(corrected['minute_close_mpu_usdt'], 12))).quantize(
-                CENT, rounding=ROUND_DOWN,
-            )
+            basis = corrected['minute_close_mpu_basis']
+            loss, notional = Decimal(basis['loss_usdt']), Decimal(basis['position_notional_usdt'])
+            with localcontext() as context:
+                context.prec = 50
+                fraction = (loss / notional if notional else Decimal(0)).quantize(
+                    MPU_FRACTION_PRECISION, rounding=ROUND_HALF_UP,
+                )
+                local_mpu = (fraction * notional).quantize(CENT, rounding=CENT_ROUNDING[mpu_rounding])
+            comparison['mpu_rounding'] = mpu_rounding
             comparison['minute_close_mpu'] = dict(
                 local_usdt=float(local_mpu), veles_usdt=float(veles_mpu),
                 delta_usdt=float(local_mpu-veles_mpu),

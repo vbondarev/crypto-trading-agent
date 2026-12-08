@@ -28,12 +28,13 @@ def bars(prices):
 
 def run_case(rows, entries, *, marks=None, funding=None, instrument=INSTRUMENT,
              on_minute=None, diagnose_at=None, add_events=None, stop_events=None, exits=None,
-             track_retention=False, full_candle=False, **overrides):
+             track_retention=False, full_candle=False, track_reference_mpu=False, **overrides):
     data = (rows, rows if marks is None else marks, funding or {}, instrument)
     return simulate(data, {minute * MINUTE for minute in entries}, exits or {},
                     dict(BASE_CONFIG, **overrides), 0, len(rows) * MINUTE,
                     on_minute=on_minute, diagnose_at=diagnose_at, add_events=add_events,
-                    stop_events=stop_events, track_retention=track_retention, full_candle=full_candle)
+                    stop_events=stop_events, track_retention=track_retention, full_candle=full_candle,
+                    track_reference_mpu=track_reference_mpu)
 
 
 class VelesExitTests(unittest.TestCase):
@@ -323,6 +324,7 @@ class VelesExitTests(unittest.TestCase):
                     rows, [1], marks=marks, side=side, exit='partial', maker_fee=.001, taker_fee=.002,
                     take_profits=[{'offset': .01, 'share': .5}, {'offset': .03, 'share': .5}],
                     signal_stop={'offset': -.01}, stop_events={3*MINUTE}, funding={2*MINUTE: .001},
+                    track_reference_mpu=True,
                     on_minute=lambda stamp, equity, _, qty, __: states.update({stamp: (equity, qty)}),
                 )
                 trade, = trades
@@ -330,6 +332,9 @@ class VelesExitTests(unittest.TestCase):
                 self.assertEqual([(leg['reason'], leg['price'], leg['quantity']) for leg in legs],
                                  [('TP', 100+side, .5), ('SIGNAL_STOP', 100-3*side, .5)])
                 self.assertAlmostEqual(trade['mpu'], -4.5)
+                basis = result['minute_close_mpu_basis']
+                self.assertEqual(float(basis['loss_usdt']), 1)
+                self.assertEqual(float(basis['position_notional_usdt']), 50)
                 mark_low = 100-20*side
                 remaining_mark_loss = (10 + .1 + .5*mark_low*.002 + side*(100+2*side)*.0005)
                 initial_take_net = .5 - .1 - .5*(100+side)*.001 - side*(100+2*side)*.0005

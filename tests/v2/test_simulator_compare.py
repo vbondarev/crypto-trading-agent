@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 from contextlib import redirect_stdout
+from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -79,6 +80,113 @@ class DealComparisonTests(unittest.TestCase):
                     with (root / 'output/configured-trades.csv').open(newline='', encoding='utf-8') as stream:
                         trade, = csv.DictReader(stream)
                     self.assertEqual(float(trade['exit_price']), stop)
+
+    def test_veles_mpu_rounding_on_both_sides_of_a_cent_for_any_market(self):
+        instrument = {
+            'priceFilter': {'tickSize': '.01'},
+            'lotSizeFilter': {'qtyStep': '.1', 'minOrderQty': '.1'},
+        }
+        cases = (
+            (121.59, 4.3, 118.19, None, '14.620', '522.837', 14.61),
+            (116.50, 4.5, 113.64, None, '12.870', '524.250', 12.87),
+            (121.59, 4.3, 118.19, 'half_up', '14.620', '522.837', 14.62),
+        )
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / 'reference.json'
+            path = root / 'config.json'
+            for entry, qty, close, mode, raw, cost, expected in cases:
+                with self.subTest(entry=entry, close=close, mode=mode):
+                    reference.write_text(json.dumps({
+                        'url': 'https://example.invalid/backtests/fixture',
+                        'platform_results': dict(header_net_usdt=0, closed_trades=1,
+                                                 stop_exits=1, mpu_usdt=-expected),
+                    }), encoding='utf-8')
+                    spec = dict(path=reference.name, sha256=digest(reference))
+                    if mode:
+                        spec['mpu_rounding'] = mode
+                    config = {
+                        'schema_version': 1,
+                        'period': {'start_ms': MINUTE, 'end_ms': 3 * MINUTE},
+                        'execution': {'allow_entry_on_exit_bar': False, 'veles_calculation': 'Full Candle'},
+                        'engine': dict(deposit_usdt=entry * (qty + .01), leverage=1, maker_fee=0, taker_fee=0,
+                                       offsets=[0], weights=[1], mode='CUSTOM', side=1,
+                                       exit='fixed', pnl=.5, stop=.025, slippage=0, reinvest=0, next_open=True),
+                        'strategy': dict(evaluation_schedule='union_closes',
+                                         entry_groups=[[close_below(125)]], exit_groups=[[close_below(0)]]),
+                        'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+                        'market': {'symbol': 'FIXTUREUSDT'},
+                        'reference': spec,
+                    }
+                    path.write_text(json.dumps(config), encoding='utf-8')
+                    rows = [[i * MINUTE, entry, entry, entry, entry, 1, entry] for i in range(3)]
+                    rows[2][3:5] = [close - 1, close]
+                    with (
+                        patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
+                        redirect_stdout(StringIO()),
+                    ):
+                        report = run(path, root / 'output')
+
+                    result, = report['results']
+                    basis = result['minute_close_mpu_basis']
+                    self.assertEqual(Decimal(basis['loss_usdt']), Decimal(raw))
+                    self.assertEqual(Decimal(basis['position_notional_usdt']), Decimal(cost))
+                    self.assertEqual(result['stop_exits'], 1)
+                    self.assertEqual(report['comparison']['mpu_rounding'], mode or 'truncate')
+                    self.assertEqual(report['comparison']['minute_close_mpu'],
+                                     dict(local_usdt=expected, veles_usdt=expected, delta_usdt=0))
+
+    def test_veles_mpu_matches_solusdt_2013686512_with_two_fills_and_take_at_open(self):
+        start = 1793319540000  # 2026-10-30 03:19 MSK
+        candle_prices = [
+            (93.39, 94.40, 93.39, 94.23),
+            (94.23, 94.32, 93.70, 94.20),
+            (94.20, 94.31, 92.88, 92.95),
+        ]
+        rows = [[start + i * MINUTE, *ohlc, 10, 1000] for i, ohlc in enumerate(candle_prices)]
+        instrument = {
+            'priceFilter': {'tickSize': '.01'},
+            'lotSizeFilter': {'qtyStep': '.1', 'minOrderQty': '.1'},
+        }
+        config = {
+            'schema_version': 1,
+            'period': {'start_ms': start, 'end_ms': start + 3 * MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False, 'veles_calculation': 'Full Candle'},
+            'engine': dict(deposit_usdt=200, leverage=1, maker_fee=.0002, taker_fee=.00055,
+                           offsets=[0, .005], weights=[.5, .5], mode='CUSTOM', side=1,
+                           exit='fixed', pnl=.002, stop=.009, stop_basis='last_fill_percent',
+                           slippage=0, reinvest=0, next_open=True),
+            'strategy': dict(evaluation_schedule='union_closes',
+                             entry_groups=[[close_below(94.24)]], exit_groups=[[close_below(0)]]),
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+            'market': {'symbol': 'SOLUSDT'},
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / 'reference.json'
+            reference.write_text(json.dumps({
+                'url': 'https://veles.finance/cabinet/backtests/2013686512',
+                'platform_results': dict(header_net_usdt=.25, closed_trades=1,
+                                         stop_exits=0, mpu_usdt=-2.07),
+            }), encoding='utf-8')
+            config['reference'] = dict(path=reference.name, sha256=digest(reference))
+            path = root / 'config.json'
+            path.write_text(json.dumps(config), encoding='utf-8')
+            with (
+                patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
+                redirect_stdout(StringIO()),
+            ):
+                report = run(path, root / 'output')
+            with (root / 'output/configured-trades.csv').open(newline='', encoding='utf-8') as stream:
+                trade, = csv.DictReader(stream)
+
+        self.assertEqual((trade['filled'], float(trade['quantity'])), ('2', 2))
+        self.assertAlmostEqual(float(trade['average_entry']), 93.99)
+        self.assertEqual((trade['exit_reason'], float(trade['exit_price'])), ('TP', 94.17))
+        result, = report['results']
+        self.assertAlmostEqual(result['minute_close_mpu_usdt'], 2.08)
+        self.assertEqual(report['comparison']['minute_close_mpu'],
+                         dict(local_usdt=2.07, veles_usdt=2.07, delta_usdt=0))
 
     def test_header_net_deducts_open_deal_fees_separately_from_closed_net(self):
         rows = [[i * MINUTE, price, price, price, price, 1, price]

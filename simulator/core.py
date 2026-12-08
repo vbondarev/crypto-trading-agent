@@ -145,7 +145,7 @@ def _limit_entry_outcome(pending, side, bar, priority, *, full_candle):
 
 def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None,
              diagnose_at=None, track_retention=False, on_trade_value=None,
-             stop_events=None, full_candle=False):
+             stop_events=None, full_candle=False, track_reference_mpu=False):
     validate_config(cfg)
     validate_window(start, end)
     maker,taker=cfg['maker_fee'],cfg['taker_fee']
@@ -162,6 +162,13 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     mode=cfg['mode'];exit_kind=cfg['exit'];gate=cfg.get('pnl')
     stop=cfg['stop'];budget=cfg['deposit_usdt'];position=None;realized=0.;peak=0.;dd=0.;mpu=0.;net_mpu=0.;max_notional=0.
     minute_close_mpu = 0.0
+    if track_reference_mpu:
+        # Keep the comparison basis exact while the execution engine uses floats.
+        decimal_qty_step = Decimal(str(instrument['lotSizeFilter']['qtyStep']))
+        decimal_side = int(side)
+        market_fill_factor = 1 + decimal_side * Decimal(str(slip))
+        reference_loss = reference_notional = Decimal(0)
+        mpu_quantity = mpu_cost = mpu_partial_gross = Decimal(0)
     partial_exit = exit_kind == 'partial'
     takes = cfg.get('take_profits')
     break_even = cfg.get('break_even')
@@ -194,6 +201,34 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     opening_add = None
     net_open = 0.
     last_funding_stamp = None
+
+    def decimal_quantity(quantity):
+        # Filled quantities are whole lots; discard float noise from step().
+        return round(quantity / qty_step) * decimal_qty_step
+
+    def add_mpu_fill(price, quantity):
+        nonlocal mpu_quantity, mpu_cost
+        exact_quantity = decimal_quantity(quantity)
+        mpu_quantity += exact_quantity
+        mpu_cost += price * exact_quantity
+
+    def open_position(stamp, price, orders, allocations, fee, *, signal_ms=None, market_reference=None):
+        nonlocal mpu_quantity, mpu_cost, mpu_partial_gross
+        if track_reference_mpu:
+            mpu_quantity = mpu_cost = mpu_partial_gross = Decimal(0)
+            fill_price = (Decimal(str(price)) if market_reference is None
+                          else Decimal(str(market_reference)) * market_fill_factor)
+            add_mpu_fill(fill_price, orders[0][1])
+        return _open_position(stamp, price, orders, allocations, fee, signal_ms=signal_ms)
+
+    def record_minute_close(price):
+        nonlocal minute_close_mpu, reference_loss, reference_notional
+        floating = side * (position['q'] * price - position['cost'])
+        minute_close_mpu = min(minute_close_mpu, floating + position.get('partial_gross', 0.))
+        if track_reference_mpu:
+            loss = decimal_side * (mpu_cost - mpu_quantity * Decimal(str(price))) - mpu_partial_gross
+            if loss > reference_loss:
+                reference_loss, reference_notional = loss, mpu_cost
 
     def settle_funding(stamp, mark_open):
         nonlocal fund, last_funding_stamp
@@ -287,6 +322,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     def apply_exit(fill, reason, exit_fee_rate, exit_quantity, close_t):
         nonlocal position, realized, fees, budget, partial_take_fills, active_order_end
         nonlocal loss_streak, max_streak, stop_exits_after_blocked_take_profit
+        nonlocal mpu_quantity, mpu_cost, mpu_partial_gross
         q, cost = position['q'], position['cost']
         avg = cost/q
         partial_fills = position.get('partial_fills', ())
@@ -303,6 +339,12 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                        funding=exit_funding, net=net)
         if exit_quantity < q:
             partial_take_fills += 1
+            if track_reference_mpu:
+                exact_quantity = decimal_quantity(exit_quantity)
+                allocated_cost = mpu_cost * exact_quantity / mpu_quantity
+                mpu_partial_gross += decimal_side * (Decimal(str(fill)) * exact_quantity - allocated_cost)
+                mpu_quantity -= exact_quantity
+                mpu_cost -= allocated_cost
             position['partial_net'] = position.get('partial_net', 0.) + net
             position['partial_gross'] = position.get('partial_gross', 0.) + price_pnl
             position['q'] -= exit_quantity
@@ -344,9 +386,10 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 stop_exits_after_blocked_take_profit += 1
             position = None
 
-    def apply_signal_add(stamp, price, *, opening_minute=None):
+    def apply_signal_add(stamp, market_price, *, opening_minute=None):
         nonlocal fees, active_order_end, max_notional
         order = position['filled']
+        price = market_price * (1 + side * slip)
         quantity = step(position['allocation'][order]/price, qty_step)
         notional = price*quantity
         minimums_failed = []
@@ -371,6 +414,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
         fee = notional*taker
         position['q'] += quantity
         position['cost'] += notional
+        if track_reference_mpu:
+            add_mpu_fill(Decimal(str(market_price)) * market_fill_factor, quantity)
         position['filled'] += 1
         active_order_end = min(len(offsets), position['filled'] + (resting_limit or len(offsets)))
         position['last_fill'] = price
@@ -420,7 +465,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
             order_price, quantity = orders[0]
             fee = order_price*quantity*taker
             fees += fee
-            position = _open_position(stamp, price, orders, allocations, fee)
+            position = open_position(stamp, price, orders, allocations, fee, market_reference=reference)
             active_order_end = min(len(offsets), 1 + (resting_limit or len(offsets)))
 
     if (full_candle and next_open and not first_offset and start in events
@@ -461,8 +506,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 price, quantity = pending['orders'][0]
                 fee = price * quantity * maker
                 fees += fee
-                position = _open_position(close_t, price, pending['orders'], pending['allocations'],
-                                          fee, signal_ms=pending['signal_ms'])
+                position = open_position(close_t, price, pending['orders'], pending['allocations'],
+                                         fee, signal_ms=pending['signal_ms'])
                 # Matching takes place in this bar, before the next funding boundary.
                 position['funding_since'] = t
                 filled_limit_entry = True
@@ -490,8 +535,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                             opening_take = dict(price=target, quantity=quantity)
                             if full_candle and exit_kind == 'fixed':
                                 # Veles MPU includes the exit candle's trade close for the full position.
-                                close_pnl = side * (quantity * c - position['cost'])
-                                minute_close_mpu = min(minute_close_mpu, close_pnl)
+                                record_minute_close(c)
                             apply_exit(target, 'TP', maker, quantity, close_t)
                             closed_this_bar = position is None
                             # From the opening only the remaining quantity contributes to later risk.
@@ -508,10 +552,10 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
             peak = max(peak, realized + marked_pnl(mark[1]))
         opening_add_filled = False
         if opening_add is not None:
-            stamp, price = opening_add
+            stamp, add_market_price = opening_add
             opening_add = None
             if position and position['filled'] < active_order_end:
-                opening_add_filled = apply_signal_add(stamp, price, opening_minute=close_t)
+                opening_add_filled = apply_signal_add(stamp, add_market_price, opening_minute=close_t)
         if position:
             fills = int(opening_add_filled)
             while mode != 'SIGNAL' and position['filled'] < active_order_end:
@@ -519,6 +563,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 hit = side*(adverse_price-p) <= 0
                 if not hit or (cfg.get('one_fill') and (fills or filled_limit_entry)):break
                 position['q']+=q;position['cost']+=p*q;position['filled']+=1;fills+=1;position['last_fill']=p
+                if track_reference_mpu:
+                    add_mpu_fill(Decimal(str(p)), q)
                 fee = p*q*maker
                 position['fees']+=fee;fees+=fee
             # Refill slots at the end of the minute. New orders can only be
@@ -607,8 +653,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                     mark_adverse = mark[1] if side*(o-stop_trigger) <= 0 else adverse
             record_adverse(adverse, mark_adverse)
             # Veles' candle-based MPU can include the close of the stop minute.
-            close_pnl = side * (position['q'] * c - position['cost'])
-            minute_close_mpu = min(minute_close_mpu, close_pnl + position.get('partial_gross', 0.))
+            record_minute_close(c)
             if fill is not None:
                 if next_open and reason in ('SIGNAL', 'SIGNAL_STOP'):
                     observe_next_open(close_t, mark[4], market_price, marks[idx+1][1])
@@ -637,18 +682,17 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                     if market_price is None:
                         defer(close_t, 'signal_add')
                     else:
-                        price = market_price*(1+side*slip)
                         # If both orders reach the same open, match the resting
                         # take before changing the position with a market add.
                         if (next_open and (exit_kind == 'fixed' or partial_exit)
                                 and side*(market_price-take_target(avg)) >= 0):
-                            opening_add = (close_t, price)
+                            opening_add = (close_t, market_price)
                         else:
                             if next_open:
                                 valuation_price = market_price
                                 valuation_mark = marks[idx+1][1]
                                 observe_next_open(close_t, mark[4], valuation_price, valuation_mark)
-                            if apply_signal_add(close_t, price):
+                            if apply_signal_add(close_t, market_price):
                                 record_adverse(valuation_price, valuation_mark)
         cancelled_this_bar = not full_candle and pending is not None and profit_signal
         if cancelled_this_bar:
@@ -715,6 +759,9 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 open_position=None if not position else dict(entry_utc=iso(position['entry_ms']),filled=position['filled'],
                                                             average_entry=position['cost']/position['q'],quantity=position['q'],
                                                             net=net_open,days=(end-position['entry_ms'])/86400000,mpu=-position['mpu']))
+    if track_reference_mpu:
+        result['minute_close_mpu_basis'] = dict(loss_usdt=str(reference_loss),
+                                                position_notional_usdt=str(reference_notional))
     result['order_rejections_observed'] = bool(rejects or rejected_adds or rejected_take_levels)
     if mode == 'SIGNAL':
         result['rejected_adds'] = rejected_adds
