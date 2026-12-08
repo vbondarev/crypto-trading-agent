@@ -31,6 +31,8 @@ Optional engine settings for a limit first entry:
   After execution, freed slots are replenished for the following minute.
 
 The reference is the signal close or the next open when engine.next_open is set.
+With Full Candle and next_open, a market entry signal at the starting boundary
+can execute at the first minute's open using a candle that has already closed.
 The next open must fall inside the replay window. An execution deferred beyond
 the cutoff is reported in next_open_deferrals and leaves position and fees intact.
 The submitted limit grid starts matching on the following minute. The first
@@ -236,6 +238,8 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
         raise ValueError('Diagnostic minute is outside the replay period')
     strategy, engine = config['strategy'], config['engine']
     execution = config['execution']
+    calculation = execution.get('veles_calculation', config.get('comparison_deals', {}).get('veles_calculation'))
+    full_candle = calculation == 'Full Candle'
     schedules = strategy_schedule(strategy, engine['mode'], exit_kind=engine['exit'],
                                   signal_stop=engine.get('signal_stop') is not None)
     entry_mode = schedule or strategy['evaluation_schedule']
@@ -245,8 +249,10 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
     schedule_end = end + 1 if engine.get('next_open') else end
     # The opening boundary precedes the first evaluated minute close.
     schedule_start = start + 1
+    entry_start = (start if full_candle and engine.get('next_open') and not engine.get('first_order_offset')
+                   else schedule_start)
     signal_coverage = {'entry': {}}
-    entry = prepared.signal_events(strategy['entry_groups'], schedule_start, schedule_end, entry_mode,
+    entry = prepared.signal_events(strategy['entry_groups'], entry_start, schedule_end, entry_mode,
         legacy_tf=legacy_tf,
         group_schedules=schedules.get('entry') if entry_mode=='per_group' else None,
         coverage=signal_coverage['entry'])
@@ -261,11 +267,10 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
             group_schedules=schedules.get(stage), coverage=signal_coverage[stage],
         )
     options = dict(engine,allow_entry_on_exit_bar=True if schedule=='legacy_trigger_only' else execution['allow_entry_on_exit_bar'])
-    calculation = execution.get('veles_calculation', config.get('comparison_deals', {}).get('veles_calculation'))
     result, trades, curve = simulate(prepared.execution_data, entry,
         {engine['exit']:action_events.get('exit', set())}, options, start, end,
         on_minute=on_minute, add_events=action_events.get('add'), diagnose_at=diagnose_at,
-        stop_events=action_events.get('stop'), full_candle=calculation == 'Full Candle')
+        stop_events=action_events.get('stop'), full_candle=full_candle)
     result['signal_coverage'] = signal_coverage
     _, _, funding, instrument = prepared.execution_data
     result['funding_coverage'] = funding_coverage(funding, instrument, start, end)
@@ -274,7 +279,8 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
         clocks = {'entry': entry_mode, **dict.fromkeys(action_stages, action_schedule)}
         diagnostic['signal_checks'] = {
             stage: describe_signal_checks(
-                strategy[stage+'_groups'], prepared.source, schedule_start, schedule_end, diagnose_at, mode,
+                strategy[stage+'_groups'], prepared.source,
+                entry_start if stage == 'entry' else schedule_start, schedule_end, diagnose_at, mode,
                 legacy_tf=legacy_tf if stage == 'entry' else None,
                 group_schedules=schedules.get(stage) if mode == 'per_group' else None,
             )

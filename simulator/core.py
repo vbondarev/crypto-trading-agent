@@ -385,6 +385,51 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 diagnostic['signal_add_fill']['signal_utc'] = iso(stamp)
         return True
 
+    def place_entry(stamp, reference):
+        nonlocal position, pending, fees, active_order_end
+        round_up = side == -1 and cfg.get('limit_rounding') != 'floor'
+        if first_offset:
+            unrounded_entry = reference * (1 - side * first_offset)
+            price = round_price(unrounded_entry, round_up)
+        else:
+            unrounded_entry = price = reference * (1 + side * slip)
+        allocations = [budget*cfg['leverage']*weight/sum(weights) for weight in weights]
+        orders = []
+        rejection_count = len(rejects)
+        for index, offset in enumerate(offsets):
+            unrounded_price = unrounded_entry if index == 0 else price * (1 - side * offset)
+            order_price = price if index == 0 else round_price(unrounded_price, round_up)
+            quantity = step(allocations[index] / unrounded_price, qty_step) if order_price > 0 else 0
+            if order_price <= 0 or quantity < min_qty or order_price*quantity < min_notional:
+                rejects.append(dict(t=iso(stamp), order=index, quantity=quantity))
+            orders.append((order_price, quantity))
+        if len(rejects) > rejection_count:
+            if diagnostic is not None and stamp == diagnose_at:
+                diagnostic['entry_outcome'] = 'grid_rejected'
+                diagnostic['rejected_orders'] = rejects[rejection_count:]
+            return
+        if first_offset:
+            pull_up_price = None
+            if pull_up is not None:
+                pull_up_price = round_price(reference * (1 + side * pull_up), side == 1)
+            pending = dict(signal_ms=stamp, reference=reference, orders=orders,
+                           allocations=allocations, pull_up_price=pull_up_price)
+            if stamp == diagnose_at:
+                diagnostic['entry_outcome'] = 'limit_entry_submitted'
+        else:
+            order_price, quantity = orders[0]
+            fee = order_price*quantity*taker
+            fees += fee
+            position = _open_position(stamp, price, orders, allocations, fee)
+            active_order_end = min(len(offsets), 1 + (resting_limit or len(offsets)))
+
+    if (full_candle and next_open and not first_offset and start in events
+            and first < last and timestamps[first] == start):
+        entries += 1
+        place_entry(start, rows[first][1])
+        if position is not None:
+            record_open(rows[first][1], marks[first][1])
+
     for idx in range(first,last):
         bar=rows[idx];mark=marks[idx];t,o,h,l,c=bar;close_t=t+MINUTE;closed_this_bar=False
         adverse_price = l if side == 1 else h
@@ -627,40 +672,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 if close_t == diagnose_at:
                     diagnostic['entry_outcome'] = 'next_open_outside_window'
             else:
-                raw_entry = market_price
-                round_up = side == -1 and cfg.get('limit_rounding') != 'floor'
-                if first_offset:
-                    unrounded_entry = raw_entry * (1 - side * first_offset)
-                    price = round_price(unrounded_entry, round_up)
-                else:
-                    unrounded_entry = price = raw_entry * (1 + side * slip)
-                allocations=[budget*cfg['leverage']*w/sum(weights) for w in weights]
-                orders=[]
-                for j,offset in enumerate(offsets):
-                    unrounded_price = unrounded_entry if j == 0 else price * (1 - side * offset)
-                    p = price if j == 0 else round_price(unrounded_price, round_up)
-                    q = step(allocations[j] / unrounded_price, qty_step) if p > 0 else 0
-                    if p <= 0 or q < min_qty or p*q < min_notional:
-                        rejects.append(dict(t=iso(close_t),order=j,quantity=q))
-                    orders.append((p,q))
-                if rejects and rejects[-1]['t']==iso(close_t):
-                    if close_t == diagnose_at:
-                        diagnostic['entry_outcome'] = 'grid_rejected'
-                        diagnostic['rejected_orders'] = [
-                            order for order in rejects if order['t'] == iso(close_t)
-                        ]
-                elif first_offset:
-                    pull_up_price = None
-                    if pull_up is not None:
-                        pull_up_price = round_price(raw_entry * (1 + side * pull_up), side == 1)
-                    pending = dict(signal_ms=close_t, reference=raw_entry, orders=orders,
-                                   allocations=allocations, pull_up_price=pull_up_price)
-                    if close_t == diagnose_at:
-                        diagnostic['entry_outcome'] = 'limit_entry_submitted'
-                else:
-                    p,q=orders[0];fee=p*q*taker;fees+=fee
-                    position = _open_position(close_t, price, orders, allocations, fee)
-                    active_order_end = min(len(offsets), 1 + (resting_limit or len(offsets)))
+                place_entry(close_t, market_price)
+                if position is not None:
                     valuation_price = market_price
                     valuation_mark = marks[idx+1][1] if next_open else mark[4]
                     record_adverse(valuation_price, valuation_mark)

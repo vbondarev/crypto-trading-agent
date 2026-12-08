@@ -1203,6 +1203,61 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(result['diagnostic']['position_after']['filled'], 1)
         self.assertEqual(result['open_position']['filled'], 2)
 
+    def test_full_candle_enters_at_start_of_both_may_2026_veles_windows(self):
+        history_start = int(datetime(2026, 5, 23, 7, 25, tzinfo=timezone.utc).timestamp()) * 1000
+        closes = [84.07, 84.06, 84.06, 84.06, 84.06, 84.02, 83.91, 83.95, 83.92, 83.96,
+                  83.97, 84.03, 83.99, 83.94, 83.96, 83.84, 83.85, 83.80, 83.82, 83.83, 83.73]
+        # Earlier minutes contribute only closes to Bollinger Bands. The four
+        # traded minutes preserve the Bybit OHLC used in both Veles runs.
+        ohlc = [(price,) * 4 for price in closes] + [
+            (83.73, 83.74, 82.61, 82.88), (82.88, 83.04, 82.79, 82.82),
+            (82.82, 83.04, 82.71, 83.02), (83.02, 83.04, 82.10, 82.42),
+        ]
+        rows = [[history_start + index * MINUTE, o, h, l, c, 1, c]
+                for index, (o, h, l, c) in enumerate(ohlc)]
+        instrument = dict(INSTRUMENT, lotSizeFilter={'qtyStep': '.1', 'minOrderQty': '.1',
+                                                     'minNotionalValue': '5'})
+        prepared = PreparedReplay(ClosedSeries(rows, {}), [row[:5] for row in rows], {}, instrument)
+        entry = {
+            'left': {'name': 'Candle', 'tf': 1, 'source': 'CLOSE', 'method': 'closed'},
+            'operator': 'lt',
+            'right': {'name': 'Bollinger Bands (Lower)', 'tf': 1, 'method': 'closed', 'period': 20, 'k': 2},
+        }
+        first_window_open = rows[len(closes)][0]
+        end = rows[-1][0] + MINUTE
+        cases = [('2013681691', first_window_open, first_window_open, 83.73, 1.7, 83.56, 83.85, 0),
+                 ('2013681860', first_window_open + MINUTE, first_window_open + 2*MINUTE,
+                  82.88, 1.8, 82.71, 83, 1)]
+        for veles_id, start, add_at, entry_price, qty, add_price, target, closed in cases:
+            with self.subTest(veles_id=veles_id):
+                config = {
+                    'period': {'start_ms': start, 'end_ms': end},
+                    'execution': {'allow_entry_on_exit_bar': False, 'veles_calculation': 'Full Candle'},
+                    'engine': dict(BASE_CONFIG, next_open=True, deposit_usdt=300, pnl=.0025,
+                                   weights=[.5, .5], offsets=[0, .002], maker_fee=.0002, taker_fee=.00055),
+                    'strategy': {'evaluation_schedule': 'union_closes', 'entry_groups': [[entry]],
+                                 'exit_groups': [[entry]]},
+                    'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+                }
+                result, trades, _, signals = replay_prepared(config, prepared, diagnose_at=add_at + MINUTE)
+
+                self.assertEqual(result['start'], iso(start))
+                self.assertIn(start, signals)
+                before_add = result['diagnostic']['position_before']
+                self.assertEqual(before_add['entry_utc'], iso(start))
+                self.assertAlmostEqual(before_add['average_entry'], entry_price)
+                self.assertAlmostEqual(before_add['quantity'], qty)
+                self.assertEqual(before_add['next_order_price'], add_price)
+                check = result['diagnostic']['exit_check']
+                self.assertEqual(check['adds_in_minute'], 1)
+                self.assertAlmostEqual(check['position_after_adds']['quantity'], 2 * qty)
+                self.assertEqual(check['fixed_tp_price'], target)
+                self.assertEqual((result['closed'], result['open_count']), (closed, 1 - closed))
+                if closed:
+                    trade, = trades
+                    self.assertEqual((trade['exit_reason'], trade['exit_price'], trade['exit_utc']),
+                                     ('TP', target, iso(end)))
+
     def test_configured_replay_can_reference_next_open_for_limit_entry(self):
         rows = [[0, 100, 100, 100, 100, 1, 100],
                 [MINUTE, 95, 95, 90, 90, 1, 90]]
