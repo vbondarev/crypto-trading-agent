@@ -260,6 +260,27 @@ class VelesExitTests(unittest.TestCase):
                 self.assertEqual(result['equity_dd'], 0)
                 self.assertEqual(result['diagnostic']['exit_check']['exit_phase'], 'open')
 
+    def test_opening_fixed_take_uses_trade_close_for_veles_mpu_in_full_candle(self):
+        cases = product((1, -1), ((.5, 0), (-3, 6)), (True, False))
+        for side, (close_move, loss), full_candle in cases:
+            with self.subTest(side=side, close_move=close_move, full_candle=full_candle):
+                rows = bars([100, 100 + side * close_move])
+                rows[1][1:4] = [100 + side * 2, 106, 94]
+                marks = [row.copy() for row in rows]
+                marks[1][4] = 100
+
+                result, trades, _ = run_case(
+                    rows, [1], marks=marks, side=side, full_candle=full_candle,
+                    deposit_usdt=200, pnl=.01, stop=.05, diagnose_at=2*MINUTE,
+                )
+
+                trade, = trades
+                self.assertEqual((trade['exit_reason'], trade['exit_price']), ('TP', 100 + side))
+                self.assertEqual(result['diagnostic']['exit_check']['exit_phase'], 'open')
+                self.assertEqual(result['minute_close_mpu_usdt'], loss if full_candle else 0)
+                self.assertEqual(trade['mpu'], 0)
+                self.assertEqual(result['equity_dd'], 0)
+
     def test_full_candle_prioritizes_touched_limit_add_over_active_take_at_open(self):
         cases = product((1, -1), (1, 2), (True, False))
         for side, opening_move, touches_add in cases:

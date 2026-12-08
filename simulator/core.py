@@ -443,6 +443,10 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                         quantity = take_quantity(close_t)
                         if quantity is not None:
                             opening_take = dict(price=target, quantity=quantity)
+                            if full_candle and exit_kind == 'fixed':
+                                # Veles MPU includes the exit candle's trade close for the full position.
+                                close_pnl = side * (quantity * c - position['cost'])
+                                minute_close_mpu = min(minute_close_mpu, close_pnl)
                             apply_exit(target, 'TP', maker, quantity, close_t)
                             closed_this_bar = position is None
                             # From the opening only the remaining quantity contributes to later risk.

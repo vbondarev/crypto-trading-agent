@@ -107,7 +107,9 @@ Platform header Net subtracts the exchange fees already paid on the open
 deal from closed-deal Net. Reference reports can expose the observed header
 as platform_results.header_net_usdt; older reports use closed_net_usdt.
 The minute-close MPU records gross loss at trade candle closes for Veles
-comparison. Reference MPU is compared as a positive USDT amount.
+comparison. In Full Candle it includes the exit candle's trade close when a
+fixed take closes the full position at the open, using the position before
+the exit. Reference MPU is compared as a positive USDT amount.
 
 With comparison_deals configured, results.json includes the first observable
 Veles divergence and a local replay trace at that minute when available.
