@@ -33,6 +33,8 @@ Optional engine settings for a limit first entry:
 The reference is the signal close or the next open when engine.next_open is set.
 With Full Candle and next_open, a market entry signal at the starting boundary
 can execute at the first minute's open using a candle that has already closed.
+Within the window, a fixed take that fully closed the preceding candle's
+position also permits a new market entry at the next open.
 The next open must fall inside the replay window. An execution deferred beyond
 the cutoff is reported in next_open_deferrals and leaves position and fees intact.
 The submitted limit grid starts matching on the following minute. The first

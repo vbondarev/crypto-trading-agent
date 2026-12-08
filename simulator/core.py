@@ -477,6 +477,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
 
     for idx in range(first,last):
         bar=rows[idx];mark=marks[idx];t,o,h,l,c=bar;close_t=t+MINUTE;closed_this_bar=False
+        closed_by_fixed_take = False
         adverse_price = l if side == 1 else h
         market_price = c if not next_open else rows[idx+1][1] if idx+1 < last else None
         valuation_price, valuation_mark = c, mark[4]
@@ -538,6 +539,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                                 record_minute_close(c)
                             apply_exit(target, 'TP', maker, quantity, close_t)
                             closed_this_bar = position is None
+                            closed_by_fixed_take = closed_this_bar and exit_kind == 'fixed'
                             # From the opening only the remaining quantity contributes to later risk.
                             if not closed_this_bar:
                                 peak = max(peak, realized + marked_pnl(mark[1]))
@@ -671,6 +673,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                             )
                         apply_exit(stop_price, 'BREAK_EVEN', taker, position['q'], close_t)
                 closed_this_bar = position is None
+                closed_by_fixed_take = closed_this_bar and exit_kind == 'fixed' and reason == 'TP'
 
             # Apply close-based market adds after evaluating exits on the old position.
             # A stop armed by this fill can only see prices from the subsequent minute.
@@ -704,11 +707,15 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 diagnostic['pending_entry_cancellation'] = cancellation
         if close_t in events:
             entries+=1
+            # This resting take closed in the processed candle, before the next open.
+            entry_after_fixed_take = (full_candle and next_open and not first_offset
+                                      and market_price is not None and closed_by_fixed_take)
             if position or pending is not None:
                 missed += 1
                 if close_t == diagnose_at and pending is not None:
                     diagnostic['entry_outcome'] = 'limit_entry_pending'
-            elif (closed_this_bar or cancelled_this_bar) and not cfg['allow_entry_on_exit_bar']:
+            elif ((closed_this_bar or cancelled_this_bar) and not cfg['allow_entry_on_exit_bar']
+                  and not entry_after_fixed_take):
                 missed+=1;blocked_reentries+=1
             elif market_price is None:
                 deferred_entries += 1

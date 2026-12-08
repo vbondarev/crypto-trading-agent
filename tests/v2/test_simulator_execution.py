@@ -945,6 +945,34 @@ class ExecutionTests(unittest.TestCase):
                 self.assertEqual(result['same_bar_reentries_blocked'], blocked)
                 self.assertEqual(result['open_position']['entry_utc'], iso(4 * MINUTE))
 
+    def test_full_candle_market_entry_after_fixed_take_uses_the_next_open(self):
+        cases = (
+            ('fixed_take_in_previous_candle', 101.1, 100.25, 'fixed', 'TP', 2, 'opened', 2, 0),
+            ('fixed_take_at_next_open', 100.8, 101.2, 'fixed', 'TP', 3, 'position_open', 1, 0),
+            ('signal_exit_at_next_open', 100.8, 100.25, 'signal', 'SIGNAL', 2, 'same_bar_reentry_blocked', 1, 1),
+        )
+        for case, high, next_price, mode, reason, exit_minute, outcome, closed, blocked in cases:
+            with self.subTest(case=case):
+                rows = bars([100, 100.2, 101.6, 101.6])
+                rows[1][1:4] = [100, high, 99.9]
+                rows[2][1:4] = [next_price, 102, 100.2]
+                result, trades, _ = run_case(
+                    rows, [1, 2], full_candle=True, next_open=True, exit=mode,
+                    pnl=.01 if mode == 'fixed' else None,
+                    exits={'signal': {2 * MINUTE}} if mode == 'signal' else None,
+                    diagnose_at=2 * MINUTE,
+                )
+                self.assertEqual(result['diagnostic']['entry_outcome'], outcome)
+                self.assertEqual(result['same_bar_reentries_blocked'], blocked)
+                self.assertEqual(len(trades), closed)
+                self.assertEqual(trades[0]['exit_reason'], reason)
+                self.assertEqual(trades[0]['exit_utc'], iso(exit_minute * MINUTE))
+                self.assertIsNone(result['open_position'])
+                if closed == 2:
+                    self.assertEqual(trades[1]['entry_utc'], iso(2 * MINUTE))
+                    self.assertEqual(trades[1]['average_entry'], next_price)
+                    self.assertEqual(trades[1]['exit_price'], 101.25)
+
     def test_exchange_minimums_apply_to_rounded_order(self):
         for min_qty, min_notional in (('.2', '5'), ('.01', '15')):
             with self.subTest(min_qty=min_qty, min_notional=min_notional):
