@@ -286,6 +286,46 @@ class DealComparisonTests(unittest.TestCase):
                                          dict(local_usdt=expected, veles_usdt=expected, delta_usdt=0))
                         self.assertEqual(report['comparison']['header_net_rounding'], mode)
 
+    def test_veles_stop_matches_local_stop_subtypes_and_preserves_other_differences(self):
+        cases = (
+            ('STOP', 'STOP', 0, 1, 'STOP', []),
+            ('STOP', 'SIGNAL_STOP', 0, 1, 'STOP', []),
+            ('STOP', 'BREAK_EVEN', 0, 1, 'STOP', []),
+            ('STOP', 'BREAK_EVEN', 1, 1, 'STOP', ['exit']),
+            ('STOP', 'SIGNAL_STOP', 0, 2, 'STOP', ['filled']),
+            ('STOP', 'TP', 0, 1, 'TP', ['reason']),
+            ('STOP', 'SIGNAL', 0, 1, 'SIGNAL', ['reason']),
+            ('BREAK_EVEN', 'SIGNAL_STOP', 0, 1, 'SIGNAL_STOP', ['reason']),
+            ('SIGNAL_STOP', 'STOP', 0, 1, 'STOP', ['reason']),
+        )
+        with TemporaryDirectory() as directory:
+            journal = Path(directory) / 'deals.csv'
+            for platform, local, delay, filled, normalized, fields in cases:
+                with self.subTest(platform=platform, local=local, delay=delay, filled=filled):
+                    journal.write_text(
+                        HEADER + f'01.01.2025 03:00,01.01.2025 03:05,{platform},-1.00,1/2\n',
+                        encoding='utf-8',
+                    )
+                    trades = [dict(entry_utc='2025-01-01T00:00:00+00:00',
+                                   exit_utc=f'2025-01-01T00:{5 + delay:02d}:00+00:00',
+                                   exit_reason=local, filled=filled, net=-1, funding=0)]
+                    report = compare_deals(journal, trades)
+                    row, = report['rows']
+                    self.assertEqual((row['platform_reason'], row['local_reason']), (platform, local))
+                    self.assertEqual(row['local_reason_normalized'], normalized)
+                    self.assertEqual(report['matching_raw_exit_reasons'], int(platform == local))
+                    self.assertEqual(report['matching_exit_reasons'], int(platform == normalized))
+                    self.assertEqual(report['matching_exit_times'], int(delay == 0))
+                    self.assertEqual(report['matching_grid_fills'], int(filled == 1))
+                    if fields:
+                        first = report['first_difference']
+                        self.assertEqual(first['fields'], fields)
+                        self.assertEqual(first['veles']['exit_reason'], platform)
+                        self.assertEqual(first['local']['exit_reason'], local)
+                        self.assertEqual(first['local'].get('normalized_exit_reason', local), normalized)
+                    else:
+                        self.assertIsNone(report['first_difference'])
+
     def test_only_fixed_full_candle_take_profit_uses_candle_boundary(self):
         original = '2025-01-01T23:59:00+03:00'
         boundary = '2025-01-02T00:00:00+03:00'

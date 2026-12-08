@@ -54,6 +54,12 @@ def select_closed_balance_rounding(requested, net_pairs=()):
                 compared_closed_deals=count, matches=matches)
 
 
+def _local_exit_reason_for_comparison(platform_reason, local_reason):
+    if platform_reason == 'STOP' and local_reason in ('SIGNAL_STOP', 'BREAK_EVEN'):
+        return 'STOP'
+    return local_reason
+
+
 def _first_difference(actual, local, local_open, *, missing_platform_fills=False):
     candidates = []
     for entry in actual.keys() | local.keys():
@@ -69,8 +75,9 @@ def _first_difference(actual, local, local_open, *, missing_platform_fills=False
             candidates.append((entry, 'entry', entry, ['entry'], platform_deal, local_deal))
             continue
         compared = ('exit',) if local_deal['exit'] is None else ('exit', 'reason', 'filled')
+        normalized_reason = _local_exit_reason_for_comparison(platform_deal['reason'], local_deal['reason'])
         fields = [key for key in compared
-                  if platform_deal[key] != local_deal[key]]
+                  if platform_deal[key] != (normalized_reason if key == 'reason' else local_deal[key])]
         if fields:
             known_exits = [deal['exit'] for deal in (platform_deal, local_deal)
                            if deal['exit'] is not None]
@@ -99,9 +106,14 @@ def _first_difference(actual, local, local_open, *, missing_platform_fills=False
             result['normalized_exit_utc'] = deal['exit'].astimezone(timezone.utc).isoformat()
         return result
 
+    local_details = describe(replay)
+    if veles is not None and replay is not None:
+        normalized_reason = _local_exit_reason_for_comparison(veles['reason'], replay['reason'])
+        if normalized_reason != replay['reason']:
+            local_details['normalized_exit_reason'] = normalized_reason
     return dict(kind=kind, at_utc=at.astimezone(timezone.utc).isoformat(),
                 entry_utc=entry.astimezone(timezone.utc).isoformat(), fields=fields,
-                veles=describe(veles), local=describe(replay))
+                veles=describe(veles), local=local_details)
 
 
 def _displayed_net(text):
@@ -172,6 +184,7 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
             platform_exit_adjustment_seconds=(expected_end-raw_platform_end).total_seconds(),
             local_exit=observed_end.isoformat(),exit_seconds_delta=(observed_end-expected_end).total_seconds(),
             platform_reason=a['reason'],local_reason=b['reason'],
+            local_reason_normalized=_local_exit_reason_for_comparison(a['reason'], b['reason']),
             platform_grid=a['filled'],local_grid=b['filled'],
             platform_net_rounded=float(a['net']) if a['net'] is not None else None,
             local_net=local_net))
@@ -187,7 +200,8 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
     unmatched_local = [t.isoformat() for t in sorted(local.keys() - observed_deals.keys())]
     return dict(platform_rows=len(platform),local_rows=len(local),matching_entries=len(shared),
         matching_exit_times=sum(t['exit_seconds_delta']==0 for t in rows),
-        matching_exit_reasons=sum(t['platform_reason']==t['local_reason'] for t in rows),
+        matching_exit_reasons=sum(t['platform_reason']==t['local_reason_normalized'] for t in rows),
+        matching_raw_exit_reasons=sum(t['platform_reason']==t['local_reason'] for t in rows),
         matching_grid_fills=sum(t['platform_grid']==t['local_grid'] for t in rows),
         only_platform_entries=[t.isoformat() for t in only_platform],
         only_platform_entry_times=[_platform_entry_times(observed_deals[t]) for t in only_platform],
@@ -203,6 +217,7 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
         note=('Counts use closed deals. Unmatched entries refer to the supplied CSV. '
               'Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. '
               'UI net values have cent precision. Entry and exit matching use normalized platform timestamps. '
+              'Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. '
               'Drawdowns cover supplied deals ordered by close and then open. '
               f'Local UI values use {selected_rounding} rounding per deal. '
               'Grid totals do not identify individual fill times.'),

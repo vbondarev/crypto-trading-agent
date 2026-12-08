@@ -132,6 +132,8 @@ from the first executed order, using the same format as entry_msk. In Full
 Candle, both the first limit fill and fixed take-profit timestamps are compared
 at the candle's closing boundary. The report preserves the original timestamps
 and flags limit deals whose first fill time is missing.
+When the Veles journal gives STOP, local SIGNAL_STOP and BREAK_EVEN count as
+matching exit reasons. The deal report retains both original reasons.
 """
 import argparse
 import csv
