@@ -1106,6 +1106,59 @@ class ExecutionTests(unittest.TestCase):
         self.assertAlmostEqual(position['quantity'], 22.9)
         self.assertAlmostEqual(position['average_entry'], 1.3283)
 
+    def test_full_candle_custom_limit_grid_prices_from_signal_reference(self):
+        instrument = dict(INSTRUMENT, priceFilter={'tickSize': '.001'},
+                          lotSizeFilter=dict(INSTRUMENT['lotSizeFilter'], qtyStep='.1'))
+        # AVAXUSDT SHORT #2013690189. Four unfilled adds are priced from the same reference.
+        cases = (
+            (7.262, 7.276, 7.334, 6.8, 6.8),
+            (7.172, 7.186, 7.243, 6.9, 6.9),
+            (7.230, 7.244, 7.302, 6.9, 6.8),
+            (7.152, 7.166, 7.223, 6.9, 6.9),
+            (7.294, 7.308, 7.366, 6.8, 6.7),
+            (7.048, 7.062, 7.118, 7.0, 7.0),
+            (7.083, 7.097, 7.153, 7.0, 6.9),
+            (7.111, 7.125, 7.182, 7.0, 6.9),
+            (7.130, 7.144, 7.201, 6.9, 6.9),
+        )
+        for reference, first_price, add_price, first_qty, add_qty in cases:
+            with self.subTest(reference=reference):
+                rows = bars([reference] * 3)
+                rows[1][2] = first_price
+                rows[2][2] = add_price
+                result, _, _ = run_case(
+                    rows, [1], instrument=instrument, full_candle=True, next_open=True,
+                    side=-1, first_order_offset=.002, offsets=[0, .01], weights=[.5, .5],
+                    diagnose_at=2 * MINUTE,
+                )
+                first = result['diagnostic']['position_after']
+                self.assertEqual(first['entry_utc'], iso(2 * MINUTE))
+                self.assertEqual(first['filled'], 1)
+                self.assertAlmostEqual(first['average_entry'], first_price)
+                self.assertAlmostEqual(first['quantity'], first_qty)
+                self.assertEqual(first['next_order_price'], add_price)
+                position = result['open_position']
+                self.assertEqual(position['filled'], 2)
+                self.assertAlmostEqual(position['quantity'], first_qty + add_qty)
+                self.assertAlmostEqual(position['average_entry'],
+                                       (first_price * first_qty + add_price * add_qty) / (first_qty + add_qty))
+
+    def test_full_candle_custom_limit_grid_sizes_both_orders_before_rounding_price(self):
+        instrument = dict(INSTRUMENT, priceFilter={'tickSize': '.001'},
+                          lotSizeFilter=dict(INSTRUMENT['lotSizeFilter'], qtyStep='.1'))
+        rows = bars([7.130] * 3)
+        rows[1][2] = 7.144
+        rows[2][2] = 7.201
+        # With these allocations the rounded prices would size both orders at 7.0 AVAX.
+        result, _, _ = run_case(
+            rows, [1], instrument=instrument, full_candle=True, next_open=True,
+            side=-1, first_order_offset=.002, offsets=[0, .01],
+            deposit_usdt=100.417, weights=[50.009, 50.408], diagnose_at=2 * MINUTE,
+        )
+        self.assertAlmostEqual(result['diagnostic']['position_after']['quantity'], 6.9)
+        self.assertEqual(result['open_position']['filled'], 2)
+        self.assertAlmostEqual(result['open_position']['quantity'], 13.8)
+
     def test_pull_up_cancels_and_waits_for_a_new_signal(self):
         rows = bars([100, 100, 104, 91, 100, 95])
         result, _, _ = run_case(

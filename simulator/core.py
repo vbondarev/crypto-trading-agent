@@ -432,17 +432,20 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
 
     def place_entry(stamp, reference):
         nonlocal position, pending, fees, active_order_end
-        round_up = side == -1 and cfg.get('limit_rounding') != 'floor'
+        custom_limit_grid = full_candle and mode == 'CUSTOM' and first_offset > 0
+        round_up = side == -1 and not custom_limit_grid and cfg.get('limit_rounding') != 'floor'
         if first_offset:
             unrounded_entry = reference * (1 - side * first_offset)
             price = round_price(unrounded_entry, round_up)
         else:
             unrounded_entry = price = reference * (1 + side * slip)
+        # Full Candle measures each offset in a custom limit grid from the signal price.
+        grid_reference = reference if custom_limit_grid else price
         allocations = [budget*cfg['leverage']*weight/sum(weights) for weight in weights]
         orders = []
         rejection_count = len(rejects)
         for index, offset in enumerate(offsets):
-            unrounded_price = unrounded_entry if index == 0 else price * (1 - side * offset)
+            unrounded_price = unrounded_entry if index == 0 else grid_reference * (1 - side * offset)
             order_price = price if index == 0 else round_price(unrounded_price, round_up)
             quantity = step(allocations[index] / unrounded_price, qty_step) if order_price > 0 else 0
             if order_price <= 0 or quantity < min_qty or order_price*quantity < min_notional:
