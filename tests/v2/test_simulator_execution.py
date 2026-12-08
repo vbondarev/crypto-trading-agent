@@ -973,6 +973,74 @@ class ExecutionTests(unittest.TestCase):
                     self.assertEqual(trades[1]['average_entry'], next_price)
                     self.assertEqual(trades[1]['exit_price'], 101.25)
 
+    def test_full_candle_short_limit_reentry_distinguishes_stop_candles(self):
+        cases = (
+            # SOLUSDT SHORT 2013692002, 1 October. TP1 arms the break-even stop.
+            ('SOLUSDT', '3', 'BREAK_EVEN', 118.88, 119.13, 118.306, (
+                (118.51, 118.67, 118.49, 118.65), (118.65, 119.13, 118.56, 118.89),
+                (118.40, 118.44, 118.25, 118.29), (118.81, 118.92, 118.80, 118.90),
+                (118.90, 118.95, 118.87, 118.91), (118.75, 118.76, 118.67, 118.73),
+                (118.73, 118.73, 118.21, 118.23),
+            )),
+            # LTCUSDT SHORT 2013692250, 17 September. The second grid fill sets the stop.
+            ('LTCUSDT', '2', 'STOP', 53.69, 53.78, 53.42, (
+                (52.35, 52.42, 52.35, 52.38), (52.38, 52.43, 52.37, 52.42),
+                (52.43, 52.48, 52.43, 52.48), (52.89, 52.93, 52.86, 52.91),
+                (53.65, 53.69, 53.62, 53.68), (53.68, 53.70, 53.56, 53.57),
+                (53.51, 53.51, 53.44, 53.44), (53.44, 53.48, 53.40, 53.40),
+            )),
+        )
+        for symbol, price_scale, reason, stop_price, limit, pull_up_price, candles in cases:
+            instrument = dict(INSTRUMENT, priceScale=price_scale,
+                              lotSizeFilter=dict(INSTRUMENT['lotSizeFilter'], qtyStep='.1'))
+            config = dict(side=-1, full_candle=True, next_open=True, first_order_offset=.002,
+                          pull_up=.005, offsets=[0, .01], weights=[.5, .5], stop=.015,
+                          exit='partial', stop_basis='last_fill_percent',
+                          take_profits=[{'offset': .005, 'share': .5}, {'offset': .01, 'share': .5}],
+                          break_even={'basis': 'average', 'offset': 0}, instrument=instrument)
+            timings = ['previous_candle', 'next_open']
+            if reason == 'BREAK_EVEN':
+                timings.append('take_and_break_even_in_previous_candle')
+            for timing in timings:
+                with self.subTest(symbol=symbol, timing=timing):
+                    # Keep the candles that affect execution and place the second signal on the exit boundary.
+                    rows = [[minute * MINUTE, *ohlc] for minute, ohlc in enumerate(candles)]
+                    signal = len(rows) - 3
+                    previous = rows[signal - 1]
+                    if timing == 'next_open':
+                        previous[2] = round(stop_price - .01, 2)
+                        previous[4] = min(previous[4], previous[2])
+                        rows[signal][1] = stop_price
+                    elif timing == 'take_and_break_even_in_previous_candle':
+                        rows[signal - 2][3:5] = [118.40, 118.40]
+                        previous[3] = 118.25
+
+                    result, trades, _ = run_case(rows, [1, signal], diagnose_at=signal * MINUTE, **config)
+                    diagnostic = result['diagnostic']
+                    trade, = trades
+                    self.assertEqual((trade['exit_reason'], trade['exit_price']), (reason, stop_price))
+                    self.assertEqual(result['raw_entry_signals'], 2)
+                    if timing == 'next_open':
+                        self.assertEqual(trade['exit_utc'], iso((signal + 1) * MINUTE))
+                        self.assertEqual(diagnostic['entry_outcome'], 'position_open')
+                        self.assertIsNone(diagnostic['pending_entry_after'])
+                        self.assertEqual(result['pull_up_cancellations'], 0)
+                        continue
+
+                    self.assertEqual(trade['exit_utc'], iso(signal * MINUTE))
+                    self.assertEqual(diagnostic['entry_outcome'], 'limit_entry_submitted')
+                    self.assertIsNone(diagnostic['position_after'])
+                    self.assertEqual(diagnostic['pending_entry_after']['limit_price'], limit)
+                    self.assertEqual(diagnostic['pending_entry_after']['pull_up_price'], pull_up_price)
+                    self.assertEqual(result['pull_up_cancellations'], 1)
+
+                    cancelled, _, _ = run_case(rows, [1, signal], diagnose_at=len(rows) * MINUTE, **config)
+                    diagnostic = cancelled['diagnostic']
+                    self.assertEqual(diagnostic['limit_entry_check']['outcome'], 'pull_up')
+                    self.assertEqual(diagnostic['pending_entry_before']['signal_utc'], iso(signal * MINUTE))
+                    self.assertIsNone(diagnostic['pending_entry_after'])
+                    self.assertIsNone(cancelled['open_position'])
+
     def test_exchange_minimums_apply_to_rounded_order(self):
         for min_qty, min_notional in (('.2', '5'), ('.01', '15')):
             with self.subTest(min_qty=min_qty, min_notional=min_notional):

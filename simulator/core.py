@@ -195,6 +195,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
         add_events=exits.get(cfg.get('add'),set())
     resting_limit=cfg.get('max_resting_limits')
     first_offset = cfg.get('first_order_offset', 0)
+    short_custom_limit_entry = side == -1 and mode == 'CUSTOM' and first_offset > 0
     pull_up = cfg.get('pull_up')
     limit_priority = cfg.get('limit_entry_priority', 'pull_up')
     pending = None
@@ -500,7 +501,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
 
     for idx in range(first,last):
         bar=rows[idx];mark=marks[idx];t,o,h,l,c=bar;close_t=t+MINUTE;closed_this_bar=False
-        closed_by_fixed_take = False
+        closed_by_resting_exit = False
         adverse_price = l if side == 1 else h
         market_price = c if not next_open else rows[idx+1][1] if idx+1 < last else None
         valuation_price, valuation_mark = c, mark[4]
@@ -562,7 +563,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                                 record_minute_close(c)
                             apply_exit(target, 'TP', maker, quantity, close_t)
                             closed_this_bar = position is None
-                            closed_by_fixed_take = closed_this_bar and exit_kind == 'fixed'
+                            closed_by_resting_exit = closed_this_bar and exit_kind == 'fixed' and not first_offset
                             # From the opening only the remaining quantity contributes to later risk.
                             if not closed_this_bar:
                                 peak = max(peak, realized + marked_pnl(mark[1]))
@@ -703,8 +704,12 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                                 stop_price=armed_level, exit_price=stop_price, quantity=position['q'],
                             )
                         apply_exit(stop_price, 'BREAK_EVEN', taker, position['q'], close_t)
+                        reason = 'BREAK_EVEN'
                 closed_this_bar = position is None
-                closed_by_fixed_take = closed_this_bar and exit_kind == 'fixed' and reason == 'TP'
+                resting_stop = reason == 'STOP' and not stop_close
+                market_reentry = not first_offset and exit_kind == 'fixed' and reason == 'TP'
+                short_limit_reentry = short_custom_limit_entry and (resting_stop or reason == 'BREAK_EVEN')
+                closed_by_resting_exit = closed_this_bar and (market_reentry or short_limit_reentry)
 
             # Apply close-based market adds after evaluating exits on the old position.
             # A stop armed by this fill can only see prices from the subsequent minute.
@@ -738,15 +743,15 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 diagnostic['pending_entry_cancellation'] = cancellation
         if close_t in events:
             entries+=1
-            # This resting take closed in the processed candle, before the next open.
-            entry_after_fixed_take = (full_candle and next_open and not first_offset
-                                      and market_price is not None and closed_by_fixed_take)
+            # This exit closed in the processed candle, before the next open.
+            entry_after_resting_exit = (full_candle and next_open and market_price is not None
+                                        and closed_by_resting_exit)
             if position or pending is not None:
                 missed += 1
                 if close_t == diagnose_at and pending is not None:
                     diagnostic['entry_outcome'] = 'limit_entry_pending'
             elif ((closed_this_bar or cancelled_this_bar) and not cfg['allow_entry_on_exit_bar']
-                  and not entry_after_fixed_take):
+                  and not entry_after_resting_exit):
                 missed+=1;blocked_reentries+=1
             elif market_price is None:
                 deferred_entries += 1
