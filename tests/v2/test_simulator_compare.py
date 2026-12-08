@@ -467,6 +467,122 @@ class DealComparisonTests(unittest.TestCase):
                               closed_balance_drawdown_ui_usdt=3.28, closed_net_ui_usdt=-2.06))
         self.assertEqual(result['closed_balance_drawdown_ui_delta_usdt'], 0)
 
+    def test_drawdown_rounding_is_applied_per_deal_in_the_replay_and_veles_report(self):
+        prices = (100, 100, 102, 100, 98, 100, 98)
+        rows = [[i * MINUTE, price, price, price, price, 1, price]
+                for i, price in enumerate(prices)]
+        instrument = {
+            'priceFilter': {'tickSize': '.01'},
+            'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'},
+        }
+        config = {
+            'schema_version': 1,
+            'period': {'start_ms': MINUTE, 'end_ms': len(rows) * MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False},
+            'engine': dict(deposit_usdt=100, leverage=1, maker_fee=.001, taker_fee=.002505,
+                           offsets=[0], weights=[1], mode='CUSTOM', side=1,
+                           exit='fixed', pnl=.02, stop=.02, slippage=0, reinvest=0),
+            'strategy': dict(evaluation_schedule='union_closes',
+                             entry_groups=[[close_below(101.5)]], exit_groups=[[close_below(0)]]),
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+            'market': {'symbol': 'FIXTUREUSDT'},
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal = root / 'deals.csv'
+            journal.write_text(
+                HEADER + '01.01.1970 03:02,01.01.1970 03:03,TP,1.65,1/1\n'
+                '01.01.1970 03:04,01.01.1970 03:05,STOP,-2.50,1/1\n'
+                '01.01.1970 03:06,01.01.1970 03:07,STOP,-2.50,1/1\n', encoding='utf-8',
+            )
+            config['comparison_deals'] = dict(path=journal.name, sha256=digest(journal))
+            reference = root / 'reference.json'
+            reference.write_text(json.dumps({
+                'url': 'https://example.invalid/backtests/fixture',
+                'platform_results': dict(header_net_usdt=-3.34, closed_trades=3, stop_exits=2),
+            }), encoding='utf-8')
+            path = root / 'config.json'
+            cases = (({}, 'auto', 'half_up', 5.00, -3.35, 0),
+                     ({'closed_balance_rounding': 'half_up'}, 'half_up', 'half_up', 5.00, -3.35, 0),
+                     ({'closed_balance_rounding': 'truncate'}, 'truncate', 'truncate', 4.98, -3.34, -.02))
+            for settings, requested, mode, drawdown, net_ui, delta in cases:
+                with self.subTest(requested=requested):
+                    config['reference'] = dict(path=reference.name, sha256=digest(reference), **settings)
+                    path.write_text(json.dumps(config), encoding='utf-8')
+                    with (
+                        patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
+                        redirect_stdout(StringIO()),
+                    ):
+                        report = run(path, root / 'output')
+
+                    result, = report['results']
+                    comparison = report['comparison']
+                    deals = comparison['deals']
+                    self.assertAlmostEqual(result['closed_balance_drawdown_usdt'], 4.99198)
+                    self.assertEqual(result['closed_balance_drawdown_ui_usdt'], drawdown)
+                    self.assertEqual(result['closed_net_ui_usdt'], net_ui)
+                    self.assertEqual(comparison['header_net']['delta_usdt'], 0)
+                    self.assertEqual(comparison['closed_balance_rounding'], mode)
+                    self.assertEqual(comparison['closed_balance_rounding_selection'],
+                                     dict(requested=requested, selected=mode,
+                                          status='confirmed' if requested == 'auto' else 'manual',
+                                          compared_closed_deals=3, matches={'truncate': 0, 'half_up': 3}))
+                    self.assertEqual(comparison['local'][0]['closed_balance_drawdown_ui_usdt'], drawdown)
+                    self.assertEqual(deals['local_closed_balance']['closed_balance_drawdown_ui_usdt'], drawdown)
+                    self.assertEqual(deals['platform_closed_balance_drawdown_ui_usdt'], 5)
+                    self.assertEqual(deals['closed_balance_drawdown_ui_delta_usdt'], delta)
+
+            config.pop('comparison_deals')
+            config['reference']['closed_balance_rounding'] = 'auto'
+            path.write_text(json.dumps(config), encoding='utf-8')
+            with (
+                patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
+                redirect_stdout(StringIO()),
+            ):
+                report = run(path, root / 'output')
+            self.assertEqual(report['results'][0]['closed_balance_drawdown_ui_usdt'], 4.98)
+            self.assertEqual(report['comparison']['closed_balance_rounding_selection'],
+                             dict(requested='auto', selected='truncate', status='no_comparable_net',
+                                  compared_closed_deals=0, matches={'truncate': 0, 'half_up': 0}))
+
+            config['reference']['closed_balance_rounding'] = 'down'
+            path.write_text(json.dumps(config), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, r'reference\.closed_balance_rounding'):
+                run(path, root / 'output')
+
+    def test_auto_drawdown_rounding_uses_only_comparable_deals_with_numeric_net(self):
+        def trade(entry, exit_, net, *, reason='STOP', filled=1):
+            return dict(entry_utc=f'2025-01-01T00:{entry:02d}:00+00:00',
+                        exit_utc=f'2025-01-01T00:{exit_:02d}:00+00:00',
+                        exit_reason=reason, filled=filled, net=net, funding=0)
+
+        cases = (
+            ((1.236, -2.496), ('1.24', '-2.50'), 'half_up', 'confirmed', (0, 2)),
+            ((1.236, -2.496), ('1.23', '-2.49'), 'truncate', 'confirmed', (2, 0)),
+            ((1.234, -2.494), ('1.23', '-2.49'), 'truncate', 'equivalent', (2, 2)),
+            ((1.236, -2.496), ('1.24', '-2.51'), 'truncate', 'unconfirmed', (0, 1)),
+            ((1.236, -2.496), ('-', ''), 'truncate', 'no_comparable_net', (0, 0)),
+        )
+        with TemporaryDirectory() as directory:
+            journal = Path(directory) / 'deals.csv'
+            for (gain, loss), (net_a, net_b), mode, status, (truncated, nearest) in cases:
+                with self.subTest(status=status, mode=mode):
+                    journal.write_text(
+                        HEADER + f'01.01.2025 03:00,01.01.2025 03:01,STOP,{net_a},1/1\n'
+                        f'01.01.2025 03:01,01.01.2025 03:02,STOP,{net_b},1/1\n'
+                        '01.01.2025 03:02,01.01.2025 03:03,STOP,9.99,1/1\n'
+                        '01.01.2025 03:04,01.01.2025 03:05,STOP,9.99,1/1\n',
+                        encoding='utf-8',
+                    )
+                    local = [trade(0, 1, gain, reason='SIGNAL_STOP'), trade(1, 2, loss),
+                             trade(2, 4, 0), trade(4, 5, 0, filled=2)]
+                    report = compare_deals(journal, local)
+                    self.assertEqual(report['matching_entries'], 4)
+                    self.assertEqual(report['closed_balance_rounding_selection'],
+                                     dict(requested='auto', selected=mode, status=status,
+                                          compared_closed_deals=0 if status == 'no_comparable_net' else 2,
+                                          matches={'truncate': truncated, 'half_up': nearest}))
+
     def test_earlier_exit_difference_precedes_unmatched_entries(self):
         local = [dict(entry_utc='2025-01-01T00:00:00+00:00',
                       exit_utc='2025-01-01T00:12:00+00:00',

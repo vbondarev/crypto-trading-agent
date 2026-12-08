@@ -103,8 +103,12 @@ Resting stops take priority if touched that minute, then the signal stop,
 then take-profit. This is the replay policy for ambiguous minute candles.
 
 The closed balance drawdown uses price P&L less exchange fees at each deal
-close, with a second calculation that truncates each deal to cents for UI
-comparison. Equity drawdown separately includes changes in open positions.
+close. For UI comparison, reference.closed_balance_rounding defaults to "auto".
+It selects the mode that reproduces the journal Net for all comparable
+deals, matched by entry, exit and filled grid count. If both modes agree or
+the evidence is inconclusive, it uses "truncate". Set "truncate" or "half_up"
+to select the mode explicitly. The report shows matches for both modes.
+Equity drawdown separately includes changes in open positions.
 Platform header Net subtracts the exchange fees already paid on the open
 deal from closed-deal Net. Reference reports can expose the observed header
 as platform_results.header_net_usdt; older reports use closed_net_usdt.
@@ -141,10 +145,9 @@ from threading import Lock
 from .core import simulate, validate_config
 from .data import funding_coverage, load_data
 from .signals import ClosedSeries, describe_signal_checks, signal_events, validate_group_schedules
-from .compare import CENT, closed_balance_metrics, compare_deals
+from .compare import CENT, CENT_ROUNDING, closed_balance_metrics, compare_deals, select_closed_balance_rounding
 
 
-CENT_ROUNDING = {'half_up': ROUND_HALF_UP, 'truncate': ROUND_DOWN}
 MPU_FRACTION_PRECISION = Decimal('1e-18')
 
 
@@ -320,11 +323,14 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
         fee = min(max(0,model['monthly_cap_usdt']-billed.get(month,0)),
                   model['positive_gross_share']*max(0,t['price_pnl']))
         billed[month] = billed.get(month,0)+fee
+    balance_rounding = config.get('reference', {}).get('closed_balance_rounding', 'auto')
+    # Automatic selection needs the paired journal, which run() reads after replay.
+    replay_rounding = 'truncate' if balance_rounding == 'auto' else balance_rounding
     result.update(platform_closed_net=closed_net, open_deal_fees_usdt=open_deal_fees,
         platform_header_net=closed_net-open_deal_fees, service_fee=sum(billed.values()),
         economic_net=result['total_net']-sum(billed.values()),
         profit_factor=positive/negative if negative else None,
-        schedule=entry_mode, **closed_balance_metrics(trades))
+        schedule=entry_mode, **closed_balance_metrics(trades, rounding=replay_rounding))
     return result, trades, curve, set(entry)
 
 
@@ -346,10 +352,14 @@ def run(config_path, out):
     mpu_rounding = reference_spec.get('mpu_rounding', 'truncate')
     if not isinstance(mpu_rounding, str) or mpu_rounding not in CENT_ROUNDING:
         raise ValueError('reference.mpu_rounding must be half_up or truncate')
+    balance_rounding = reference_spec.get('closed_balance_rounding', 'auto')
+    if not isinstance(balance_rounding, str) or (balance_rounding != 'auto' and balance_rounding not in CENT_ROUNDING):
+        raise ValueError('reference.closed_balance_rounding must be auto, half_up or truncate')
     rows, marks, funding, instrument, warm, evidence = load_data(config,config_path.parent)
     print('INPUT VERIFIED:',config['market']['symbol'],len(rows),'minute bars',flush=True)
     out.mkdir(exist_ok=True,parents=True)
     results = []
+    trade_ledgers = []
     modes = [('configured',None)]
     if (config['strategy']['evaluation_schedule']=='union_closes'
             and 'reference' in config and 'legacy_trigger_tf' in config['execution']):
@@ -362,8 +372,28 @@ def run(config_path, out):
         (out/(name+'-signals.json')).write_text(json.dumps(sorted(signals)),encoding='utf-8')
         result['name'] = name
         results.append(result)
+        trade_ledgers.append(trades)
         print(name, 'Net',result['platform_closed_net'],'stops',result['stop_exits'],
               'closed',result['closed'],'open',result['open_count'],flush=True)
+    deals = None
+    if 'comparison_deals' in config:
+        deal_spec = config['comparison_deals']
+        deal_path = (config_path.parent/deal_spec['path']).resolve()
+        if digest(deal_path) != deal_spec['sha256']:
+            raise ValueError('Platform deal evidence hash mismatch')
+        evidence[str(deal_path)] = deal_spec['sha256']
+        calculation = deal_spec.get('veles_calculation', config['execution'].get('veles_calculation'))
+        deals = compare_deals(deal_path, trade_ledgers[-1], local_open=results[-1]['open_position'],
+                              veles_calculation=calculation, exit_kind=config['engine']['exit'],
+                              limit_entry=bool(config['engine'].get('first_order_offset')),
+                              closed_balance_rounding=balance_rounding)
+        rounding_selection = deals.pop('closed_balance_rounding_selection')
+        if balance_rounding == 'auto' and rounding_selection['selected'] == 'half_up':
+            for result, ledger in zip(results[:-1], trade_ledgers[:-1]):
+                result.update(closed_balance_metrics(ledger, rounding=rounding_selection['selected']))
+            results[-1].update(deals['local_closed_balance'])
+    else:
+        rounding_selection = select_closed_balance_rounding(balance_rounding)
     comparison = None
     if 'reference' in config:
         reference_path = (config_path.parent/reference_spec['path']).resolve()
@@ -408,18 +438,9 @@ def run(config_path, out):
                 local_usdt=float(local_mpu), veles_usdt=float(veles_mpu),
                 delta_usdt=float(local_mpu-veles_mpu),
             )
-    if 'comparison_deals' in config:
+    if deals is not None:
         if comparison is None:
             comparison = {}
-        deal_spec = config['comparison_deals']
-        deal_path = (config_path.parent/deal_spec['path']).resolve()
-        if digest(deal_path) != deal_spec['sha256']:
-            raise ValueError('Platform deal evidence hash mismatch')
-        evidence[str(deal_path)] = deal_spec['sha256']
-        calculation = deal_spec.get('veles_calculation', config['execution'].get('veles_calculation'))
-        deals = compare_deals(deal_path, trades, local_open=results[-1]['open_position'],
-                              veles_calculation=calculation, exit_kind=config['engine']['exit'],
-                              limit_entry=bool(config['engine'].get('first_order_offset')))
         comparison['deals'] = deals
         difference = deals['first_difference']
         if difference is not None:
@@ -432,6 +453,9 @@ def run(config_path, out):
                 difference['local_trace_status'] = 'captured' if difference['local_trace'] else 'no_minute'
             else:
                 difference['local_trace_status'] = 'outside_local_period'
+    if comparison is not None:
+        comparison['closed_balance_rounding'] = rounding_selection['selected']
+        comparison['closed_balance_rounding_selection'] = rounding_selection
     artifact = dict(status='DRAFT / NO_TRADE_READY',config=config,config_sha256=digest(config_path),
         source_sha256={p.name:digest(p) for p in Path(__file__).parent.glob('*.py')},
         inputs_sha256=evidence,results=results,comparison=comparison,

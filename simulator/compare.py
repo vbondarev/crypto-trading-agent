@@ -1,10 +1,11 @@
 """Compare normalized UI deal rows, without optimizing strategy parameters."""
 import csv
 from datetime import datetime, timezone, timedelta
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
 
 CENT = Decimal('0.01')
+CENT_ROUNDING = {'half_up': ROUND_HALF_UP, 'truncate': ROUND_DOWN}
 
 
 def _drawdown(amounts):
@@ -16,16 +17,41 @@ def _drawdown(amounts):
     return float(maximum)
 
 
-def closed_balance_metrics(trades):
+def _round_closed_net(amount, rounding):
+    # Suppress binary arithmetic noise at exact cent boundaries for UI formatting.
+    return round(amount, 12).quantize(CENT, rounding=rounding)
+
+
+def closed_balance_metrics(trades, *, rounding='truncate'):
     """Compare the realized platform Net curve at full and UI precision."""
     ordered = sorted(trades, key=lambda trade: (datetime.fromisoformat(trade['exit_utc']),
                                                 datetime.fromisoformat(trade['entry_utc'])))
     amounts = [Decimal(str(t['net'] - t['funding'])) for t in ordered]
-    # Suppress binary arithmetic noise at exact cent boundaries for UI formatting.
-    displayed = [round(amount, 12).quantize(CENT, rounding=ROUND_DOWN) for amount in amounts]
+    cent_rounding = CENT_ROUNDING[rounding]
+    displayed = [_round_closed_net(amount, cent_rounding) for amount in amounts]
     return dict(closed_balance_drawdown_usdt=_drawdown(amounts),
                 closed_balance_drawdown_ui_usdt=_drawdown(displayed),
                 closed_net_ui_usdt=float(sum(displayed)))
+
+
+def select_closed_balance_rounding(requested, net_pairs=()):
+    """Select a mode only when it agrees with every comparable journal amount."""
+    matches = {mode: sum(_round_closed_net(local, rounding) == veles for local, veles in net_pairs)
+               for mode, rounding in CENT_ROUNDING.items()}
+    count = len(net_pairs)
+    selected = 'truncate'
+    if requested != 'auto':
+        selected, status = requested, 'manual'
+    elif not count:
+        status = 'no_comparable_net'
+    else:
+        consistent = [mode for mode, matched in matches.items() if matched == count]
+        if len(consistent) == 1:
+            selected, status = consistent[0], 'confirmed'
+        else:
+            status = 'equivalent' if consistent else 'unconfirmed'
+    return dict(requested=requested, selected=selected, status=status,
+                compared_closed_deals=count, matches=matches)
 
 
 def _first_difference(actual, local, local_open, *, missing_platform_fills=False):
@@ -91,7 +117,7 @@ def _platform_entry_times(deal):
 
 
 def compare_deals(platform_path, local_trades, *, local_open=None, veles_calculation=None, exit_kind=None,
-                  limit_entry=False):
+                  limit_entry=False, closed_balance_rounding='auto'):
     with platform_path.open(encoding='utf-8') as handle:
         platform = list(csv.DictReader(handle))
     zone = timezone(timedelta(hours=3))
@@ -132,10 +158,14 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
                          exit=None, reason=None, filled=local_open['filled'])
     shared = sorted(observed_deals.keys() & local.keys())
     rows = []
+    net_pairs = []
     for start in shared:
         a, b = observed_deals[start], simulated_deals[start]
         expected_end, observed_end = a['exit'], b['exit']
         raw_platform_end = a['raw_exit']
+        local_net = local[start]['net'] - local[start]['funding']
+        if expected_end == observed_end and a['filled'] == b['filled'] and a['net'] is not None:
+            net_pairs.append((Decimal(str(local_net)), a['net']))
         rows.append(dict(entry_utc=start.isoformat(), **_platform_entry_times(a),
             local_entry=b['entry'].isoformat(), platform_exit=raw_platform_end.isoformat(),
             platform_exit_normalized=expected_end.isoformat(),
@@ -144,13 +174,15 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
             platform_reason=a['reason'],local_reason=b['reason'],
             platform_grid=a['filled'],local_grid=b['filled'],
             platform_net_rounded=float(a['net']) if a['net'] is not None else None,
-            local_net=local[start]['net']-local[start]['funding']))
+            local_net=local_net))
     platform_ordered = sorted(platform, key=lambda trade: (parse(trade['exit_msk']),
                                                             parse(trade['entry_msk'])))
     platform_amounts = [_displayed_net(trade['net_usdt']) for trade in platform_ordered]
     has_all_net = all(amount is not None for amount in platform_amounts)
     platform_drawdown = _drawdown(platform_amounts) if has_all_net else None
-    local_metrics = closed_balance_metrics(local_trades)
+    rounding_selection = select_closed_balance_rounding(closed_balance_rounding, net_pairs)
+    selected_rounding = rounding_selection['selected']
+    local_metrics = closed_balance_metrics(local_trades, rounding=selected_rounding)
     only_platform = sorted(observed_deals.keys() - local.keys())
     unmatched_local = [t.isoformat() for t in sorted(local.keys() - observed_deals.keys())]
     return dict(platform_rows=len(platform),local_rows=len(local),matching_entries=len(shared),
@@ -164,6 +196,7 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
         platform_entries_without_fill=[t.isoformat() for t in sorted(missing_platform_fills)],
         displayed_platform_net_sum=float(sum(platform_amounts)) if has_all_net else None,
         platform_closed_balance_drawdown_ui_usdt=platform_drawdown,
+        closed_balance_rounding_selection=rounding_selection,
         local_closed_balance=local_metrics,
         closed_balance_drawdown_ui_delta_usdt=(
             None if platform_drawdown is None else round(local_metrics['closed_balance_drawdown_ui_usdt'] - platform_drawdown, 2)),
@@ -171,7 +204,7 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
               'Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. '
               'UI net values have cent precision. Entry and exit matching use normalized platform timestamps. '
               'Drawdowns cover supplied deals ordered by close and then open. '
-              'Local UI values are truncated toward zero. '
+              f'Local UI values use {selected_rounding} rounding per deal. '
               'Grid totals do not identify individual fill times.'),
         first_difference=_first_difference(observed_deals, simulated_deals, open_deal,
                                            missing_platform_fills=bool(missing_platform_fills)),
