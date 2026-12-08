@@ -108,6 +108,9 @@ comparison. Equity drawdown separately includes changes in open positions.
 Platform header Net subtracts the exchange fees already paid on the open
 deal from closed-deal Net. Reference reports can expose the observed header
 as platform_results.header_net_usdt; older reports use closed_net_usdt.
+Set reference.header_net_rounding to "truncate" to drop fractions of a cent
+toward zero after computing the full header Net. The default is "half_up",
+which rounds the header to the nearest cent.
 The minute-close MPU records gross loss at trade candle closes for Veles
 comparison. In Full Candle it includes the exit candle's trade close when a
 fixed take closes the full position at the open, using the position before
@@ -135,6 +138,9 @@ from .core import simulate, validate_config
 from .data import funding_coverage, load_data
 from .signals import ClosedSeries, describe_signal_checks, signal_events, validate_group_schedules
 from .compare import CENT, closed_balance_metrics, compare_deals
+
+
+HEADER_NET_ROUNDING = {'half_up': ROUND_HALF_UP, 'truncate': ROUND_DOWN}
 
 
 def digest(path):
@@ -327,6 +333,10 @@ def write_rows(path, rows):
 def run(config_path, out):
     config_path, out = config_path.resolve(), out.resolve()
     config = read_config(config_path)
+    reference_spec = config.get('reference', {})
+    header_rounding = reference_spec.get('header_net_rounding', 'half_up')
+    if not isinstance(header_rounding, str) or header_rounding not in HEADER_NET_ROUNDING:
+        raise ValueError('reference.header_net_rounding must be half_up or truncate')
     rows, marks, funding, instrument, warm, evidence = load_data(config,config_path.parent)
     print('INPUT VERIFIED:',config['market']['symbol'],len(rows),'minute bars',flush=True)
     out.mkdir(exist_ok=True,parents=True)
@@ -347,18 +357,20 @@ def run(config_path, out):
               'closed',result['closed'],'open',result['open_count'],flush=True)
     comparison = None
     if 'reference' in config:
-        reference_path = (config_path.parent/config['reference']['path']).resolve()
-        if digest(reference_path) != config['reference']['sha256']:
+        reference_path = (config_path.parent/reference_spec['path']).resolve()
+        if digest(reference_path) != reference_spec['sha256']:
             raise ValueError('Platform evidence hash mismatch')
-        evidence[str(reference_path)] = config['reference']['sha256']
+        evidence[str(reference_path)] = reference_spec['sha256']
         reference = json.loads(reference_path.read_text(encoding='utf-8'))
         actual = reference['platform_results']
         corrected = results[-1]
         veles_header_net = (actual['header_net_usdt'] if 'header_net_usdt' in actual
                             else actual['closed_net_usdt'])
-        local_header_net = Decimal(str(corrected['platform_header_net'])).quantize(
-            CENT, rounding=ROUND_HALF_UP,
-        )
+        local_header_net = Decimal(str(corrected['platform_header_net']))
+        if header_rounding == 'truncate':
+            # Strip binary noise before truncating values at exact cent boundaries.
+            local_header_net = round(local_header_net, 12)
+        local_header_net = local_header_net.quantize(CENT, rounding=HEADER_NET_ROUNDING[header_rounding])
         comparison = dict(reference_url=reference['url'],platform=actual,
             local=[{k:r[k] for k in ('name','platform_closed_net','platform_header_net',
                                     'open_deal_fees_usdt','mpu','minute_close_mpu_usdt','equity_dd',
@@ -366,6 +378,7 @@ def run(config_path, out):
                                     'closed','stop_exits','open_count','economic_net')} for r in results],
             header_net=dict(local_usdt=float(local_header_net), veles_usdt=veles_header_net,
                             delta_usdt=float(local_header_net-Decimal(str(veles_header_net)))),
+            header_net_rounding=header_rounding,
             closed_delta=corrected['closed']-actual['closed_trades'],
             stop_delta=corrected['stop_exits']-actual['stop_exits'],
             platform_parity_proven=False)
