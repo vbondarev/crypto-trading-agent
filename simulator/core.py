@@ -143,9 +143,20 @@ def _limit_entry_outcome(pending, side, bar, priority, *, full_candle):
     return 'waiting', False
 
 
+def _take_precedes_stop(ticks, take, stop):
+    take, stop = Decimal(str(take)), Decimal(str(stop))
+    first_take = None
+    for stamp, price in ticks:
+        if price <= stop:
+            return first_take is not None and first_take < stamp
+        if first_take is None and price >= take:
+            first_take = stamp
+    return False
+
+
 def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None,
              diagnose_at=None, track_retention=False, on_trade_value=None,
-             stop_events=None, full_candle=False, track_reference_mpu=False):
+             stop_events=None, full_candle=False, track_reference_mpu=False, trade_ticks=None):
     validate_config(cfg)
     validate_window(start, end)
     maker,taker=cfg['maker_fee'],cfg['taker_fee']
@@ -192,6 +203,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     diagnostic = None
     next_open = cfg.get('next_open')
     stop_close = cfg.get('stop_close')
+    tick_tie_break = (trade_ticks if full_candle and side == 1 and exit_kind == 'fixed'
+                      and not stop_close and signal_stop is None else None)
     signal_take = exit_kind not in ('fixed', 'partial', 'reference')
     take_events = exits.get(exit_kind, ())
     next_open_deferrals = []
@@ -597,11 +610,17 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                                        else move >= threshold - 1e-12))
             break_even_hit = (break_even_level is not None
                               and (l <= break_even_level if side == 1 else h >= break_even_level))
+            ticks_prefer_take = None
+            if (tick_tie_break and stop_hit and position['entry_ms'] < t and not filled_limit_entry
+                    and not fills and (ticks := tick_tie_break.get(t))):
+                fixed_take = take_target(avg)
+                if stop_level < o < fixed_take <= h:
+                    ticks_prefer_take = _take_precedes_stop(ticks, fixed_take, stop_level)
             # If two resting stops are touched, the nearer adverse level wins.
             if break_even_hit and (not stop_hit or side*(break_even_level-stop_level) >= 0):
                 fill = (min(o, break_even_level) if side == 1 else max(o, break_even_level))*(1-side*slip)
                 reason = 'BREAK_EVEN'
-            elif stop_hit:
+            elif stop_hit and not ticks_prefer_take:
                 fill=(c if cfg.get('stop_close') else (min(o,stop_level) if side==1 else max(o,stop_level)))*(1-side*slip)
                 reason='STOP'
             elif signal_stop_hit and market_price is not None:
@@ -639,6 +658,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                     fixed_tp_price=target if not partial_exit else None,
                     exit_reason=reason, exit_price=fill,
                 )
+                if ticks_prefer_take is not None:
+                    diagnostic['exit_check']['trade_ticks_prefer_take'] = ticks_prefer_take
                 if signal_stop is not None:
                     diagnostic['exit_check'].update(signal_stop_signal=signal_hit,
                         signal_stop_offset=signal_stop['offset'], signal_stop_hit=signal_stop_hit)

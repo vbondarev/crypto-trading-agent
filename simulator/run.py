@@ -41,6 +41,15 @@ The submitted limit grid starts matching on the following minute. The first
 limit fills at its rounded limit price and pays the modeled maker fee. The
 remaining offsets still use the first order price as their base.
 
+Optional data.trade_ticks entries use minute_ms, path and sha256. Each file
+holds a complete minute of public trades in chronological order as JSON rows
+[timestamp_seconds, symbol, price, quantity]. Fractional timestamps, prices
+and quantities can be strings to preserve precision. The loader verifies the
+market, minute, high, low, close and volume against the trade candle.
+In Full Candle LONG, these trades can settle a clash between a fixed take and
+an ordinary stop active before the minute. Without a proven order of touches,
+the simulator uses its candle-based priority.
+
 SIGNAL orders can use strategy.add_groups for a shared confirmation filter
 on all later orders. In per_group mode, set strategy.group_schedules.add
 to one schedule per filter group. Other schedules use argument candle closes.
@@ -147,7 +156,7 @@ from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP, localcontext
 from pathlib import Path
 from threading import Lock
 from .core import simulate, validate_config
-from .data import funding_coverage, load_data
+from .data import funding_coverage, load_data, load_trade_ticks
 from .signals import ClosedSeries, describe_signal_checks, signal_events, validate_group_schedules
 from .compare import CENT, CENT_ROUNDING, closed_balance_metrics, compare_deals, select_closed_balance_rounding
 
@@ -214,9 +223,10 @@ class PreparedReplay:
 
     _SIGNAL_CACHE_SIZE = 8
 
-    def __init__(self, source, marks, funding, instrument):
+    def __init__(self, source, marks, funding, instrument, *, trade_ticks=None):
         self.source = source
         self.execution_data = ([row[:5] for row in source.rows], marks, funding, instrument)
+        self.trade_ticks = trade_ticks
         self._signal_cache = OrderedDict()
         self._signal_cache_lock = Lock()
 
@@ -245,8 +255,8 @@ class PreparedReplay:
         return events
 
 
-def replay(config, rows, marks, funding, instrument, warm, schedule=None, *, on_minute=None):
-    prepared = PreparedReplay(ClosedSeries(rows, warm), marks, funding, instrument)
+def replay(config, rows, marks, funding, instrument, warm, schedule=None, *, on_minute=None, trade_ticks=None):
+    prepared = PreparedReplay(ClosedSeries(rows, warm), marks, funding, instrument, trade_ticks=trade_ticks)
     return replay_prepared(config, prepared, schedule, on_minute=on_minute)
 
 
@@ -289,7 +299,7 @@ def replay_prepared(config, prepared, schedule=None, *, on_minute=None, diagnose
         {engine['exit']:action_events.get('exit', set())}, options, start, end,
         on_minute=on_minute, add_events=action_events.get('add'), diagnose_at=diagnose_at,
         stop_events=action_events.get('stop'), full_candle=full_candle,
-        track_reference_mpu='reference' in config)
+        track_reference_mpu='reference' in config, trade_ticks=prepared.trade_ticks)
     result['signal_coverage'] = signal_coverage
     _, _, funding, instrument = prepared.execution_data
     result['funding_coverage'] = funding_coverage(funding, instrument, start, end)
@@ -360,6 +370,7 @@ def run(config_path, out):
     if not isinstance(balance_rounding, str) or (balance_rounding != 'auto' and balance_rounding not in CENT_ROUNDING):
         raise ValueError('reference.closed_balance_rounding must be auto, half_up or truncate')
     rows, marks, funding, instrument, warm, evidence = load_data(config,config_path.parent)
+    trade_ticks = load_trade_ticks(config, config_path.parent, rows, evidence)
     print('INPUT VERIFIED:',config['market']['symbol'],len(rows),'minute bars',flush=True)
     out.mkdir(exist_ok=True,parents=True)
     results = []
@@ -368,7 +379,7 @@ def run(config_path, out):
     if (config['strategy']['evaluation_schedule']=='union_closes'
             and 'reference' in config and 'legacy_trigger_tf' in config['execution']):
         modes = [('legacy-control','legacy_trigger_only'),('synchronized','union_closes')]
-    prepared = PreparedReplay(ClosedSeries(rows, warm), marks, funding, instrument)
+    prepared = PreparedReplay(ClosedSeries(rows, warm), marks, funding, instrument, trade_ticks=trade_ticks)
     for name, schedule in modes:
         result, trades, curve, signals = replay_prepared(config, prepared, schedule)
         write_rows(out/(name+'-trades.csv'),trades)
@@ -463,7 +474,8 @@ def run(config_path, out):
     artifact = dict(status='DRAFT / NO_TRADE_READY',config=config,config_sha256=digest(config_path),
         source_sha256={p.name:digest(p) for p in Path(__file__).parent.glob('*.py')},
         inputs_sha256=evidence,results=results,comparison=comparison,
-        limitations=['One-minute OHLC has no intrabar tick path, queue, partial fills or latency',
+        limitations=[('Trade ticks resolve eligible Full Candle LONG take/stop clashes only, without queue or latency'
+                      if trade_ticks else 'One-minute OHLC has no intrabar tick path, queue, partial fills or latency'),
                      'No account portfolio or Cross liquidation model',
                      ('Limit entry and pull-up use the signal price reference and OHLC execution order assumptions'
                       if config['engine'].get('first_order_offset') else
