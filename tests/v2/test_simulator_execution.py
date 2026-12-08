@@ -260,6 +260,36 @@ class VelesExitTests(unittest.TestCase):
                 self.assertEqual(result['equity_dd'], 0)
                 self.assertEqual(result['diagnostic']['exit_check']['exit_phase'], 'open')
 
+    def test_full_candle_prioritizes_touched_limit_add_over_active_take_at_open(self):
+        cases = product((1, -1), (1, 2), (True, False))
+        for side, opening_move, touches_add in cases:
+            with self.subTest(side=side, opening_move=opening_move, touches_add=touches_add):
+                opening = 100 + side * opening_move
+                adverse = 100 - side * (2 if touches_add else 1)
+                rows = bars([100, 100, 100 + side * 2])
+                rows[1][1:4] = [opening, max(opening, adverse), min(opening, adverse)]
+
+                result, trades, _ = run_case(
+                    rows, [1], side=side, full_candle=True, pnl=.01, deposit_usdt=200,
+                    offsets=[0, .02], weights=[.5, .5], diagnose_at=2*MINUTE,
+                )
+
+                trade, = trades
+                diagnostic = result['diagnostic']
+                self.assertEqual(trade['exit_reason'], 'TP')
+                if touches_add:
+                    self.assertNotIn('take_at_open', diagnostic)
+                    self.assertEqual(diagnostic['exit_check']['adds_in_minute'], 1)
+                    self.assertIsNone(diagnostic['exit_check']['exit_reason'])
+                    self.assertEqual(trade['filled'], 2)
+                    self.assertEqual(trade['exit_utc'], iso(3*MINUTE))
+                    self.assertEqual(trade['exit_price'], diagnostic['exit_check']['fixed_tp_price'])
+                else:
+                    self.assertEqual(diagnostic['exit_check']['exit_phase'], 'open')
+                    self.assertEqual(trade['filled'], 1)
+                    self.assertEqual(trade['exit_utc'], iso(2*MINUTE))
+                    self.assertEqual(trade['exit_price'], 100 + side)
+
     def test_active_partial_take_on_open_preserves_funding_and_stops_only_remainder(self):
         for side in (1, -1):
             with self.subTest(side=side):

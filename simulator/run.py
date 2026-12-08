@@ -72,8 +72,10 @@ ordered {"offset": 0.01, "share": 0.5} rows. Shares total 1, and the final
 level closes the rounded remainder. Omit strategy.exit_groups for this mode.
 The first take follows the first fill. An already active take reached on the
 open executes before later extrema, adds and close-based signals, unless an
-active resting stop also triggers on the open. A later stop uses the remaining
-quantity. With ambiguous OHLC touches the existing stop precedence applies.
+active resting stop also triggers on the open. With Full Candle, a resting
+averaging limit touched during the minute also takes precedence over an active
+take reached on the open. A later stop uses the remaining quantity. With
+ambiguous OHLC touches the existing stop precedence applies.
 After averaging or a take, a new take can fill from the next minute.
 Without break-even, a later add is allocated across the remaining takes in
 proportion to their remaining shares.

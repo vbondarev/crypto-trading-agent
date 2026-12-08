@@ -387,6 +387,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
 
     for idx in range(first,last):
         bar=rows[idx];mark=marks[idx];t,o,h,l,c=bar;close_t=t+MINUTE;closed_this_bar=False
+        adverse_price = l if side == 1 else h
         market_price = c if not next_open else rows[idx+1][1] if idx+1 < last else None
         valuation_price, valuation_mark = c, mark[4]
         profit_signal = signal_take and close_t in take_events
@@ -433,7 +434,12 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 target = take_target(position['cost']/position['q'])
                 if side*(o-target) >= 0:
                     opening_break_even = position.get('break_even_price')
-                    if not resting_stop_at_open(o):
+                    # Full Candle gives a touched resting grid order priority over the old take.
+                    limit_add_hit = (
+                        full_candle and mode != 'SIGNAL' and position['filled'] < active_order_end
+                        and side*(adverse_price-position['orders'][position['filled']][0]) <= 0
+                    )
+                    if not limit_add_hit and not resting_stop_at_open(o):
                         quantity = take_quantity(close_t)
                         if quantity is not None:
                             opening_take = dict(price=target, quantity=quantity)
@@ -461,7 +467,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
             fills = int(opening_add_filled)
             while mode != 'SIGNAL' and position['filled'] < active_order_end:
                 p,q=position['orders'][position['filled']]
-                hit=l<=p if side==1 else h>=p
+                hit = side*(adverse_price-p) <= 0
                 if not hit or (cfg.get('one_fill') and (fills or filled_limit_entry)):break
                 position['q']+=q;position['cost']+=p*q;position['filled']+=1;fills+=1;position['last_fill']=p
                 fee = p*q*maker
@@ -476,7 +482,6 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
             if opening_take and not (full_candle and len(partial_fills) == 1):
                 break_even_level = opening_break_even
             stop_level = ordinary_stop()
-            adverse_price = l if side == 1 else h
             stop_trigger_price = c if stop_close else adverse_price
             stop_hit = stop_level is not None and side*(stop_trigger_price-stop_level) <= 0
             target=None;fill=None;reason=None;exit_fee_rate=taker
