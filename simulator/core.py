@@ -279,7 +279,8 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
     def take_target(average):
         if partial_exit:
             offset = takes[len(position.get('partial_fills', ()))]['offset']
-            return round_price(average*(1+side*offset), side == -1)
+            # Veles floors partial targets in Full Candle, including SHORT.
+            return round_price(average*(1+side*offset), side == -1 and not full_candle)
         # Floor as observed for Veles SOLUSDT LONG. Normalize the price for exact touches.
         return round_price(average*(1+side*gate))
 

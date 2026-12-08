@@ -415,19 +415,45 @@ class VelesExitTests(unittest.TestCase):
         self.assertEqual(result['diagnostic']['signal_add_fill']['signal_utc'], iso(2*MINUTE))
 
     def test_partial_take_counts_an_exact_tick_only(self):
-        for side, entry, level in ((1, 71.61, 72.32), (-1, 73.05, 72.32)):
+        cases = ((1, False, 71.61, 72.32), (-1, False, 73.05, 72.32), (-1, True, 73.05, 72.31))
+        for side, full_candle, entry, level in cases:
             for reached in (True, False):
-                with self.subTest(side=side, reached=reached):
+                with self.subTest(side=side, full_candle=full_candle, reached=reached):
                     rows = bars([entry, entry])
                     rows[1][2 if side == 1 else 3] = level if reached else round(level-side*.01, 2)
                     result, trades, _ = run_case(
-                        rows, [1], side=side, exit='partial',
+                        rows, [1], side=side, exit='partial', full_candle=full_candle,
                         take_profits=[{'offset': .01, 'share': .5}, {'offset': .03, 'share': .5}],
                     )
                     self.assertEqual(trades, [])
                     self.assertEqual(result['partial_tp_fills'], int(reached))
                     if reached:
                         self.assertEqual(result['open_position']['exit_fills'][0]['price'], level)
+
+    def test_full_candle_short_partial_take_prices_match_december_veles_fills(self):
+        # A preceding candle and the TP1 candle for each first December discrepancy.
+        cases = (
+            ('AVAXUSDT', '.001', '.1', 6.677, 7.4, 6.643, 3.7,
+             [6.652, 6.652, 6.648, 6.648], [6.648, 6.648, 6.643, 6.646]),
+            ('DOGEUSDT', '.00001', '1', .05884, 849, .05854, 424,
+             [.05869, .05873, .05866, .05866], [.05866, .05867, .05853, .05853]),
+        )
+        for symbol, tick, qty_step, entry, size, target, take_size, before_take, take_bar in cases:
+            with self.subTest(symbol=symbol):
+                instrument = dict(INSTRUMENT, priceFilter={'tickSize': tick},
+                                  lotSizeFilter=dict(INSTRUMENT['lotSizeFilter'], qtyStep=qty_step))
+                rows = bars([entry, entry, entry])
+                rows[1][1:5] = before_take
+                rows[2][1:5] = take_bar
+                result, trades, _ = run_case(
+                    rows, [1], instrument=instrument, side=-1, full_candle=True,
+                    deposit_usdt=entry * size, exit='partial',
+                    take_profits=[{'offset': .005, 'share': .5}, {'offset': .01, 'share': .5}],
+                )
+                self.assertEqual(trades, [])
+                take, = result['open_position']['exit_fills']
+                self.assertEqual((take['utc'], take['price']), (iso(3 * MINUTE), target))
+                self.assertAlmostEqual(take['quantity'], take_size)
 
     def test_next_open_outside_window_defers_entry_and_exits(self):
         for config, entries, exits, stop_events, action in (
