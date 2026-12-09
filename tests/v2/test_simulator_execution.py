@@ -679,6 +679,75 @@ class VelesExitTests(unittest.TestCase):
                                       ('BREAK_EVEN', execution_time, limit, 1)])
                     self.assertIsNone(result['open_position'])
 
+    def test_full_candle_short_two_partial_takes_match_veles_same_minute(self):
+        cases = (
+            ('SOLUSDT 13 Sep', '.01', '.1', ((100.14, .4), (99.64, .4)), (
+                (100.05, 100.05, 100.03, 100.05), (100.05, 100.09, 100.04, 100.06),
+                (100.23, 100.28, 100.20, 100.27), (100.94, 101.08, 100.93, 100.97),
+                (100.68, 100.72, 100.59, 100.59), (100.59, 100.62, 99.48, 100.18),
+            )),
+            ('SOLUSDT 16 Sep', '.01', '.1', ((97.48, .2), (96.99, .3)), (
+                (97.92, 98.05, 97.59, 97.78), (97.78, 98.00, 97.70, 97.82),
+                (97.66, 97.81, 97.55, 97.67), (97.67, 97.67, 96.90, 96.98),
+            )),
+            ('AVAXUSDT 20 Sep', '.001', '.1', ((10.365, 2.3), (10.313, 2.4)), (
+                (10.349, 10.411, 10.326, 10.398), (10.398, 10.426, 10.369, 10.391),
+                (10.391, 10.405, 10.268, 10.304),
+            )),
+            ('DOGEUSDT 30 Sep', '.00001', '1', ((.09697, 256), (.09648, 257)), (
+                (.09745, .09745, .09712, .09727), (.09727, .09736, .09715, .09717),
+                (.09732, .09755, .09732, .09749), (.09754, .09763, .09741, .09742),
+                (.09742, .09742, .09644, .09647),
+            )),
+            ('LINKUSDT 21 Oct', '.001', '.1', ((12.448, 1.9), (12.385, 2)), (
+                (12.476, 12.490, 12.476, 12.487), (12.487, 12.507, 12.485, 12.500),
+                (12.500, 12.518, 12.500, 12.505), (12.468, 12.468, 12.463, 12.465),
+                (12.465, 12.465, 12.378, 12.403),
+            )),
+        )
+        for case, tick, qty_step, expected_fills, candles in cases:
+            with self.subTest(case=case):
+                # Keep the signal, fills, and candles around the two takes in chronological order.
+                rows = [[minute * MINUTE, *ohlc] for minute, ohlc in enumerate(candles)]
+                instrument = dict(INSTRUMENT, priceFilter={'tickSize': tick},
+                                  lotSizeFilter=dict(INSTRUMENT['lotSizeFilter'], qtyStep=qty_step))
+                result, trades, _ = run_case(
+                    rows, [1], side=-1, full_candle=True, next_open=True, instrument=instrument,
+                    first_order_offset=.002, pull_up=.005, offsets=[0, .01], weights=[.5, .5],
+                    stop=.015, stop_basis='last_fill_percent', exit='partial',
+                    maker_fee=.0002, taker_fee=.00055,
+                    take_profits=[{'offset': .005, 'share': .5}, {'offset': .01, 'share': .5}],
+                    break_even={'basis': 'average', 'offset': 0},
+                )
+                self.assertEqual(len(trades), 1)
+                self.assertIsNone(result['open_position'])
+                fills = trades[0]['exit_fills']
+                self.assertEqual(len(fills), 2)
+                for fill, (price, quantity) in zip(fills, expected_fills):
+                    self.assertEqual((fill['reason'], fill['price'], fill['utc']),
+                                     ('TP', price, iso(len(rows) * MINUTE)))
+                    self.assertAlmostEqual(fill['quantity'], quantity)
+
+    def test_full_candle_short_two_partial_takes_require_untouched_break_even(self):
+        cases = (
+            ('first_take_at_open', 98, 99, 96, ('TP', 'TP')),
+            ('break_even_at_opening_take', 98, 100, 96, ('TP', 'BREAK_EVEN')),
+            ('break_even_after_intrabar_take', 99, 100, 96, ('TP', 'BREAK_EVEN')),
+            ('second_take_one_tick_away', 99, 99, 96.01, ('TP',)),
+        )
+        for case, opening, high, low, reasons in cases:
+            with self.subTest(case=case):
+                rows = bars([100, 100, 100])
+                rows[2][1:5] = [opening, high, low, 97]
+                result, trades, _ = run_case(
+                    rows, [1], side=-1, full_candle=True, next_open=True, exit='partial',
+                    take_profits=[{'offset': .02, 'share': .5}, {'offset': .04, 'share': .5}],
+                    break_even={'basis': 'average', 'offset': 0},
+                )
+                fills = trades[0]['exit_fills'] if trades else result['open_position']['exit_fills']
+                self.assertEqual(tuple(fill['reason'] for fill in fills), reasons)
+                self.assertEqual(tuple(fill['utc'] for fill in fills), (iso(3 * MINUTE),) * len(reasons))
+
     def test_second_take_moves_break_even_to_preceding_take_only_in_that_mode(self):
         rows = bars([100, 102, 104, 103])
         rows[3][3] = 101

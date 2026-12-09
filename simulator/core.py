@@ -181,6 +181,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
         reference_loss = reference_notional = Decimal(0)
         mpu_quantity = mpu_cost = mpu_partial_gross = Decimal(0)
     partial_exit = exit_kind == 'partial'
+    same_minute_short_tp2 = full_candle and side == -1 and partial_exit
     takes = cfg.get('take_profits')
     break_even = cfg.get('break_even')
     signal_stop = cfg.get('signal_stop')
@@ -637,7 +638,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
             elif signal_stop_hit and market_price is not None:
                 fill=market_price*(1-side*slip);reason='SIGNAL_STOP'
             elif exit_kind == 'fixed' or partial_exit:
-                if not opening_take:
+                if not opening_take or (same_minute_short_tp2 and len(partial_fills) == 1 and not signal_stop_hit):
                     target = take_target(avg)
                     # Full Candle can match a take after the first limit fill, even within this candle.
                     # Averaging still delays the recalculated target until the next minute.
@@ -708,6 +709,13 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                             )
                         apply_exit(stop_price, 'BREAK_EVEN', taker, position['q'], close_t)
                         reason = 'BREAK_EVEN'
+                    elif same_minute_short_tp2 and not signal_stop_hit:
+                        # The first take left the remaining order active with no touched stop.
+                        second_target = take_target(position['cost'] / position['q'])
+                        if l <= second_target:
+                            second_quantity = take_quantity(close_t)
+                            if second_quantity is not None:
+                                apply_exit(second_target, 'TP', maker, second_quantity, close_t)
                 closed_this_bar = position is None
                 resting_stop = reason == 'STOP' and not stop_close
                 market_reentry = not first_offset and ((exit_kind == 'fixed' and reason == 'TP')
