@@ -140,9 +140,9 @@ Veles divergence and a local replay trace at that minute when available.
 Set comparison_deals.veles_calculation to "Full Candle" for a Veles minute
 journal in that mode. For limit entries, provide entry_fill_msk in the deal CSV
 from the first executed order, using the same format as entry_msk. In Full
-Candle, both the first limit fill and fixed take-profit timestamps are compared
-at the candle's closing boundary. The report preserves the original timestamps
-and flags limit deals whose first fill time is missing.
+Candle, the first limit fill and the closing take-profit (fixed or final
+partial) are compared at the candle's closing boundary. The report preserves
+the original timestamps and flags limit deals whose first fill time is missing.
 When the Veles journal gives STOP, local SIGNAL_STOP and BREAK_EVEN count as
 matching exit reasons. The deal report retains both original reasons.
 """

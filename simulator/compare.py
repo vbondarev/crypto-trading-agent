@@ -144,7 +144,7 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
     def parse(text):
         return datetime.strptime(text,'%d.%m.%Y %H:%M').replace(tzinfo=zone)
     local = {datetime.fromisoformat(t['entry_utc']):t for t in local_trades}
-    normalize_fixed_take = veles_calculation == 'Full Candle' and exit_kind == 'fixed'
+    normalize_take_exit = veles_calculation == 'Full Candle' and exit_kind in ('fixed', 'partial')
     normalize_limit_entry = veles_calculation == 'Full Candle' and limit_entry
     minute = timedelta(minutes=1)
     observed_deals = {}
@@ -163,7 +163,8 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
             raise ValueError(f'Duplicate Veles entry timestamp: {entry.isoformat()}')
         raw_exit = parse(trade['exit_msk'])
         reason = trade['reason']
-        exit_time = raw_exit + minute if normalize_fixed_take and reason == 'TP' else raw_exit
+        # The deal's TP reason identifies the take that closed the position.
+        exit_time = raw_exit + minute if normalize_take_exit and reason == 'TP' else raw_exit
         observed_deals[entry] = dict(entry=entry, raw_entry=raw_entry, entry_fill=entry_fill,
                                      raw_exit=raw_exit, exit=exit_time, reason=reason,
                                      filled=int(trade['grid'].split('/')[0]), net=_displayed_net(trade['net_usdt']))
