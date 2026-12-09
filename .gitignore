@@ -18,3 +18,7 @@ Thumbs.db
 .vscode/
 .simulator-cache/
 __pycache__/
+[Bb]in/
+[Oo]bj/
+TestResults/
+/s01-benchmark.json

@@ -1,0 +1,28 @@
+{
+  "scenario": "SOL-014",
+  "pythonCommit": "0025a5d81e891234b09cf956e1665345ade254c2",
+  "market": {
+    "symbol": "SOLUSDT",
+    "contractType": "LinearPerpetual",
+    "settleCoin": "USDT"
+  },
+  "startUtc": "2026-01-06T20:29:00Z",
+  "endUtcExclusive": "2026-01-06T21:36:00Z",
+  "source": "Archive 2026-12-07, link-full-candle-next-open-fix/sol/SOL-014-config.json",
+  "signalSource": "SOL-014/configured-signals.json, filtered to the window",
+  "budget": "Flat 00:00 UTC snapshot plus max(0, price_pnl - fees) * reinvest per prior close",
+  "sourceSha256": {
+    "trade.json": "57ab371df4b3632d818c0bcacf5145cec52a4559ca8275a81e97cb5c1d87e62c",
+    "mark.json": "05ebcefb77d08f2901512c042fe4b9ddd70ba73f47fa1dca6031f9d08ec5ed17",
+    "funding.json": "3e2151ea8c3794da8ba225492607d2ee878ec261e432ccd015d4728af9fd2a4f",
+    "instrument.json": "b9cb2681487ada004a23471e159816eb606c354b88bbffe5187fb484285c0d37",
+    "SOL-014-config.json": "768d5833667e39c5a392eed782b581e29ecf8ecf519204aaadb2e40e2c918993",
+    "configured-trades.csv": "a4d56fb7f2f288914c22f52688cc5dc51c64ec08a4e2deac99498e77bfd8a871",
+    "configured-equity.csv": "968e8ea64e4fe6ebd8015e2f579b32470a89ed41f75dd0d2cea30e1dee79027e",
+    "configured-signals.json": "cee3c2fab58d23faa5f49af2619e4b7b299a2023999963efa107d009e7fbb437"
+  },
+  "fixtureSha256": {
+    "sol-014-input.json": "b12bc9e5530d94cc86305e4f2d62d68fc7514e9f6702312d0c8e5ade3b92a95c",
+    "sol-014-expected.json": "f11f61cb340caee25b73a457d8eae03fd08c55b3e19a5eecb067f6b97790623c"
+  }
+}

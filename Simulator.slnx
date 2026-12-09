@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Simulator.Core/Simulator.Core.csproj" />
+  <Project Path="tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj" />
+</Solution>
