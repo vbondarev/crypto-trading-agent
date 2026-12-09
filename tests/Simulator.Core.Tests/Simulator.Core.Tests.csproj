@@ -10,6 +10,6 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.3" />
     <ProjectReference Include="../../src/Simulator.Core/Simulator.Core.csproj" />
-    <None Update="Fixtures/S01/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

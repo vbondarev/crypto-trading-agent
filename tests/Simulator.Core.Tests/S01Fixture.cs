@@ -20,13 +20,15 @@ internal static class S01Fixture
         JsonSerializer.Deserialize<ReplayResult>(File.ReadAllBytes(PathFor("sol-014-expected.json")), Json)
         ?? throw new InvalidDataException("Пустой эталон S01.");
 
-    internal static void VerifyHashes()
+    internal static void VerifyHashes() => VerifyHashes(PathFor, ["sol-014-input.json", "sol-014-expected.json"]);
+
+    internal static void VerifyHashes(Func<string, string> pathFor, string[] filenames)
     {
-        using var manifest = JsonDocument.Parse(File.ReadAllBytes(PathFor("manifest.json")));
+        using var manifest = JsonDocument.Parse(File.ReadAllBytes(pathFor("manifest.json")));
         var hashes = manifest.RootElement.GetProperty("fixtureSha256");
-        foreach (var filename in new[] { "sol-014-input.json", "sol-014-expected.json" })
+        foreach (var filename in filenames)
         {
-            var actual = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathFor(filename))));
+            var actual = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(pathFor(filename))));
             var expected = hashes.GetProperty(filename).GetString();
             if (actual != expected)
                 throw new InvalidDataException($"Контрольная сумма {filename}: ожидалось {expected}, получено {actual}.");
@@ -36,11 +38,19 @@ internal static class S01Fixture
     internal static PreparedReplay Prepare(string path)
     {
         using var document = JsonDocument.Parse(File.ReadAllBytes(path));
-        var root = document.RootElement;
+        return Prepare(document.RootElement);
+    }
+
+    internal static PreparedReplay Prepare(JsonElement root, string? side = null)
+    {
         var instrument = root.GetProperty("instrument").Deserialize<InstrumentRules>(Json)
             ?? throw new InvalidDataException("Отсутствуют параметры инструмента.");
         var options = root.GetProperty("options").Deserialize<ReplayOptions>(Json)
             ?? throw new InvalidDataException("Отсутствуют настройки исполнения.");
+        if (side is not null)
+            return new PreparedReplay(ReadBars(root.GetProperty("trade")), ReadBars(root.GetProperty("mark")),
+                root.GetProperty("startMs").GetInt64(), root.GetProperty("endMs").GetInt64(),
+                root.GetProperty("signals").Deserialize<long[]>(Json)!, instrument, options with { Side = side });
         return new PreparedReplay(ReadBars(root.GetProperty("trade")), ReadBars(root.GetProperty("mark")),
             root.GetProperty("startMs").GetInt64(), root.GetProperty("endMs").GetInt64(),
             root.GetProperty("signalMs").GetInt64(), instrument, options);

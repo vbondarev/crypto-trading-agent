@@ -17,3 +17,8 @@ public readonly record struct MinuteState(long TimeMs, double Equity, double Rea
 
 public sealed record ReplayResult(ClosedTrade? Trade, OpenPosition? Position, double Fees, double TotalNet,
     bool EntryDeferred, bool EntryRejected, IReadOnlyList<MinuteState> Minutes);
+
+public sealed record SignalOutcome(long TimeMs, string Reason);
+
+public sealed record SeriesResult(string Side, IReadOnlyList<ClosedTrade> Trades, IReadOnlyList<SignalOutcome> Signals,
+    OpenPosition? Position, double Fees, double Realized, double TotalNet, IReadOnlyList<MinuteState> Minutes);

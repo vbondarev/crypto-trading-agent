@@ -6,19 +6,29 @@ public static class ReplayEngine
 
     public static ReplayResult Run(PreparedReplay input)
     {
+        if (input.Signals.Length != 1)
+            throw new ArgumentException("Для серии сигналов используйте RunSeries.", nameof(input));
+        var series = RunSeries(input);
+        var reason = series.Signals[0].Reason;
+        return new ReplayResult(series.Trades.SingleOrDefault(), series.Position, series.Fees, series.TotalNet,
+            reason == "next_open_outside_window", reason == "grid_rejected", series.Minutes);
+    }
+
+    public static SeriesResult RunSeries(PreparedReplay input)
+    {
         var trade = input.Trade;
         var mark = input.Mark;
         var instrument = input.Instrument;
         var options = input.Options;
-        var signal = input.SignalMs;
+        var side = options.Side == "LONG" ? 1 : -1;
+        var signals = input.Signals;
+        var outcomes = new List<SignalOutcome>(signals.Length);
         var minutes = new MinuteState[trade.Length];
-        ClosedTrade? closed = null;
+        var trades = new List<ClosedTrade>();
         Position? position = null;
         var fees = 0.0;
         var realized = 0.0;
         var openNet = 0.0;
-        var rejected = false;
-        var deferred = false;
 
         void Enter(Candle candle)
         {
@@ -27,16 +37,17 @@ public static class ReplayEngine
             var cost = price * quantity;
             if (quantity <= 0 || quantity < instrument.MinimumQuantity || cost < instrument.MinimumNotional)
             {
-                rejected = true;
+                outcomes.Add(new(candle.StartMs, "grid_rejected"));
                 return;
             }
 
             var fee = cost * options.TakerFee;
             position = new Position(candle.StartMs, cost, quantity, fee);
             fees += fee;
+            outcomes.Add(new(candle.StartMs, "opened"));
         }
 
-        if (signal == trade[0].StartMs)
+        if (!signals.IsEmpty && signals[0] == trade[0].StartMs)
             Enter(trade[0]);
 
         for (var i = 0; i < trade.Length; i++)
@@ -44,26 +55,32 @@ public static class ReplayEngine
             var candle = trade[i];
             var closeTime = candle.StartMs + PreparedReplay.MinuteMs;
             var markPrice = mark[i].Close;
+            var tookProfit = false;
             if (position is { } active)
             {
-                var target = RoundTake(active.Cost / active.Quantity * (1 + options.TakeProfit), instrument.PriceTick);
-                if (candle.High >= target)
+                var target = RoundTake(active.Cost / active.Quantity * (1 + side * options.TakeProfit), instrument.PriceTick);
+                if (side == 1 ? candle.High >= target : candle.Low <= target)
                 {
                     var exitValue = active.Quantity * target;
                     var exitFee = exitValue * options.MakerFee;
-                    var pricePnl = exitValue - active.Cost;
-                    realized = pricePnl - (active.EntryFee + exitFee);
+                    var pricePnl = side * (exitValue - active.Cost);
+                    var net = pricePnl - (active.EntryFee + exitFee);
+                    realized += net;
                     fees += exitFee;
-                    closed = new ClosedTrade(active.EntryMs, closeTime, "LONG", "TP", 1,
-                        active.Cost / active.Quantity, target, active.Quantity, pricePnl, active.EntryFee, exitFee, realized);
+                    trades.Add(new ClosedTrade(active.EntryMs, closeTime, options.Side, "TP", 1,
+                        active.Cost / active.Quantity, target, active.Quantity, pricePnl, active.EntryFee, exitFee, net));
+                    tookProfit = true;
                     position = null;
                 }
             }
 
-            if (closeTime == signal)
+            if (outcomes.Count < signals.Length && closeTime == signals[outcomes.Count])
             {
-                if (i == trade.Length - 1)
-                    deferred = true;
+                // A resting TP permits re-entry only if the next open is inside the window.
+                if (position is not null)
+                    outcomes.Add(new(closeTime, "position_open"));
+                else if (i == trade.Length - 1)
+                    outcomes.Add(new(closeTime, tookProfit ? "same_bar_reentry_blocked" : "next_open_outside_window"));
                 else
                 {
                     Enter(trade[i + 1]);
@@ -72,18 +89,18 @@ public static class ReplayEngine
                 }
             }
 
-            openNet = position is { } current ? MarkedNet(current, markPrice, options.TakerFee) : 0;
-            minutes[i] = new MinuteState(closeTime, realized + openNet, realized, position?.Quantity ?? 0, markPrice);
+            openNet = position is { } current ? MarkedNet(current, markPrice, options.TakerFee, side) : 0;
+            minutes[i] = new MinuteState(closeTime, realized + openNet, realized, side * position?.Quantity ?? 0, markPrice);
         }
 
         var open = position is { } left ? new OpenPosition(left.EntryMs, left.Cost / left.Quantity, left.Quantity, openNet) : null;
-        return new ReplayResult(closed, open, fees, realized + openNet, deferred, rejected, minutes);
+        return new SeriesResult(options.Side, trades, outcomes, open, fees, realized, realized + openNet, minutes);
     }
 
-    private static double MarkedNet(Position position, double markPrice, double takerFee)
+    private static double MarkedNet(Position position, double markPrice, double takerFee, int side)
     {
         var markValue = position.Quantity * markPrice;
-        return markValue - position.Cost - position.EntryFee - markValue * takerFee;
+        return side * (markValue - position.Cost) - position.EntryFee - markValue * takerFee;
     }
 
     // Python допускает погрешность в долях шага при сравнении с границей тика.

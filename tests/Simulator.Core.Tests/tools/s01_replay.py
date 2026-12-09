@@ -51,17 +51,24 @@ def epoch(iso):
 
 
 def prepare(path):
-    value = read_json(path)
+    return prepare_input(read_json(path))
+
+
+def prepare_input(value, *, series_side=None):
     o = value["options"]
     instrument = value["instrument"]
     trade, mark = value["trade"], value["mark"]
-    start, end, signal = (value[k] for k in ("startMs", "endMs", "signalMs"))
-    if (o["calculation"], o["side"], o["exit"], o["nextOpen"]) != ("Full Candle", "LONG", "fixed", True) or (
+    start, end = value["startMs"], value["endMs"]
+    signals = set(value["signals"]) if series_side else {value["signalMs"]}
+    side = o["side"] if series_side is None else series_side
+    if side not in ("LONG", "SHORT") or (series_side is None and side != "LONG"):
+        raise ValueError("Unsupported direction")
+    if (o["calculation"], o["exit"], o["nextOpen"]) != ("Full Candle", "fixed", True) or (
         o["firstOrderOffset"], o["stop"], o["reinvest"], o["slippage"]
     ) != (0, None, 0, 0):
-        raise ValueError("Unsupported S01 execution settings")
+        raise ValueError("Unsupported execution settings")
     if (start < 0 or start % MINUTE or end % MINUTE or end <= start
-            or not start <= signal <= end or signal % MINUTE):
+            or any(not start <= signal <= end or signal % MINUTE for signal in signals)):
         raise ValueError("Invalid window or entry signal")
     if len(trade) != (end - start) // MINUTE or len(mark) != len(trade):
         raise ValueError("Trade and Mark must cover the replay window")
@@ -81,14 +88,15 @@ def prepare(path):
         raise ValueError("Invalid instrument minimum, fee or take profit")
 
     cfg = dict(deposit_usdt=o["budget"], leverage=o["leverage"], maker_fee=o["makerFee"],
-               taker_fee=o["takerFee"], pnl=o["takeProfit"], offsets=[0], weights=[1], mode="CUSTOM",
-               side=1, exit="fixed", stop=None, slippage=0, reinvest=0, allow_entry_on_exit_bar=False, next_open=True)
+               taker_fee=o["takerFee"], pnl=o["takeProfit"], offsets=[0], weights=[1],
+               mode="SIMPLE" if series_side else "CUSTOM", side=-1 if side == "SHORT" else 1,
+               exit="fixed", stop=None, slippage=0, reinvest=0, allow_entry_on_exit_bar=False, next_open=True)
     engine_instrument = {
         "priceFilter": {"tickSize": instrument["priceTick"]},
         "lotSizeFilter": {"qtyStep": instrument["quantityStep"], "minOrderQty": instrument["minimumQuantity"],
                           "minNotionalValue": instrument["minimumNotional"]},
     }
-    return (trade, mark, {}, engine_instrument), {signal}, cfg, start, end
+    return (trade, mark, {}, engine_instrument), signals, cfg, start, end
 
 
 def replay(prepared, simulate):
@@ -99,16 +107,21 @@ def replay(prepared, simulate):
     return result, trades, minutes
 
 
+def project_trade(deal, cfg):
+    return dict(entryMs=epoch(deal["entry_utc"]), exitMs=epoch(deal["exit_utc"]),
+                side="LONG" if cfg["side"] == 1 else "SHORT",
+                reason=deal["exit_reason"], filledOrders=deal["filled"], entryPrice=deal["average_entry"],
+                exitPrice=deal["exit_price"], quantity=deal["quantity"], pricePnl=deal["price_pnl"],
+                entryFee=deal["notional"] * cfg["taker_fee"],
+                exitFee=deal["quantity"] * deal["exit_price"] * cfg["maker_fee"], net=deal["net"])
+
+
 def project(output, cfg):
     result, trades, minutes = output
     trade = None
     if trades:
         deal, = trades
-        trade = dict(entryMs=epoch(deal["entry_utc"]), exitMs=epoch(deal["exit_utc"]), side="LONG",
-                     reason=deal["exit_reason"], filledOrders=deal["filled"], entryPrice=deal["average_entry"],
-                     exitPrice=deal["exit_price"], quantity=deal["quantity"], pricePnl=deal["price_pnl"],
-                     entryFee=deal["notional"] * cfg["taker_fee"],
-                     exitFee=deal["quantity"] * deal["exit_price"] * cfg["maker_fee"], net=deal["net"])
+        trade = project_trade(deal, cfg)
     position = result["open_position"]
     if position is not None:
         position = dict(entryMs=epoch(position["entry_utc"]), entryPrice=position["average_entry"],

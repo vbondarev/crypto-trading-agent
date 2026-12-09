@@ -53,6 +53,96 @@ internal static class ReplayComparison
         Money(end, "итог прогона", expected.TotalNet, actual.TotalNet);
     }
 
+    internal static void Verify(SeriesResult expected, SeriesResult actual, InstrumentRules instrument)
+    {
+        var first = expected.Minutes[0].TimeMs - PreparedReplay.MinuteMs;
+        Equal(first, "сторона", expected.Side, actual.Side);
+        using var left = Events(expected).GetEnumerator();
+        using var right = Events(actual).GetEnumerator();
+        var index = 0;
+        while (true)
+        {
+            var hasLeft = left.MoveNext();
+            var hasRight = right.MoveNext();
+            if (!hasLeft && !hasRight)
+                break;
+
+            var e = hasLeft ? left.Current : null;
+            var a = hasRight ? right.Current : null;
+            var time = FirstEvent(e?.Time, a?.Time);
+            var label = $"событие #{++index}";
+            if (e?.Kind != a?.Kind)
+            {
+                var missing = a is null || (e is not null && (e.Time, e.Phase).CompareTo((a.Time, a.Phase)) < 0);
+                Equal(time, $"{label} тип", missing ? e?.Kind : null, missing ? null : a?.Kind);
+            }
+            Equal(time, $"{label} время", e!.Time, a!.Time);
+            label += $" {e.Kind} #{e.Number}";
+            Equal(time, $"{label} номер", e.Number, a.Number);
+            switch (e.Value)
+            {
+                case ClosedTrade trade:
+                    var other = (ClosedTrade)a.Value;
+                    if (e.Kind == "вход")
+                    {
+                        Equal(time, $"{label} сторона", trade.Side, other.Side);
+                        Money(time, $"{label} цена", trade.EntryPrice, other.EntryPrice);
+                        Steps(time, $"{label} объём", trade.Quantity, other.Quantity, instrument.QuantityStep);
+                        Money(time, $"{label} комиссия", trade.EntryFee, other.EntryFee);
+                    }
+                    else
+                    {
+                        Equal(time, $"{label} причина", trade.Reason, other.Reason);
+                        Equal(time, $"{label} исполнения", trade.FilledOrders, other.FilledOrders);
+                        Steps(time, $"{label} цена", trade.ExitPrice, other.ExitPrice, (double)instrument.PriceTick);
+                        Money(time, $"{label} комиссия", trade.ExitFee, other.ExitFee);
+                        Money(time, $"{label} валовой PnL", trade.PricePnl, other.PricePnl);
+                        Money(time, $"{label} Net", trade.Net, other.Net);
+                    }
+                    break;
+                case SignalOutcome signal:
+                    Equal(time, $"{label} причина", signal.Reason, ((SignalOutcome)a.Value).Reason);
+                    break;
+                case MinuteState minute:
+                    var snapshot = (MinuteState)a.Value;
+                    Equal(time, $"{label} Mark", minute.MarkPrice, snapshot.MarkPrice);
+                    Steps(time, $"{label} объём", minute.Quantity, snapshot.Quantity, instrument.QuantityStep);
+                    Money(time, $"{label} реализовано", minute.Realized, snapshot.Realized);
+                    Money(time, $"{label} итог", minute.Equity, snapshot.Equity);
+                    break;
+                case OpenPosition position:
+                    var open = (OpenPosition)a.Value;
+                    Money(time, $"{label} цена", position.EntryPrice, open.EntryPrice);
+                    Steps(time, $"{label} объём", position.Quantity, open.Quantity, instrument.QuantityStep);
+                    break;
+            }
+        }
+        var end = expected.Minutes[^1].TimeMs;
+        if (expected.Position is { } remaining)
+            Money(end, "открытый Net", remaining.Net, actual.Position!.Net);
+        Money(end, "комиссии", expected.Fees, actual.Fees);
+        Money(end, "реализовано", expected.Realized, actual.Realized);
+        Money(end, "итог", expected.TotalNet, actual.TotalNet);
+    }
+
+    private sealed record Event(long Time, int Phase, string Kind, int Number, object Value);
+
+    private static IEnumerable<Event> Events(SeriesResult result)
+    {
+        var events = new List<Event>();
+        for (var i = 0; i < result.Trades.Count; i++)
+        {
+            var trade = result.Trades[i];
+            events.Add(new(trade.EntryMs, 2, "вход", i + 1, trade));
+            events.Add(new(trade.ExitMs, 0, "выход", i + 1, trade));
+        }
+        if (result.Position is { } open)
+            events.Add(new(open.EntryMs, 2, "остаток", result.Trades.Count + 1, open));
+        events.AddRange(result.Signals.Select((s, i) => new Event(s.TimeMs, 1, "сигнал", i + 1, s)));
+        events.AddRange(result.Minutes.Select((m, i) => new Event(m.TimeMs, 3, "минута", i + 1, m)));
+        return events.OrderBy(e => e.Time).ThenBy(e => e.Phase);
+    }
+
     private static long FirstEvent(long? expected, long? actual) =>
         Math.Min(expected ?? long.MaxValue, actual ?? long.MaxValue);
 
