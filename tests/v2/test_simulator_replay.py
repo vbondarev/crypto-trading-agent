@@ -2,9 +2,9 @@
 import unittest
 from unittest.mock import patch
 
-from simulator.indicators import MINUTE, aggregate, ema, macd_trend, mfi, psar, rsi
+from simulator.indicators import MINUTE, aggregate, ema, iso, macd_trend, mfi, psar, rsi
 from simulator.run import PreparedReplay, replay, replay_prepared, strategy_schedule
-from simulator.signals import ClosedSeries, signal_events
+from simulator.signals import ClosedSeries, describe_signal_checks, evaluate_condition, signal_events
 
 
 def price_below(minutes, price):
@@ -13,6 +13,59 @@ def price_below(minutes, price):
         'operator': 'lt',
         'right': {'name': 'Constant', 'value': price},
     }
+
+
+class CrossoverTests(unittest.TestCase):
+    def test_both_directions_allow_previous_equality_and_require_a_strict_cross(self):
+        prices = [100, 101, 102, 100, 99, 98, 100]
+        source = ClosedSeries([[i * MINUTE, p, p, p, p, 1, p] for i, p in enumerate(prices)], {})
+        for operator, minute in [('cross_up', 2), ('cross_down', 5)]:
+            with self.subTest(operator=operator):
+                condition = dict(price_below(1, 100), operator=operator)
+                coverage = {}
+                self.assertEqual(signal_events([[condition]], source, MINUTE, 8 * MINUTE,
+                                               coverage=coverage), {minute * MINUTE})
+                self.assertEqual(coverage, {'status': 'INCOMPLETE',
+                                            'groups': [{'checked': 7, 'undefined': 1}]})
+                for i in range(1, 8):
+                    self.assertEqual(evaluate_condition(condition, i * MINUTE, source), i == minute)
+
+    def test_shift_applies_to_both_snapshots_in_diagnostics(self):
+        prices = [100, 102, 103, 104]
+        source = ClosedSeries([[i * MINUTE, p, p, p, p, 1, p] for i, p in enumerate(prices)], {})
+        condition = dict(price_below(1, 100), operator='cross_up')
+        condition['left']['shift'] = 1
+        groups = [[condition]]
+        self.assertEqual(signal_events(groups, source, MINUTE, 5 * MINUTE), {3 * MINUTE})
+        check = describe_signal_checks(groups, source, MINUTE, 5 * MINUTE,
+                                       3 * MINUTE, 'union_closes')['groups'][0]['filters'][0]
+        self.assertTrue(check['matched'])
+        self.assertEqual(check['left']['value'], 102)
+        self.assertEqual(check['left']['candle_close_utc'], iso(2 * MINUTE))
+        self.assertEqual(check['previous_left']['value'], 100)
+        self.assertEqual(check['previous_left']['candle_close_utc'], iso(MINUTE))
+        self.assertEqual(check['previous_right']['value'], 100)
+
+    def test_faster_group_clock_does_not_repeat_slower_crossover(self):
+        prices = [100, 100, 100, 101, 101, 102, 103, 103, 104]
+        source = ClosedSeries([[i * MINUTE, p, p, p, p, 1, p] for i, p in enumerate(prices)], {})
+        condition = dict(price_below(3, 100), operator='cross_up')
+        self.assertEqual(signal_events([[condition]], source, MINUTE, 10 * MINUTE, 'per_group',
+                                       group_schedules=[{'mode': 'fixed_closes', 'intervals': [1]}]),
+                         {6 * MINUTE})
+
+    def test_mixed_intervals_can_cross_when_either_operand_closes(self):
+        closes = [100, 100, 102, 103, 104, 99, 98, 99]
+        opens = [100, 100, 101, 101, 105, 105, 97, 97]
+        rows = [[i * MINUTE, o, max(o, c), min(o, c), c, 1, c]
+                for i, (o, c) in enumerate(zip(opens, closes))]
+        source = ClosedSeries(rows, {})
+        condition = dict(price_below(1, 100), operator='cross_up',
+                         right={'name': 'Candle', 'tf': 2, 'source': 'OPEN', 'method': 'closed'})
+        self.assertEqual(signal_events([[condition]], source, MINUTE, 9 * MINUTE),
+                         {3 * MINUTE, 8 * MINUTE})
+        condition['operator'] = 'cross_down'
+        self.assertEqual(signal_events([[condition]], source, MINUTE, 9 * MINUTE), {6 * MINUTE})
 
 
 class PreparedReplayTests(unittest.TestCase):
@@ -232,10 +285,38 @@ class IndicatorTests(unittest.TestCase):
                     else:
                         self.assertAlmostEqual(value, target)
 
+    def test_mfi_ignores_equal_typical_prices_with_different_ohlc(self):
+        first = [77.94, 77.53, 77.57]
+        second = [77.89, 77.51, 77.64]
+        for previous, current in ((first, second), (second, first)):
+            with self.subTest(previous=previous, current=current):
+                rows = [[i * MINUTE, close, high, low, close, 121969.6, 0]
+                        for i, (high, low, close) in enumerate((previous, current))]
+                self.assertEqual(mfi(rows, 2), [None, 50])
+
+    def test_mfi_keeps_price_changes_smaller_than_one_cent(self):
+        prices = [0.00001234, 0.00001235, 0.00001234]
+        rows = [[i * MINUTE, price, price, price, price, 1, price]
+                for i, price in enumerate(prices)]
+        result = mfi(rows, 3)
+        self.assertEqual(result[:2], [None, None])
+        self.assertAlmostEqual(result[2], 100 * 1235 / (1235 + 1234))
+
     def test_sar_reverses_in_both_directions(self):
         prices = [10, 12, 13, 9, 8, 15]
         rows = [[i * MINUTE, p, p + 1, p - 1, p, 1, p] for i, p in enumerate(prices)]
         self.assertEqual(psar(rows, 0.02, 0.02, 0.2), [None, 9, 9, 14, 14, 7])
+
+    def test_sar_uses_previous_trend_extreme_on_reversal(self):
+        cases = (
+            ('down to up', [(10, 8, 9), (9, 7, 8), (11, 6, 8)], [None, 10, 7]),
+            ('up to down', [(12, 10, 11), (13, 11, 12), (14, 9, 12)], [None, 10, 13]),
+        )
+        for direction, candles, expected in cases:
+            with self.subTest(direction=direction):
+                rows = [[i * MINUTE, close, high, low, close, 1, close]
+                        for i, (high, low, close) in enumerate(candles)]
+                self.assertEqual(psar(rows, 0.02, 0.02, 0.2), expected)
 
 
 if __name__ == '__main__':

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from .indicators import MINUTE, aggregate, validate_window
 from .validated_candles import cache_location, read_cache, write_cache
@@ -60,6 +61,45 @@ def read_bars(specs, directory, evidence, columns, *, market=None):
 def check_continuity(rows, interval):
     if not rows or any(b[0]-a[0] != interval*MINUTE for a,b in zip(rows,rows[1:])):
         raise ValueError('Missing or discontinuous candles')
+
+
+def load_trade_ticks(config, directory, rows, evidence):
+    """Validate optional complete minutes from the public trade archive."""
+    specs = config.get('data', {}).get('trade_ticks', ())
+    if not specs:
+        return {}
+    market = config['market']
+    start, end = config['period']['start_ms'], config['period']['end_ms']
+    candles = {row[0]: row for row in rows if start <= row[0] < end}
+    verified = {}
+    for spec in specs:
+        minute = spec['minute_ms']
+        if type(minute) is not int or minute not in candles or minute in verified:
+            raise ValueError(f'Invalid or duplicate trade tick minute: {minute}')
+        start_second = Decimal(minute) / 1000
+        ticks = []
+        volume = Decimal(0)
+        for raw_stamp, symbol, raw_price, raw_quantity in read_source(spec, directory, evidence, market=market):
+            try:
+                stamp = Decimal(str(raw_stamp))
+                price = Decimal(str(raw_price))
+                quantity = Decimal(str(raw_quantity))
+            except InvalidOperation as exc:
+                raise ValueError(f'Invalid number in trade tick minute: {minute}') from exc
+            if (symbol != market['symbol'] or not stamp.is_finite() or not start_second <= stamp < start_second + 60
+                    or (ticks and stamp < ticks[-1][0])):
+                raise ValueError(f'Invalid market or timestamp in trade tick minute: {minute}')
+            if not price.is_finite() or not quantity.is_finite() or price <= 0 or quantity <= 0:
+                raise ValueError(f'Invalid price or quantity in trade tick minute: {minute}')
+            ticks.append((stamp, price))
+            volume += quantity
+        # The first trade can differ from the API open, which can carry the prior close.
+        prices = [price for _, price in ticks]
+        expected = tuple(Decimal(str(value)) for value in candles[minute][2:6])
+        if not prices or (max(prices), min(prices), prices[-1], volume) != expected:
+            raise ValueError(f'Trade ticks do not match candle high, low, close and volume: {minute}')
+        verified[minute] = tuple(ticks)
+    return verified
 
 
 def funding_coverage(funding, instrument, start, end):

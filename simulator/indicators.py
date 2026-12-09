@@ -1,5 +1,6 @@
 """Coin-independent closed OHLCV calculations with explicit parameters."""
 from datetime import datetime, timezone
+from decimal import Decimal
 from operator import itemgetter
 
 MINUTE = 60000
@@ -87,28 +88,38 @@ def rsi(values, period):
 
 def mfi(bars, period):
     out = [None] * len(bars)
-    typical = [(b[2] + b[3] + b[4]) / 3 for b in bars]
+    # Compare decimal HLC sums so binary rounding cannot turn equal typical prices into a move.
+    price_totals = [sum(Decimal(str(price)) for price in bar[2:5]) for bar in bars]
     pos, neg = [0.], [0.]
     for i in range(1, len(bars)):
-        money = typical[i] * bars[i][5]
-        pos.append(money if typical[i] > typical[i - 1] else 0.)
-        neg.append(money if typical[i] < typical[i - 1] else 0.)
+        high, low, close, volume = bars[i][2:6]
+        money = (high + low + close) / 3 * volume
+        pos.append(money if price_totals[i] > price_totals[i - 1] else 0.)
+        neg.append(money if price_totals[i] < price_totals[i - 1] else 0.)
     for i in range(period - 1, len(bars)):
         a, b = sum(pos[i-period+1:i+1]), sum(neg[i-period+1:i+1])
         out[i] = 100 * a / (a + b) if a + b else 50.
     return out
 
 
-def macd_trend(close, fast, slow, signal):
+def macd_line(close, fast, slow):
     a, b = ema(close, fast), ema(close, slow)
-    line = [None if x is None or y is None else x-y for x, y in zip(a, b)]
+    return [None if x is None or y is None else x-y for x, y in zip(a, b)]
+
+
+def macd_signal(line, signal):
     first = next((i for i, v in enumerate(line) if v is not None), len(line))
-    sig = [None] * first + ema(line[first:], signal)
+    return [None] * first + ema(line[first:], signal)
+
+
+def macd_trend(close, fast, slow, signal):
+    line = macd_line(close, fast, slow)
+    sig = macd_signal(line, signal)
     return [None if x is None or y is None else x-y for x, y in zip(line, sig)]
 
 
 def psar(bars, start, increment, maximum):
-    """Preserve the previous simulator's reversal-before-bounds convention."""
+    """Use the previous trend's extreme as the reversal SAR before applying bounds."""
     out = [None] * len(bars)
     if len(bars) < 2:
         return out
@@ -121,10 +132,10 @@ def psar(bars, start, increment, maximum):
         first = i == 1
         value += acceleration * (extreme-value)
         if up and value > r[3]:
-            up, value, extreme, acceleration = False, max(r[2], extreme), r[3], start
+            up, value, extreme, acceleration = False, extreme, r[3], start
             first = True
         elif not up and value < r[2]:
-            up, value, extreme, acceleration = True, min(r[3], extreme), r[2], start
+            up, value, extreme, acceleration = True, extreme, r[2], start
             first = True
         if not first:
             if up and r[2] > extreme:

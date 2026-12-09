@@ -1,4 +1,5 @@
 """Exercise the prepared candle cache through the simulator data loader."""
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -6,8 +7,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from simulator import data
-from simulator.indicators import MINUTE
+from simulator import data, run
+from simulator.indicators import MINUTE, iso
 
 
 class SimulatorDataCacheTests(unittest.TestCase):
@@ -129,6 +130,80 @@ class SimulatorDataCacheTests(unittest.TestCase):
             with self.subTest(source=source), patch.dict(self.config['data'], {source: value}):
                 with self.assertRaisesRegex(ValueError, error):
                     self.read()
+
+    def test_full_candle_long_resolves_fixed_take_and_stop_from_verified_ticks(self):
+        # Prices reproduce the LINKUSDT candle, grid and fixed exit levels.
+        candles = [
+            [0, 10.552, 10.552, 10.552, 10.552, 1, 10.552],
+            [MINUTE, 10.552, 10.552, 10.472, 10.530, 1, 10.530],
+            [2 * MINUTE, 10.530, 10.605, 10.222, 10.383, 6, 62.599],
+        ]
+        instrument = dict(self.market, priceFilter={'tickSize': '.001'},
+                          lotSizeFilter={'qtyStep': '.1', 'minOrderQty': '.1'})
+        close_above_zero = {
+            'left': {'name': 'Candle', 'tf': 1, 'method': 'closed', 'source': 'CLOSE'},
+            'operator': 'gt', 'right': {'name': 'Constant', 'value': 0},
+        }
+        config = {
+            'schema_version': 1,
+            'market': self.market,
+            'period': {'start_ms': MINUTE, 'end_ms': 3 * MINUTE},
+            'execution': {'veles_calculation': 'Full Candle', 'allow_entry_on_exit_bar': False},
+            'strategy': {
+                'evaluation_schedule': 'union_closes',
+                'entry_groups': [[close_above_zero]],
+                'exit_groups': [[dict(close_above_zero, operator='lt')]],
+            },
+            'engine': {
+                'deposit_usdt': 100, 'leverage': 1, 'maker_fee': .0002, 'taker_fee': .00055,
+                'weights': [.5, .5], 'offsets': [0, .0075], 'mode': 'CUSTOM', 'side': 1,
+                'exit': 'fixed', 'pnl': .006, 'stop': .018, 'stop_basis': 'last_fill_percent',
+                'slippage': 0, 'reinvest': 0, 'next_open': True,
+            },
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+            'data': {
+                'source_interval_minutes': 1, 'instrument': self.write_source('instrument.json', [instrument]),
+                'trade': [self.write_source('trade.json', candles)],
+                'mark': [self.write_source('mark.json', [row[:5] for row in candles])],
+                'funding': [], 'warm': {},
+            },
+        }
+        cases = (
+            ('take_first', ['10.575', '10.605', '10.283', '10.222'], 'TP', 10.575),
+            ('stop_first', ['10.283', '10.222', '10.575', '10.605'], 'STOP', 10.283),
+            ('without_ticks', None, 'STOP', 10.283),
+        )
+        timestamps = ['120.0001', '121.192', '122', '146.141', '147', '179.9999']
+        config_path = self.directory / 'replay.json'
+        for name, touches, reason, price in cases:
+            with self.subTest(case=name):
+                config['data'].pop('trade_ticks', None)
+                if touches is not None:
+                    ticks = [[stamp, self.market['symbol'], value, '1'] for stamp, value in
+                             zip(timestamps, ['10.531', *touches, '10.383'], strict=True)]
+                    spec = self.write_source('ticks.json', ticks)
+                    config['data']['trade_ticks'] = [dict(spec, minute_ms=2 * MINUTE)]
+                config_path.write_text(json.dumps(config), encoding='utf-8')
+                output = self.directory / name
+                report = run.run(config_path, output)
+                with (output / 'configured-trades.csv').open(encoding='utf-8', newline='') as f:
+                    trade, = csv.DictReader(f)
+                self.assertEqual((trade['exit_reason'], float(trade['exit_price'])), (reason, price))
+                self.assertEqual(trade['exit_utc'], iso(3 * MINUTE))
+                self.assertEqual(trade['filled'], '2')
+                self.assertAlmostEqual(float(trade['quantity']), 9.4)
+                self.assertEqual(report['results'][0]['open_count'], 0)
+                self.assertEqual(report['inputs_sha256'].get(str((self.directory / 'ticks.json').resolve())),
+                                 spec['sha256'] if touches is not None else None)
+
+    def test_rejects_incomplete_trade_ticks_even_when_the_price_extremes_match(self):
+        minute = 2 * MINUTE
+        ticks = [[120, self.market['symbol'], '99', '.25'],
+                 [121, self.market['symbol'], '101', '.25'],
+                 [122, self.market['symbol'], '100', '.5']]
+        self.config['data']['trade_ticks'] = [dict(self.write_source('ticks.json', ticks), minute_ms=minute)]
+        with self.assertRaisesRegex(ValueError, 'Trade ticks do not match candle high, low, close and volume'):
+            data.load_trade_ticks(self.config, self.directory, self.trade, {})
 
 
 if __name__ == '__main__':
