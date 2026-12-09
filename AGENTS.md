@@ -17,7 +17,7 @@
 
 Четыре предметных навыка аналитического маршрута перечислены выше. Читай справочники в `docs/reference/` по ссылкам из этих навыков и адаптеров.
 
-Для переноса офлайн-симулятора и сверки исторических прогонов используй [simulator-parity](.agents/skills/simulator-parity/SKILL.md). Выбирай [.NET-навыки](.agents/skills/README.md) по задаче: структура проектов, стиль C#, проектирование типов или запуск тестов.
+Для переноса офлайн-симулятора и сверки исторических прогонов используй [simulator-parity](.agents/skills/simulator-parity/SKILL.md). В [реестре .NET-навыков](.agents/skills/README.md) указано, когда применять каждый навык для ядра, тестов, WebAPI и инфраструктуры.
 
 - [Границы MVP](docs/mvp-scope.md), [функциональные требования](docs/requirements.md), [сквозные правила](docs/agent-operating-rules.md) и [архитектурные решения](docs/architecture-decisions.md).
 - [Источники](docs/data-sources.md), [актуальность данных](docs/data-freshness.md), [шаблоны входов](docs/input-templates.md), [модель риска](docs/risk-management.md) и [контракт платформ](docs/platforms/configuration-contract.md).

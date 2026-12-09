@@ -2,6 +2,8 @@
 
 Используй [simulator-parity](simulator-parity/SKILL.md) при переносе офлайн-движка и сверке исторических прогонов. Выбирай .NET-навыки по текущей задаче.
 
+## Ядро и модульные тесты
+
 | Навык | Назначение |
 | --- | --- |
 | [dotnet-project-structure](dotnet-project-structure/SKILL.md) | Структура проектов, решение и закрепление SDK |
@@ -9,9 +11,29 @@
 | [type-design-performance](type-design-performance/SKILL.md) | Проектирование типов и коллекций |
 | [run-tests](run-tests/SKILL.md) | Команды и диагностика запуска .NET-тестов |
 
-Эти четыре навыка скопированы из [intelligence.trade.system](https://github.com/vbondarev/intelligence.trade.system/tree/f06e41eee14c41557d01f5e714b7154c4faf1272/.agents/skills) с их вспомогательными файлами.
+Справочники для `run-tests` открывай при необходимости. [Определение раннера](https://github.com/vbondarev/intelligence.trade.system/blob/f06e41eee14c41557d01f5e714b7154c4faf1272/.agents/skills/platform-detection/SKILL.md) · [Синтаксис фильтров](https://github.com/vbondarev/intelligence.trade.system/blob/f06e41eee14c41557d01f5e714b7154c4faf1272/.agents/skills/filter-syntax/SKILL.md)
 
-- [Aaronontheweb/dotnet-skills, `13e26d3`](https://github.com/Aaronontheweb/dotnet-skills/tree/13e26d39ed01d97ea592235d041304d289f4ba07) — первые три навыка. [Лицензия](LICENSE-aaronontheweb-dotnet-skills)
-- [dotnet/skills, `e191d40`](https://github.com/dotnet/skills/tree/e191d40e12424533bf60573b91e5c41d04c50640/plugins/dotnet-test/skills/run-tests) — `run-tests`. [Лицензия](LICENSE-dotnet-skills)
+## WebAPI и инфраструктура
 
-Справочники для `run-tests` открывай при необходимости: [platform-detection](https://github.com/vbondarev/intelligence.trade.system/blob/f06e41eee14c41557d01f5e714b7154c4faf1272/.agents/skills/platform-detection/SKILL.md) для определения раннера и [filter-syntax](https://github.com/vbondarev/intelligence.trade.system/blob/f06e41eee14c41557d01f5e714b7154c4faf1272/.agents/skills/filter-syntax/SKILL.md) для фильтров.
+| Навык | Когда применять |
+| --- | --- |
+| [dotnet-webapi](dotnet-webapi/SKILL.md) | При создании и изменении HTTP-эндпоинтов `Simulator.WebApi` |
+| [api-design](api-design/SKILL.md) | При проектировании и изменении публичного контракта запросов и результатов |
+| [csharp-concurrency-patterns](csharp-concurrency-patterns/SKILL.md) | При добавлении одновременных прогонов, отмены и очереди |
+| [opentelemetry-net-instrumentation](opentelemetry-net-instrumentation/SKILL.md) | При добавлении метрик и трассировки серверных прогонов |
+| [testcontainers-integration-tests](testcontainers-integration-tests/SKILL.md) | При проверке работы с выбранной базой данных или другой внешней зависимостью |
+| [optimizing-ef-core-queries](optimizing-ef-core-queries/SKILL.md) | При диагностике и оптимизации запросов, если хранилище использует EF Core |
+
+## Происхождение и лицензии
+
+Внешние навыки и их вспомогательные файлы скопированы из [intelligence.trade.system](https://github.com/vbondarev/intelligence.trade.system/tree/f06e41eee14c41557d01f5e714b7154c4faf1272/.agents/skills). Ниже указаны версии первоначальных источников.
+
+| Навыки | Исходный коммит |
+| --- | --- |
+| `dotnet-project-structure`, `modern-csharp-coding-standards`, `type-design-performance`, `api-design`, `csharp-concurrency-patterns`, `opentelemetry-net-instrumentation` | [Aaronontheweb/dotnet-skills, `13e26d3`](https://github.com/Aaronontheweb/dotnet-skills/tree/13e26d39ed01d97ea592235d041304d289f4ba07) |
+| `testcontainers-integration-tests` | [Aaronontheweb/dotnet-skills, `e6e9828`](https://github.com/Aaronontheweb/dotnet-skills/tree/e6e98284cff5ff3f2dbfb033bcba88bb97e4b1c9) |
+| `run-tests` | [dotnet/skills, `e191d40`](https://github.com/dotnet/skills/tree/e191d40e12424533bf60573b91e5c41d04c50640) |
+| `dotnet-webapi` | [dotnet/skills, `f818459`](https://github.com/dotnet/skills/tree/f8184593b2f605cedaf48142e428a3c9a9e12dcd) |
+| `optimizing-ef-core-queries` | [dotnet/skills, `7ce04b1`](https://github.com/dotnet/skills/tree/7ce04b13cb1f1b44663fcfe271f3b4a347a719f1) |
+
+[Лицензия Aaronontheweb/dotnet-skills](LICENSE-aaronontheweb-dotnet-skills) · [Лицензия dotnet/skills](LICENSE-dotnet-skills)
