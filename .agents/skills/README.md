@@ -11,7 +11,7 @@
 | [type-design-performance](type-design-performance/SKILL.md) | Проектирование типов и коллекций |
 | [run-tests](run-tests/SKILL.md) | Команды и диагностика запуска .NET-тестов |
 
-Справочники для `run-tests` открывай при необходимости. [Определение раннера](https://github.com/vbondarev/intelligence.trade.system/blob/f06e41eee14c41557d01f5e714b7154c4faf1272/.agents/skills/platform-detection/SKILL.md) · [Синтаксис фильтров](https://github.com/vbondarev/intelligence.trade.system/blob/f06e41eee14c41557d01f5e714b7154c4faf1272/.agents/skills/filter-syntax/SKILL.md)
+Справочники для `run-tests` открывай при необходимости. [Определение раннера](https://github.com/dotnet/skills/blob/be664fd4c036057473bf46a31023b243a45e00d4/plugins/dotnet-test/skills/platform-detection/SKILL.md) · [Синтаксис фильтров](https://github.com/dotnet/skills/blob/be664fd4c036057473bf46a31023b243a45e00d4/plugins/dotnet-test/skills/filter-syntax/SKILL.md)
 
 ## WebAPI и инфраструктура
 
@@ -26,13 +26,13 @@
 
 ## Происхождение и лицензии
 
-Внешние навыки и их вспомогательные файлы скопированы из [intelligence.trade.system](https://github.com/vbondarev/intelligence.trade.system/tree/f06e41eee14c41557d01f5e714b7154c4faf1272/.agents/skills). Ниже указаны версии первоначальных источников.
+Внешние навыки и их вспомогательные файлы первоначально перенесены из [intelligence.trade.system](https://github.com/vbondarev/intelligence.trade.system/tree/f06e41eee14c41557d01f5e714b7154c4faf1272/.agents/skills). В таблице указаны коммиты авторских репозиториев, которым соответствуют локальные файлы.
 
 | Навыки | Исходный коммит |
 | --- | --- |
-| `dotnet-project-structure`, `modern-csharp-coding-standards`, `type-design-performance`, `api-design`, `csharp-concurrency-patterns`, `opentelemetry-net-instrumentation` | [Aaronontheweb/dotnet-skills, `13e26d3`](https://github.com/Aaronontheweb/dotnet-skills/tree/13e26d39ed01d97ea592235d041304d289f4ba07) |
+| `dotnet-project-structure`, `modern-csharp-coding-standards`, `type-design-performance`, `api-design`, `csharp-concurrency-patterns`, `opentelemetry-net-instrumentation` | [Aaronontheweb/dotnet-skills, `a84071d`](https://github.com/Aaronontheweb/dotnet-skills/tree/a84071d34632f713ee74f9826c0312475fe83e07) |
 | `testcontainers-integration-tests` | [Aaronontheweb/dotnet-skills, `e6e9828`](https://github.com/Aaronontheweb/dotnet-skills/tree/e6e98284cff5ff3f2dbfb033bcba88bb97e4b1c9) |
-| `run-tests` | [dotnet/skills, `e191d40`](https://github.com/dotnet/skills/tree/e191d40e12424533bf60573b91e5c41d04c50640) |
+| `run-tests` | [dotnet/skills, `be664fd`](https://github.com/dotnet/skills/tree/be664fd4c036057473bf46a31023b243a45e00d4) |
 | `dotnet-webapi` | [dotnet/skills, `f818459`](https://github.com/dotnet/skills/tree/f8184593b2f605cedaf48142e428a3c9a9e12dcd) |
 | `optimizing-ef-core-queries` | [dotnet/skills, `7ce04b1`](https://github.com/dotnet/skills/tree/7ce04b13cb1f1b44663fcfe271f3b4a347a719f1) |
 
