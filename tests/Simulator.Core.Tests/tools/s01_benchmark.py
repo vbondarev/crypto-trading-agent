@@ -145,6 +145,7 @@ def benchmark(assembly, output):
     cold = {phase: {"python": [], "csharp": []} for phase in (*PHASES, "process")}
     warm = {}
     runtimes = {}
+    configuration = None
     with tempfile.TemporaryDirectory(prefix="s01-python-") as oracle:
         extract_oracle(Path(oracle))
         commands = {
@@ -160,6 +161,10 @@ def benchmark(assembly, output):
                     wall = milliseconds(start, perf_counter_ns())
                 verify(sample.pop("result"), expected)
                 runtimes[engine] = sample["runtime"]
+                if engine == "csharp":
+                    configuration = sample.get("configuration")
+                    if configuration != "Release":
+                        raise ValueError(f"Expected a Release build for S01, got {configuration!r}")
                 for phase in PHASES:
                     cold[phase][engine].append(sample[phase])
                 cold["process"][engine].append(wall)
@@ -180,7 +185,7 @@ def benchmark(assembly, output):
                 warm[phase] = dict(iterationsPerBatch=size, **summarize(samples))
 
     report = dict(scenario="SOL-014", pythonCommit=ORACLE_SHA, inputSha256=sha256(fixture),
-                  expectedSha256=sha256(expected_path), runtimes=runtimes, configuration="Release",
+                  expectedSha256=sha256(expected_path), runtimes=runtimes, configuration=configuration,
                   machine=dict(os=platform.platform(), processor=platform.processor(), logicalCpuCount=os.cpu_count()),
                   protocol=counts, warm=warm, cold={phase: summarize(s) for phase, s in cold.items()},
                   interpretation="The pinned Python engine also computes additional risk metrics. Cold process time includes the runner.")

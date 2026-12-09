@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Simulator.Core;
@@ -13,6 +14,11 @@ public sealed class S01TimingTests
     [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается скриптом измерения S01.")]
     public void MeasureSol014()
     {
+        var configuration = typeof(ReplayEngine).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
+        var testConfiguration = typeof(S01TimingTests).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
+        if (configuration != "Release" || testConfiguration != "Release")
+            throw new InvalidOperationException("Для замеров S01 ядро и тестовый раннер должны быть собраны в Release.");
+
         var fixture = Environment.GetEnvironmentVariable("SIMULATOR_S01_FIXTURE")
             ?? throw new InvalidOperationException("Отсутствует путь к фикстуре S01.");
         using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
@@ -38,6 +44,7 @@ public sealed class S01TimingTests
                     endToEnd = Stopwatch.GetElapsedTime(start, afterReplay).TotalMilliseconds,
                     result,
                     runtime = Environment.Version.ToString(),
+                    configuration,
                 };
             }
             else
