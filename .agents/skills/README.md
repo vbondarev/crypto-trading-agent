@@ -1,6 +1,17 @@
-# Навыки разработки симулятора
+# Навыки разработки проекта
 
 Используй [simulator-parity](simulator-parity/SKILL.md) при переносе офлайн-движка и сверке исторических прогонов. Выбирай .NET-навыки по текущей задаче.
+
+## Процесс разработки
+
+Этапы и участие владельца определены в [процессе разработки](../../docs/development/README.md).
+
+| Навык | Назначение |
+| --- | --- |
+| [crypto-agent-discovery](crypto-agent-discovery/SKILL.md) | Discovery и согласование Issue |
+| [crypto-agent-delivery](crypto-agent-delivery/SKILL.md) | Проверяемый план, реализация и Draft PR |
+| [crypto-agent-pr-review](crypto-agent-pr-review/SKILL.md) | Независимое ревью, допуск и проверка поставки |
+| [next-stage](next-stage/SKILL.md) | Следующее действие по Issue или PR и передача в новый чат |
 
 ## Ядро и модульные тесты
 
