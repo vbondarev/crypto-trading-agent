@@ -25,6 +25,8 @@ public static class ReplayEngine
         var outcomes = new List<SignalOutcome>(signals.Length);
         var minutes = new MinuteState[trade.Length];
         var trades = new List<ClosedTrade>();
+        var missed = 0;
+        var blocked = 0;
         Position? position = null;
         var fees = 0.0;
         var realized = 0.0;
@@ -78,9 +80,18 @@ public static class ReplayEngine
             {
                 // A resting TP permits re-entry only if the next open is inside the window.
                 if (position is not null)
+                {
+                    missed++;
                     outcomes.Add(new(closeTime, "position_open"));
+                }
+                else if (i == trade.Length - 1 && tookProfit)
+                {
+                    missed++;
+                    blocked++;
+                    outcomes.Add(new(closeTime, "same_bar_reentry_blocked"));
+                }
                 else if (i == trade.Length - 1)
-                    outcomes.Add(new(closeTime, tookProfit ? "same_bar_reentry_blocked" : "next_open_outside_window"));
+                    outcomes.Add(new(closeTime, "next_open_outside_window"));
                 else
                 {
                     Enter(trade[i + 1]);
@@ -94,7 +105,7 @@ public static class ReplayEngine
         }
 
         var open = position is { } left ? new OpenPosition(left.EntryMs, left.Cost / left.Quantity, left.Quantity, openNet) : null;
-        return new SeriesResult(options.Side, trades, outcomes, open, fees, realized, realized + openNet, minutes);
+        return new SeriesResult(options.Side, trades, outcomes, open, fees, realized, realized + openNet, minutes, missed, blocked);
     }
 
     private static double MarkedNet(Position position, double markPrice, double takerFee, int side)

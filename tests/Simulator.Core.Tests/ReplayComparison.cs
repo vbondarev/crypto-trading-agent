@@ -120,6 +120,8 @@ internal static class ReplayComparison
         var end = expected.Minutes[^1].TimeMs;
         if (expected.Position is { } remaining)
             Money(end, "открытый Net", remaining.Net, actual.Position!.Net);
+        Equal(end, "пропущенные сигналы", expected.Missed, actual.Missed);
+        Equal(end, "заблокированные повторы", expected.SameBarReentriesBlocked, actual.SameBarReentriesBlocked);
         Money(end, "комиссии", expected.Fees, actual.Fees);
         Money(end, "реализовано", expected.Realized, actual.Realized);
         Money(end, "итог", expected.TotalNet, actual.TotalNet);

@@ -40,6 +40,8 @@ public sealed class SeriesReplayTests
             Assert.Equal(2, trade.PricePnl);
             Assert.Equal(net, trade.Net, Tolerance);
         }
+        Assert.Equal(1, result.Missed);
+        Assert.Equal(0, result.SameBarReentriesBlocked);
         Assert.Equal(new SignalOutcome(Start + Minute, "position_open"), result.Signals[1]);
         Assert.All(result.Minutes, minute => Assert.Equal(sign, minute.Quantity));
         var open = Assert.IsType<OpenPosition>(result.Position);
@@ -72,6 +74,8 @@ public sealed class SeriesReplayTests
         ReplayComparison.Verify(row.GetProperty(side).Deserialize<SeriesResult>(S01Fixture.Json)!, result, input.Instrument);
         if (name == "lastTake")
         {
+            Assert.Equal(1, result.Missed);
+            Assert.Equal(1, result.SameBarReentriesBlocked);
             Assert.Single(result.Trades);
             Assert.Equal("same_bar_reentry_blocked", result.Signals[1].Reason);
         }
@@ -79,6 +83,8 @@ public sealed class SeriesReplayTests
         {
             Assert.Equal(name == "deferred" ? "next_open_outside_window" : "grid_rejected",
                 Assert.Single(result.Signals).Reason);
+            Assert.Equal(0, result.Missed);
+            Assert.Equal(0, result.SameBarReentriesBlocked);
             Assert.Equal(0, result.Fees);
             Assert.Null(result.Position);
         }

@@ -54,6 +54,8 @@
     "quantity": 1.0,
     "net": -0.2
   },
+  "missed": 1,
+  "sameBarReentriesBlocked": 0,
   "fees": 0.398,
   "realized": 3.702,
   "totalNet": 3.502,

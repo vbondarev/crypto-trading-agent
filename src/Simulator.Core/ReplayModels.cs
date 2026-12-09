@@ -21,4 +21,5 @@ public sealed record ReplayResult(ClosedTrade? Trade, OpenPosition? Position, do
 public sealed record SignalOutcome(long TimeMs, string Reason);
 
 public sealed record SeriesResult(string Side, IReadOnlyList<ClosedTrade> Trades, IReadOnlyList<SignalOutcome> Signals,
-    OpenPosition? Position, double Fees, double Realized, double TotalNet, IReadOnlyList<MinuteState> Minutes);
+    OpenPosition? Position, double Fees, double Realized, double TotalNet, IReadOnlyList<MinuteState> Minutes,
+    int Missed, int SameBarReentriesBlocked);

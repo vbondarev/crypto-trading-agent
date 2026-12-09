@@ -66,6 +66,7 @@ def project_series(output, prepared, simulate=None):
             or reasons.count("grid_rejected") != len(result["rejected"])):
         raise ValueError("Signal outcomes differ from Python counters")
     return dict(side=side, trades=journal, signals=outcomes, position=common["position"],
+                missed=result["missed"], sameBarReentriesBlocked=result["same_bar_reentries_blocked"],
                 fees=result["fees"], realized=result["realized_net"], totalNet=result["total_net"],
                 minutes=common["minutes"])
 
