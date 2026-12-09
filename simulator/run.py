@@ -131,7 +131,9 @@ Header Net is rounded after summing closed-deal Net and subtracting open-deal fe
 The minute-close MPU records gross loss at trade candle closes for Veles
 comparison. In Full Candle it includes the exit candle's trade close when a
 fixed take closes the full position at the open, using the position before
-the exit. Veles comparison rounds the loss fraction to 18 decimal places
+the exit. On a SHORT break-even exit it also considers the loss at that close
+on the full position acquired before the partial takes. Veles comparison
+rounds the loss fraction to 18 decimal places
 before multiplying it by the position notional at the maximum loss.
 MPU is compared as a positive USDT amount.
 

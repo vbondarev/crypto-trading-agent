@@ -188,6 +188,65 @@ class DealComparisonTests(unittest.TestCase):
         self.assertEqual(report['comparison']['minute_close_mpu'],
                          dict(local_usdt=2.07, veles_usdt=2.07, delta_usdt=0))
 
+    def test_veles_mpu_uses_full_short_position_on_break_even_and_preserves_earlier_peak(self):
+        start = 1795958940000  # 2026-11-29 16:29 MSK
+        instrument = {
+            'priceFilter': {'tickSize': '.01'},
+            'lotSizeFilter': {'qtyStep': '.1', 'minOrderQty': '.1'},
+            'priceScale': 2,
+        }
+        config = {
+            'schema_version': 1,
+            'period': {'start_ms': start, 'end_ms': start + 6 * MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False, 'veles_calculation': 'Full Candle'},
+            'engine': dict(deposit_usdt=100, leverage=1, maker_fee=.0002, taker_fee=.00055,
+                           offsets=[0, .01], weights=[.5, .5], mode='CUSTOM', side=-1,
+                           exit='partial', stop=.015, stop_basis='last_fill_percent',
+                           first_order_offset=.002, pull_up=.005, slippage=0, reinvest=0, next_open=True,
+                           take_profits=[{'offset': .005, 'share': .5}, {'offset': .01, 'share': .5}],
+                           break_even={'basis': 'average', 'offset': 0}),
+            'strategy': dict(evaluation_schedule='union_closes', entry_groups=[[close_below(71.71)]]),
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+            'market': {'symbol': 'SOLUSDT'},
+        }
+        cases = (
+            ('SOLUSDT observed close', (71.76, 71.98, 71.74, 71.75), '.270', .27, .027),
+            ('larger earlier loss', (71.76, 72.38, 71.74, 72.38), '.324', .32, .324),
+        )
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / 'reference.json'
+            path = root / 'config.json'
+            for case, earlier, raw_loss, displayed, minute_close_mpu in cases:
+                with self.subTest(case=case):
+                    # Keep the entry, first take and break-even candles from the historical trade.
+                    candles = (
+                        (71.55, 71.70, 71.53, 71.70), (71.70, 71.99, 71.69, 71.76), earlier,
+                        (71.54, 71.54, 71.43, 71.44), (71.60, 71.72, 71.60, 71.70),
+                        (71.70, 72.29, 71.69, 72.29),
+                    )
+                    rows = [[start + i * MINUTE, *ohlc, 10, 700] for i, ohlc in enumerate(candles)]
+                    reference.write_text(json.dumps({
+                        'url': 'https://veles.finance/cabinet/backtests/2013692002',
+                        'platform_results': dict(header_net_usdt=.08, closed_trades=1,
+                                                 stop_exits=1, mpu_usdt=-displayed),
+                    }), encoding='utf-8')
+                    config['reference'] = dict(path=reference.name, sha256=digest(reference))
+                    path.write_text(json.dumps(config), encoding='utf-8')
+                    with (
+                        patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
+                        redirect_stdout(StringIO()),
+                    ):
+                        report = run(path, root / 'output')
+                    result, = report['results']
+                    basis = result['minute_close_mpu_basis']
+                    self.assertEqual(Decimal(basis['loss_usdt']), Decimal(raw_loss))
+                    self.assertEqual(Decimal(basis['position_notional_usdt']), Decimal('43.104'))
+                    self.assertAlmostEqual(result['minute_close_mpu_usdt'], minute_close_mpu)
+                    self.assertEqual((result['partial_tp_fills'], result['break_even_exits']), (1, 1))
+                    self.assertEqual(report['comparison']['minute_close_mpu'],
+                                     dict(local_usdt=displayed, veles_usdt=displayed, delta_usdt=0))
+
     def test_header_net_deducts_open_deal_fees_separately_from_closed_net(self):
         rows = [[i * MINUTE, price, price, price, price, 1, price]
                 for i, price in enumerate((100, 100, 102, 100, 101))]

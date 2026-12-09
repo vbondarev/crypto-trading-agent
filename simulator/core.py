@@ -180,6 +180,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
         market_fill_factor = 1 + decimal_side * Decimal(str(slip))
         reference_loss = reference_notional = Decimal(0)
         mpu_quantity = mpu_cost = mpu_partial_gross = Decimal(0)
+        mpu_full_quantity = mpu_full_cost = Decimal(0)
     partial_exit = exit_kind == 'partial'
     same_minute_short_tp2 = full_candle and side == -1 and partial_exit
     takes = cfg.get('take_profits')
@@ -222,28 +223,39 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
         return round(quantity / qty_step) * decimal_qty_step
 
     def add_mpu_fill(price, quantity):
-        nonlocal mpu_quantity, mpu_cost
+        nonlocal mpu_quantity, mpu_cost, mpu_full_quantity, mpu_full_cost
         exact_quantity = decimal_quantity(quantity)
+        fill_cost = price * exact_quantity
         mpu_quantity += exact_quantity
-        mpu_cost += price * exact_quantity
+        mpu_cost += fill_cost
+        mpu_full_quantity += exact_quantity
+        mpu_full_cost += fill_cost
 
     def open_position(stamp, price, orders, allocations, fee, *, signal_ms=None, market_reference=None):
-        nonlocal mpu_quantity, mpu_cost, mpu_partial_gross
+        nonlocal mpu_quantity, mpu_cost, mpu_partial_gross, mpu_full_quantity, mpu_full_cost
         if track_reference_mpu:
             mpu_quantity = mpu_cost = mpu_partial_gross = Decimal(0)
+            mpu_full_quantity = mpu_full_cost = Decimal(0)
             fill_price = (Decimal(str(price)) if market_reference is None
                           else Decimal(str(market_reference)) * market_fill_factor)
             add_mpu_fill(fill_price, orders[0][1])
         return _open_position(stamp, price, orders, allocations, fee, signal_ms=signal_ms)
 
-    def record_minute_close(price):
+    def record_minute_close(price, *, short_break_even=False):
         nonlocal minute_close_mpu, reference_loss, reference_notional
         floating = side * (position['q'] * price - position['cost'])
         minute_close_mpu = min(minute_close_mpu, floating + position.get('partial_gross', 0.))
         if track_reference_mpu:
-            loss = decimal_side * (mpu_cost - mpu_quantity * Decimal(str(price))) - mpu_partial_gross
+            close_price = Decimal(str(price))
+            loss = decimal_side * (mpu_cost - mpu_quantity * close_price) - mpu_partial_gross
+            notional = mpu_cost
+            if short_break_even:
+                # Veles also values the full position acquired before the partial takes.
+                full_loss = mpu_full_quantity * close_price - mpu_full_cost
+                if full_loss > loss:
+                    loss, notional = full_loss, mpu_full_cost
             if loss > reference_loss:
-                reference_loss, reference_notional = loss, mpu_cost
+                reference_loss, reference_notional = loss, notional
 
     def settle_funding(stamp, mark_open):
         nonlocal fund, last_funding_stamp
@@ -700,7 +712,7 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                     mark_adverse = mark[1] if side*(o-stop_trigger) <= 0 else adverse
             record_adverse(adverse, mark_adverse)
             # Veles' candle-based MPU can include the close of the stop minute.
-            record_minute_close(c)
+            record_minute_close(c, short_break_even=full_candle and side == -1 and reason == 'BREAK_EVEN')
             if fill is not None:
                 if next_open and reason in ('SIGNAL', 'SIGNAL_STOP'):
                     observe_next_open(close_t, mark[4], market_price, marks[idx+1][1])
