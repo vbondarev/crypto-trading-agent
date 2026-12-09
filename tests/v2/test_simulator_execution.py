@@ -748,6 +748,56 @@ class VelesExitTests(unittest.TestCase):
                 self.assertEqual(tuple(fill['reason'] for fill in fills), reasons)
                 self.assertEqual(tuple(fill['utc'] for fill in fills), (iso(3 * MINUTE),) * len(reasons))
 
+    def test_full_candle_short_resting_tp2_conflicts_with_break_even(self):
+        # Keep the candles that establish the grid, TP1 and the later conflict.
+        link_candles = (
+            (11.676, 11.685, 11.669, 11.677),  # 15:59, signal boundary
+            (11.677, 11.677, 11.630, 11.634),  # 16:00, orders become active
+            (11.690, 11.703, 11.684, 11.687),  # 16:23, first limit
+            (11.687, 11.690, 11.679, 11.690),  # 16:24, TP1
+            (11.690, 11.701, 11.671, 11.682),  # 16:25, both levels reached
+        )
+        avax_candles = (
+            (8.319, 8.325, 8.317, 8.325),  # 12:29, signal boundary
+            (8.325, 8.338, 8.322, 8.327),  # 12:30, orders become active
+            (8.327, 8.342, 8.325, 8.342),  # 12:31, first limit
+            (8.398, 8.409, 8.397, 8.409),  # 15:06, grid add
+            (8.337, 8.341, 8.326, 8.330),  # 16:12, TP1
+            (8.366, 8.376, 8.290, 8.319),  # 16:30, exact TP2 touch at 1%
+        )
+        cases = (
+            ('LINKUSDT 11 Sep', link_candles, .0017, .0023, 11.680, 'TP', 11.673, 2.1, 1),
+            ('AVAXUSDT 6 Nov', avax_candles, .005, .01, 8.332, 'TP', 8.290, 5.9, 2),
+            ('AVAXUSDT with TP2 out of reach', avax_candles, .005, .02,
+             8.332, 'BREAK_EVEN', 8.374, 5.9, 2),
+        )
+        instrument = dict(INSTRUMENT, priceFilter={'tickSize': '.001'},
+                          lotSizeFilter=dict(INSTRUMENT['lotSizeFilter'], qtyStep='.1'))
+        maker, taker = .0002, .00055
+        for case, candles, tp1, tp2, first_price, exit_reason, exit_price, quantity, grid_fills in cases:
+            with self.subTest(case=case):
+                rows = [[minute * MINUTE, *ohlc] for minute, ohlc in enumerate(candles)]
+                result, trades, _ = run_case(
+                    rows, [1], side=-1, full_candle=True, next_open=True, instrument=instrument,
+                    first_order_offset=.002, pull_up=.005, offsets=[0, .01], weights=[.5, .5],
+                    stop=.015, stop_basis='last_fill_percent', exit='partial', maker_fee=maker, taker_fee=taker,
+                    take_profits=[{'offset': tp1, 'share': .5}, {'offset': tp2, 'share': .5}],
+                    break_even={'basis': 'average', 'offset': 0},
+                )
+                trade, = trades
+                self.assertIsNone(result['open_position'])
+                self.assertEqual(trade['filled'], grid_fills)
+                first, last = trade['exit_fills']
+                self.assertEqual((first['utc'], first['price'], first['reason']),
+                                 (iso((len(rows) - 1) * MINUTE), first_price, 'TP'))
+                self.assertEqual((last['utc'], last['price'], last['reason']),
+                                 (iso(len(rows) * MINUTE), exit_price, exit_reason))
+                self.assertAlmostEqual(first['quantity'], quantity)
+                self.assertAlmostEqual(last['quantity'], quantity)
+                self.assertAlmostEqual(first['fees'], first['notional'] * maker + quantity * first_price * maker)
+                exit_fee = maker if exit_reason == 'TP' else taker
+                self.assertAlmostEqual(last['fees'], last['notional'] * maker + quantity * exit_price * exit_fee)
+
     def test_second_take_moves_break_even_to_preceding_take_only_in_that_mode(self):
         rows = bars([100, 102, 104, 103])
         rows[3][3] = 101

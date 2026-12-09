@@ -628,8 +628,17 @@ def simulate(data,events,exits,cfg,start,end, *, on_minute=None, add_events=None
                 fixed_take = take_target(avg)
                 if stop_level < o < fixed_take <= h:
                     ticks_prefer_take = _take_precedes_stop(ticks, fixed_take, stop_level)
+            # Veles fills a resting SHORT TP2 before an intraminute break-even touch in Full Candle.
+            # TP1 must already have filled before this candle.
+            if (same_minute_short_tp2 and len(takes) == 2 and len(partial_fills) == 1
+                    and not opening_take and not filled_limit_entry and not fills
+                    and break_even_hit and o < break_even_level and not stop_hit and not signal_stop_hit
+                    and l <= (resting_tp2_price := take_target(avg))
+                    and (resting_tp2_quantity := take_quantity(close_t)) is not None):
+                target, exit_quantity = resting_tp2_price, resting_tp2_quantity
+                fill, reason, exit_fee_rate = target, 'TP', maker
             # If two resting stops are touched, the nearer adverse level wins.
-            if break_even_hit and (not stop_hit or side*(break_even_level-stop_level) >= 0):
+            elif break_even_hit and (not stop_hit or side*(break_even_level-stop_level) >= 0):
                 fill = (min(o, break_even_level) if side == 1 else max(o, break_even_level))*(1-side*slip)
                 reason = 'BREAK_EVEN'
             elif stop_hit and not ticks_prefer_take:
