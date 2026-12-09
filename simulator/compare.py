@@ -40,9 +40,7 @@ def select_closed_balance_rounding(requested, net_pairs=()):
                for mode, rounding in CENT_ROUNDING.items()}
     count = len(net_pairs)
     selected = 'truncate'
-    if requested != 'auto':
-        selected, status = requested, 'manual'
-    elif not count:
+    if not count:
         status = 'no_comparable_net'
     else:
         consistent = [mode for mode, matched in matches.items() if matched == count]
@@ -50,8 +48,18 @@ def select_closed_balance_rounding(requested, net_pairs=()):
             selected, status = consistent[0], 'confirmed'
         else:
             status = 'equivalent' if consistent else 'unconfirmed'
-    return dict(requested=requested, selected=selected, status=status,
-                compared_closed_deals=count, matches=matches)
+    journal_selection = dict(requested='auto', selected=selected, status=status,
+                             compared_closed_deals=count, matches=matches)
+    return resolve_rounding(requested, journal_selection, fallback='truncate')
+
+
+def resolve_rounding(requested, journal_selection, *, fallback):
+    """Apply an explicit setting or the mode inferred from comparable deal Net."""
+    if requested != 'auto':
+        return dict(journal_selection, requested=requested, selected=requested, status='manual')
+    if journal_selection['status'] == 'confirmed':
+        return journal_selection
+    return dict(journal_selection, selected=fallback)
 
 
 def _local_exit_reason_for_comparison(platform_reason, local_reason):
@@ -193,7 +201,8 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
     platform_amounts = [_displayed_net(trade['net_usdt']) for trade in platform_ordered]
     has_all_net = all(amount is not None for amount in platform_amounts)
     platform_drawdown = _drawdown(platform_amounts) if has_all_net else None
-    rounding_selection = select_closed_balance_rounding(closed_balance_rounding, net_pairs)
+    journal_selection = select_closed_balance_rounding('auto', net_pairs)
+    rounding_selection = resolve_rounding(closed_balance_rounding, journal_selection, fallback='truncate')
     selected_rounding = rounding_selection['selected']
     local_metrics = closed_balance_metrics(local_trades, rounding=selected_rounding)
     only_platform = sorted(observed_deals.keys() - local.keys())
@@ -210,6 +219,7 @@ def compare_deals(platform_path, local_trades, *, local_open=None, veles_calcula
         platform_entries_without_fill=[t.isoformat() for t in sorted(missing_platform_fills)],
         displayed_platform_net_sum=float(sum(platform_amounts)) if has_all_net else None,
         platform_closed_balance_drawdown_ui_usdt=platform_drawdown,
+        journal_net_rounding_selection=journal_selection,
         closed_balance_rounding_selection=rounding_selection,
         local_closed_balance=local_metrics,
         closed_balance_drawdown_ui_delta_usdt=(

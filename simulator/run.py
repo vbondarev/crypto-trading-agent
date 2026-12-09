@@ -123,17 +123,17 @@ Equity drawdown separately includes changes in open positions.
 Platform header Net subtracts the exchange fees already paid on the open
 deal from closed-deal Net. Reference reports can expose the observed header
 as platform_results.header_net_usdt; older reports use closed_net_usdt.
-Set reference.header_net_rounding to "truncate" to drop fractions of a cent
-toward zero after computing the full header Net. The default is "half_up",
-which rounds the header to the nearest cent.
+The default "auto" for reference.header_net_rounding and reference.mpu_rounding
+uses the cent rounding mode confirmed by comparable closed-deal Net in the
+Veles journal. Without a unique match, header Net uses "half_up" and MPU uses
+"truncate". Either field also accepts an explicit "half_up" or "truncate".
+Header Net is rounded after summing closed-deal Net and subtracting open-deal fees.
 The minute-close MPU records gross loss at trade candle closes for Veles
 comparison. In Full Candle it includes the exit candle's trade close when a
 fixed take closes the full position at the open, using the position before
 the exit. Veles comparison rounds the loss fraction to 18 decimal places
 before multiplying it by the position notional at the maximum loss.
-Set reference.mpu_rounding to "half_up" for nearest-cent rounding or leave
-the default "truncate" to drop fractions of a cent. MPU is compared as a
-positive USDT amount.
+MPU is compared as a positive USDT amount.
 
 With comparison_deals configured, results.json includes the first observable
 Veles divergence and a local replay trace at that minute when available.
@@ -158,7 +158,9 @@ from threading import Lock
 from .core import simulate, validate_config
 from .data import funding_coverage, load_data, load_trade_ticks
 from .signals import ClosedSeries, describe_signal_checks, signal_events, validate_group_schedules
-from .compare import CENT, CENT_ROUNDING, closed_balance_metrics, compare_deals, select_closed_balance_rounding
+from .compare import (
+    CENT, CENT_ROUNDING, closed_balance_metrics, compare_deals, resolve_rounding, select_closed_balance_rounding,
+)
 
 
 MPU_FRACTION_PRECISION = Decimal('1e-18')
@@ -360,15 +362,13 @@ def run(config_path, out):
     config_path, out = config_path.resolve(), out.resolve()
     config = read_config(config_path)
     reference_spec = config.get('reference', {})
-    header_rounding = reference_spec.get('header_net_rounding', 'half_up')
-    if not isinstance(header_rounding, str) or header_rounding not in CENT_ROUNDING:
-        raise ValueError('reference.header_net_rounding must be half_up or truncate')
-    mpu_rounding = reference_spec.get('mpu_rounding', 'truncate')
-    if not isinstance(mpu_rounding, str) or mpu_rounding not in CENT_ROUNDING:
-        raise ValueError('reference.mpu_rounding must be half_up or truncate')
-    balance_rounding = reference_spec.get('closed_balance_rounding', 'auto')
-    if not isinstance(balance_rounding, str) or (balance_rounding != 'auto' and balance_rounding not in CENT_ROUNDING):
-        raise ValueError('reference.closed_balance_rounding must be auto, half_up or truncate')
+    rounding_requests = {}
+    for setting in ('header_net_rounding', 'mpu_rounding', 'closed_balance_rounding'):
+        requested = reference_spec.get(setting, 'auto')
+        if not isinstance(requested, str) or (requested != 'auto' and requested not in CENT_ROUNDING):
+            raise ValueError(f'reference.{setting} must be auto, half_up or truncate')
+        rounding_requests[setting] = requested
+    balance_rounding = rounding_requests['closed_balance_rounding']
     rows, marks, funding, instrument, warm, evidence = load_data(config,config_path.parent)
     trade_ticks = load_trade_ticks(config, config_path.parent, rows, evidence)
     print('INPUT VERIFIED:',config['market']['symbol'],len(rows),'minute bars',flush=True)
@@ -402,13 +402,15 @@ def run(config_path, out):
                               veles_calculation=calculation, exit_kind=config['engine']['exit'],
                               limit_entry=bool(config['engine'].get('first_order_offset')),
                               closed_balance_rounding=balance_rounding)
+        journal_selection = deals.pop('journal_net_rounding_selection')
         rounding_selection = deals.pop('closed_balance_rounding_selection')
         if balance_rounding == 'auto' and rounding_selection['selected'] == 'half_up':
             for result, ledger in zip(results[:-1], trade_ledgers[:-1]):
                 result.update(closed_balance_metrics(ledger, rounding=rounding_selection['selected']))
             results[-1].update(deals['local_closed_balance'])
     else:
-        rounding_selection = select_closed_balance_rounding(balance_rounding)
+        journal_selection = select_closed_balance_rounding('auto')
+        rounding_selection = resolve_rounding(balance_rounding, journal_selection, fallback='truncate')
     comparison = None
     if 'reference' in config:
         reference_path = (config_path.parent/reference_spec['path']).resolve()
@@ -420,6 +422,9 @@ def run(config_path, out):
         corrected = results[-1]
         veles_header_net = (actual['header_net_usdt'] if 'header_net_usdt' in actual
                             else actual['closed_net_usdt'])
+        header_selection = resolve_rounding(rounding_requests['header_net_rounding'], journal_selection,
+                                            fallback='half_up')
+        header_rounding = header_selection['selected']
         local_header_net = Decimal(str(corrected['platform_header_net']))
         if header_rounding == 'truncate':
             # Strip binary noise before truncating values at exact cent boundaries.
@@ -433,12 +438,15 @@ def run(config_path, out):
             header_net=dict(local_usdt=float(local_header_net), veles_usdt=veles_header_net,
                             delta_usdt=float(local_header_net-Decimal(str(veles_header_net)))),
             header_net_rounding=header_rounding,
+            header_net_rounding_selection=header_selection,
             closed_delta=corrected['closed']-actual['closed_trades'],
             stop_delta=corrected['stop_exits']-actual['stop_exits'],
             platform_parity_proven=False)
         if 'closed_net_usdt' in actual:
             comparison['net_delta'] = corrected['platform_closed_net']-actual['closed_net_usdt']
         if actual.get('mpu_usdt') is not None:
+            mpu_selection = resolve_rounding(rounding_requests['mpu_rounding'], journal_selection, fallback='truncate')
+            mpu_rounding = mpu_selection['selected']
             veles_mpu = abs(Decimal(str(actual['mpu_usdt'])))
             basis = corrected['minute_close_mpu_basis']
             loss, notional = Decimal(basis['loss_usdt']), Decimal(basis['position_notional_usdt'])
@@ -449,6 +457,7 @@ def run(config_path, out):
                 )
                 local_mpu = (fraction * notional).quantize(CENT, rounding=CENT_ROUNDING[mpu_rounding])
             comparison['mpu_rounding'] = mpu_rounding
+            comparison['mpu_rounding_selection'] = mpu_selection
             comparison['minute_close_mpu'] = dict(
                 local_usdt=float(local_mpu), veles_usdt=float(veles_mpu),
                 delta_usdt=float(local_mpu-veles_mpu),

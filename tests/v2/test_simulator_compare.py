@@ -286,6 +286,79 @@ class DealComparisonTests(unittest.TestCase):
                                          dict(local_usdt=expected, veles_usdt=expected, delta_usdt=0))
                         self.assertEqual(report['comparison']['header_net_rounding'], mode)
 
+    def test_header_net_and_mpu_rounding_use_the_journal_independently_of_drawdown(self):
+        instrument = {
+            'priceFilter': {'tickSize': '.001'},
+            'lotSizeFilter': {'qtyStep': '.01', 'minOrderQty': '.01'},
+        }
+        rows = [[0, 100, 100, 100, 100, 1, 100],
+                [MINUTE, 100, 100, 100, 100, 1, 100],
+                [2 * MINUTE, 100, 100, 97.994, 97.994, 1, 97.994]]
+        config = {
+            'schema_version': 1,
+            'period': {'start_ms': MINUTE, 'end_ms': 3 * MINUTE},
+            'execution': {'allow_entry_on_exit_bar': False},
+            'engine': dict(deposit_usdt=100, leverage=1, maker_fee=.001, taker_fee=.002505,
+                           offsets=[0], weights=[1], mode='CUSTOM', side=1,
+                           exit='fixed', pnl=.5, stop=.02, slippage=0, reinvest=0),
+            'strategy': dict(evaluation_schedule='union_closes',
+                             entry_groups=[[close_below(101)]], exit_groups=[[close_below(0)]]),
+            'service_fee_model': {'monthly_cap_usdt': 0, 'positive_gross_share': 0},
+            'market': {'symbol': 'FIXTUREUSDT'},
+        }
+        cases = (
+            ('default half-up', '-2.50', {}, 'half_up', 'half_up', -2.50, 2.01, 'confirmed'),
+            ('explicit auto with truncate', '-2.49', {'header_net_rounding': 'auto', 'mpu_rounding': 'auto'},
+             'truncate', 'truncate', -2.49, 2.00, 'confirmed'),
+            ('manual drawdown', '-2.50', {'closed_balance_rounding': 'truncate'},
+             'half_up', 'half_up', -2.50, 2.01, 'confirmed'),
+            ('manual aggregate modes', '-2.49', {'header_net_rounding': 'half_up', 'mpu_rounding': 'half_up'},
+             'half_up', 'half_up', -2.50, 2.01, 'confirmed'),
+            ('equivalent journal modes', '-2.00', {}, 'half_up', 'truncate', -2.00, 2.00, 'equivalent'),
+            ('unconfirmed journal', '-2.51', {}, 'half_up', 'truncate', -2.50, 2.00, 'unconfirmed'),
+            ('missing journal', None, {}, 'half_up', 'truncate', -2.50, 2.00, 'no_comparable_net'),
+        )
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'config.json'
+            journal = root / 'deals.csv'
+            reference = root / 'reference.json'
+            reference.write_text(json.dumps({
+                'url': 'https://example.invalid/backtests/fixture',
+                'platform_results': dict(header_net_usdt=-2.49, closed_trades=1, stop_exits=1, mpu_usdt=-2.00),
+            }), encoding='utf-8')
+            for case, journal_net, settings, header_mode, mpu_mode, header_net, mpu, status in cases:
+                with self.subTest(case=case):
+                    config['engine']['taker_fee'] = 0 if status == 'equivalent' else .002505
+                    config['reference'] = dict(path=reference.name, sha256=digest(reference), **settings)
+                    if journal_net is None:
+                        config.pop('comparison_deals', None)
+                    else:
+                        journal.write_text(HEADER + f'01.01.1970 03:02,01.01.1970 03:03,STOP,{journal_net},1/1\n',
+                                           encoding='utf-8')
+                        config['comparison_deals'] = dict(path=journal.name, sha256=digest(journal))
+                    path.write_text(json.dumps(config), encoding='utf-8')
+                    with (
+                        patch('simulator.run.load_data', return_value=(rows, rows, {}, instrument, {}, {})),
+                        redirect_stdout(StringIO()),
+                    ):
+                        comparison = run(path, root / 'output')['comparison']
+
+                    self.assertEqual(comparison['header_net']['local_usdt'], header_net)
+                    self.assertEqual(comparison['minute_close_mpu']['local_usdt'], mpu)
+                    for field, mode in (('header_net_rounding', header_mode), ('mpu_rounding', mpu_mode)):
+                        selection = comparison[f'{field}_selection']
+                        requested = settings.get(field, 'auto')
+                        self.assertEqual(comparison[field], mode)
+                        self.assertEqual(selection['requested'], requested)
+                        self.assertEqual(selection['selected'], mode)
+                        self.assertEqual(selection['status'], status if requested == 'auto' else 'manual')
+                        self.assertEqual(selection['compared_closed_deals'], int(journal_net is not None))
+                        self.assertEqual(selection['matches'], {'half_up': int(journal_net in ('-2.00', '-2.50')),
+                                                               'truncate': int(journal_net in ('-2.00', '-2.49'))})
+                    if 'closed_balance_rounding' in settings:
+                        self.assertEqual(comparison['closed_balance_rounding'], 'truncate')
+
     def test_veles_stop_matches_local_stop_subtypes_and_preserves_other_differences(self):
         cases = (
             ('STOP', 'STOP', 0, 1, 'STOP', []),
