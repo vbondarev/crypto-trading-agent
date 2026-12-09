@@ -1,0 +1,492 @@
+{
+  "trade": {
+    "entryMs": 1767731400000,
+    "exitMs": 1767735300000,
+    "side": "LONG",
+    "reason": "TP",
+    "filledOrders": 1,
+    "entryPrice": 138.45,
+    "exitPrice": 141.91,
+    "quantity": 0.8,
+    "pricePnl": 2.768000000000015,
+    "entryFee": 0.060918,
+    "exitFee": 0.022705600000000003,
+    "net": 2.6843764000000148
+  },
+  "position": null,
+  "fees": 0.0836236,
+  "totalNet": 2.6843764000000148,
+  "entryDeferred": false,
+  "entryRejected": false,
+  "minutes": [
+    {
+      "timeMs": 1767731400000,
+      "equity": -0.11703863999999697,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.456
+    },
+    {
+      "timeMs": 1767731460000,
+      "equity": -0.017893199999972388,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.58
+    },
+    {
+      "timeMs": 1767731520000,
+      "equity": 0.06206280000002591,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.68
+    },
+    {
+      "timeMs": 1767731580000,
+      "equity": 0.07805400000000284,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.7
+    },
+    {
+      "timeMs": 1767731640000,
+      "equity": 0.06206280000002591,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.68
+    },
+    {
+      "timeMs": 1767731700000,
+      "equity": 0.09404520000000818,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.72
+    },
+    {
+      "timeMs": 1767731760000,
+      "equity": 0.21557832000002317,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.872
+    },
+    {
+      "timeMs": 1767731820000,
+      "equity": 0.15721044000001722,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.799
+    },
+    {
+      "timeMs": 1767731880000,
+      "equity": 0.2163778800000071,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.873
+    },
+    {
+      "timeMs": 1767731940000,
+      "equity": 0.22997040000000385,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.89
+    },
+    {
+      "timeMs": 1767732000000,
+      "equity": 0.15801000000002954,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.8
+    },
+    {
+      "timeMs": 1767732060000,
+      "equity": 0.20438448000002085,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.858
+    },
+    {
+      "timeMs": 1767732120000,
+      "equity": 0.22997040000000385,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.89
+    },
+    {
+      "timeMs": 1767732180000,
+      "equity": 0.25395720000000477,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.92
+    },
+    {
+      "timeMs": 1767732240000,
+      "equity": 0.3179220000000119,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 139.0
+    },
+    {
+      "timeMs": 1767732300000,
+      "equity": 0.25395720000000477,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.92
+    },
+    {
+      "timeMs": 1767732360000,
+      "equity": 0.29953212000001217,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.977
+    },
+    {
+      "timeMs": 1767732420000,
+      "equity": 0.2787435600000038,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.951
+    },
+    {
+      "timeMs": 1767732480000,
+      "equity": 0.2163778800000071,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.873
+    },
+    {
+      "timeMs": 1767732540000,
+      "equity": 0.26914884000001194,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.939
+    },
+    {
+      "timeMs": 1767732600000,
+      "equity": 0.22997040000000385,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.89
+    },
+    {
+      "timeMs": 1767732660000,
+      "equity": 0.28593960000001545,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.96
+    },
+    {
+      "timeMs": 1767732720000,
+      "equity": 0.293935200000011,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.97
+    },
+    {
+      "timeMs": 1767732780000,
+      "equity": 0.18199680000003046,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.83
+    },
+    {
+      "timeMs": 1767732840000,
+      "equity": 0.21957612000002807,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.877
+    },
+    {
+      "timeMs": 1767732900000,
+      "equity": 0.28593960000001545,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.96
+    },
+    {
+      "timeMs": 1767732960000,
+      "equity": 0.26195280000001453,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.93
+    },
+    {
+      "timeMs": 1767733020000,
+      "equity": 0.3027303600000047,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.981
+    },
+    {
+      "timeMs": 1767733080000,
+      "equity": 0.28593960000001545,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.96
+    },
+    {
+      "timeMs": 1767733140000,
+      "equity": 0.26914884000001194,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.939
+    },
+    {
+      "timeMs": 1767733200000,
+      "equity": 0.20438448000002085,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.858
+    },
+    {
+      "timeMs": 1767733260000,
+      "equity": 0.23396820000002294,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.895
+    },
+    {
+      "timeMs": 1767733320000,
+      "equity": 0.22197480000000827,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.88
+    },
+    {
+      "timeMs": 1767733380000,
+      "equity": 0.30193080000000655,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.98
+    },
+    {
+      "timeMs": 1767733440000,
+      "equity": 0.30992640000001637,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.99
+    },
+    {
+      "timeMs": 1767733500000,
+      "equity": 0.16040868000000974,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.803
+    },
+    {
+      "timeMs": 1767733560000,
+      "equity": 0.09404520000000818,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.72
+    },
+    {
+      "timeMs": 1767733620000,
+      "equity": 0.10363992000001424,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.732
+    },
+    {
+      "timeMs": 1767733680000,
+      "equity": 0.13402320000002862,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.77
+    },
+    {
+      "timeMs": 1767733740000,
+      "equity": 0.07005840000000726,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.69
+    },
+    {
+      "timeMs": 1767733800000,
+      "equity": 0.07005840000000726,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.69
+    },
+    {
+      "timeMs": 1767733860000,
+      "equity": 0.15801000000002954,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.8
+    },
+    {
+      "timeMs": 1767733920000,
+      "equity": 0.293935200000011,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 138.97
+    },
+    {
+      "timeMs": 1767733980000,
+      "equity": 0.49382520000001384,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 139.22
+    },
+    {
+      "timeMs": 1767734040000,
+      "equity": 0.7408892400000061,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 139.529
+    },
+    {
+      "timeMs": 1767734100000,
+      "equity": 0.8408342400000147,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 139.654
+    },
+    {
+      "timeMs": 1767734160000,
+      "equity": 1.3765394400000301,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 140.324
+    },
+    {
+      "timeMs": 1767734220000,
+      "equity": 1.747535280000018,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 140.788
+    },
+    {
+      "timeMs": 1767734280000,
+      "equity": 2.276844000000006,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.45
+    },
+    {
+      "timeMs": 1767734340000,
+      "equity": 2.0449716000000064,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.16
+    },
+    {
+      "timeMs": 1767734400000,
+      "equity": 2.1345223200000105,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.272
+    },
+    {
+      "timeMs": 1767734460000,
+      "equity": 2.0049936000000286,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.11
+    },
+    {
+      "timeMs": 1767734520000,
+      "equity": 1.9026499200000113,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 140.982
+    },
+    {
+      "timeMs": 1767734580000,
+      "equity": 2.1089364000000277,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.24
+    },
+    {
+      "timeMs": 1767734640000,
+      "equity": 2.1729012000000063,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.32
+    },
+    {
+      "timeMs": 1767734700000,
+      "equity": 2.034577320000002,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.147
+    },
+    {
+      "timeMs": 1767734760000,
+      "equity": 1.9490244000000028,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.04
+    },
+    {
+      "timeMs": 1767734820000,
+      "equity": 1.9650156000000223,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.06
+    },
+    {
+      "timeMs": 1767734880000,
+      "equity": 2.036976000000025,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.15
+    },
+    {
+      "timeMs": 1767734940000,
+      "equity": 1.9969980000000045,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.1
+    },
+    {
+      "timeMs": 1767735000000,
+      "equity": 2.0217843600000176,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.131
+    },
+    {
+      "timeMs": 1767735060000,
+      "equity": 2.116932000000009,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.25
+    },
+    {
+      "timeMs": 1767735120000,
+      "equity": 2.1329232000000284,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.27
+    },
+    {
+      "timeMs": 1767735180000,
+      "equity": 2.0489694000000114,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.165
+    },
+    {
+      "timeMs": 1767735240000,
+      "equity": 2.1089364000000277,
+      "realized": 0.0,
+      "quantity": 0.8,
+      "markPrice": 141.24
+    },
+    {
+      "timeMs": 1767735300000,
+      "equity": 2.6843764000000148,
+      "realized": 2.6843764000000148,
+      "quantity": 0.0,
+      "markPrice": 141.96
+    },
+    {
+      "timeMs": 1767735360000,
+      "equity": 2.6843764000000148,
+      "realized": 2.6843764000000148,
+      "quantity": 0.0,
+      "markPrice": 141.783
+    }
+  ]
+}

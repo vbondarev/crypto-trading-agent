@@ -49,9 +49,28 @@
 
 ## Разработка и испытания
 
-Для изменений репозитория используй [процесс разработки](docs/development/README.md) и [дорожную карту](ROADMAP.md). Ниже приведён запуск действующих Python-проверок.
+Для изменений репозитория используй [процесс разработки](docs/development/README.md) и [дорожную карту](ROADMAP.md).
 
-Для воспроизводимых проверок используй **Python 3.12**. Команды выполняются из корня репозитория.
+### Офлайн-симулятор S01 на .NET 11
+
+Установи SDK, закреплённый в [global.json](global.json), и Python 3.12. Из корня репозитория собери решение в Release и запусти тесты.
+
+```powershell
+dotnet build Simulator.slnx --configuration Release
+dotnet test --solution Simulator.slnx --configuration Release --no-build --no-restore
+```
+
+Обычные тесты используют сохранённые данные из [Fixtures/S01](tests/Simulator.Core.Tests/Fixtures/S01/manifest.json) без сети. Манифест фиксирует Python SHA, происхождение данных SOL-014, SHA-256 и правила восстановления стартового бюджета. Опциональный тест времени запускается отдельно. После Release-сборки выполни следующую команду.
+
+```powershell
+python tests/Simulator.Core.Tests/tools/s01_benchmark.py --assembly tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll --out s01-benchmark.json
+```
+
+В JSON сохраняются сырые замеры в мс, медиана, минимум, максимум и отношение `Python / C#`. У прогретого режима есть отдельные замеры подготовки входа, прогона и полного прохода. Холодный режим также фиксирует время запуска процесса до результата, включая накладные расходы раннера. Сравнение относится к SOL-014: штатный Python дополнительно считает метрики риска.
+
+### Python-проверки
+
+Для воспроизводимых Python-проверок используй **Python 3.12**. Команды выполняются из корня репозитория.
 
 ### Установка Python
 
