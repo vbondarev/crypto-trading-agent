@@ -56,6 +56,13 @@ public sealed class GridTimingTests
                 var reference = GridExpectation.Read(Path.Combine(root, $"{scenario}-expected.json"));
                 foreach (var actual in new[] { cold ?? Full(), ReplayEngine.RunSeries(prepared) })
                     GridComparison.VerifyResult(reference.Series, actual, source.Instrument, source.Options, withSignalActions: source.Actions is not null);
+                if (source.TickMinutes is { Length: > 0 })
+                {
+                    var events = new List<GridEvent>();
+                    var diagnostic = ReplayEngine.RunSeries(prepared, events.Add);
+                    GridComparison.Verify(reference, diagnostic, events, source.Instrument, source.Options,
+                        withSignalActions: true);
+                }
                 Send(new { verified = true });
                 continue;
             }

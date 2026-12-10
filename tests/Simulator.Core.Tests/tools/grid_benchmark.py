@@ -9,19 +9,21 @@ import sys
 import tempfile
 from time import perf_counter_ns
 
-from grid_oracle import action_fields, close_summary, prepare, replay
+from grid_oracle import action_fields, close_summary, observe, prepare, replay
 from money_benchmark import environment, legacy, measure_replay, summary as money_summary, verify_source_inventory
 from money_replay import ArchiveEvidenceError, SIDES, verify_archive
 from partial_replay import prepare as prepare_partial
 from s01_benchmark import RESULT_PREFIX, Worker, milliseconds, verify
 from s01_replay import epoch, extract_oracle, read_json, use_oracle, write_json
 from signal_replay import prepare as prepare_signals
+from tick_replay import ARCHIVE_BYTES, ARCHIVE_SHA, CONTROLS as TICK_CONTROLS, prepare as prepare_ticks
 
 
 CASES = tuple(f"{mode}-{side}" for mode in ("full-custom", "candle-simple") for side in SIDES)
 SIGNAL_CASES = tuple(f"next-{side}" for side in SIDES)
 PARTIAL_CASES = tuple(f"be-open-{side}" for side in SIDES)
 PARTIAL_REMAINDER = "be-close-LONG"
+TICK_CASES = tuple(TICK_CONTROLS)
 
 
 def summary(series):
@@ -90,13 +92,19 @@ def python_worker(checkout, root, case):
     source = prepared = cold = None
 
     def prepare_source():
+        if "tradeTickMinutes" in source:
+            return prepare_ticks(source)
         if source["options"].get("partialExit") is not None:
-            return prepare_partial(source)
-        return prepare_signals(source) if "actions" in source else (prepare(source), None)
+            normalized, actions = prepare_partial(source)
+        elif "actions" in source:
+            normalized, actions = prepare_signals(source)
+        else:
+            normalized, actions = prepare(source), None
+        return normalized, actions, None
 
     def run(value):
-        prepared_input, actions = value
-        return replay(prepared_input, simulate, actions)
+        prepared_input, actions, ticks = value
+        return replay(prepared_input, simulate, actions, trade_ticks=ticks)
 
     def full():
         return run(prepare_source())
@@ -114,9 +122,15 @@ def python_worker(checkout, root, case):
                 source = read_json(path)
                 prepared = prepare_source()
             if phase == "verify":
-                reference = read_json(root / (case + "-expected.json"))["series"]
+                reference = read_json(root / (case + "-expected.json"))
                 for output in (cold if cold is not None else full(), run(prepared)):
-                    verify_result(output, reference)
+                    verify_result(output, reference["series"])
+                if source.get("tradeTickMinutes"):
+                    normalized, actions, ticks = prepared
+                    _, events, _, _ = observe(normalized, simulate, actions, trade_ticks=ticks)
+                    expected = [event for event in reference["events"] if event["kind"] == "trade_tick_order"]
+                    actual = [event for event in events if event["kind"] == "trade_tick_order"]
+                    verify(actual, expected, "trade tick order")
                 reply = dict(verified=True)
             else:
                 operation = dict(prepare=prepare_source, replay=lambda: run(prepared), full=full)[phase]
@@ -161,13 +175,23 @@ def benchmark(root, assembly, output, cases=CASES):
     required = [name + suffix for name in checked_cases for suffix in (".json", "-expected.json")]
     manifest = verify_archive(root, "manifest.json", required)
     verify_source_inventory(manifest)
+    if cases == TICK_CASES:
+        tick_archive = manifest.get("tradeArchive")
+        minutes = tick_archive.get("minutes") if isinstance(tick_archive, dict) else None
+        expected_counts = {str(row[0]): row[3] for row in TICK_CONTROLS.values()}
+        if (not isinstance(minutes, dict) or minutes.keys() != expected_counts.keys()
+                or any(not isinstance(minutes[stamp], dict) or minutes[stamp].get("trades") != count
+                       for stamp, count in expected_counts.items())
+                or tick_archive.get("bytes") != ARCHIVE_BYTES or tick_archive.get("sha256") != ARCHIVE_SHA):
+            raise ArchiveEvidenceError("UNVERIFIED: expected the pinned SOLUSDT public trades archive")
     results = {}
     sizes = {case: (root / f"{case}.json").stat().st_size for case in cases}
     evidence = {}
     with tempfile.TemporaryDirectory() as checkout:
         extract_oracle(Path(checkout))
         for case in checked_cases:
-            series = read_json(root / f"{case}-expected.json")["series"]
+            reference = read_json(root / f"{case}-expected.json")
+            series = reference["series"]
             if len(series["minutes"]) != 3942:
                 raise ArchiveEvidenceError("UNVERIFIED: expected 3942 minutes")
             commands = dict(python=[sys.executable, str(Path(__file__).resolve()), "worker", checkout, str(root), case],
@@ -189,6 +213,11 @@ def benchmark(root, assembly, output, cases=CASES):
                 print(f"{case} open remainder verified on both engines", flush=True)
             else:
                 results[case] = measure_replay(commands, env, summary(series), case)
+                if cases == TICK_CASES:
+                    decision = "take_first" if TICK_CONTROLS[case][4] == "TP" else "stop_priority"
+                    if [event["decision"] for event in reference["events"] if event["kind"] == "trade_tick_order"] != [decision]:
+                        raise ArchiveEvidenceError(f"UNVERIFIED: expected the tick decision for {case}")
+                    evidence.setdefault("tradeTickOrderVerified", {})[case] = decision
     write_json(output, dict(head=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                             configuration="Release", normalizedBytes=sizes, manifest=manifest, results=results, **evidence))
 
@@ -204,9 +233,11 @@ if __name__ == "__main__":
         parser.add_argument("--previous-protocols", type=Path, help="directory with prepared S02.03 fixtures")
         parser.add_argument("--grid-protocols", type=Path, help="directory with prepared S02.04 fixtures")
         parser.add_argument("--signal-protocols", type=Path, help="directory with prepared S02.05 fixtures")
+        parser.add_argument("--partial-protocols", type=Path, help="directory with prepared S02.06 fixtures")
         variants = parser.add_mutually_exclusive_group()
         variants.add_argument("--signal-actions", action="store_true", help="measure the two S02.05 signal variants")
         variants.add_argument("--partial", action="store_true", help="measure the two S02.06 partial-exit variants")
+        variants.add_argument("--trade-ticks", action="store_true", help="measure the two S02.07 trade-tick variants")
         args = parser.parse_args()
         try:
             if args.previous_protocols is not None:
@@ -215,8 +246,16 @@ if __name__ == "__main__":
                 grid_protocols(args.assembly.resolve(), args.grid_protocols.resolve())
             elif args.signal_protocols is not None:
                 grid_protocols(args.assembly.resolve(), args.signal_protocols.resolve(), SIGNAL_CASES, "S02.05")
+            elif args.partial_protocols is not None:
+                grid_protocols(args.assembly.resolve(), args.partial_protocols.resolve(),
+                               (*PARTIAL_CASES, PARTIAL_REMAINDER), "S02.06")
             elif args.archive is not None and args.out is not None:
-                cases = PARTIAL_CASES if args.partial else SIGNAL_CASES if args.signal_actions else CASES
+                if args.trade_ticks:
+                    cases = TICK_CASES
+                elif args.partial:
+                    cases = PARTIAL_CASES
+                else:
+                    cases = SIGNAL_CASES if args.signal_actions else CASES
                 benchmark(args.archive.resolve(), args.assembly.resolve(), args.out, cases)
             else:
                 parser.error("provide --archive and --out or --previous-protocols")

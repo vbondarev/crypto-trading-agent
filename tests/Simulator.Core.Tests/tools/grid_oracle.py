@@ -43,12 +43,13 @@ def prepare(value):
     return data, signals, cfg, start, end, full_candle
 
 
-def replay(prepared, simulate, actions=None):
+def replay(prepared, simulate, actions=None, *, trade_ticks=None):
     data, signals, cfg, start, end, full_candle = prepared
     minutes = []
     actions = actions or {}
     exits = {"signal": actions.get("exits", ())}
     result, trades, curve = simulate(data, signals, exits, cfg, start, end, full_candle=full_candle,
+                                     trade_ticks=trade_ticks,
                                      add_events=actions.get("adds", frozenset()),
                                      stop_events=actions.get("stops", frozenset()) if cfg.get("signal_stop") else None,
                                      on_minute=lambda *point: minutes.append(point))
@@ -76,10 +77,11 @@ SITES = {
     "minute": "if on_minute is not None:",
     "signal_add": "position['fees'] += fee",
     "stop_level": "target=None;fill=None;reason=None;exit_fee_rate=taker",
+    "trade_tick_order": "if (same_minute_short_tp2 and len(takes) == 2 and len(partial_fills) == 1",
 }
 
 
-def observe(prepared, simulate, actions=None):
+def observe(prepared, simulate, actions=None, *, trade_ticks=None):
     lines, first = inspect.getsourcelines(simulate)
     points = {}
     for key, statement in SITES.items():
@@ -142,6 +144,10 @@ def observe(prepared, simulate, actions=None):
         elif name == "stop_level" and cfg["stop"] is not None:
             event("stop_level", v["close_t"], price=v["stop_level"], decision=v["stop_basis"],
                   signalMs=v["position"]["signal_ms"], barStartMs=v["t"], stopHit=v["stop_hit"])
+        elif name == "trade_tick_order" and v["ticks_prefer_take"] is not None:
+            event("trade_tick_order", v["close_t"], price=v["fixed_take"], reference=v["stop_level"],
+                  decision="take_first" if v["ticks_prefer_take"] else "stop_priority",
+                  signalMs=v["position"]["signal_ms"], barStartMs=v["t"])
         elif name == ("exit_leg" if partial else "take"):
             caller = frame.f_back
             reason = v["reason"]
@@ -186,10 +192,10 @@ def observe(prepared, simulate, actions=None):
     previous = sys.gettrace()
     try:
         sys.settrace(trace)
-        result = replay(prepared, simulate, actions)
+        result = replay(prepared, simulate, actions, trade_ticks=trade_ticks)
     finally:
         sys.settrace(previous)
-    if result != replay(prepared, simulate, actions):
+    if result != replay(prepared, simulate, actions, trade_ticks=trade_ticks):
         raise ValueError("Trace changed the Python result")
     return result, events, signals, states
 
@@ -201,8 +207,8 @@ def close_summary(output):
                 cancellations=result.get("pull_up_cancellations", 0), ambiguous=result.get("ambiguous_limit_entries", 0))
 
 
-def expected(prepared, simulate, actions=None):
-    output, events, signals, states = observe(prepared, simulate, actions)
+def expected(prepared, simulate, actions=None, *, trade_ticks=None):
+    output, events, signals, states = observe(prepared, simulate, actions, trade_ticks=trade_ticks)
     result, trades, _, minutes = output
     fills, payments, takes = {}, {}, []
     for event in events:
