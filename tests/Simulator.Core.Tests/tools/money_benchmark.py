@@ -11,9 +11,9 @@ import sys
 import tempfile
 from time import perf_counter_ns
 
-from money_replay import SIDES, expected, prepare, replay
+from money_replay import ArchiveEvidenceError, SIDES, expected, prepare, replay, verify_archive
 from s01_benchmark import RESULT_PREFIX, Worker, milliseconds, order, summarize, verify
-from s01_replay import FIXTURES, ORACLE_SHA, extract_oracle, read_json, sha256, use_oracle, write_json
+from s01_replay import FIXTURES, extract_oracle, read_json, use_oracle, write_json
 
 
 PHASES = ("prepare", "replay", "full")
@@ -124,17 +124,15 @@ def measure(root, side, commands):
 
 
 def benchmark(root, assembly, output):
-    manifest = read_json(root / "manifest.json")
-    if manifest["pythonCommit"] != ORACLE_SHA:
-        raise ValueError("Unexpected Python revision")
-    for name, digest in manifest["fixtureSha256"].items():
-        if sha256(root / name) != digest:
-            raise ValueError(f"Fixture SHA-256 mismatch: {name}")
-    sources = manifest["sources"]
-    if len(sources) != 14 or sum(s["bytes"] for s in sources.values()) != 486510:
-        raise ValueError("Expected the verified A-C archive")
+    manifest = verify_archive(root, "manifest.json", ["full.json", "full-LONG.json", "full-SHORT.json"])
+    sources = manifest.get("sources")
+    if (not isinstance(sources, dict) or len(sources) != 14
+            or any(not isinstance(source, dict) or type(source.get("bytes")) is not int
+                   or source["bytes"] <= 0 for source in sources.values())
+            or sum(source["bytes"] for source in sources.values()) != 486510):
+        raise ArchiveEvidenceError("UNVERIFIED: expected the verified A-C archive")
     if len(read_json(root / "full.json")["trade"]) != 3942:
-        raise ValueError("Expected 3942 execution minutes")
+        raise ArchiveEvidenceError("UNVERIFIED: expected 3942 execution minutes")
 
     results = {}
     with tempfile.TemporaryDirectory() as checkout:
@@ -163,6 +161,9 @@ if __name__ == "__main__":
         if args.legacy_only:
             legacy(args.assembly.resolve())
         elif args.archive is not None and args.out is not None:
-            benchmark(args.archive.resolve(), args.assembly.resolve(), args.out)
+            try:
+                benchmark(args.archive.resolve(), args.assembly.resolve(), args.out)
+            except ArchiveEvidenceError as error:
+                raise SystemExit(str(error)) from error
         else:
             parser.error("provide --archive and --out, or use --legacy-only")

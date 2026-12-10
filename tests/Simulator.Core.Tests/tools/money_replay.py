@@ -17,6 +17,35 @@ START = epoch("2026-01-01T23:58:00+00:00")
 SIDES = ("LONG", "SHORT")
 
 
+class ArchiveEvidenceError(ValueError):
+    """The required evidence is absent or fails verification."""
+
+
+def verify_archive(root, name, required_files):
+    manifest_path = root / name
+    try:
+        manifest = read_json(manifest_path)
+    except FileNotFoundError as error:
+        raise ArchiveEvidenceError(f"NEEDS_DATA: {name}") from error
+    except (ValueError, OSError) as error:
+        raise ArchiveEvidenceError(f"UNVERIFIED: cannot read {name}") from error
+    if not isinstance(manifest, dict) or manifest.get("pythonCommit") != ORACLE_SHA:
+        raise ArchiveEvidenceError(f"UNVERIFIED: unexpected oracle in {name}")
+    hashes = manifest.get("fixtureSha256")
+    if not isinstance(hashes, dict) or not set(required_files) <= hashes.keys():
+        raise ArchiveEvidenceError(f"UNVERIFIED: missing hashes in {name}")
+    for path, digest in hashes.items():
+        try:
+            actual = sha256(root / path)
+        except FileNotFoundError as error:
+            raise ArchiveEvidenceError(f"NEEDS_DATA: {path}") from error
+        except OSError as error:
+            raise ArchiveEvidenceError(f"UNVERIFIED: cannot read {path}") from error
+        if actual != digest:
+            raise ArchiveEvidenceError(f"UNVERIFIED: SHA-256 mismatch for {path}")
+    return manifest
+
+
 def prepare(scenario, side=None):
     options = scenario["options"]
     start, end = scenario["startMs"], scenario["endMs"]
@@ -90,7 +119,10 @@ def expected(prepared, simulate, output=None):
         deal["funding"] = funding
     if open_position is not None:
         remaining_fee = result["fees"] - sum(deal["fees"] for deal in trades)
-        open_position.update(funding=result["funding"] - sum(trade_funding), entryFee=remaining_fee)
+        entry_fee = open_position["entryPrice"] * open_position["quantity"] * cfg["taker_fee"]
+        if not math.isclose(entry_fee, remaining_fee, rel_tol=0, abs_tol=1e-9):
+            raise ValueError("Open position commission differs from the fee ledger")
+        open_position.update(funding=result["funding"] - sum(trade_funding), entryFee=entry_fee)
     projection.update(funding=result["funding"], finalBudget=result["budget_final"])
 
     checkpoints = {stamp + MINUTE for stamp in data[2]}
@@ -153,22 +185,14 @@ def small():
 
 
 def historical(data, root):
-    manifest = read_json(root / "hashes.json")
-    if manifest["pythonCommit"] != ORACLE_SHA:
-        raise ValueError("UNVERIFIED: Unexpected Python revision")
-    for name, digest in manifest["fixtureSha256"].items():
-        path = root / name
-        if not path.is_file():
-            raise ValueError(f"NEEDS_DATA: {name}")
-        if sha256(path) != digest:
-            raise ValueError(f"UNVERIFIED: {name}")
+    verify_archive(root, "hashes.json", ["full.json"])
     config = read_json(root / "full.json")
     full = data.load_data(config, root)
     _, _, rates, item, _, evidence = full
     sources = {Path(path).relative_to(root).as_posix(): dict(sha256=digest, bytes=Path(path).stat().st_size)
                for path, digest in evidence.items()}
     if len(sources) != 14 or sum(f["bytes"] for f in sources.values()) != 486510:
-        raise ValueError("UNVERIFIED: Unexpected source inventory")
+        raise ArchiveEvidenceError("UNVERIFIED: unexpected source inventory")
     start, end = (config["period"][key] for key in ("start_ms", "end_ms"))
     funding = {str(t): rate for t, rate in sorted(rates.items())}
 
@@ -219,4 +243,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as checkout:
         directory = Path(checkout)
-        generate(args.out, oracle(directory), use_oracle(directory), args.archive.resolve() if args.archive else None)
+        try:
+            generate(args.out, oracle(directory), use_oracle(directory),
+                     args.archive.resolve() if args.archive else None)
+        except ArchiveEvidenceError as error:
+            raise SystemExit(str(error)) from error
