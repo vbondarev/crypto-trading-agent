@@ -1,0 +1,9 @@
+{
+  "pythonCommit": "0025a5d81e891234b09cf956e1665345ade254c2",
+  "fixtureSha256": {
+    "input.json": "643c7625bfc45d4d1ff89074d9b3644aad1720135a0e97a4a524ae3af43c43a5",
+    "LONG-expected.json": "29489271716d7e6949d780d922462801572ef6790166c2e1b592662d2758808b",
+    "SHORT-expected.json": "37254c7a15753f35b8c922c1603c7a620d6b5e6a47ad72a010b468a3ba190ca3",
+    "edges.json": "5ec35bb080f45baa0c785cf036943ebab3febc59108c4129b8db1bfae0cf1a7d"
+  }
+}

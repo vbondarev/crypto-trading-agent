@@ -11,7 +11,7 @@ public sealed class S01TimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_S01_BENCHMARK") == "1";
 
-    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается скриптом измерения S01.")]
+    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается скриптом измерения S01 и S02.01.")]
     public void MeasureSol014()
     {
         var configuration = typeof(ReplayEngine).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
@@ -21,6 +21,19 @@ public sealed class S01TimingTests
 
         var fixture = Environment.GetEnvironmentVariable("SIMULATOR_S01_FIXTURE")
             ?? throw new InvalidOperationException("Отсутствует путь к фикстуре S01.");
+        var side = Environment.GetEnvironmentVariable("SIMULATOR_SERIES_SIDE");
+        var series = !string.IsNullOrEmpty(side);
+        PreparedReplay Prepare()
+        {
+            if (!series)
+                return S01Fixture.Prepare(fixture);
+            using var file = JsonDocument.Parse(File.ReadAllBytes(fixture));
+            return S01Fixture.Prepare(file.RootElement, side);
+        }
+
+        object Replay(PreparedReplay scenario) =>
+            series ? ReplayEngine.RunSeries(scenario) : ReplayEngine.Run(scenario);
+
         using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
         using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
         PreparedReplay? prepared = null;
@@ -33,9 +46,9 @@ public sealed class S01TimingTests
             if (request.Phase == "cold")
             {
                 var start = Stopwatch.GetTimestamp();
-                var scenario = S01Fixture.Prepare(fixture);
+                var scenario = Prepare();
                 var afterPrepare = Stopwatch.GetTimestamp();
-                var result = ReplayEngine.Run(scenario);
+                var result = Replay(scenario);
                 var afterReplay = Stopwatch.GetTimestamp();
                 response = new
                 {
@@ -52,12 +65,12 @@ public sealed class S01TimingTests
                 if (request.Iterations <= 0)
                     throw new ArgumentException("Размер пакета должен быть положительным.");
                 if (request.Phase == "replay")
-                    prepared ??= S01Fixture.Prepare(fixture);
+                    prepared ??= Prepare();
                 Func<object> operation = request.Phase switch
                 {
-                    "prepare" => () => S01Fixture.Prepare(fixture),
-                    "replay" => () => ReplayEngine.Run(prepared!),
-                    "endToEnd" => () => ReplayEngine.Run(S01Fixture.Prepare(fixture)),
+                    "prepare" => Prepare,
+                    "replay" => () => Replay(prepared!),
+                    "endToEnd" => () => Replay(Prepare()),
                     _ => throw new ArgumentException($"Неизвестная фаза: {request.Phase}."),
                 };
                 object? last = null;

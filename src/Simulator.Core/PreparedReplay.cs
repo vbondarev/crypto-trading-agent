@@ -8,12 +8,17 @@ public sealed class PreparedReplay
 
     public PreparedReplay(IReadOnlyList<Candle> trade, IReadOnlyList<Candle> mark, long startMs, long endMs,
         long signalMs, InstrumentRules instrument, ReplayOptions options)
+        : this(trade, mark, startMs, endMs, [signalMs], instrument, options) { }
+
+    public PreparedReplay(IReadOnlyList<Candle> trade, IReadOnlyList<Candle> mark, long startMs, long endMs,
+        IReadOnlyList<long> signals, InstrumentRules instrument, ReplayOptions options)
     {
         ValidateOptions(instrument, options);
         if (startMs < 0 || startMs % MinuteMs != 0 || endMs % MinuteMs != 0 || endMs <= startMs)
             throw new ArgumentException("Начало и конец окна должны быть последовательными границами минут.");
-        if (signalMs < startMs || signalMs > endMs || signalMs % MinuteMs != 0)
-            throw new ArgumentException("Сигнал должен приходиться на границу минуты в окне прогона.", nameof(signalMs));
+        SignalTimes = signals.Distinct().Order().ToArray();
+        if (SignalTimes.Any(time => time < startMs || time > endMs || time % MinuteMs != 0))
+            throw new ArgumentException("Сигнал должен приходиться на границу минуты в окне прогона.", nameof(signals));
         if (trade.Count != (endMs - startMs) / MinuteMs || mark.Count != trade.Count)
             throw new ArgumentException("Ряды Trade и Mark должны полностью покрывать окно прогона.");
 
@@ -26,23 +31,23 @@ public sealed class PreparedReplay
             ValidateCandle(this.mark[i], timestamp, nameof(mark));
         }
 
-        SignalMs = signalMs;
         Instrument = instrument;
         Options = options;
     }
 
     internal ReadOnlySpan<Candle> Trade => trade;
     internal ReadOnlySpan<Candle> Mark => mark;
-    internal long SignalMs { get; }
+    private long[] SignalTimes { get; }
+    internal ReadOnlySpan<long> Signals => SignalTimes;
     public InstrumentRules Instrument { get; }
     internal ReplayOptions Options { get; }
 
     private static void ValidateOptions(InstrumentRules instrument, ReplayOptions options)
     {
-        if (options.Calculation != "Full Candle" || options.Side != "LONG" || options.Exit != "fixed"
+        if (options.Calculation != "Full Candle" || options.Side is not ("LONG" or "SHORT") || options.Exit != "fixed"
             || !options.NextOpen || options.FirstOrderOffset != 0 || options.Stop is not null
             || options.Reinvest != 0 || options.Slippage != 0)
-            throw new NotSupportedException("S01 поддерживает один рыночный LONG на следующем открытии с фиксированным тейком в Full Candle.");
+            throw new NotSupportedException("Поддерживается рыночный LONG или SHORT на следующем открытии с фиксированным тейком в Full Candle.");
 
         if (instrument.PriceTick <= 0 || instrument.PriceTick.Scale > 15 || !Positive(instrument.QuantityStep)
             || !NonNegative(instrument.MinimumQuantity) || !NonNegative(instrument.MinimumNotional))

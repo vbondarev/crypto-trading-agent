@@ -1,4 +1,4 @@
-"""Measure the same frozen S01 scenario in Python and the .NET test assembly."""
+"""Measure a frozen S01 or S02.01 scenario in Python and the .NET test assembly."""
 
 import argparse
 from collections import deque
@@ -16,7 +16,7 @@ import tempfile
 import threading
 from time import perf_counter_ns
 
-from s01_replay import FIXTURES, ORACLE_SHA, extract_oracle, prepare, project, read_json, replay, sha256, use_oracle, write_json
+from s01_replay import FIXTURES, ORACLE_SHA, extract_oracle, prepare_input, project, read_json, replay, sha256, use_oracle, write_json
 
 
 PHASES = ("prepare", "replay", "endToEnd")
@@ -29,6 +29,11 @@ def milliseconds(start, end):
 
 def python_worker(oracle, fixture):
     simulate = use_oracle(oracle)
+    side = os.environ.get("SIMULATOR_SERIES_SIDE") or None
+
+    def prepare(path):
+        return prepare_input(read_json(path), series_side=side)
+
     prepared = None
     for line in sys.stdin:
         request = json.loads(line)
@@ -39,10 +44,15 @@ def python_worker(oracle, fixture):
             after_prepare = perf_counter_ns()
             result = replay(scenario, simulate)
             after_replay = perf_counter_ns()
+            if side:
+                from s02_replay import project_series
+                projection = project_series(result, scenario)
+            else:
+                projection = project(result, scenario[2])
             response = dict(prepare=milliseconds(start, after_prepare),
                             replay=milliseconds(after_prepare, after_replay),
                             endToEnd=milliseconds(start, after_replay),
-                            result=project(result, scenario[2]), runtime=platform.python_version())
+                            result=projection, runtime=platform.python_version())
         else:
             if phase == "replay" and prepared is None:
                 prepared = prepare(fixture)
@@ -131,15 +141,18 @@ def order(index):
     return ("python", "csharp") if index % 2 == 0 else ("csharp", "python")
 
 
-def benchmark(assembly, output):
-    fixture = FIXTURES / "sol-014-input.json"
-    expected_path = FIXTURES / "sol-014-expected.json"
-    manifest = read_json(FIXTURES / "manifest.json")
+def benchmark(assembly, output, side=None):
+    directory = FIXTURES.parent / "S02.01" if side else FIXTURES
+    fixture = directory / ("input.json" if side else "sol-014-input.json")
+    expected_path = directory / (f"{side}-expected.json" if side else "sol-014-expected.json")
+    manifest = read_json(directory / "manifest.json")
+    if manifest["pythonCommit"] != ORACLE_SHA:
+        raise ValueError("Unexpected oracle revision")
     for path in (fixture, expected_path):
         if sha256(path) != manifest["fixtureSha256"][path.name]:
             raise ValueError(f"Fixture SHA-256 mismatch: {path}")
     expected = read_json(expected_path)
-    env = dict(os.environ, SIMULATOR_S01_BENCHMARK="1", SIMULATOR_S01_FIXTURE=str(fixture),
+    env = dict(os.environ, SIMULATOR_SERIES_SIDE=side or "", SIMULATOR_S01_BENCHMARK="1", SIMULATOR_S01_FIXTURE=str(fixture),
                DOTNET_CLI_TELEMETRY_OPTOUT="1", TESTINGPLATFORM_TELEMETRY_OPTOUT="1", PYTHONDONTWRITEBYTECODE="1")
     counts = dict(coldProcesses=5, warmupBatches=5, measuredBatches=20, initialBatchSize=100, minimumBatchMs=10)
     cold = {phase: {"python": [], "csharp": []} for phase in (*PHASES, "process")}
@@ -184,7 +197,7 @@ def benchmark(assembly, output):
                         samples[engine].append(workers[engine].measure(phase, size)["elapsedMs"] / size)
                 warm[phase] = dict(iterationsPerBatch=size, **summarize(samples))
 
-    report = dict(scenario="SOL-014", pythonCommit=ORACLE_SHA, inputSha256=sha256(fixture),
+    report = dict(scenario=f"S02.01-{side}" if side else "SOL-014", pythonCommit=ORACLE_SHA, inputSha256=sha256(fixture),
                   expectedSha256=sha256(expected_path), runtimes=runtimes, configuration=configuration,
                   machine=dict(os=platform.platform(), processor=platform.processor(), logicalCpuCount=os.cpu_count()),
                   protocol=counts, warm=warm, cold={phase: summarize(s) for phase, s in cold.items()},
@@ -204,5 +217,6 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--assembly", type=Path, required=True)
         parser.add_argument("--out", type=Path, required=True)
+        parser.add_argument("--side", choices=["LONG", "SHORT"], help="Run S02.01 instead of SOL-014")
         args = parser.parse_args()
-        benchmark(args.assembly, args.out)
+        benchmark(args.assembly, args.out, args.side)

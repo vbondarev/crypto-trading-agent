@@ -1,0 +1,106 @@
+{
+  "side": "SHORT",
+  "trades": [
+    {
+      "entryMs": 1767225600000,
+      "exitMs": 1767225720000,
+      "side": "SHORT",
+      "reason": "TP",
+      "filledOrders": 1,
+      "entryPrice": 100.0,
+      "exitPrice": 98.0,
+      "quantity": 1.0,
+      "pricePnl": 2.0,
+      "entryFee": 0.1,
+      "exitFee": 0.049,
+      "net": 1.851
+    },
+    {
+      "entryMs": 1767225720000,
+      "exitMs": 1767225840000,
+      "side": "SHORT",
+      "reason": "TP",
+      "filledOrders": 1,
+      "entryPrice": 100.0,
+      "exitPrice": 98.0,
+      "quantity": 1.0,
+      "pricePnl": 2.0,
+      "entryFee": 0.1,
+      "exitFee": 0.049,
+      "net": 1.851
+    }
+  ],
+  "signals": [
+    {
+      "timeMs": 1767225600000,
+      "reason": "opened"
+    },
+    {
+      "timeMs": 1767225660000,
+      "reason": "position_open"
+    },
+    {
+      "timeMs": 1767225720000,
+      "reason": "opened"
+    },
+    {
+      "timeMs": 1767225840000,
+      "reason": "opened"
+    }
+  ],
+  "position": {
+    "entryMs": 1767225840000,
+    "entryPrice": 100.0,
+    "quantity": 1.0,
+    "net": -0.2
+  },
+  "missed": 1,
+  "sameBarReentriesBlocked": 0,
+  "fees": 0.398,
+  "realized": 3.702,
+  "totalNet": 3.502,
+  "minutes": [
+    {
+      "timeMs": 1767225660000,
+      "equity": -0.2,
+      "realized": 0.0,
+      "quantity": -1.0,
+      "markPrice": 100
+    },
+    {
+      "timeMs": 1767225720000,
+      "equity": 1.651,
+      "realized": 1.851,
+      "quantity": -1.0,
+      "markPrice": 100
+    },
+    {
+      "timeMs": 1767225780000,
+      "equity": 1.651,
+      "realized": 1.851,
+      "quantity": -1.0,
+      "markPrice": 100
+    },
+    {
+      "timeMs": 1767225840000,
+      "equity": 3.502,
+      "realized": 3.702,
+      "quantity": -1.0,
+      "markPrice": 100
+    },
+    {
+      "timeMs": 1767225900000,
+      "equity": 3.502,
+      "realized": 3.702,
+      "quantity": -1.0,
+      "markPrice": 100
+    },
+    {
+      "timeMs": 1767225960000,
+      "equity": 3.502,
+      "realized": 3.702,
+      "quantity": -1.0,
+      "markPrice": 100
+    }
+  ]
+}
