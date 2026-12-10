@@ -29,8 +29,9 @@ public sealed partial class LandingReplayTests
                     $"{id}; {PreviousState(report, executions[i].TimeMs)}");
             }
             var trade = Assert.Single(report.Replay.Trades);
-            Same(Decimal(Text(reference, "net_deal_usdt")), Cents(trade.Net - trade.Funding), id, "Net row");
-            Same(Decimal(Text(reference, "mpu_deal_usdt")), Mpu(Assert.Single(basis)), id, "MPU row");
+            var closedAt = $"{id} closed deal at {Utc(trade.ExitMs):O}; {PreviousState(report, trade.ExitMs)}";
+            Same(Decimal(Text(reference, "net_deal_usdt")), Cents(trade.Net - trade.Funding), closedAt, "Net row");
+            Same(Decimal(Text(reference, "mpu_deal_usdt")), Mpu(Assert.Single(basis)), closedAt, "MPU row");
             VerifySummary(id, Text(reference, "veles_url"), report, Decimal(Text(reference, "net_header_usdt")),
                 Decimal(Text(reference, "mpu_header_usdt")), observedClosed: 1, stops: 0, localMpu: 3.41m);
             return;
@@ -43,7 +44,7 @@ public sealed partial class LandingReplayTests
         var actual = report.Replay.Trades.Select((trade, i) => (trade, Basis: basis[i]))
             .ToDictionary(item => firstByTime[item.trade.EntryMs].SignalMs!.Value);
         var cancellations = events.Where(e => e is { Kind: "limit", Decision: "pull_up" })
-            .ToDictionary(e => e.SignalMs!.Value, e => e.BarStartMs!.Value);
+            .ToDictionary(e => e.SignalMs!.Value);
         Dictionary<(long Exit, long Signal), decimal> displayedNets = [];
         int matchedCancellations = 0;
         int matchedMpu = 0;
@@ -54,25 +55,34 @@ public sealed partial class LandingReplayTests
         {
             var signal = PlatformTime(row[1].GetString()!);
             var exit = PlatformTime(row[2].GetString()!);
-            var at = $"{id} signal {Utc(signal):O}; {PreviousState(report, signal)}";
+            var rowKey = $"{id} signal {Utc(signal):O}";
             var reason = row[0].GetString()!;
             if (reason == "ПОДТЯЖКА")
             {
-                Assert.True(cancellations.TryGetValue(signal, out var minute), $"{at}: missing cancellation.");
-                Same(exit, minute, at, "cancellation minute");
+                var expectedBoundary = exit + PreparedReplay.MinuteMs;
+                Assert.True(cancellations.TryGetValue(signal, out var cancellation),
+                    $"{rowKey}: missing cancellation at {Utc(exit):O}; {PreviousState(report, expectedBoundary)}");
+                var observedMinute = cancellation!.BarStartMs!.Value;
+                var cancellationAt = $"{rowKey}, cancellation Veles bar {Utc(exit):O}, C# bar {Utc(observedMinute):O}; " +
+                    PreviousState(report, Math.Min(expectedBoundary, cancellation.TimeMs));
+                Same(exit, observedMinute, cancellationAt, "cancellation minute");
                 matchedCancellations++;
                 continue;
             }
 
-            Assert.True(actual.TryGetValue(signal, out var deal), $"{at}: missing closed deal.");
+            Assert.True(actual.TryGetValue(signal, out var deal),
+                $"{rowKey}: missing deal closed at {Utc(exit):O}; {PreviousState(report, exit)}");
             var trade = deal.trade!;
             var take = trade.Reason == "TP";
+            var closedBoundary = reason == "ПРОФИТ" ? exit + PreparedReplay.MinuteMs : exit;
+            var at = $"{rowKey}, closed deal Veles {Utc(exit):O}, C# {Utc(trade.ExitMs):O}; " +
+                PreviousState(report, Math.Min(closedBoundary, trade.ExitMs));
             Same(reason, take ? "ПРОФИТ" : "СТОП-ЛОСС", at, "exit reason");
             if (reason == "СТОП-ЛОСС")
                 expectedStops++;
             Same(exit, take ? trade.ExitMs - PreparedReplay.MinuteMs : trade.ExitMs, at, "exit time");
             if (trade.Side == "LONG")
-                Same(signal, trade.EntryMs, at, "market entry time");
+                Same(signal, trade.EntryMs, $"{rowKey}; {PreviousState(report, Math.Min(signal, trade.EntryMs))}", "market entry time");
             Same(int.Parse(row[5].GetString()!.Split('/')[0], CultureInfo.InvariantCulture), trade.FilledOrders, at, "grid executions");
             Same(int.Parse(row[6].GetString()!, CultureInfo.InvariantCulture), orders[signal].Count(e => e.Kind == "take"), at, "take count");
             var observedNet = Decimal(row[3].GetString()!);

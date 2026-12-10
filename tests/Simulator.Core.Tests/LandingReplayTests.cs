@@ -166,9 +166,13 @@ public sealed partial class LandingReplayTests
             var oracle = trades[i];
             var trade = actual[i];
             var signal = oracle.GetProperty("signal_ms").GetInt64();
-            var at = $"{name}, signal {Utc(signal):O}, deal {i + 1}; {PreviousState(report, signal)}";
-            Same(Epoch(oracle, "entry_utc"), trade.EntryMs, at, "entry");
-            Same(Epoch(oracle, "exit_utc"), trade.ExitMs, at, "exit");
+            var entry = Epoch(oracle, "entry_utc");
+            var closing = Epoch(oracle, "exit_utc");
+            var key = $"{name}, signal {Utc(signal):O}, deal {i + 1}";
+            Same(entry, trade.EntryMs, $"{key}; {PreviousState(report, Math.Min(entry, trade.EntryMs))}", "entry");
+            var at = $"{key}, close Python {Utc(closing):O}, C# {Utc(trade.ExitMs):O}; " +
+                PreviousState(report, Math.Min(closing, trade.ExitMs));
+            Same(closing, trade.ExitMs, at, "exit");
             Same(report.Options.Side, trade.Side, at, "side");
             Same(Text(oracle, "exit_reason"), trade.Reason, at, "reason");
             Same(oracle.GetProperty("filled").GetInt32(), trade.FilledOrders, at, "number of fills");
