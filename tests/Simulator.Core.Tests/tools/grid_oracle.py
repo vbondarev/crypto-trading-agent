@@ -66,6 +66,9 @@ SITES = {
     "add": "position['fees']+=fee;fees+=fee",
     "opening_exit": "apply_exit(target, 'TP', maker, quantity, close_t)",
     "take": "budget+=max(0,net_ex)*reinvest",
+    "exit_leg": "if exit_quantity < q:",
+    "break_even": "position['averaging_cancelled'] = True",
+    "take_rejected": "rejected_take_levels.add((position['entry_ms'], index, position['filled']))",
     "funding": "position['funding'] += payment",
     "busy": "if close_t == diagnose_at and pending is not None:",
     "blocked": "missed+=1;blocked_reentries+=1",
@@ -95,10 +98,12 @@ def observe(prepared, simulate, actions=None):
     def signal(stamp, reason):
         signals.append(dict(timeMs=stamp, reason=reason))
 
+    partial = cfg["exit"] == "partial"
+
     def trace(frame, action, arg):
         if frame.f_code.co_filename != simulate.__code__.co_filename:
             return None
-        if frame.f_code.co_name not in ("simulate", "place_entry", "apply_exit", "settle_funding", "apply_signal_add"):
+        if frame.f_code.co_name not in ("simulate", "place_entry", "apply_exit", "settle_funding", "apply_signal_add", "take_quantity"):
             return None
         if action != "line" or frame.f_lineno not in points:
             return trace
@@ -137,14 +142,23 @@ def observe(prepared, simulate, actions=None):
         elif name == "stop_level" and cfg["stop"] is not None:
             event("stop_level", v["close_t"], price=v["stop_level"], decision=v["stop_basis"],
                   signalMs=v["position"]["signal_ms"], barStartMs=v["t"], stopHit=v["stop_hit"])
-        elif name == "take":
+        elif name == ("exit_leg" if partial else "take"):
             caller = frame.f_back
             reason = v["reason"]
             phase = "open" if points.get(caller.f_lineno) == "opening_exit" else "range"
+            leg = dict(timeMs=v["close_t"], reason=reason, price=v["fill"], quantity=v["exit_quantity"],
+                       cost=v["exit_cost"], pricePnl=v["price_pnl"], entryFee=v["entry_fees"],
+                       exitFee=v["fee"], funding=v["exit_funding"], net=v["net"]) if partial else None
             event("take" if reason == "TP" else "exit", v["close_t"], price=v["fill"], quantity=v["exit_quantity"],
                   fee=v["fee"], decision=phase if reason == "TP" else reason, signalMs=v["position"]["signal_ms"],
                   barStartMs=v["close_t"] if cfg["next_open"] and reason in ("SIGNAL", "SIGNAL_STOP")
-                  else caller.f_locals["t"])
+                  else caller.f_locals["t"], **({"leg": leg} if partial else {}))
+        elif name == "break_even":
+            event("break_even_armed", v["close_t"], price=v["position"]["break_even_price"],
+                  signalMs=v["position"]["signal_ms"], barStartMs=frame.f_back.f_locals["t"])
+        elif name == "take_rejected":
+            event("take_rejected", v["stamp"], order=v["index"], quantity=v["quantity"],
+                  signalMs=v["position"]["signal_ms"], barStartMs=frame.f_back.f_locals["t"])
         elif name == "funding":
             event("funding", v["stamp"], price=v["mark_open"], quantity=v["position"]["q"],
                   signalMs=v["position"]["signal_ms"], barStartMs=v["stamp"], fundingPayment=v["payment"])
@@ -162,6 +176,11 @@ def observe(prepared, simulate, actions=None):
                                signal=position["signal_ms"] if position else None,
                                nextPrice=position["orders"][filled][0] if position and filled < len(position["orders"])
                                else None))
+            if partial and position:
+                states[-1].update(remainingCost=position["cost"], entryFee=position["fees"],
+                                  residualFunding=position["funding"], realizedPartialNet=position.get("partial_net", 0.),
+                                  breakEvenPrice=position.get("break_even_price"),
+                                  averagingCancelled=position.get("averaging_cancelled", False))
         return trace
 
     previous = sys.gettrace()
@@ -195,14 +214,31 @@ def expected(prepared, simulate, actions=None):
             takes.append(event)
     side = "LONG" if prepared[2]["side"] == 1 else "SHORT"
     journal = []
-    for deal, take in zip(trades, takes, strict=True):
-        commission = sum(fills[take["signalMs"]])
-        if not math.isclose(commission + take["fee"], deal["fees"], abs_tol=1e-9, rel_tol=0):
+    partial = prepared[2]["exit"] == "partial"
+    if partial:
+        groups = {}
+        for take in takes:
+            groups.setdefault(take["signalMs"], []).append(take["leg"])
+        closed_groups = [group for signal, group in groups.items()
+                         if signal != (states[-1]["signal"] if result["open_position"] else None)]
+    else:
+        closed_groups = [[take] for take in takes]
+    for deal, group in zip(trades, closed_groups, strict=True):
+        if partial:
+            verify_leg_ledger(deal["exit_fills"], group)
+            commission = sum(leg["entryFee"] for leg in group)
+            exit_fee = sum(leg["exitFee"] for leg in group)
+        else:
+            commission = sum(fills[group[0]["signalMs"]])
+            exit_fee = group[0]["fee"]
+        if not math.isclose(commission + exit_fee, deal["fees"], abs_tol=1e-9, rel_tol=0):
             raise ValueError("Commissions differ from Python trade ledger")
         journal.append(dict(entryMs=epoch(deal["entry_utc"]), exitMs=epoch(deal["exit_utc"]), side=side,
                             reason=deal["exit_reason"], filledOrders=deal["filled"], entryPrice=deal["average_entry"],
                             exitPrice=deal["exit_price"], quantity=deal["quantity"], pricePnl=deal["price_pnl"],
-                            entryFee=commission, exitFee=take["fee"], net=deal["net"], funding=deal["funding"]))
+                            entryFee=commission, exitFee=exit_fee, net=deal["net"], funding=deal["funding"]))
+        if partial:
+            journal[-1]["exitLegs"] = group
     position = None
     if left := result["open_position"]:
         state = states[-1]
@@ -211,6 +247,12 @@ def expected(prepared, simulate, actions=None):
                         net=left["net"], entryFee=entry_fee, funding=sum(payments.get(state["signal"], [])),
                         filledOrders=left["filled"], nextOrderPrice=state["nextPrice"],
                         activeOrders=state["activeOrders"])
+        if partial:
+            legs = groups.get(state["signal"], [])
+            verify_leg_ledger(left["exit_fills"], legs)
+            position.update({key: state[key] for key in ("entryFee", "remainingCost", "realizedPartialNet",
+                                                           "breakEvenPrice", "averagingCancelled")})
+            position.update(funding=state["residualFunding"], exitLegs=legs)
     if not math.isclose(sum(sum(legs) for legs in fills.values()) + sum(x["fee"] for x in takes),
                         result["fees"], abs_tol=1e-9, rel_tol=0):
         raise ValueError("Commissions differ from Python total")
@@ -231,9 +273,23 @@ def expected(prepared, simulate, actions=None):
                   ambiguousLimitEntries=result.get("ambiguous_limit_entries", 0),
                   rejectedOrders=[dict(timeMs=epoch(x["t"]), order=x["order"], quantity=x["quantity"])
                                   for x in result["rejected"]])
+    if partial:
+        series.update(partialTakeFills=result["partial_tp_fills"], rejectedTakeLevels=result["rejected_take_levels"],
+                      breakEvenExits=result["break_even_exits"])
     if actions is not None:
         series.update(action_fields(result))
     return dict(series=series, events=events)
+
+
+def verify_leg_ledger(raw_legs, traced_legs):
+    for raw, leg in zip(raw_legs, traced_legs, strict=True):
+        projected = dict(timeMs=epoch(raw["utc"]), reason=raw["reason"], price=raw["price"], quantity=raw["quantity"],
+                         cost=raw["notional"], pricePnl=raw["price_pnl"], funding=raw["funding"], net=raw["net"],
+                         fees=raw["fees"])
+        expected = {key: leg[key] for key in projected if key != "fees"}
+        expected["fees"] = leg["entryFee"] + leg["exitFee"]
+        if projected != expected:
+            raise ValueError(f"Trace differs from the Python exit leg: {projected} != {expected}")
 
 
 def action_fields(result):

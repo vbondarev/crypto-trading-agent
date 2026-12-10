@@ -46,11 +46,12 @@ internal static class GridComparison
             Approx(label, "funding", left.FundingPayment, right.FundingPayment);
             Approx(label, "комиссия", left.Fee, right.Fee);
             Steps(label, "количество", left.Quantity, right.Quantity, instrument.QuantityStep);
-            if (left.Kind is "placed" or "take" or "stop_level" || left is { Kind: "fill", Decision: "limit" or "add" }
+            if (left.Kind is "placed" or "take" or "stop_level" or "break_even_armed" || left is { Kind: "fill", Decision: "limit" or "add" }
                 || left is { Kind: "plan", Price: not null } && left.Price != left.RawPrice)
                 Steps(label, "цена по шагам", left.Price, right.Price, (double)instrument.PriceTick);
             else
                 Approx(label, "цена", left.Price, right.Price);
+            VerifyLeg(label, left.Leg, right.Leg, instrument);
         }
 
     }
@@ -79,6 +80,24 @@ internal static class GridComparison
             Check(end, "активно уровней в открытой позиции", leftPosition.ActiveOrders, rightPosition.ActiveOrders);
             Steps(end, "следующий лимит", leftPosition.NextOrderPrice, rightPosition.NextOrderPrice, (double)instrument.PriceTick);
         }
+        if (options.PartialExit is not null)
+        {
+            Check(end, "частичные исполнения", series.PartialTakeFills, actual.PartialTakeFills);
+            Check(end, "отклонённые уровни тейка", series.RejectedTakeLevels, actual.RejectedTakeLevels);
+            Check(end, "выходы по безубытку", series.BreakEvenExits, actual.BreakEvenExits);
+            for (var i = 0; i < Math.Min(series.Trades.Count, actual.Trades.Count); i++)
+                CompareRecords(series.Trades[i].ExitLegs, actual.Trades[i].ExitLegs, leg => leg.TimeMs,
+                    (site, a, b) => VerifyLeg(site, a, b, instrument));
+            if (series.Position is { } a && actual.Position is { } b)
+            {
+                Approx(end, "стоимость остатка", a.RemainingCost, b.RemainingCost);
+                Approx(end, "реализовано по открытому остатку", a.RealizedPartialNet, b.RealizedPartialNet);
+                Steps(end, "уровень безубытка", a.BreakEvenPrice, b.BreakEvenPrice, (double)instrument.PriceTick);
+                Check(end, "отмена доборов", a.AveragingCancelled, b.AveragingCancelled);
+                CompareRecords(a.ExitLegs, b.ExitLegs, leg => leg.TimeMs,
+                    (site, left, right) => VerifyLeg(site, left, right, instrument));
+            }
+        }
         Check<string?>(end, "ожидающий лимит", series.Pending is null ? null : "pending", actual.Pending is null ? null : "pending");
         if (series.Pending is { } waiting)
         {
@@ -101,6 +120,26 @@ internal static class GridComparison
             Check(time, "номер отклонённого ордера", left.Order, right.Order);
             Steps(time, "количество отклонённого ордера", left.Quantity, right.Quantity, instrument.QuantityStep);
         }
+    }
+
+    private static void VerifyLeg(Site site, ExitLeg? expected, ExitLeg? actual, InstrumentRules instrument)
+    {
+        Check(site, "наличие ноги выхода", expected is not null, actual is not null);
+        if (expected is null || actual is null)
+            return;
+        Check(site, "время ноги", expected.TimeMs, actual.TimeMs);
+        Check(site, "причина ноги", expected.Reason, actual.Reason);
+        if (expected.Reason == "TP")
+            Steps(site, "цена ноги", expected.Price, actual.Price, (double)instrument.PriceTick);
+        else
+            Approx(site, "цена ноги", expected.Price, actual.Price);
+        Steps(site, "количество ноги", expected.Quantity, actual.Quantity, instrument.QuantityStep);
+        Approx(site, "стоимость входа ноги", expected.Cost, actual.Cost);
+        Approx(site, "ценовой PnL ноги", expected.PricePnl, actual.PricePnl);
+        Approx(site, "комиссия входа ноги", expected.EntryFee, actual.EntryFee);
+        Approx(site, "комиссия выхода ноги", expected.ExitFee, actual.ExitFee);
+        Approx(site, "funding ноги", expected.Funding, actual.Funding);
+        Approx(site, "результат ноги", expected.Net, actual.Net);
     }
 
     private static void VerifyActionFields(SeriesResult expected, SeriesResult actual, InstrumentRules instrument)

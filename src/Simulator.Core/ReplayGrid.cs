@@ -70,7 +70,7 @@ internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullU
         NumberStyles.Float, CultureInfo.InvariantCulture);
 
     // Python 3.12 sum compensates for contributions that would be lost in a simple double sum.
-    private static double SumWeights(ReadOnlySpan<double> weights)
+    internal static double SumWeights(ReadOnlySpan<double> weights)
     {
         double sum = 0, correction = 0;
         foreach (var weight in weights)
