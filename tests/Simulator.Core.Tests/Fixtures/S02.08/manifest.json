@@ -1,0 +1,8 @@
+{
+  "pythonCommit": "0025a5d81e891234b09cf956e1665345ade254c2",
+  "fixtureSha256": {
+    "small.json": "b858d8e3c14bf47ad2ee14240ec5e8b9fe644d4c21b2a7018f7d4b7db8147860",
+    "aggregate.json": "bc96a87443f32fdcc3d7e20be57d7518f3c82591eff16c6e0e79e102ac17e96b"
+  },
+  "sources": {}
+}

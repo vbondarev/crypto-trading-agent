@@ -1,0 +1,160 @@
+{
+  "rows": [
+    {
+      "prices": {
+        "startMs": 120000,
+        "open": 102,
+        "high": 103,
+        "low": 101,
+        "close": 102
+      },
+      "volume": 1.0,
+      "turnover": 1.0
+    },
+    {
+      "prices": {
+        "startMs": 240000,
+        "open": 104,
+        "high": 105,
+        "low": 103,
+        "close": 104
+      },
+      "volume": 1.0,
+      "turnover": 1.0
+    },
+    {
+      "prices": {
+        "startMs": 360000,
+        "open": 106,
+        "high": 107,
+        "low": 105,
+        "close": 106
+      },
+      "volume": 1.0,
+      "turnover": 1.0
+    },
+    {
+      "prices": {
+        "startMs": 600000,
+        "open": 110,
+        "high": 111,
+        "low": 109,
+        "close": 110
+      },
+      "volume": 1.0,
+      "turnover": 1.0
+    },
+    {
+      "prices": {
+        "startMs": 720000,
+        "open": 112,
+        "high": 113,
+        "low": 111,
+        "close": 112
+      },
+      "volume": 1.0,
+      "turnover": 1.0
+    },
+    {
+      "prices": {
+        "startMs": 840000,
+        "open": 114,
+        "high": 115,
+        "low": 113,
+        "close": 114
+      },
+      "volume": 1.0,
+      "turnover": 1.0
+    },
+    {
+      "prices": {
+        "startMs": 960000,
+        "open": 116,
+        "high": 117,
+        "low": 115,
+        "close": 116
+      },
+      "volume": 1.0,
+      "turnover": 1.0
+    },
+    {
+      "prices": {
+        "startMs": 1020000,
+        "open": 117,
+        "high": 118,
+        "low": 116,
+        "close": 117
+      },
+      "volume": 1.0,
+      "turnover": 1.0
+    },
+    {
+      "prices": {
+        "startMs": 1080000,
+        "open": 118,
+        "high": 119,
+        "low": 117,
+        "close": 118
+      },
+      "volume": 1e+16,
+      "turnover": 0.1
+    },
+    {
+      "prices": {
+        "startMs": 1200000,
+        "open": 120,
+        "high": 121,
+        "low": 119,
+        "close": 120
+      },
+      "volume": 1.0,
+      "turnover": 0.2
+    },
+    {
+      "prices": {
+        "startMs": 1320000,
+        "open": 122,
+        "high": 123,
+        "low": 121,
+        "close": 122
+      },
+      "volume": 1.0,
+      "turnover": 0.3
+    },
+    {
+      "prices": {
+        "startMs": 1440000,
+        "open": 124,
+        "high": 125,
+        "low": 123,
+        "close": 124
+      },
+      "volume": 1.0,
+      "turnover": 1.0
+    },
+    {
+      "prices": {
+        "startMs": 1560000,
+        "open": 126,
+        "high": 127,
+        "low": 125,
+        "close": 126
+      },
+      "volume": 1.0,
+      "turnover": 1.0
+    }
+  ],
+  "expected": [
+    {
+      "prices": {
+        "startMs": 1080000,
+        "open": 118,
+        "high": 123,
+        "low": 117,
+        "close": 122
+      },
+      "volume": 1.0000000000000002e+16,
+      "turnover": 0.6
+    }
+  ]
+}
