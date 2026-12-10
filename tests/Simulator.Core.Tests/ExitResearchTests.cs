@@ -25,6 +25,22 @@ public sealed class ExitResearchTests
     }
 
     [Fact]
+    public void PreparedFiltersOwnTheEvaluatedPlan()
+    {
+        using var scenarios = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
+        var scenario = scenarios.RootElement.EnumerateArray().Single(
+            item => item.GetProperty("input").GetProperty("label").GetString() == "takes-stops-and-coverage");
+        var fixture = ExitResearchFixture.Read(scenario.GetProperty("input"));
+        var externalFilters = fixture.Plan!.Filters.ToDictionary();
+        var externalTakes = fixture.Plan.TakeProfits.ToArray();
+        var plan = fixture.Plan with { Filters = externalFilters, TakeProfits = externalTakes };
+        var prepared = ExitResearch.PrepareFilters(fixture.Data, plan);
+        externalFilters.Clear();
+        externalTakes[0] = externalTakes[0] with { Profit = 1 };
+        fixture.Verify(scenario.GetProperty("expected"), ExitResearch.RunMatrix(prepared));
+    }
+
+    [Fact]
     public void FrozenSignalPriceCountAndFundingAreValidated()
     {
         Candle price = new(0, 100, 100, 100, 100);
@@ -60,6 +76,7 @@ public sealed class ExitResearchTests
             {
                 Assert.Equal(525600, (result!.EndMs - result.StartMs) / PreparedReplay.MinuteMs);
                 Assert.Equal(1095, result.FundingRecords);
+                Assert.Equal("8aa07667314556947d9fc59635f8daeb4166a606ca022552c97581c02fb24f79", fixture.Entries.Sha256);
                 var pair = Assert.Single(result.Pairs);
                 Assert.Equal("own-35-65/regular", pair.SelectedOnTraining);
                 Assert.Equal(pair.SelectedOnTraining, Assert.Single(pair.Windows["validation"]).Case);
@@ -130,6 +147,7 @@ internal sealed record ExitResearchFixture(string Label, ExitResearchData Data, 
 
     internal ExitMatrixResult? Verify(JsonElement expected, ExitMatrixResult? computed = null)
     {
+        Assert.Equal(expected.GetProperty("signalSha256").GetString(), Entries.Sha256);
         if (Plan is { } plan)
         {
             var result = computed ?? ExitResearch.RunMatrix(Data, plan);

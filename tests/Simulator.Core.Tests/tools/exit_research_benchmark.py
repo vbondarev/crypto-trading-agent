@@ -53,7 +53,7 @@ def worker(checkout, root, name):
         return result
 
     def execute(prepared):
-        summaries_by_window, trades = {}, {}
+        summaries_by_window, matrix, trades = {}, [], []
         selection = None
         status, reasons = "NOT_CHECKED", ["no_training_selection"]
         for label, window in windows.items():
@@ -74,12 +74,17 @@ def worker(checkout, root, name):
                         risk_breaches=row["risk_breaches"], signal_coverage_pass=row["signal_coverage_pass"])
                 else:
                     status, reasons = "UNVERIFIED", ["no_entry_signals"]
+                    case_id, take, protection = chosen[0]
+                    matrix.append((pair["id"], label, case_id, take["id"], protection["id"], 0, status))
             summaries_by_window[label] = summaries
-            trades[label] = journal
+            matrix.extend((pair["id"], label, row["case"], row["take"], row["protection"], row["raw_signals"],
+                           status if label == "validation" else "") for row in summaries)
+            trades.extend(dict(pair=pair["id"], window=label, case=case, **row)
+                          for case, rows in journal.items() for row in rows)
         pair_report = dict(id=pair["id"], entry_id=pair["entry_id"], windows=summaries_by_window,
                            selection_validated=status == "PASSED", validation_status=status, validation_reason=reasons[0],
                            validation_reasons=reasons, selected_on_training=selection)
-        return pair_report, trades
+        return pair_report, matrix, trades
 
     cached = current = None
     for line in sys.stdin:
@@ -89,13 +94,19 @@ def worker(checkout, root, name):
             cached = prepare()
             current = execute(cached)
         if phase == "cold":
-            report, journals = current
+            report, _, journal = current
             result = dict(training=len(report["windows"]["train"]), selected=report["selected_on_training"],
-                          status=report["validation_status"], trades=sum(len(rows) for items in journals.values() for rows in items.values()))
+                          status=report["validation_status"], trades=len(journal))
             reply = dict(runtime=platform.python_version(), result=result)
         elif phase == "verify":
             expected = read_json(root / (name + "-expected.json"))
-            if current[0] != expected["pairs"][0]:
+            matrix = [(row["pair"], row["window"], row["case"], row["take"], row["protection"], int(row["raw_signals"]),
+                       row["validation_status"]) for row in expected["matrix"]]
+            keys = ("pair", "window", "case", "entry_utc", "exit_utc", "exit_reason")
+            def identity(rows):
+                return [tuple(row[key] for key in keys) for row in rows]
+            if (current[0] != expected["pairs"][0] or current[1] != matrix
+                    or identity(current[2]) != identity(expected["trades"])):
                 raise ValueError(f"{name}: matrix differs from the pinned standard run")
             reply = dict(verified=True)
         else:

@@ -60,6 +60,23 @@ public static partial class ExitResearch
 {
     public static ExitFilterPreparation PrepareFilters(ExitResearchData data, ExitResearchPlan plan)
     {
+        plan = plan with
+        {
+            Pairs = plan.Pairs.Select(pair => pair with
+            {
+                Entries = pair.Entries with { Times = pair.Entries.Times.ToArray() },
+                Engine = pair.Engine with
+                {
+                    Grid = pair.Engine.Grid is { } grid ? grid with
+                        { Offsets = grid.Offsets.ToArray(), Weights = grid.Weights.ToArray() } : null,
+                    PartialExit = CopyTakes(pair.Engine.PartialExit),
+                },
+            }).ToArray(),
+            TakeProfits = plan.TakeProfits.Select(take => take with { Partial = CopyTakes(take.Partial) }).ToArray(),
+            Protections = plan.Protections.ToArray(),
+            Filters = plan.Filters.ToDictionary(filter => filter.Key, filter => filter.Value.Select(group => group.ToArray()).ToArray(),
+                StringComparer.Ordinal),
+        };
         var split = plan.ValidationStartMs;
         if (split <= data.StartMs || split >= data.EndMs || split % PreparedReplay.MinuteMs != 0)
             throw new ArgumentOutOfRangeException(nameof(plan), "Validation start must be inside the pilot period.");
@@ -71,6 +88,9 @@ public static partial class ExitResearch
         return new(data, plan,
             [Window("train", data.StartMs, split), Window("validation", split, data.EndMs), Window("year", data.StartMs, data.EndMs)]);
     }
+
+    private static PartialExitOptions? CopyTakes(PartialExitOptions? options) =>
+        options is null ? null : options with { Takes = options.Takes.ToArray() };
 
     public static ExitMatrixResult RunMatrix(ExitResearchData data, ExitResearchPlan plan) => RunMatrix(PrepareFilters(data, plan));
 

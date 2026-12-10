@@ -13,6 +13,18 @@ internal static class ExitResearchComparison
     {
         Assert.Equal(expected.GetProperty("combinations").GetInt32(), result.CombinationsPerPair);
         Assert.Equal(expected.GetProperty("funding").GetInt32(), result.FundingRecords);
+        var windows = expected.GetProperty("windows");
+        foreach (var (window, start, end) in new[]
+        {
+            ("train", result.StartMs, result.ValidationStartMs),
+            ("validation", result.ValidationStartMs, result.EndMs),
+            ("year", result.StartMs, result.EndMs),
+        })
+        {
+            var interval = windows.GetProperty(window);
+            Assert.Equal(start, interval[0].GetDateTimeOffset().ToUnixTimeMilliseconds());
+            Assert.Equal(end, interval[1].GetDateTimeOffset().ToUnixTimeMilliseconds());
+        }
         var pairs = expected.GetProperty("pairs");
         Assert.Equal(pairs.GetArrayLength(), result.Pairs.Count);
         for (var index = 0; index < result.Pairs.Count; index++)

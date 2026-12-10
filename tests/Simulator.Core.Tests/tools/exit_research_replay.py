@@ -3,6 +3,7 @@
 import argparse
 from copy import deepcopy
 import csv
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -82,6 +83,8 @@ def synthetic():
     plan = base_plan(6 * MINUTE)
     regular = dataset("train-and-validation", prices, [2 * MINUTE, 7 * MINUTE], plan)
     yield regular
+    yield dataset("accepted-validation", [100, 102, 104, 95, 100, 100, 102, 104, 95, 100],
+                  [2 * MINUTE, 7 * MINUTE], base_plan(6 * MINUTE))
     adverse = deepcopy(regular)
     adverse["label"] = "adverse-validation"
     adverse["marks"][7][3] = 80
@@ -148,10 +151,10 @@ def expected(value):
         signals_path.write_bytes(value["signalsCsv"].encode("utf-8"))
         if value["fixed"]:
             out.mkdir()
-            signals, _ = read_entry_signals(signals_path, "entry", rows, value["start"], value["end"])
+            signals, signal_sha = read_entry_signals(signals_path, "entry", rows, value["start"], value["end"])
             results, paired = compare(([row[:5] for row in rows], marks, funding, instrument_info), signals,
                                       value["start"], value["end"], value["fixed"], out)
-            return dict(results=results, pairedRetention=paired,
+            return dict(results=results, pairedRetention=paired, signalSha256=signal_sha,
                         trades={name: trade_csv(out / f"{name}-trades.csv") for name in ("near", "far")},
                         equity={name: trade_csv(out / f"{name}-equity.csv") for name in ("near", "far")})
         path.write_text(json.dumps(dict(market="fixture", period=dict(start_ms=value["start"], end_ms=value["end"]),
@@ -161,6 +164,7 @@ def expected(value):
             run(path, signals_path, plan, out)
         result = read_json(out / "results.json")
         return dict(pairs=result["pairs"], matrix=trade_csv(out / "matrix.csv"), trades=trade_csv(out / "trades.csv"),
+                    signalSha256=result["signal_sha256"],
                     windows=result["windows"], combinations=result["combinations_per_pair"], funding=result["funding_records"])
 
 
@@ -176,8 +180,8 @@ def history(data, root):
     rows, marks, funding, instrument_info, warm, evidence = data.load_data(manifest, files["manifest"].parent)
     if len(rows) != 525601 or len(marks) != 525601 or len(funding) != 1095 or len(evidence) != 1060:
         raise ValueError("Unexpected annual source inventory")
-    csv_text = files["signals"].read_text(encoding="utf-8-sig")
-    reader = csv.DictReader(io.StringIO(csv_text))
+    csv_bytes = files["signals"].read_bytes()
+    reader = csv.DictReader(io.StringIO(csv_bytes.decode("utf-8-sig"), newline=""))
     saved = list(reader)
     source_inventory = {Path(path).relative_to(root).as_posix(): dict(sha256=digest, bytes=Path(path).stat().st_size)
                         for path, digest in evidence.items()}
@@ -189,7 +193,8 @@ def history(data, root):
         active_plan = deepcopy(plan)
         active_plan["validation_start_ms"] = split
         active_plan["pairs"][0]["expected_signals"] = count
-        active_signals = csv_content(reader.fieldnames, [row for row in saved if START < int(row["signal_close_ms"]) <= end])
+        active_signals = csv_bytes.decode("utf-8") if label == "annual" else csv_content(
+            reader.fieldnames, [row for row in saved if START < int(row["signal_close_ms"]) <= end])
         values[label] = dict(label=label, start=START, end=end, rows=rows[:last], marks=marks[:last],
                              funding={stamp: rate for stamp, rate in funding.items() if stamp < end},
                              instrument=instrument_info, warm=warm, plan=active_plan, signalsCsv=active_signals, fixed=None)
@@ -218,7 +223,8 @@ def generate(data, target, archive):
             hashes.update({file.name: sha256(file) for file in (path, result)})
             windows[label] = dict(start=value["start"], end=value["end"], minutes=len(value["rows"])-1, funding=len(value["funding"]),
                                   signals=value["plan"]["pairs"][0]["expected_signals"], warm=len(value["warm"].get(60, [])),
-                                  split=value["plan"]["validation_start_ms"])
+                                  split=value["plan"]["validation_start_ms"],
+                                  signalSha256=hashlib.sha256(value["signalsCsv"].encode("utf-8")).hexdigest())
     write_json(target / "manifest.json", dict(pythonCommit=ORACLE_SHA, windows=windows, sources=sources, fixtureSha256=hashes))
 
 
