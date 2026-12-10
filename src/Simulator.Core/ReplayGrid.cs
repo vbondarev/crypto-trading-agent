@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Simulator.Core;
 
-internal readonly record struct GridOrder(double RawPrice, double Price, double Quantity, bool Rejected);
+internal readonly record struct GridOrder(double RawPrice, double Price, double Quantity, bool Rejected, double Allocation);
 
 internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullUpPrice, GridOrder[] Orders)
 {
@@ -28,7 +28,7 @@ internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullU
             var cost = quantity * price;
             var rejected = price <= 0 || !double.IsFinite(cost) || (i == 0 && quantity <= 0)
                 || quantity < instrument.MinimumQuantity || cost < instrument.MinimumNotional;
-            orders[i] = new(raw, price, quantity, rejected);
+            orders[i] = new(raw, price, quantity, rejected, allocation);
         }
 
         double? pullUp = null;
@@ -63,7 +63,7 @@ internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullU
     internal static double RoundPrice(double value, decimal tick, bool up = false) =>
         Math.Round(Step(value, (double)tick, up), tick.Scale);
 
-    private static double Step(double value, double step, bool up) =>
+    internal static double Step(double value, double step, bool up) =>
         (up ? Math.Ceiling(value / step - 1e-9) : Math.Floor(value / step + 1e-9)) * step;
 
     private static decimal AsDecimal(double value) => decimal.Parse(value.ToString("R", CultureInfo.InvariantCulture),

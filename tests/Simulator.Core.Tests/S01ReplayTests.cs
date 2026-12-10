@@ -55,9 +55,9 @@ public sealed class S01ReplayTests
     }
 
     [Fact]
-    public void RejectsSettingsAndTimelinesOutsideS01()
+    public void RejectsUnsupportedExitAndInconsistentTimelines()
     {
-        Assert.Throws<NotSupportedException>(() => Synthetic(Midnight + Minute, Options with { Stop = 0.01 }));
+        Assert.Throws<NotSupportedException>(() => Synthetic(Midnight + Minute, Options with { Exit = "partial" }));
         var trade = new Candle(Midnight, 100, 100, 100, 100);
         var mark = trade with { StartMs = Midnight + Minute };
         Assert.Throws<ArgumentException>(() => new PreparedReplay([trade], [mark],

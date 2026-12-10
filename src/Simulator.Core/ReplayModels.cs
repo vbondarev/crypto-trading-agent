@@ -13,18 +13,29 @@ public sealed record GridOptions(double[] Offsets, double[] Weights, string Mode
 
 public sealed record PendingEntry(long SignalMs, double Reference, double LimitPrice, double Quantity, double? PullUpPrice);
 
+public sealed record ReplayActionStreams(long[] Adds, long[] Exits, long[] Stops);
+public sealed record SignalProtection(double? Offset);
+public sealed record DeferredAction(long TimeMs, string Action);
+public sealed record PendingCancellation(long TimeMs, long SignalMs);
+public sealed record SignalAddRejection(long TimeMs, int Order, double Threshold, double Price, double Quantity,
+    double Notional, bool QuantityBelowMinimum, bool NotionalBelowMinimum);
+
 public sealed record GridRejection(long TimeMs, int Order, double Quantity);
 
 public sealed record GridEvent(string Kind, long TimeMs, int? Order = null, double? RawPrice = null,
     double? Price = null, double? Quantity = null, double? Fee = null, double? Reference = null,
     bool? Rejected = null, string? Decision = null, bool? Ambiguous = null, long? SignalMs = null,
-    long? BarStartMs = null, double? PullUpPrice = null, double? FundingPayment = null);
+    long? BarStartMs = null, double? PullUpPrice = null, double? FundingPayment = null, bool? StopHit = null);
 
 public sealed record ReplayOptions(double Budget, double Leverage, double MakerFee, double TakerFee, double TakeProfit,
     string Calculation = "Full Candle", string Side = "LONG", string Exit = "fixed", bool NextOpen = true,
     double FirstOrderOffset = 0, double? Stop = null, double Reinvest = 0, double Slippage = 0)
 {
     public GridOptions? Grid { get; init; }
+    public string StopBasis { get; init; } = "anchor_additive";
+    public bool StopClose { get; init; }
+    public double? SignalTakeThreshold { get; init; }
+    public SignalProtection? SignalStop { get; init; }
 }
 
 public sealed record ClosedTrade(long EntryMs, long ExitMs, string Side, string Reason, int FilledOrders,
@@ -59,6 +70,12 @@ public sealed record ReplayResult(ClosedTrade? Trade, OpenPosition? Position, do
     public int PullUpCancellations { get; init; }
     public int AmbiguousLimitEntries { get; init; }
     public IReadOnlyList<GridRejection> RejectedOrders { get; init; } = [];
+    public IReadOnlyList<DeferredAction> DeferredActions { get; init; } = [];
+    public IReadOnlyList<PendingCancellation> SignalExitCancellations { get; init; } = [];
+    public IReadOnlyList<SignalAddRejection> RejectedAdds { get; init; } = [];
+    public int BlockedTakeSignals { get; init; }
+    public int StopsAfterBlockedTake { get; init; }
+    public int SignalStopExits { get; init; }
 }
 
 public sealed record SignalOutcome(long TimeMs, string Reason);
@@ -73,4 +90,10 @@ public sealed record SeriesResult(string Side, IReadOnlyList<ClosedTrade> Trades
     public int PullUpCancellations { get; init; }
     public int AmbiguousLimitEntries { get; init; }
     public IReadOnlyList<GridRejection> RejectedOrders { get; init; } = [];
+    public IReadOnlyList<DeferredAction> DeferredActions { get; init; } = [];
+    public IReadOnlyList<PendingCancellation> SignalExitCancellations { get; init; } = [];
+    public IReadOnlyList<SignalAddRejection> RejectedAdds { get; init; } = [];
+    public int BlockedTakeSignals { get; init; }
+    public int StopsAfterBlockedTake { get; init; }
+    public int SignalStopExits { get; init; }
 }
