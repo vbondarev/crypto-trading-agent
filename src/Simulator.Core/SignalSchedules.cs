@@ -40,6 +40,7 @@ public sealed record SignalStrategy(SignalScheduleMode Mode, SignalStageRules En
     public SignalStageRules? Add { get; init; }
     public SignalStageRules? Stop { get; init; }
     public int? LegacyTriggerMinutes { get; init; }
+    public bool LegacyAddUsesExitSignals { get; init; }
 }
 
 public sealed record SignalGroupCoverage(int Checked, int Undefined);

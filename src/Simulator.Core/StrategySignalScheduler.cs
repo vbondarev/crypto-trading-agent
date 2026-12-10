@@ -56,7 +56,8 @@ public static class StrategySignalScheduler
             result.Add(stage, BuildStage(source, rule, schedule, start, scheduleEnd, strategy.LegacyTriggerMinutes));
         }
 
-        return new(startMs, endMs, options, entryOverride == SignalScheduleMode.LegacyTriggerOnly, result);
+        return new(startMs, endMs, options, entryOverride == SignalScheduleMode.LegacyTriggerOnly,
+            strategy.LegacyAddUsesExitSignals, result);
     }
 
     private static void ValidateRules(SignalStageRules rule, bool perGroup)
@@ -145,12 +146,14 @@ public sealed class ScheduledReplaySignals
     private readonly ReplayOptions options;
     private readonly long startMs;
     private readonly long endMs;
+    private readonly bool legacyAddUsesExitSignals;
 
     internal ScheduledReplaySignals(long startMs, long endMs, ReplayOptions options, bool allowLegacyReentry,
-        Dictionary<ReplaySignalStage, ScheduledSignalStage> stages)
+        bool legacyAddUsesExitSignals, Dictionary<ReplaySignalStage, ScheduledSignalStage> stages)
     {
         this.startMs = startMs;
         this.endMs = endMs;
+        this.legacyAddUsesExitSignals = legacyAddUsesExitSignals;
         var grid = options.Grid;
         if (grid is not null)
             grid = grid with { Offsets = grid.Offsets.ToArray(), Weights = grid.Weights.ToArray() };
@@ -183,8 +186,13 @@ public sealed class ScheduledReplaySignals
         new(trade, mark, startMs, endMs, StageEvents(ReplaySignalStage.Entry), instrument, options, funding, Actions(),
             symbol, tickBatches);
 
-    private ReplayActionStreams Actions() => new(StageEvents(ReplaySignalStage.Add).ToArray(),
-        StageEvents(ReplaySignalStage.Exit).ToArray(), StageEvents(ReplaySignalStage.Stop).ToArray());
+    private ReplayActionStreams Actions()
+    {
+        var add = !Stages.ContainsKey(ReplaySignalStage.Add) && legacyAddUsesExitSignals && options.Grid?.Mode == "SIGNAL"
+            ? ReplaySignalStage.Exit : ReplaySignalStage.Add;
+        return new(StageEvents(add).ToArray(), StageEvents(ReplaySignalStage.Exit).ToArray(),
+            StageEvents(ReplaySignalStage.Stop).ToArray());
+    }
 
     private IReadOnlyList<long> StageEvents(ReplaySignalStage stage) =>
         Stages.TryGetValue(stage, out var data) ? data.Events : [];

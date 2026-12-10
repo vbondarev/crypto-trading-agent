@@ -92,6 +92,8 @@ def decode(value):
     replay = value["replay"]
     prepared, _ = prepare_partial(replay) if replay["options"]["exit"] == "partial" else prepare_actions(replay)
     data, _, engine, start, end, full = prepared
+    if value["strategy"].get("legacyAddUsesExitSignals"):
+        engine["add"] = engine["exit"]
     config = dict(period=dict(start_ms=start, end_ms=end),
                   strategy=strategy_config(value["strategy"]), engine=engine,
                   execution=dict(veles_calculation="Full Candle" if full else "Candle",
@@ -218,6 +220,8 @@ def expected(value, simulate):
 
     actions = {stage.lower() + "s": set(schedule[stage]["events"]) if stage in schedule else set()
                for stage in ("Exit", "Add", "Stop")}
+    if "Add" not in schedule and engine.get("add") == engine["exit"]:
+        actions["adds"] = actions["exits"]
     traced_options = dict(engine)
     if override == "legacy_trigger_only":
         traced_options["allow_entry_on_exit_bar"] = True
@@ -283,6 +287,17 @@ def synthetic():
                                       stop=rules([cond("LessThan", candle(), num(100))]))
     yield "last-boundary-entry-deferred", sample([100, 101, 100, 105],
         rules([cond("GreaterThan", candle(), num(104))]))
+    legacy_fallback = sample([100, 95, 95], rules([cond("GreaterThan", candle(), num(98))]),
+                             exit=rules([cond("LessThan", candle(), num(98))]), next_open=False,
+                             offsets=(0,.02), weights=(1,1), signal_take=True, gate=.5)
+    legacy_fallback["strategy"]["legacyAddUsesExitSignals"] = True
+    yield "legacy-exit-drives-add-without-separate-groups", legacy_fallback
+    with_add = deepcopy(legacy_fallback)
+    with_add["strategy"]["add"] = rules([cond("LessThan", candle(), num(1))])
+    yield "explicit-add-groups-override-legacy-fallback", with_add
+    fixed_fallback = deepcopy(legacy_fallback)
+    fixed_fallback["replay"]["options"].update(exit="fixed", signalTakeThreshold=None)
+    yield "fixed-exit-drives-legacy-add", fixed_fallback
     yield "clock-does-not-close-at-end", sample([100, 100, 100, 100, 100, 100, 100], rules([above], clocks=[fixed(3)]),
         mode="PerGroup", exit=rules([above], clocks=[fixed(3)]))
 

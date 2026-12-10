@@ -124,6 +124,21 @@ public sealed class SignalScheduleTests
         Compare(fixture, expected, prepared);
     }
 
+    [Theory]
+    [InlineData("legacy-exit-drives-add-without-separate-groups", 2, false)]
+    [InlineData("fixed-exit-drives-legacy-add", 2, false)]
+    [InlineData("explicit-add-groups-override-legacy-fallback", 1, true)]
+    public void LegacyAddReusesExitOnlyWithoutAnExplicitAddStage(string name, int filled, bool addStage)
+    {
+        var (fixture, expected) = Case(name);
+        var actual = fixture.Schedule();
+        Compare(fixture, expected, actual);
+        Assert.Equal(addStage, actual.Stages.ContainsKey(ReplaySignalStage.Add));
+        var input = fixture.Replay;
+        var result = ReplayEngine.RunSeries(actual.PrepareReplay(input.Trade, input.Mark, input.Instrument, input.Funding));
+        Assert.Equal(filled, result.Position!.FilledOrders);
+    }
+
     [Fact]
     public void FirstMismatchReportsTheEarlierSignalAcrossActions()
     {
