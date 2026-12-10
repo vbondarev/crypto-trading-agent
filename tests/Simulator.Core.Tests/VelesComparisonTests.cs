@@ -269,7 +269,7 @@ internal sealed record VelesFixture(Func<VelesLocalRun[]> ReadRuns, VelesSummary
         Match(expected, serialized.RootElement, label);
     }
 
-    private static void Match(JsonElement expected, JsonElement actual, string field)
+    internal static void Match(JsonElement expected, JsonElement actual, string field)
     {
         Assert.True(expected.ValueKind == actual.ValueKind, $"{field}: expected {expected.ValueKind}, got {actual.ValueKind}");
         switch (actual.ValueKind)

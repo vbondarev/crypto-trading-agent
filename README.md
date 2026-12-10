@@ -333,6 +333,26 @@ python -B "$tools/veles_benchmark.py" --assembly $assembly --archive "$work/hist
 
 `$archive` указывает на локальную папку `xrp-short-20261126` с сохранёнными сводками и журналами. Замеры разделяют чтение с проверкой SHA, сравнение в памяти и обе операции вместе.
 
+### S02.13. Исследование выходов
+
+`ExitResearchData.ReadEntrySignals` связывает каждую строку CSV с закрытой Trade-свечой и проверяет количество сохранённых сигналов. `ExitResearch.CompareFixed` сравнивает два фиксированных тейка с общим путём без тейка. Путь сохраняет обычный стоп, отдельно фиксирует неполное наблюдение на границе окна и использует фактическую цену выхода. Эти исследования используют Candle, фиксированный бюджет и статические SIMPLE/CUSTOM.
+
+`ExitResearch.PrepareFilters` вычисляет события и покрытие фильтров. `RunMatrix` возвращает отчёты по парам, строки матрицы и журнал сделок. В train проверяются все варианты, в validation и year только выбранный. Отсутствие кандидата даёт `NOT_CHECKED/no_training_selection`, отсутствие сигналов в validation для выбранного варианта — `UNVERIFIED/no_entry_signals`. Подтверждённое нарушение риска сохраняется как `REJECTED` с конкретными причинами.
+
+```powershell
+$tools = "tests/Simulator.Core.Tests/tools"
+$work = "$env:TEMP/S02.13-check"
+python -B "$tools/exit_research_replay.py" --out "$work/small"
+git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.13 "$work/small"
+python -B "$tools/exit_research_replay.py" --archive "$archive" --out "$work/history"
+$env:SIMULATOR_EXIT_RESEARCH_ARCHIVE = "$work/history"
+dotnet test --solution Simulator.slnx -c Release
+$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
+python -B "$tools/exit_research_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
+```
+
+`$archive` указывает на `solusdt-entry-20261201T152255Z`. Сверка использует годовой Bybit SOLUSDT, сохранённый Donchian-вход и закреплённый план одной пары. Двух- и семидневный срезы используются для замеров подготовки фильтров и выполнения матрицы. На этих срезах годовой порог числа наблюдений сохраняется.
+
 ### Python-проверки
 
 Для воспроизводимых Python-проверок используй **Python 3.12**. Команды выполняются из корня репозитория.

@@ -115,7 +115,7 @@ public sealed class PreparedReplay
     private static void ValidateOptions(InstrumentRules instrument, ReplayOptions options)
     {
         if (options.Calculation is not ("Full Candle" or "Candle") || options.Side is not ("LONG" or "SHORT")
-            || options.Exit is not ("fixed" or "signal" or "partial"))
+            || options.Exit is not ("fixed" or "signal" or "partial" or "reference"))
             throw new NotSupportedException("Поддерживается свечной LONG или SHORT с фиксированным, сигнальным или частичным выходом.");
         ValidatePartial(options);
         if ((options.Stop is { } stop && !Positive(stop))

@@ -39,15 +39,24 @@ public static class ReplayEngine
 
     public static ReplayReport RunReport(PreparedReplay input, ReplayReportOptions? options = null,
         Action<MinuteState>? onMinute = null)
+        => RunReport(input, options ?? new(), onMinute, null);
+
+    internal static ReplayReport RunResearch(PreparedReplay input, ReplayTradeValues values) =>
+        RunReport(input, new(), null, values);
+
+    internal static SeriesResult RunReference(PreparedReplay input, ReplayTradeValues values) =>
+        RunSeries(input, null, null, null, values);
+
+    private static ReplayReport RunReport(PreparedReplay input, ReplayReportOptions options, Action<MinuteState>? onMinute,
+        ReplayTradeValues? values)
     {
-        options ??= new();
         var side = input.Options.Side == "LONG" ? 1 : -1;
         var statistics = new ReplayStatisticsCollector(input.Instrument, input.Options.Slippage, side, options.TrackReferenceMpu);
-        return statistics.Complete(input, RunSeries(input, null, statistics, onMinute), options);
+        return statistics.Complete(input, RunSeries(input, null, statistics, onMinute, values), options);
     }
 
     private static SeriesResult RunSeries(PreparedReplay input, Action<GridEvent>? observe,
-        ReplayStatisticsCollector? statistics, Action<MinuteState>? onMinute)
+        ReplayStatisticsCollector? statistics, Action<MinuteState>? onMinute, ReplayTradeValues? research = null)
     {
         var trade = input.Trade;
         var mark = input.Mark;
@@ -105,6 +114,7 @@ public static class ReplayEngine
             position = new(plan, stamp, limit ? barStart : stamp, cost, order.Quantity, fee, 1, activeEnd, order.Price);
             fees += fee;
             statistics?.OnOpen(order.Price, order.Quantity, limit ? null : plan.Reference);
+            research?.OnOpen(plan.SignalMs);
             observe?.Invoke(new("fill", stamp, 0, Price: order.Price, Quantity: order.Quantity, Fee: fee,
                 Decision: limit ? "limit" : "market", SignalMs: plan.SignalMs, BarStartMs: barStart));
         }
@@ -334,6 +344,7 @@ public static class ReplayEngine
                 ExitLegs = leg is null ? [] : prior is null ? [leg] : [.. prior, leg],
             });
             statistics?.OnClose(cost, totalFee);
+            research?.OnClose(close, net);
             budget += Math.Max(0, netBeforeFunding) * options.Reinvest;
             position = null;
             if (reason == "SIGNAL_STOP") signalStopExits++;
@@ -660,6 +671,14 @@ public static class ReplayEngine
             }
 
             openNet = position is { } current ? MarkedNet(current, markPrice, options.TakerFee, side) : 0;
+            if (research is not null && position is { } studied)
+            {
+                var closePrice = candle.Close * (1 - side * options.Slippage);
+                var closeNotional = studied.Quantity * closePrice;
+                var net = side * (closeNotional - studied.Cost) - studied.EntryFee + studied.Funding
+                    - closeNotional * options.TakerFee + studied.PartialNet;
+                research.OnMinute(close, net);
+            }
             statistics?.OnEquity(realized + openNet);
             if (close % 86_400_000 == 0 || i == trade.Length - 1)
                 statistics?.OnCurve(close, realized, openNet, budget);
