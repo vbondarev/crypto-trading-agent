@@ -8,6 +8,7 @@ public sealed record ReplayReportOptions(double MonthlyCapUsdt = 0, double Posit
 public sealed record MinuteCloseMpuBasis(string LossUsdt, string PositionNotionalUsdt);
 public sealed record ReplayTradeStatistics(double Notional, double Fees, double TradeMpu);
 public sealed record ReplayAddProtection(double? OrdinaryStop, double? BreakEven);
+public readonly record struct ReplayEquityPoint(long TimeMs, double Realized, double OpenNet, double TotalNet, double Budget);
 public sealed record ClosedBalanceStatistics(double DrawdownUsdt, double DisplayDrawdownUsdt, double DisplayNetUsdt);
 
 public sealed record ReplayStatistics(double EquityDrawdown, double TradeMpu, double NetMarkMpu, double MinuteCloseMpu,
@@ -18,7 +19,7 @@ public sealed record ReplayStatistics(double EquityDrawdown, double TradeMpu, do
 
 public sealed record ReplayReport(SeriesResult Replay, ReplayStatistics Statistics, IReadOnlyList<ReplayTradeStatistics> Trades,
     IReadOnlyList<long> EntrySignals, long StartMs, long EndMs, InstrumentRules Instrument, ReplayOptions Options,
-    IReadOnlyList<ReplayAddProtection> RejectedAddProtections);
+    IReadOnlyList<ReplayAddProtection> RejectedAddProtections, IReadOnlyList<ReplayEquityPoint> EquityCurve);
 
 internal sealed class ReplayStatisticsCollector
 {
@@ -30,6 +31,7 @@ internal sealed class ReplayStatisticsCollector
     private readonly ReplayDecimal decimalSide;
     private readonly List<ReplayTradeStatistics> trades = [];
     private readonly List<ReplayAddProtection> rejectedAddProtections = [];
+    private readonly List<ReplayEquityPoint> curve = [];
     private double peak, drawdown, tradeMpu, netMarkMpu, minuteCloseMpu, maximumNotional;
     private double positionMpu, partialGross;
     private int occupied, entrySignals;
@@ -96,6 +98,9 @@ internal sealed class ReplayStatisticsCollector
         drawdown = Math.Max(drawdown, peak - equity);
     }
 
+    internal void OnCurve(long time, double realized, double openNet, double budget) =>
+        curve.Add(new(time, realized, openNet, realized + openNet, budget));
+
     internal void OnCost(double cost) => maximumNotional = Math.Max(maximumNotional, cost);
 
     internal void OnRisk(double grossPnl, double netMark, double partialNet, double realized, double cost)
@@ -131,7 +136,7 @@ internal sealed class ReplayStatisticsCollector
         var minutes = replay.Minutes;
         return new(replay, statistics, trades.AsReadOnly(), Array.AsReadOnly(input.Signals.ToArray()),
             minutes[0].TimeMs - PreparedReplay.MinuteMs, minutes[^1].TimeMs, input.Instrument, input.Options,
-            rejectedAddProtections.AsReadOnly());
+            rejectedAddProtections.AsReadOnly(), curve.AsReadOnly());
     }
 
     private ReplayStatistics CompleteStatistics(SeriesResult replay, ReplayReportOptions options)

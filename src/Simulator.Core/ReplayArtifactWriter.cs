@@ -90,16 +90,14 @@ public static class ReplayArtifactWriter
 
     private static IEnumerable<Dictionary<string, object?>> EquityRows(ReplayReport report)
     {
-        foreach (var minute in report.Replay.Minutes)
+        foreach (var minute in report.EquityCurve)
         {
-            if (minute.TimeMs % 86_400_000 != 0 && minute.TimeMs != report.EndMs)
-                continue;
             yield return new()
             {
                 ["utc"] = Iso(minute.TimeMs),
                 ["realized"] = minute.Realized,
-                ["open_net"] = minute.Equity - minute.Realized,
-                ["total_net"] = minute.Equity,
+                ["open_net"] = minute.OpenNet,
+                ["total_net"] = minute.TotalNet,
                 ["budget"] = minute.Budget,
             };
         }

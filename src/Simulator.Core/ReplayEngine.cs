@@ -658,6 +658,8 @@ public static class ReplayEngine
 
             openNet = position is { } current ? MarkedNet(current, markPrice, options.TakerFee, side) : 0;
             statistics?.OnEquity(realized + openNet);
+            if (close % 86_400_000 == 0 || i == trade.Length - 1)
+                statistics?.OnCurve(close, realized, openNet, budget);
             minutes[i] = new MinuteState(close, realized + openNet, realized, side * position?.Quantity ?? 0, markPrice)
             {
                 Funding = funding, Budget = budget, FilledOrders = position?.Filled ?? 0,

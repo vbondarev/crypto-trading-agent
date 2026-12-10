@@ -13,7 +13,7 @@ from money_benchmark import environment, measure_replay, verify_source_inventory
 from money_replay import ArchiveEvidenceError, verify_archive
 from s01_benchmark import RESULT_PREFIX, milliseconds
 from s01_replay import extract_oracle, read_json, use_oracle, write_json
-from statistics_replay import CASES, encode, prepare, replay
+from statistics_replay import CASES, encode, prepare, replay, source_hashes
 
 
 def summary(result, minute_count):
@@ -24,7 +24,7 @@ def summary(result, minute_count):
 def worker(checkout, root, name):
     use_oracle(checkout)
     path = root / (name + ".json")
-    fixture = prepared = current = None
+    fixture = prepared = current = metadata = None
     minute_count = 0
 
     def execute():
@@ -34,18 +34,22 @@ def worker(checkout, root, name):
         def observe(*point):
             observed.append(point)
 
-        output = replay(prepared, on_minute=observe)
+        config, cached, override = prepared
+        _, marks, funding, instrument = cached.execution_data
+        fresh = type(cached)(cached.source, marks, funding, instrument, trade_ticks=cached.trade_ticks)
+        output = replay((config, fresh, override), on_minute=observe)
         minute_count = len(observed)
         return output, observed
 
     def serialize(output):
-        return encode(fixture["input"], fixture["evidence"], output[0])
+        return encode(fixture["input"], metadata, output[0])
 
     for line in sys.stdin:
         request = json.loads(line)
         phase = request["phase"]
         if fixture is None:
             fixture = read_json(path)
+            metadata = dict(fixture["evidence"], source_sha256=source_hashes())
             prepared = prepare(fixture["input"], recompute_signals=True)
             current = execute()
         if phase == "cold":

@@ -42,7 +42,10 @@ def retime(value, beginning):
 def synthetic():
     for name in ("fundingTurnsProfitIntoLoss", "fundingMasksCostLoss", "reentry"):
         value = dict(money_cases())[name]
-        yield name, configure_actions(value, mode="SIMPLE", reentry=name == "reentry"), "half_up", False, 0
+        configured = configure_actions(value, mode="SIMPLE", reentry=name == "reentry")
+        yield name, configured, "truncate", False, 0
+        if name == "fundingMasksCostLoss":
+            yield "fundingMasksCostLoss-half-up", configured, "half_up", True, 0
     selected_actions = ("ordinary-gap-LONG-True", "ordinary-gap-LONG-False", "exit-next-open-LONG",
                         "retry-add", "rejected-next-open-mark", "cancel-pending-SHORT-False")
     for name, value in signal_cases():
@@ -55,6 +58,10 @@ def synthetic():
     monthly = configure_actions(scenario(prices, prices, (0, 2, 4, 6), budget=100, leverage=1,
                                          makerFee=0, takerFee=0, reinvest=0, takeProfit=.08), mode="SIMPLE")
     yield "month-cap", retime(monthly, epoch("2026-12-31T23:54:00+00:00")), "truncate", True, 1.2
+    prices = [100, 100, 1e16, 100, 100]
+    equity_units = configure_actions(scenario(prices, [100, 100, 1e16, 100, 99.99], [0, 3], budget=100, leverage=1,
+        makerFee=0, takerFee=0, takeProfit=1e13, reinvest=0), mode="SIMPLE")
+    yield "open-net-below-equity-precision", equity_units, "truncate", True, 0
     prices = [100, [110, 111, 87, 101], 99]
     marks = [100, [120, 122, 83, 106], 101]
     yield "open-equity-peak", configure_actions(scenario(prices, marks, [0], takeProfit=.9)), "truncate", True, 0
@@ -149,22 +156,28 @@ def csv_rows(rows):
 def encode(input_value, evidence, output):
     result, trades, curve, events = output
     name = input_value["name"]
+    envelope = {key: value for key, value in evidence.items() if key not in ("comparison", "limitations")}
+    envelope.update(results=[dict(result, name=name)], comparison=evidence["comparison"], limitations=evidence["limitations"])
     return {
         name + "-trades.csv": csv_rows(trades).encode("utf-8"),
         name + "-signals.json": json.dumps(sorted(events)).encode("utf-8"),
         name + "-equity.csv": csv_rows(curve).encode("utf-8"),
-        "results.json": json.dumps(dict(evidence, results=[dict(result, name=name)]), indent=2).encode("utf-8"),
+        "results.json": json.dumps(envelope, indent=2).encode("utf-8"),
     }
 
 
 def evidence(prepared, sources):
-    import simulator
-
     config, _, _ = prepared
     serialized = json.dumps(config, sort_keys=True).encode("utf-8")
     return dict(status="DRAFT / NO_TRADE_READY", config=config, config_sha256=hashlib.sha256(serialized).hexdigest(),
-                source_sha256={path.name: sha256(path) for path in Path(simulator.__file__).parent.glob("*.py")},
+                source_sha256=source_hashes(),
                 inputs_sha256={name: data["sha256"] for name, data in sources.items()}, comparison=None, limitations=LIMITATIONS)
+
+
+def source_hashes():
+    import simulator
+
+    return {path.name: sha256(path) for path in sorted(Path(simulator.__file__).parent.glob("*.py"))}
 
 
 def case(input_value, sources):

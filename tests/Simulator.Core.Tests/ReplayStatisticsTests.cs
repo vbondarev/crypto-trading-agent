@@ -34,6 +34,14 @@ public sealed class ReplayStatisticsTests
         Assert.Equal(98.9901m, decimal.Parse(shortRun.Statistics.MinuteCloseBasis.PositionNotionalUsdt, CultureInfo.InvariantCulture));
         var empty = fixtures["empty"].Run(fixtures["empty"].Prepare()).Report;
         Assert.Equal(new MinuteCloseMpuBasis("0", "0"), empty.Statistics.MinuteCloseBasis);
+        foreach (var (label, rounded) in new[] { ("fundingMasksCostLoss", -0.50), ("fundingMasksCostLoss-half-up", -0.51) })
+        {
+            var fixture = fixtures[label];
+            var statistics = fixture.Run(fixture.Prepare()).Report.Statistics;
+            Assert.Equal(rounded, statistics.ClosedBalance.DisplayNetUsdt);
+            Assert.Equal(1, statistics.Wins);
+            Assert.Equal(0, statistics.ProfitFactor);
+        }
     }
 
     [Fact]
@@ -266,7 +274,7 @@ internal sealed record StatisticsFixture(string Name, string? Label, MoneyFixtur
                 }
                 var e = expected.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
                 var a = actual.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
-                Assert.True(e.Keys.ToHashSet().SetEquals(a.Keys), $"{path}: missing [{string.Join(',', e.Keys.Except(a.Keys))}], extra [{string.Join(',', a.Keys.Except(e.Keys))}]");
+                Assert.True(e.Keys.SequenceEqual(a.Keys), $"{path}: expected keys [{string.Join(',', e.Keys)}], got [{string.Join(',', a.Keys)}]");
                 foreach (var (key, value) in e)
                     CompareJson(value, a[key], path + "." + key);
                 break;
