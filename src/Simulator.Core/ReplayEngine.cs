@@ -2,7 +2,7 @@ namespace Simulator.Core;
 
 public static class ReplayEngine
 {
-    private readonly record struct Position(long EntryMs, double Cost, double Quantity, double EntryFee);
+    private readonly record struct Position(long EntryMs, double Cost, double Quantity, double EntryFee, double Funding = 0);
 
     public static ReplayResult Run(PreparedReplay input)
     {
@@ -11,7 +11,8 @@ public static class ReplayEngine
         var series = RunSeries(input);
         var reason = series.Signals[0].Reason;
         return new ReplayResult(series.Trades.SingleOrDefault(), series.Position, series.Fees, series.TotalNet,
-            reason == "next_open_outside_window", reason == "grid_rejected", series.Minutes);
+            reason == "next_open_outside_window", reason == "grid_rejected", series.Minutes)
+            { Funding = series.Funding, FinalBudget = series.FinalBudget };
     }
 
     public static SeriesResult RunSeries(PreparedReplay input)
@@ -29,15 +30,23 @@ public static class ReplayEngine
         var blocked = 0;
         Position? position = null;
         var fees = 0.0;
+        var funding = 0.0;
+        var budget = options.Budget;
         var realized = 0.0;
         var openNet = 0.0;
 
         void Enter(Candle candle)
         {
-            var price = candle.Open;
-            var quantity = FloorToStep(options.Budget * options.Leverage / price, instrument.QuantityStep);
+            var price = candle.Open * (1 + side * options.Slippage);
+            if (price <= 0 || !double.IsFinite(price))
+            {
+                outcomes.Add(new(candle.StartMs, "grid_rejected"));
+                return;
+            }
+
+            var quantity = FloorToStep(budget * options.Leverage / price, instrument.QuantityStep);
             var cost = price * quantity;
-            if (quantity <= 0 || quantity < instrument.MinimumQuantity || cost < instrument.MinimumNotional)
+            if (!double.IsFinite(cost) || quantity <= 0 || quantity < instrument.MinimumQuantity || cost < instrument.MinimumNotional)
             {
                 outcomes.Add(new(candle.StartMs, "grid_rejected"));
                 return;
@@ -60,17 +69,27 @@ public static class ReplayEngine
             var tookProfit = false;
             if (position is { } active)
             {
+                if (active.EntryMs < candle.StartMs && input.TryFunding(candle.StartMs, out var rate))
+                {
+                    var payment = -side * active.Quantity * mark[i].Open * rate;
+                    active = active with { Funding = active.Funding + payment };
+                    position = active;
+                    funding += payment;
+                }
+
                 var target = RoundTake(active.Cost / active.Quantity * (1 + side * options.TakeProfit), instrument.PriceTick);
                 if (side == 1 ? candle.High >= target : candle.Low <= target)
                 {
                     var exitValue = active.Quantity * target;
                     var exitFee = exitValue * options.MakerFee;
                     var pricePnl = side * (exitValue - active.Cost);
-                    var net = pricePnl - (active.EntryFee + exitFee);
+                    var netBeforeFunding = pricePnl - (active.EntryFee + exitFee);
+                    var net = netBeforeFunding + active.Funding;
                     realized += net;
                     fees += exitFee;
                     trades.Add(new ClosedTrade(active.EntryMs, closeTime, options.Side, "TP", 1,
-                        active.Cost / active.Quantity, target, active.Quantity, pricePnl, active.EntryFee, exitFee, net));
+                        active.Cost / active.Quantity, target, active.Quantity, pricePnl, active.EntryFee, exitFee, net) { Funding = active.Funding });
+                    budget += Math.Max(0, netBeforeFunding) * options.Reinvest;
                     tookProfit = true;
                     position = null;
                 }
@@ -101,17 +120,22 @@ public static class ReplayEngine
             }
 
             openNet = position is { } current ? MarkedNet(current, markPrice, options.TakerFee, side) : 0;
-            minutes[i] = new MinuteState(closeTime, realized + openNet, realized, side * position?.Quantity ?? 0, markPrice);
+            minutes[i] = new MinuteState(closeTime, realized + openNet, realized, side * position?.Quantity ?? 0, markPrice)
+                { Funding = funding, Budget = budget };
         }
 
-        var open = position is { } left ? new OpenPosition(left.EntryMs, left.Cost / left.Quantity, left.Quantity, openNet) : null;
-        return new SeriesResult(options.Side, trades, outcomes, open, fees, realized, realized + openNet, minutes, missed, blocked);
+        var open = position is { } left
+            ? new OpenPosition(left.EntryMs, left.Cost / left.Quantity, left.Quantity, openNet)
+                { EntryFee = left.EntryFee, Funding = left.Funding }
+            : null;
+        return new SeriesResult(options.Side, trades, outcomes, open, fees, realized, realized + openNet, minutes, missed, blocked)
+            { Funding = funding, FinalBudget = budget };
     }
 
     private static double MarkedNet(Position position, double markPrice, double takerFee, int side)
     {
         var markValue = position.Quantity * markPrice;
-        return side * (markValue - position.Cost) - position.EntryFee - markValue * takerFee;
+        return side * (markValue - position.Cost) - position.EntryFee + position.Funding - markValue * takerFee;
     }
 
     // Python допускает погрешность в долях шага при сравнении с границей тика.

@@ -56,7 +56,7 @@ internal static class S01Fixture
             root.GetProperty("signalMs").GetInt64(), instrument, options);
     }
 
-    private static Candle[] ReadBars(JsonElement rows) => rows.EnumerateArray().Select(row =>
+    internal static Candle[] ReadBars(JsonElement rows) => rows.EnumerateArray().Select(row =>
     {
         if (row.GetArrayLength() != 5)
             throw new InvalidDataException("Свеча должна содержать метку времени и четыре цены.");

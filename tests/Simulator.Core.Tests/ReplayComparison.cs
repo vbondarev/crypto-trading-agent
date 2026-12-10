@@ -46,14 +46,16 @@ internal static class ReplayComparison
         }
 
         var end = expected.Minutes[^1].TimeMs;
-        Equal(end, "открытая позиция", expected.Position, actual.Position);
+        Equal(end, "открытая позиция", expected.Position, actual.Position is { } open
+            ? open with { EntryFee = 0, Funding = 0 }
+            : null);
         Equal(end, "отложенный вход", expected.EntryDeferred, actual.EntryDeferred);
         Equal(end, "отклонённый вход", expected.EntryRejected, actual.EntryRejected);
         Money(end, "все комиссии", expected.Fees, actual.Fees);
         Money(end, "итог прогона", expected.TotalNet, actual.TotalNet);
     }
 
-    internal static void Verify(SeriesResult expected, SeriesResult actual, InstrumentRules instrument)
+    internal static void Verify(SeriesResult expected, SeriesResult actual, InstrumentRules instrument, bool withFundingAndBudget = false)
     {
         var first = expected.Minutes[0].TimeMs - PreparedReplay.MinuteMs;
         Equal(first, "сторона", expected.Side, actual.Side);
@@ -98,6 +100,8 @@ internal static class ReplayComparison
                         Money(time, $"{label} комиссия", trade.ExitFee, other.ExitFee);
                         Money(time, $"{label} валовой PnL", trade.PricePnl, other.PricePnl);
                         Money(time, $"{label} Net", trade.Net, other.Net);
+                        if (withFundingAndBudget)
+                            Money(time, $"{label} funding", trade.Funding, other.Funding);
                     }
                     break;
                 case SignalOutcome signal:
@@ -109,11 +113,21 @@ internal static class ReplayComparison
                     Steps(time, $"{label} объём", minute.Quantity, snapshot.Quantity, instrument.QuantityStep);
                     Money(time, $"{label} реализовано", minute.Realized, snapshot.Realized);
                     Money(time, $"{label} итог", minute.Equity, snapshot.Equity);
+                    if (withFundingAndBudget)
+                    {
+                        Money(time, $"{label} funding", minute.Funding, snapshot.Funding);
+                        Money(time, $"{label} бюджет", minute.Budget, snapshot.Budget);
+                    }
                     break;
                 case OpenPosition position:
                     var open = (OpenPosition)a.Value;
                     Money(time, $"{label} цена", position.EntryPrice, open.EntryPrice);
                     Steps(time, $"{label} объём", position.Quantity, open.Quantity, instrument.QuantityStep);
+                    if (withFundingAndBudget)
+                    {
+                        Money(time, $"{label} комиссия входа", position.EntryFee, open.EntryFee);
+                        Money(time, $"{label} funding", position.Funding, open.Funding);
+                    }
                     break;
             }
         }
@@ -123,6 +137,11 @@ internal static class ReplayComparison
         Equal(end, "пропущенные сигналы", expected.Missed, actual.Missed);
         Equal(end, "заблокированные повторы", expected.SameBarReentriesBlocked, actual.SameBarReentriesBlocked);
         Money(end, "комиссии", expected.Fees, actual.Fees);
+        if (withFundingAndBudget)
+        {
+            Money(end, "весь funding", expected.Funding, actual.Funding);
+            Money(end, "итоговый бюджет", expected.FinalBudget, actual.FinalBudget);
+        }
         Money(end, "реализовано", expected.Realized, actual.Realized);
         Money(end, "итог", expected.TotalNet, actual.TotalNet);
     }

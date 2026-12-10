@@ -55,7 +55,7 @@ public sealed class S01TimingTests
                     prepare = Stopwatch.GetElapsedTime(start, afterPrepare).TotalMilliseconds,
                     replay = Stopwatch.GetElapsedTime(afterPrepare, afterReplay).TotalMilliseconds,
                     endToEnd = Stopwatch.GetElapsedTime(start, afterReplay).TotalMilliseconds,
-                    result,
+                    result = LegacyResult(result),
                     runtime = Environment.Version.ToString(),
                     configuration,
                 };
@@ -84,6 +84,36 @@ public sealed class S01TimingTests
             output.WriteLine("S01_RESULT=" + JsonSerializer.Serialize(response, S01Fixture.Json));
         }
     }
+
+    // S01 and S02.01 compare the complete JSON shape with their frozen fixtures.
+    private static object LegacyResult(object result) => result switch
+    {
+        SeriesResult x => new
+        {
+            x.Side, Trades = x.Trades.Select(LegacyTrade), x.Signals, Position = LegacyPosition(x.Position),
+            x.Missed, x.SameBarReentriesBlocked, x.Fees, x.Realized, x.TotalNet, Minutes = LegacyMinutes(x.Minutes),
+        },
+        ReplayResult x => new
+        {
+            Trade = x.Trade is null ? null : LegacyTrade(x.Trade), Position = LegacyPosition(x.Position),
+            x.Fees, x.TotalNet, x.EntryDeferred, x.EntryRejected, Minutes = LegacyMinutes(x.Minutes),
+        },
+        _ => throw new InvalidOperationException(),
+    };
+
+    private static object LegacyTrade(ClosedTrade x) => new
+    {
+        x.EntryMs, x.ExitMs, x.Side, x.Reason, x.FilledOrders, x.EntryPrice, x.ExitPrice, x.Quantity,
+        x.PricePnl, x.EntryFee, x.ExitFee, x.Net,
+    };
+
+    private static object? LegacyPosition(OpenPosition? x) => x is null ? null : new
+    {
+        x.EntryMs, x.EntryPrice, x.Quantity, x.Net,
+    };
+
+    private static IEnumerable<object> LegacyMinutes(IEnumerable<MinuteState> minutes) => minutes.Select(x =>
+        new { x.TimeMs, x.Equity, x.Realized, x.Quantity, x.MarkPrice });
 
     private sealed record Request(string Phase, int Iterations);
 }
