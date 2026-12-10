@@ -103,6 +103,41 @@ public sealed class GridTests
     }
 
     [Fact]
+    public void ZeroSizedAddAtZeroMinimumDoesNotRejectTheGrid()
+    {
+        var (fixture, _) = Case("zero-sized-add");
+        var events = new List<GridEvent>();
+        var result = ReplayEngine.RunSeries(fixture.Prepare(), events.Add);
+        Assert.Empty(result.RejectedOrders);
+        Assert.Equal(2, result.Position!.FilledOrders);
+        var add = Assert.Single(events, e => e.Decision == "add");
+        Assert.Equal(0d, add.Quantity);
+        Assert.Equal(.198, result.Fees, Tolerance);
+    }
+
+    [Fact]
+    public void DiagnosticSelectsAnEarlierMinuteOverALaterFill()
+    {
+        var (fixture, expected) = Case("slots-LONG-SIMPLE-2-False");
+        var events = new List<GridEvent>();
+        var result = ReplayEngine.RunSeries(fixture.Prepare(), events.Add);
+        var last = events.FindLastIndex(e => e.Kind == "fill");
+        events[last] = events[last] with { Fee = 999 };
+        var minutes = result.Minutes.ToArray();
+        minutes[0] = minutes[0] with { ActiveOrders = 5, Budget = 777 };
+        var error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => GridComparison.Verify(expected,
+            result with { Minutes = minutes }, events, fixture.Instrument, fixture.Options));
+        Assert.Contains("2026-01-01T23:59:00", error.Message);
+        Assert.Contains("бюджет", error.Message);
+        Assert.DoesNotContain("999", error.Message);
+        minutes[0] = minutes[0] with { Budget = result.Minutes[0].Budget };
+        error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => GridComparison.Verify(expected,
+            result with { Minutes = minutes }, events, fixture.Instrument, fixture.Options));
+        Assert.Contains("активных уровней", error.Message);
+        Assert.DoesNotContain("999", error.Message);
+    }
+
+    [Fact]
     public void DiagnosticNamesTheFirstDifference()
     {
         var (fixture, expected) = Case("reject-one-order");

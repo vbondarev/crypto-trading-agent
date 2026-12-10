@@ -182,7 +182,15 @@ internal static class ReplayComparison
     private static void Equal<T>(long minute, string field, T expected, T actual) =>
         Check(minute, field, expected, actual, EqualityComparer<T>.Default.Equals(expected, actual));
 
-    private static void Check<T>(long minute, string field, T expected, T actual, bool matches) =>
-        Assert.True(matches, FormattableString.Invariant(
-            $"{DateTimeOffset.FromUnixTimeMilliseconds(minute):O} | {field} | Python: {(object?)expected ?? "нет"} | C#: {(object?)actual ?? "нет"}"));
+    private static void Check<T>(long minute, string field, T expected, T actual, bool matches)
+    {
+        if (!matches)
+            throw new Mismatch(minute, FormattableString.Invariant(
+                $"{DateTimeOffset.FromUnixTimeMilliseconds(minute):O} | {field} | Python: {(object?)expected ?? "нет"} | C#: {(object?)actual ?? "нет"}"));
+    }
+
+    internal sealed class Mismatch(long time, string message) : Xunit.Sdk.XunitException(message)
+    {
+        internal long Time { get; } = time;
+    }
 }

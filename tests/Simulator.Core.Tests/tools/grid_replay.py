@@ -82,6 +82,11 @@ def synthetic():
         yield f"first-and-take-{side}-{full}-{reentry}", configure(
             value, side=side, full=full, next_open=False, reentry=reentry)
 
+    value = scenario([100, [100, 100, 99, 100], [100, 100, 98, 100]], [100] * 3, [1],
+                     budget=200, leverage=1, makerFee=.001, takeProfit=.5,
+                     rule=dict(quantityStep=1, minimumQuantity=0, minimumNotional=0))
+    yield "zero-sized-add", configure(value, first=.01, next_open=False,
+                                       offsets=(0, .01), weights=(1, .001))
     yield "reject-one-order", configure(scenario([100, 95], [100, 96], [1], rule=dict(minimumNotional=10)),
                                         offsets=(0, .02), weights=(99, 1), next_open=False)
     for low, label in ((95, "exact"), (95.01, "one-tick-away")):

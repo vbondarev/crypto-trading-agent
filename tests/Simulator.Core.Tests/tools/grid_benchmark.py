@@ -10,7 +10,7 @@ import tempfile
 from time import perf_counter_ns
 
 from grid_oracle import close_summary, prepare, replay
-from money_benchmark import environment, legacy, measure_replay, summary as money_summary
+from money_benchmark import environment, legacy, measure_replay, summary as money_summary, verify_source_inventory
 from money_replay import ArchiveEvidenceError, SIDES, verify_archive
 from s01_benchmark import RESULT_PREFIX, Worker, milliseconds, verify
 from s01_replay import epoch, extract_oracle, read_json, use_oracle, write_json
@@ -105,9 +105,7 @@ def previous_protocols(assembly, money):
 def benchmark(root, assembly, output):
     required = [name + suffix for name in CASES for suffix in (".json", "-expected.json")]
     manifest = verify_archive(root, "manifest.json", required)
-    files = manifest.get("sources")
-    if not isinstance(files, dict) or len(files) != 14 or sum(x["bytes"] for x in files.values()) != 486510:
-        raise ArchiveEvidenceError("UNVERIFIED: expected the verified A-C archive")
+    verify_source_inventory(manifest)
     results = {}
     sizes = {case: (root / f"{case}.json").stat().st_size for case in CASES}
     with tempfile.TemporaryDirectory() as checkout:

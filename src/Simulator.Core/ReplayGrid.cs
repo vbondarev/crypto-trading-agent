@@ -26,7 +26,7 @@ internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullU
             var allocation = budget * options.Leverage * grid.Weights[i] / totalWeight;
             var quantity = price > 0 ? Step(allocation / raw, instrument.QuantityStep, up: false) : 0;
             var cost = quantity * price;
-            var rejected = price <= 0 || !double.IsFinite(cost) || quantity <= 0
+            var rejected = price <= 0 || !double.IsFinite(cost) || (i == 0 && quantity <= 0)
                 || quantity < instrument.MinimumQuantity || cost < instrument.MinimumNotional;
             orders[i] = new(raw, price, quantity, rejected);
         }

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Simulator.Core;
-using Xunit;
 
 namespace Simulator.Core.Tests;
 
@@ -15,13 +14,22 @@ internal static class GridComparison
     internal static void Verify(GridExpectation expected, SeriesResult actual, IReadOnlyList<GridEvent> events,
         InstrumentRules instrument, ReplayOptions options)
     {
+        ThrowFirst(
+            Capture(() => VerifyEvents(expected.Events, events, instrument, options)),
+            Capture(() => ReplayComparison.Verify(expected.Series, actual, instrument, withFundingAndBudget: true)),
+            Capture(() => VerifyGridFields(expected.Series, actual, instrument, options)));
+    }
+
+    private static void VerifyEvents(GridEvent[] expected, IReadOnlyList<GridEvent> events, InstrumentRules instrument,
+        ReplayOptions options)
+    {
         var pullUpStep = PullUpStep(instrument, options);
-        for (var i = 0; i < Math.Max(expected.Events.Length, events.Count); i++)
+        for (var i = 0; i < Math.Max(expected.Length, events.Count); i++)
         {
-            var left = i < expected.Events.Length ? expected.Events[i] : null;
+            var left = i < expected.Length ? expected[i] : null;
             var right = i < events.Count ? events[i] : null;
             var time = Math.Min(left?.TimeMs ?? long.MaxValue, right?.TimeMs ?? long.MaxValue);
-            var label = $"{At(time)} событие {i + 1}";
+            var label = new Site(time, $" событие {i + 1}");
             Check(label, "тип", left?.Kind, right?.Kind);
             Check(label, "время", left!.TimeMs, right!.TimeMs);
             Check(label, "сигнал", left.SignalMs, right.SignalMs);
@@ -43,23 +51,26 @@ internal static class GridComparison
                 Approx(label, "цена", left.Price, right.Price);
         }
 
-        VerifyResult(expected.Series, actual, instrument, options);
     }
 
-    internal static void VerifyResult(SeriesResult series, SeriesResult actual, InstrumentRules instrument, ReplayOptions options)
+    internal static void VerifyResult(SeriesResult series, SeriesResult actual, InstrumentRules instrument, ReplayOptions options) =>
+        ThrowFirst(Capture(() => ReplayComparison.Verify(series, actual, instrument, withFundingAndBudget: true)),
+            Capture(() => VerifyGridFields(series, actual, instrument, options)));
+
+    private static void VerifyGridFields(SeriesResult series, SeriesResult actual, InstrumentRules instrument, ReplayOptions options)
     {
-        ReplayComparison.Verify(series, actual, instrument, withFundingAndBudget: true);
-        for (var i = 0; i < series.Minutes.Count; i++)
+        for (var i = 0; i < Math.Min(series.Minutes.Count, actual.Minutes.Count); i++)
         {
-            var time = At(series.Minutes[i].TimeMs);
+            if (series.Minutes[i].TimeMs != actual.Minutes[i].TimeMs)
+                break;
+            var time = new Site(series.Minutes[i].TimeMs);
             Check(time, "исполнено уровней", series.Minutes[i].FilledOrders, actual.Minutes[i].FilledOrders);
             Check(time, "активных уровней", series.Minutes[i].ActiveOrders, actual.Minutes[i].ActiveOrders);
         }
 
-        var end = At(series.Minutes[^1].TimeMs);
-        if (series.Position is { } leftPosition)
+        var end = new Site(series.Minutes[^1].TimeMs);
+        if (series.Position is { } leftPosition && actual.Position is { } rightPosition)
         {
-            var rightPosition = actual.Position!;
             Check(end, "исполнено уровней в открытой позиции", leftPosition.FilledOrders, rightPosition.FilledOrders);
             Check(end, "активно уровней в открытой позиции", leftPosition.ActiveOrders, rightPosition.ActiveOrders);
             Steps(end, "следующий лимит", leftPosition.NextOrderPrice, rightPosition.NextOrderPrice, (double)instrument.PriceTick);
@@ -81,7 +92,7 @@ internal static class GridComparison
         {
             var left = series.RejectedOrders[i];
             var right = actual.RejectedOrders[i];
-            var time = At(Math.Min(left.TimeMs, right.TimeMs));
+            var time = new Site(Math.Min(left.TimeMs, right.TimeMs));
             Check(time, "время отказа", left.TimeMs, right.TimeMs);
             Check(time, "номер отклонённого ордера", left.Order, right.Order);
             Steps(time, "количество отклонённого ордера", left.Quantity, right.Quantity, instrument.QuantityStep);
@@ -92,9 +103,29 @@ internal static class GridComparison
         options is { Side: "SHORT", Calculation: "Full Candle", FirstOrderOffset: > 0, Grid.Mode: "CUSTOM" }
         && instrument.PriceScale is { } scale ? Math.Pow(10, -scale) : (double)instrument.PriceTick;
 
-    private static string At(long time) => DateTimeOffset.FromUnixTimeMilliseconds(time).ToString("O");
+    private static ReplayComparison.Mismatch? Capture(Action compare)
+    {
+        try
+        {
+            compare();
+            return null;
+        }
+        catch (ReplayComparison.Mismatch error) { return error; }
+    }
 
-    private static void Steps(string time, string field, double? left, double? right, double step)
+    private static void ThrowFirst(params ReplayComparison.Mismatch?[] errors)
+    {
+        ReplayComparison.Mismatch? first = null;
+        foreach (var error in errors)
+            if (error is not null && (first is null || error.Time < first.Time))
+                first = error;
+        if (first is not null)
+            throw first;
+    }
+
+    private readonly record struct Site(long Time, string Label = "");
+
+    private static void Steps(Site time, string field, double? left, double? right, double step)
     {
         if (left is null || right is null)
         {
@@ -103,21 +134,26 @@ internal static class GridComparison
         }
         var a = left.Value / step;
         var b = right.Value / step;
-        Assert.True(Math.Abs(a - Math.Round(a)) <= 1e-8 && Math.Abs(b - Math.Round(b)) <= 1e-8
-            && Math.Round(a) == Math.Round(b), Message(time, field, left, right));
+        if (Math.Abs(a - Math.Round(a)) > 1e-8 || Math.Abs(b - Math.Round(b)) > 1e-8
+            || Math.Round(a) != Math.Round(b) || !double.IsFinite(a) || !double.IsFinite(b))
+            throw Mismatch(time, field, left, right);
     }
 
-    private static void Approx(string time, string field, double? left, double? right)
+    private static void Approx(Site time, string field, double? left, double? right)
     {
         if (left is null || right is null)
             Check(time, field, left, right);
-        else
-            Assert.True(Math.Abs(left.Value - right.Value) <= S01Fixture.MoneyTolerance, Message(time, field, left, right));
+        else if (!(Math.Abs(left.Value - right.Value) <= S01Fixture.MoneyTolerance))
+            throw Mismatch(time, field, left, right);
     }
 
-    private static void Check<T>(string time, string field, T left, T right) =>
-        Assert.True(EqualityComparer<T>.Default.Equals(left, right), Message(time, field, left, right));
+    private static void Check<T>(Site time, string field, T left, T right)
+    {
+        if (!EqualityComparer<T>.Default.Equals(left, right))
+            throw Mismatch(time, field, left, right);
+    }
 
-    private static string Message<T>(string time, string field, T left, T right) =>
-        FormattableString.Invariant($"{time} | {field} | Python: {(object?)left ?? "нет"} | C#: {(object?)right ?? "нет"}");
+    private static ReplayComparison.Mismatch Mismatch<T>(Site site, string field, T left, T right) =>
+        new(site.Time, FormattableString.Invariant(
+            $"{DateTimeOffset.FromUnixTimeMilliseconds(site.Time):O}{site.Label} | {field} | Python: {(object?)left ?? "нет"} | C#: {(object?)right ?? "нет"}"));
 }

@@ -126,14 +126,18 @@ def measure_replay(commands, env, reference, label):
     return dict(versions=runtimes, phases=phases)
 
 
-def benchmark(root, assembly, output):
-    manifest = verify_archive(root, "manifest.json", ["full.json", "full-LONG.json", "full-SHORT.json"])
+def verify_source_inventory(manifest):
     sources = manifest.get("sources")
     if (not isinstance(sources, dict) or len(sources) != 14
             or any(not isinstance(source, dict) or type(source.get("bytes")) is not int
                    or source["bytes"] <= 0 for source in sources.values())
             or sum(source["bytes"] for source in sources.values()) != 486510):
         raise ArchiveEvidenceError("UNVERIFIED: expected the verified A-C archive")
+
+
+def benchmark(root, assembly, output):
+    manifest = verify_archive(root, "manifest.json", ["full.json", "full-LONG.json", "full-SHORT.json"])
+    verify_source_inventory(manifest)
     if len(read_json(root / "full.json")["trade"]) != 3942:
         raise ArchiveEvidenceError("UNVERIFIED: expected 3942 execution minutes")
 
