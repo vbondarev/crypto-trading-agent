@@ -387,6 +387,26 @@ python -B "$tools/reuse_benchmark.py" --assembly $assembly --history "$env:SIMUL
 
 [Итоговая карта переноса и проверок](docs/development/simulator-migration-parity.md).
 
+### Регрессионные проверки после S02
+
+`ExecutionRegressionTests` воспроизводит выбранные методы Python с закреплённого SHA, включая 36 сочетаний сторон, режимов сетки, выходов и времени исполнения. Журнал исполнения и статистика сверяются по одинаковому подготовленному входу. Подробные проверки исследования выходов, отчётов и компаратора Veles видны по имени сценария в раннере.
+
+Синтетические отчёты S02.11 ссылаются по ID на десять входов из S02.05 и S02.06. Ожидания отчёта сохраняются в S02.11. При чтении ссылки проверяется манифест набора, которому принадлежит вход. Исторический генератор расписаний S02.09 сохраняет один `history.json` для `union`, `per-group` и `legacy`. Манифест включает общий файл, настройки расписаний и ожидаемые результаты. Поддержано чтение прежних архивов с тремя автономными JSON.
+
+Для обычного профиля архивные переменные оставляют незаданными. Для полного профиля подготовь все архивы по разделам S02.02–S02.13. Раннер помечает отсутствующий архив `NEEDS_DATA`. Измерительные тесты запускаются отдельно соответствующими скриптами.
+
+```powershell
+$tools = "tests/Simulator.Core.Tests/tools"
+$work = "$env:TEMP/simulator-quality-check"
+python -B "$tools/execution_regressions.py" --out "$work/execution"
+git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/ExecutionRegressions "$work/execution"
+python -B "$tools/schedule_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/schedule"
+$env:SIMULATOR_SCHEDULE_ARCHIVE = "$work/schedule"
+dotnet test --solution Simulator.slnx -c Release
+```
+
+[Критерии и результаты проверки](https://github.com/vbondarev/crypto-trading-agent/issues/61)
+
 ### Python-проверки
 
 Для воспроизводимых Python-проверок используй **Python 3.12**. Команды выполняются из корня репозитория.

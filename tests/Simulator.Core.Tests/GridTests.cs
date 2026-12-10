@@ -11,14 +11,8 @@ public sealed class GridTests
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
     private const double Tolerance = S01Fixture.MoneyTolerance;
 
-    public static TheoryData<string> Cases()
-    {
-        using var file = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var names = new TheoryData<string>();
-        foreach (var row in file.RootElement.EnumerateArray())
-            names.Add(row.GetProperty("name").GetString()!);
-        return names;
-    }
+    public static TheoryData<string> Cases() =>
+        TestFixtures.Names(Path.GetDirectoryName(Small("small.json"))!);
 
     [Fact]
     public void SmallInputsMatchManifest() => VerifyManifest(Small, ["small.json"]);
@@ -194,8 +188,7 @@ public sealed class GridTests
 
     private static (MoneyFixture, GridExpectation) Case(string name)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var row = doc.RootElement.EnumerateArray().Single(x => x.GetProperty("name").GetString() == name);
+        var row = TestFixtures.Case(Path.GetDirectoryName(Small("small.json"))!, name);
         return (MoneyFixture.Read(row.GetProperty("input")),
             row.GetProperty("expected").Deserialize<GridExpectation>(S01Fixture.Json)!);
     }

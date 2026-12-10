@@ -10,7 +10,8 @@ internal sealed record SignalScheduleExpectation(Dictionary<ReplaySignalStage, E
     ExpectedSignalDiagnostic[] Diagnostics, GridExpectation Replay)
 {
     internal static SignalScheduleExpectation Read(string path) =>
-        JsonSerializer.Deserialize<SignalScheduleExpectation>(File.ReadAllBytes(path), SignalScheduleFixture.Json)!;
+        TestFixtures.Read(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileName(path))
+            .Deserialize<SignalScheduleExpectation>(SignalScheduleFixture.Json)!;
 }
 
 internal sealed record SignalScheduleFixture(MoneyFixture Replay, HistoryBar[] Rows, Dictionary<int, HistoryBar[]> Warm,
@@ -29,14 +30,19 @@ internal sealed record SignalScheduleFixture(MoneyFixture Replay, HistoryBar[] R
 
     internal static SignalScheduleFixture Read(string path)
     {
-        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
-        return Read(document.RootElement);
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        var input = TestFixtures.Read(directory, Path.GetFileName(path));
+        if (!input.TryGetProperty("sharedHistory", out var reference))
+            return Read(input);
+        if (reference.GetString() != "history.json")
+            throw new InvalidDataException("Unknown shared schedule history.");
+        return Read(input, TestFixtures.Read(directory, "history.json"));
     }
 
-    internal static SignalScheduleFixture Read(JsonElement input) =>
-        new(MoneyFixture.Read(input.GetProperty("replay")),
-            input.GetProperty("rows").Deserialize<HistoryBar[]>(Json)!,
-            input.GetProperty("warm").Deserialize<Dictionary<int, HistoryBar[]>>(Json)!,
+    internal static SignalScheduleFixture Read(JsonElement input, JsonElement? shared = null) =>
+        new(MoneyFixture.Read(input.GetProperty("replay"), shared?.GetProperty("replay")),
+            (shared ?? input).GetProperty("rows").Deserialize<HistoryBar[]>(Json)!,
+            (shared ?? input).GetProperty("warm").Deserialize<Dictionary<int, HistoryBar[]>>(Json)!,
             input.GetProperty("strategy").Deserialize<SignalStrategy>(Json)!,
             input.GetProperty("entryOverride").Deserialize<SignalScheduleMode?>(Json),
             input.GetProperty("diagnoseAt").Deserialize<long[]>(Json)!);

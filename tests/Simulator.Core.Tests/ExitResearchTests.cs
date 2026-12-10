@@ -8,28 +8,26 @@ namespace Simulator.Core.Tests;
 
 public sealed class ExitResearchTests
 {
-    private static string Small(string file) => Path.Combine(AppContext.BaseDirectory, "Fixtures", "S02.13", file);
     private static string? Archive => Environment.GetEnvironmentVariable("SIMULATOR_EXIT_RESEARCH_ARCHIVE");
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
 
-    [Fact]
-    public void SyntheticStudiesMatchPinnedPython()
+    private static string Directory => TestFixtures.DirectoryFor("S02.13");
+
+    public static TheoryData<string> SyntheticCases() => TestFixtures.Names(Directory, id: "label", nested: true);
+
+    [Theory]
+    [MemberData(nameof(SyntheticCases))]
+    public void SyntheticStudiesMatchPinnedPython(string label)
     {
-        VelesFixture.VerifyManifest(Small, ["small.json"]);
-        using var scenarios = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        foreach (var scenario in scenarios.RootElement.EnumerateArray())
-        {
-            var fixture = ExitResearchFixture.Read(scenario.GetProperty("input"));
-            fixture.Verify(scenario.GetProperty("expected"));
-        }
+        var scenario = TestFixtures.Case(Directory, label, id: "label", nested: true);
+        var fixture = ExitResearchFixture.Read(scenario.GetProperty("input"));
+        fixture.Verify(scenario.GetProperty("expected"));
     }
 
     [Fact]
     public void PreparedFiltersOwnTheEvaluatedPlan()
     {
-        using var scenarios = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var scenario = scenarios.RootElement.EnumerateArray().Single(
-            item => item.GetProperty("input").GetProperty("label").GetString() == "takes-stops-and-coverage");
+        var scenario = TestFixtures.Case(Directory, "takes-stops-and-coverage", id: "label", nested: true);
         var fixture = ExitResearchFixture.Read(scenario.GetProperty("input"));
         var externalFilters = fixture.Plan!.Filters.ToDictionary();
         var externalTakes = fixture.Plan.TakeProfits.ToArray();
@@ -66,29 +64,25 @@ public sealed class ExitResearchTests
             new Dictionary<long, double> { [PreparedReplay.MinuteMs] = 0 }, 480));
     }
 
-    [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_EXIT_RESEARCH_ARCHIVE")]
-    public void AnnualAndShortenedSolUsdtStudiesMatchPinnedPython()
+    [Theory(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_EXIT_RESEARCH_ARCHIVE")]
+    [InlineData("annual")]
+    [InlineData("two-days")]
+    [InlineData("seven-days")]
+    public void AnnualAndShortenedSolUsdtStudiesMatchPinnedPython(string label)
     {
-        string PathFor(string file) => Path.Combine(Archive!, file);
-        var labels = new[] { "annual", "two-days", "seven-days" };
-        VelesFixture.VerifyManifest(PathFor, labels.SelectMany(name => new[] { name + ".json", name + "-expected.json" }).ToArray());
-        foreach (var label in labels)
+        var fixture = ExitResearchFixture.Read(TestFixtures.ReadVerified(Archive!, label + ".json"));
+        var result = fixture.Verify(TestFixtures.ReadVerified(Archive!, label + "-expected.json"));
+        if (label == "annual")
         {
-            var fixture = ExitResearchFixture.Read(PathFor(label + ".json"));
-            using var expected = JsonDocument.Parse(File.ReadAllBytes(PathFor(label + "-expected.json")));
-            var result = fixture.Verify(expected.RootElement);
-            if (label == "annual")
-            {
-                Assert.Equal(525600, (result!.EndMs - result.StartMs) / PreparedReplay.MinuteMs);
-                Assert.Equal(1095, result.FundingRecords);
-                Assert.Equal("8aa07667314556947d9fc59635f8daeb4166a606ca022552c97581c02fb24f79", fixture.Entries.Sha256);
-                var pair = Assert.Single(result.Pairs);
-                Assert.Equal("own-35-65/regular", pair.SelectedOnTraining);
-                Assert.Equal(pair.SelectedOnTraining, Assert.Single(pair.Windows["validation"]).Case);
-                Assert.Equal(pair.SelectedOnTraining, Assert.Single(pair.Windows["year"]).Case);
-                Assert.Equal("REJECTED", pair.Validation.Status);
-                Assert.Equal("nonpositive_net", pair.Validation.Reason);
-            }
+            Assert.Equal(525600, (result!.EndMs - result.StartMs) / PreparedReplay.MinuteMs);
+            Assert.Equal(1095, result.FundingRecords);
+            Assert.Equal("8aa07667314556947d9fc59635f8daeb4166a606ca022552c97581c02fb24f79", fixture.Entries.Sha256);
+            var pair = Assert.Single(result.Pairs);
+            Assert.Equal("own-35-65/regular", pair.SelectedOnTraining);
+            Assert.Equal(pair.SelectedOnTraining, Assert.Single(pair.Windows["validation"]).Case);
+            Assert.Equal(pair.SelectedOnTraining, Assert.Single(pair.Windows["year"]).Case);
+            Assert.Equal("REJECTED", pair.Validation.Status);
+            Assert.Equal("nonpositive_net", pair.Validation.Reason);
         }
     }
 }
