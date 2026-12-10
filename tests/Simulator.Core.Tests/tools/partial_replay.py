@@ -4,6 +4,8 @@ import argparse
 from copy import deepcopy
 from itertools import product
 import json
+from math import fsum
+from random import Random
 from pathlib import Path
 import tempfile
 
@@ -35,7 +37,8 @@ def synthetic():
     def case(bars, *, takes=two, protection=None, marks=None, entries=(1,), rates=None, rule=None,
              next_open=False, **actions):
         value = scenario(bars, marks or [x if isinstance(x, (int, float)) else x[3] for x in bars],
-                         entries, budget=actions.pop("budget", 100), leverage=1, makerFee=.001, takerFee=.002,
+                         entries, budget=actions.pop("budget", 100), leverage=1,
+                         makerFee=actions.pop("maker", .001), takerFee=actions.pop("taker", .002),
                          rates=rates, rule=rule, reinvest=actions.pop("reinvest", .5))
         return configure(configure_actions(value, next_open=next_open, **actions), takes, protection)
 
@@ -69,6 +72,11 @@ def synthetic():
     yield "take-below-minimum-notional", case([100, 102], budget=10, takes=((.01, .2), (.03, .8)))
     yield "final-partial-no-reentry", case([100, 102, 100], takes=((.01, 1),), entries=(0, 2), next_open=True)
     yield "forty-levels", case([100, 102], takes=tuple((.01 * i, .025) for i in range(1, 41)))
+    rng = Random(0)
+    weights = [rng.random() for _ in range(40)]
+    takes = tuple((.02 * i, weight / fsum(weights)) for i, weight in enumerate(weights, 1))
+    yield "forty-closed-legs", case([232.74] + [233 + 232.74 * .02 * i for i in range(1, 41)], takes=takes,
+                                    full=False, budget=50_000_000, maker=.00237, taker=.00589, reinvest=1)
     yield "short-candle-rounding", case([100, [99.4, 99.6, 98.8, 99.1]], side="SHORT", full=False,
                                         takes=((.01005, .5), (.02, .5)), protection=("average", .01005))
 

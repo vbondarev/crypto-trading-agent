@@ -117,6 +117,14 @@ public sealed class PartialExitTests
     }
 
     [Fact]
+    public void FortyLegsKeepThePythonBudgetAtAbsoluteMoneyTolerance()
+    {
+        var result = ReplayEngine.RunSeries(Case("forty-closed-legs").Fixture.Prepare());
+        Assert.Equal(40, Assert.Single(result.Trades).ExitLegs.Count);
+        Assert.Equal(70188918.15570106, result.FinalBudget, Tolerance);
+    }
+
+    [Fact]
     public void FirstMismatchIdentifiesTheChangedLegBeforeADifferentFinalBudget()
     {
         var (fixture, expected) = Case("open-ledger");

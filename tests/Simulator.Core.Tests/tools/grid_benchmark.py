@@ -21,6 +21,7 @@ from signal_replay import prepare as prepare_signals
 CASES = tuple(f"{mode}-{side}" for mode in ("full-custom", "candle-simple") for side in SIDES)
 SIGNAL_CASES = tuple(f"next-{side}" for side in SIDES)
 PARTIAL_CASES = tuple(f"be-open-{side}" for side in SIDES)
+PARTIAL_REMAINDER = "be-close-LONG"
 
 
 def summary(series):
@@ -155,14 +156,17 @@ def grid_protocols(assembly, root, cases=CASES, stage="S02.04"):
 
 
 def benchmark(root, assembly, output, cases=CASES):
-    required = [name + suffix for name in cases for suffix in (".json", "-expected.json")]
+    verify_remainder = cases == PARTIAL_CASES
+    checked_cases = (*cases, PARTIAL_REMAINDER) if verify_remainder else cases
+    required = [name + suffix for name in checked_cases for suffix in (".json", "-expected.json")]
     manifest = verify_archive(root, "manifest.json", required)
     verify_source_inventory(manifest)
     results = {}
     sizes = {case: (root / f"{case}.json").stat().st_size for case in cases}
+    evidence = {}
     with tempfile.TemporaryDirectory() as checkout:
         extract_oracle(Path(checkout))
-        for case in cases:
+        for case in checked_cases:
             series = read_json(root / f"{case}-expected.json")["series"]
             if len(series["minutes"]) != 3942:
                 raise ArchiveEvidenceError("UNVERIFIED: expected 3942 minutes")
@@ -170,9 +174,23 @@ def benchmark(root, assembly, output, cases=CASES):
                             csharp=["dotnet", str(assembly), "-method", "Simulator.Core.Tests.GridTimingTests.Measure"])
             env = dict(environment(), SIMULATOR_GRID_TIMING="1", SIMULATOR_GRID_ARCHIVE=str(root),
                        SIMULATOR_GRID_SCENARIO=case)
-            results[case] = measure_replay(commands, env, summary(series), case)
+            if case == PARTIAL_REMAINDER:
+                position = series["position"]
+                if not position or not position["exitLegs"] or position["breakEvenPrice"] is None:
+                    raise ArchiveEvidenceError("UNVERIFIED: expected a protected remainder with an executed exit leg")
+                verified = {}
+                for engine, command in commands.items():
+                    with Worker(command, env) as child:
+                        verify(child.measure("cold")["result"], summary(series))
+                        verified[engine] = child.measure("verify")["verified"]
+                        if not verified[engine]:
+                            raise ArchiveEvidenceError(f"UNVERIFIED: {engine} remainder verification failed")
+                evidence["openRemainderVerified"] = dict(case=case, engines=verified)
+                print(f"{case} open remainder verified on both engines", flush=True)
+            else:
+                results[case] = measure_replay(commands, env, summary(series), case)
     write_json(output, dict(head=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-                            configuration="Release", normalizedBytes=sizes, manifest=manifest, results=results))
+                            configuration="Release", normalizedBytes=sizes, manifest=manifest, results=results, **evidence))
 
 
 if __name__ == "__main__":

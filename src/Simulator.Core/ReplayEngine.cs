@@ -248,14 +248,33 @@ public static class ReplayEngine
             var prior = active.Legs;
             if (prior is not null)
             {
-                quantity += prior.Sum(x => x.Quantity);
-                cost += prior.Sum(x => x.Cost);
-                pricePnl += prior.Sum(x => x.PricePnl);
-                entryFee += prior.Sum(x => x.EntryFee);
-                exitFee += prior.Sum(x => x.ExitFee);
-                exitFunding += prior.Sum(x => x.Funding);
+                var priorQuantity = new CompensatedSum();
+                var priorCost = new CompensatedSum();
+                var priorPnl = new CompensatedSum();
+                var priorEntryFee = new CompensatedSum();
+                var priorExitFee = new CompensatedSum();
+                var priorTotalFee = new CompensatedSum();
+                var priorFunding = new CompensatedSum();
+                foreach (var earlier in prior)
+                {
+                    priorQuantity.Add(earlier.Quantity);
+                    priorCost.Add(earlier.Cost);
+                    priorPnl.Add(earlier.PricePnl);
+                    priorEntryFee.Add(earlier.EntryFee);
+                    priorExitFee.Add(earlier.ExitFee);
+                    priorTotalFee.Add(earlier.EntryFee + earlier.ExitFee);
+                    priorFunding.Add(earlier.Funding);
+                }
+
+                var totalFee = (entryFee + exitFee) + priorTotalFee.Value;
+                quantity += priorQuantity.Value;
+                cost += priorCost.Value;
+                pricePnl += priorPnl.Value;
+                entryFee += priorEntryFee.Value;
+                exitFee += priorExitFee.Value;
+                exitFunding += priorFunding.Value;
                 net += active.PartialNet;
-                netBeforeFunding = pricePnl - (entryFee + exitFee);
+                netBeforeFunding = pricePnl - totalFee;
             }
             trades.Add(new(active.EntryMs, close, options.Side, reason, active.Filled,
                 cost / quantity, target, quantity, pricePnl, entryFee, exitFee, net)
