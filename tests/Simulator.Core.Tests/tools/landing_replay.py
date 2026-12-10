@@ -1,7 +1,6 @@
 """Freeze the five Issue #63 replay inputs and independent Python/Veles evidence."""
 
 import argparse
-from collections import defaultdict
 from copy import deepcopy
 from pathlib import Path
 import tempfile
@@ -13,7 +12,7 @@ from s01_replay import MINUTE, ORACLE_SHA, extract_oracle, read_json, sha256, us
 SHORT = "ADAUSDT-19M"
 
 
-def observe_oracle(source, run, fills, cancellations):
+def observe_oracle(source, run, events):
     # The anchors are the observations from replay-annual-mpu.py in Landing.
     anchors = (
         ("            if loss > reference_loss:",
@@ -23,25 +22,37 @@ def observe_oracle(source, run, fills, cancellations):
          "            trade['minute_close_mpu_basis'] = dict(loss_usdt=str(position.get('audit_loss', 0)), "
          "position_notional_usdt=str(position.get('audit_cost', 0)))"),
         ("        return _open_position(stamp, price, orders, allocations, fee, signal_ms=signal_ms)",
-         "        audit_fill(stamp if signal_ms is None else signal_ms, "
-         "stamp if signal_ms is None else stamp - MINUTE, "
-         "'market' if signal_ms is None else 'limit', price, orders[0][1])"),
-        ("        max_notional = max(max_notional, position['cost'])\n        if trace_stamp == diagnose_at:",
-         "        audit_fill(position['signal_ms'], stamp, 'market', price, quantity)"),
+         "        audit_execution('market' if signal_ms is None else 'limit', "
+         "stamp if signal_ms is None else signal_ms, stamp, "
+         "stamp if signal_ms is None else stamp - MINUTE, price, orders[0][1])"),
         ("                fee = p*q*maker",
-         "                audit_fill(position['signal_ms'], t, 'limit', p, q)"),
+         "                audit_execution('add', position['signal_ms'], close_t, t, p, q)"),
         ("                pull_up_cancellations += 1",
-         "                audit_cancel[pending['signal_ms']] = t"),
+         "                audit_execution('pull_up', pending['signal_ms'], close_t, t)"),
+        ("        q, cost = position['q'], position['cost']\n        avg = cost/q",
+         "        audit_execution(reason, position['signal_ms'], close_t, close_t - MINUTE, "
+         "fill, exit_quantity, audit_phase)"),
     )
     for anchor, observation in anchors:
         if source.count(anchor) != 1:
             raise ValueError(f"Unexpected Python tracing anchor: {anchor}")
         source = source.replace(anchor, f"{observation}\n{anchor}")
+    for location, replacement in (
+        ("def apply_exit(fill, reason, exit_fee_rate, exit_quantity, close_t):",
+         "def apply_exit(fill, reason, exit_fee_rate, exit_quantity, close_t, audit_phase='range'):"),
+        ("apply_exit(target, 'TP', maker, quantity, close_t)",
+         "apply_exit(target, 'TP', maker, quantity, close_t, audit_phase='open')"),
+    ):
+        if source.count(location) != 1:
+            raise ValueError(f"Unexpected Python tracing anchor: {location}")
+        source = source.replace(location, replacement)
     observed = types.ModuleType("simulator._golden_replay")
     observed.__package__ = "simulator"
-    observed.audit_fill = lambda signal, minute, kind, price, quantity: fills[signal].append(
-        dict(minute=minute, kind=kind, price=price, quantity=quantity))
-    observed.audit_cancel = cancellations
+    def audit_execution(kind, signal, time, minute, price=None, quantity=None, phase=None):
+        events.append(dict(kind=kind, signal=signal, time=time, minute=minute,
+                           price=price, quantity=quantity, phase=phase))
+
+    observed.audit_execution = audit_execution
     exec(compile(source, "simulator/core.py (replay observations)", "exec"), observed.__dict__)
     def replay(*args, **kwargs):
         if any(args[2].values()) or kwargs.get("add_events") or kwargs.get("stop_events"):
@@ -98,8 +109,8 @@ def freeze(args, oracle):
     samples = [line.split("|") for line in samples_file.read_text(encoding="utf-8-sig").splitlines()]
     names = list(protocol["runs"]) if args.annual else [SHORT]
     loaded = {}
-    fills, cancellations = defaultdict(list), {}
-    observe_oracle((oracle / "simulator/core.py").read_text(encoding="utf8"), run, fills, cancellations)
+    events = []
+    observe_oracle((oracle / "simulator/core.py").read_text(encoding="utf8"), run, events)
     output = args.out
     output.mkdir(parents=True, exist_ok=True)
     for name in names:
@@ -118,14 +129,11 @@ def freeze(args, oracle):
         if is_short:
             rows, marks, funding = short_history(output, config, rows, marks, instrument, funding)
         config["reference"] = {}
-        fills.clear()
-        cancellations.clear()
+        events.clear()
         result, trades, curve, signals = run.replay_prepared(
             config, run.PreparedReplay(ClosedSeries(rows, warm), marks, funding, instrument))
-        for trade in trades:
-            trade["fills"] = fills[trade["signal_ms"]]
         expected = dict(result=result, trades=trades, curve=curve, signals=sorted(signals),
-                        cancellations=sorted(cancellations.items()))
+                        executions=events)
         reference = (short_observation if is_short else
                      dict(journal=journals[name], header=legacy_comparison[name],
                           order_samples=[sample[1:] for sample in samples if sample[0] == name]))

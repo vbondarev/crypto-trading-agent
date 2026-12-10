@@ -25,7 +25,8 @@ public sealed partial class LandingReplayTests
             {
                 var row = observed[i];
                 CompareOrder(executions[i], PlatformTime(row[0].GetString()!), row[1].GetString()!,
-                    Decimal(row[2].GetString()!), Decimal(row[3].GetString()!), id);
+                    Decimal(row[2].GetString()!), Decimal(row[3].GetString()!),
+                    $"{id}; {PreviousState(report, executions[i].TimeMs)}");
             }
             var trade = Assert.Single(report.Replay.Trades);
             Same(Decimal(Text(reference, "net_deal_usdt")), Cents(trade.Net - trade.Funding), id, "Net row");
@@ -119,7 +120,8 @@ public sealed partial class LandingReplayTests
             {
                 var fields = sample[i].GetString()!.Split(',');
                 CompareOrder(executions[i - 1], PlatformTime($"{day} {fields[0]}"), fields[1] == "M" ? "market" : "limit",
-                    Decimal(fields[2]), Decimal(fields[3]), $"{id} sample {dateTime}");
+                    Decimal(fields[2]), Decimal(fields[3]),
+                    $"{id} sample {dateTime}; {PreviousState(report, executions[i - 1].TimeMs)}");
             }
         }
 

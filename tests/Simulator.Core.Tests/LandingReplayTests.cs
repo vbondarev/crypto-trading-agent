@@ -8,7 +8,7 @@ namespace Simulator.Core.Tests;
 public sealed partial class LandingReplayTests
 {
     private const string ShortName = "ADAUSDT-19M";
-    private const string AnnualManifestSha256 = "f79899d1bbeabd8e3ea3fc2585c9be7bf5426dff71eed3e35f95e657da9b153c";
+    private const string AnnualManifestSha256 = "bd90e951a4d94ab0101412d8cdb78ac4481115a383eb91cbce67eefd5b793f11";
     private const decimal MoneyTolerance = 0.000000001m;
     private static string? Annual => Environment.GetEnvironmentVariable("SIMULATOR_LANDING_ANNUAL");
     private static string? Market => Environment.GetEnvironmentVariable("SIMULATOR_LANDING_MARKET");
@@ -34,7 +34,7 @@ public sealed partial class LandingReplayTests
     private static void Run(string directory, string name)
     {
         bool shortCase = name == ShortName;
-        var fixture = TestFixtures.Read(directory, name + ".json");
+        var fixture = ReadFixture(directory, name + ".json");
         var expected = fixture.GetProperty("expected");
         var config = fixture.GetProperty("config");
         var period = config.GetProperty("period");
@@ -43,7 +43,7 @@ public sealed partial class LandingReplayTests
         var symbol = config.GetProperty("market").GetProperty("symbol").GetString()!;
         string path = shortCase ? Path.Combine(directory, "history.json") : Path.Combine(Market!, symbol, "manifest.json");
         if (shortCase)
-            TestFixtures.Read(directory, "history.json");
+            ReadFixture(directory, "history.json");
         else
             VerifyManifest(path, fixture.GetProperty("source").GetProperty("marketManifest").GetString()!);
         var history = LoadHistory(path);
@@ -79,6 +79,16 @@ public sealed partial class LandingReplayTests
         Assert.True(File.Exists(path), $"NEEDS_DATA: {path}");
         try { VelesEvidence.ReadVerified(path, sha256); }
         catch (InvalidDataException e) { throw new InvalidDataException($"UNVERIFIED: {e.Message}", e); }
+    }
+
+    private static JsonElement ReadFixture(string directory, string file)
+    {
+        var path = Path.Combine(directory, file);
+        var manifest = Path.Combine(directory, "manifest.json");
+        Assert.True(File.Exists(manifest), $"NEEDS_DATA: {manifest}");
+        Assert.True(File.Exists(path), $"NEEDS_DATA: {path}");
+        try { return TestFixtures.Read(directory, file); }
+        catch (Xunit.Sdk.TrueException e) { throw new InvalidDataException($"UNVERIFIED: {e.Message}", e); }
     }
 
     private static LoadedReplayHistory LoadHistory(string path)
@@ -146,8 +156,10 @@ public sealed partial class LandingReplayTests
     {
         var trades = expected.GetProperty("trades").EnumerateArray().ToArray();
         var actual = report.Replay.Trades;
-        var fills = events.Where(e => e.Kind == "fill").ToLookup(e => e.SignalMs);
-        var exits = events.Where(e => e.Kind is "take" or "exit").ToLookup(e => e.SignalMs);
+        var executions = expected.GetProperty("executions").EnumerateArray().ToArray();
+        VerifyExecutions(name, executions, events, report, instrument);
+        if (name == "ADAUSDT-LONG")
+            VerifyMixedMinuteOrder(executions, events, report, instrument);
         // Compare by sequence, reporting the first differing timestamp instead of only a trade count.
         for (int i = 0; i < Math.Min(trades.Length, actual.Count); i++)
         {
@@ -160,34 +172,6 @@ public sealed partial class LandingReplayTests
             Same(report.Options.Side, trade.Side, at, "side");
             Same(Text(oracle, "exit_reason"), trade.Reason, at, "reason");
             Same(oracle.GetProperty("filled").GetInt32(), trade.FilledOrders, at, "number of fills");
-            var expectedFills = oracle.GetProperty("fills").EnumerateArray().ToArray();
-            var observedFills = fills[signal].ToArray();
-            Same(expectedFills.Length, observedFills.Length, at, "number of observed fills");
-            for (int j = 0; j < expectedFills.Length; j++)
-            {
-                var observed = observedFills[j];
-                var fill = expectedFills[j];
-                Same(fill.GetProperty("minute").GetInt64(), observed.BarStartMs!.Value, at, $"fill {j + 1} minute");
-                Same(Text(fill, "kind"), observed.Decision == "add" ? "limit" : observed.Decision!, at, $"fill {j + 1} type");
-                Price(Number(fill, "price"), observed.Price!.Value, instrument.PriceTick, at, $"fill {j + 1} price");
-                Same(Lots(Number(fill, "quantity"), instrument.QuantityStep), Lots(observed.Quantity!.Value, instrument.QuantityStep), at,
-                    $"fill {j + 1} quantity");
-            }
-            var expectedLegs = oracle.TryGetProperty("exit_fills", out var legs) ? legs.EnumerateArray().ToArray() : [oracle];
-            var observedExits = exits[signal].ToArray();
-            Same(expectedLegs.Length, observedExits.Length, at, "number of exit executions");
-            for (int j = 0; j < expectedLegs.Length; j++)
-            {
-                var exit = observedExits[j];
-                var leg = expectedLegs[j];
-                Same(Epoch(leg, leg.TryGetProperty("utc", out _) ? "utc" : "exit_utc"), exit.TimeMs, at, $"exit {j + 1} time");
-                Same(Text(leg, leg.TryGetProperty("reason", out _) ? "reason" : "exit_reason"),
-                    exit.Kind == "take" ? "TP" : exit.Decision!, at, $"exit {j + 1} reason");
-                Price(Number(leg, leg.TryGetProperty("price", out _) ? "price" : "exit_price"), exit.Price!.Value,
-                    instrument.PriceTick, at, $"exit {j + 1} price");
-                Same(Lots(Number(leg, "quantity"), instrument.QuantityStep), Lots(exit.Quantity!.Value, instrument.QuantityStep), at,
-                    $"exit {j + 1} quantity");
-            }
             Near(Number(oracle, "net"), trade.Net, at, "net");
             Near(Number(oracle, "fees"), trade.EntryFee + trade.ExitFee, at, "fees");
             Near(Number(oracle, "funding"), trade.Funding, at, "funding");
@@ -195,14 +179,6 @@ public sealed partial class LandingReplayTests
             VerifyBasis(oracle.GetProperty("minute_close_mpu_basis"), basis[i], at);
         }
         Same(trades.Length, actual.Count, name, "closed deals");
-        Same(trades.Sum(t => t.GetProperty("fills").GetArrayLength()), fills.Sum(group => group.Count()), name, "all entry and add executions");
-        Same(trades.Sum(t => t.TryGetProperty("exit_fills", out var legs) ? legs.GetArrayLength() : 1),
-            exits.Sum(group => group.Count()), name, "all exit executions");
-        var cancelled = expected.GetProperty("cancellations").EnumerateArray()
-            .Select(c => (Signal: c[0].GetInt64(), Time: c[1].GetInt64())).ToArray();
-        var observedCancellations = events.Where(e => e is { Kind: "limit", Decision: "pull_up" })
-            .Select(e => (Signal: e.SignalMs!.Value, Time: e.BarStartMs!.Value)).ToArray();
-        SameSeries(cancelled, observedCancellations, $"{name} pull-up cancellations");
         var summary = expected.GetProperty("result");
         VerifyBasis(summary.GetProperty("minute_close_mpu_basis"), report.Statistics.MinuteCloseBasis!, name);
         Near(Number(summary, "platform_header_net"), report.Statistics.PlatformHeaderNet, name, "header net");
@@ -247,6 +223,52 @@ public sealed partial class LandingReplayTests
         SameSeries(deferrals, report.Replay.DeferredActions.Select(e => (e.TimeMs, e.Action)).ToArray(), name + " deferred actions");
     }
 
+    private static void VerifyExecutions(string name, JsonElement[] expected, IReadOnlyList<GridEvent> actual,
+        ReplayReport report, InstrumentRules instrument)
+    {
+        var length = Math.Min(expected.Length, actual.Count);
+        for (int i = 0; i < length; i++)
+        {
+            var oracle = expected[i];
+            var observed = actual[i];
+            var time = oracle.GetProperty("time").GetInt64();
+            var kind = observed.Kind == "take" ? "TP" : observed.Decision!;
+            var phase = observed.Kind switch { "take" => observed.Decision, "exit" => "range", _ => null };
+            var at = $"{name}, execution {i + 1}, Python {Utc(time):O}, C# {Utc(observed.TimeMs):O}; " +
+                PreviousState(report, Math.Min(time, observed.TimeMs));
+            Same(Text(oracle, "kind"), kind, at, "execution order and type");
+            Same(time, observed.TimeMs, at, "execution time");
+            Same(oracle.GetProperty("minute").GetInt64(), observed.BarStartMs!.Value, at, "bar minute");
+            Same(oracle.GetProperty("signal").GetInt64(), observed.SignalMs!.Value, at, "signal identity");
+            Same(oracle.GetProperty("phase").GetString(), phase, at, "phase");
+            if (kind == "pull_up")
+                continue;
+            Price(Number(oracle, "price"), observed.Price!.Value, instrument.PriceTick, at, "execution price");
+            Same(Lots(Number(oracle, "quantity"), instrument.QuantityStep, at, "Python"),
+                Lots(observed.Quantity!.Value, instrument.QuantityStep, at, "C#"), at, "execution quantity");
+        }
+        if (expected.Length != actual.Count)
+        {
+            var missing = length < expected.Length ? expected[length].GetRawText() : actual[length].ToString();
+            var time = length < expected.Length ? expected[length].GetProperty("time").GetInt64() : actual[length].TimeMs;
+            Same(expected.Length, actual.Count, $"{name}, {Utc(time):O}, {missing}; {PreviousState(report, time)}", "execution count");
+        }
+    }
+
+    private static void VerifyMixedMinuteOrder(JsonElement[] expected, List<GridEvent> events, ReplayReport report,
+        InstrumentRules instrument)
+    {
+        var exits = events.Where(e => e.Kind is "exit" or "take").Select(e => e.BarStartMs).ToHashSet();
+        int index = events.FindIndex(e => e.Kind == "fill" && exits.Contains(e.BarStartMs));
+        Assert.True(index >= 0, "The annual fixture must contain a mixed entry and exit minute.");
+        var tape = events.ToArray();
+        int exitIndex = Array.FindIndex(tape, e => e.BarStartMs == tape[index].BarStartMs && e.Kind is "exit" or "take");
+        (tape[index], tape[exitIndex]) = (tape[exitIndex], tape[index]);
+        var error = Assert.Throws<Xunit.Sdk.TrueException>(() =>
+            VerifyExecutions("ADAUSDT-LONG reordered minute", expected, tape, report, instrument));
+        Assert.Contains("execution order and type", error.Message);
+    }
+
     private static void VerifyBasis(JsonElement expected, MinuteCloseMpuBasis actual, string where)
     {
         Same(Decimal(Text(expected, "loss_usdt")), Decimal(actual.LossUsdt), where, "MPU loss");
@@ -285,13 +307,18 @@ public sealed partial class LandingReplayTests
 
     private static string PreviousState(ReplayReport report, long time)
     {
-        var previousIndex = (time - report.StartMs) / PreparedReplay.MinuteMs - 1;
+        var previousIndex = (time - report.StartMs) / PreparedReplay.MinuteMs - 2;
         return previousIndex >= 0 && previousIndex < report.Replay.Minutes.Count
-            ? $"previous close {report.Replay.Minutes[(int)previousIndex]}"
+            ? $"previous completed minute {report.Replay.Minutes[(int)previousIndex]}"
             : "at opening boundary";
     }
 
-    private static long Lots(double quantity, double step) => checked((long)Math.Round(quantity / step));
+    private static long Lots(double quantity, double step, string where, string source)
+    {
+        var lots = checked((long)Math.Round(quantity / step));
+        Near(lots * step, quantity, where, source + " quantity grid alignment", Math.Abs(step) * 0.000000001);
+        return lots;
+    }
     private static DateTimeOffset Utc(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms);
     private static long Epoch(JsonElement value, string name) =>
         value.GetProperty(name).GetDateTimeOffset().ToUnixTimeMilliseconds();

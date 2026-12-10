@@ -429,7 +429,7 @@ python -B tests/Simulator.Core.Tests/tools/landing_replay.py --landing $landing 
 python -B tests/Simulator.Core.Tests/tools/landing_replay.py --landing $landing --out "$env:TEMP/landing-short"
 ```
 
-SHA-256 годового `manifest.json` — `f79899d1bbeabd8e3ea3fc2585c9be7bf5426dff71eed3e35f95e657da9b153c`. Короткий манифест лежит рядом с [фикстурой](tests/Simulator.Core.Tests/Fixtures/Landing/manifest.json). Архивный профиль завершается ошибкой при отсутствии обязательного файла или несовпадении SHA. [Покрытие и исключения](docs/development/simulator-migration-parity.md#сквозные-контрольные-прогоны-full-candle)
+SHA-256 годового `manifest.json` — `bd90e951a4d94ab0101412d8cdb78ac4481115a383eb91cbce67eefd5b793f11`. Короткий манифест лежит рядом с [фикстурой](tests/Simulator.Core.Tests/Fixtures/Landing/manifest.json). Архивный профиль завершается ошибкой при отсутствии обязательного файла или несовпадении SHA. [Покрытие и исключения](docs/development/simulator-migration-parity.md#сквозные-контрольные-прогоны-full-candle)
 
 ### Python-проверки
 

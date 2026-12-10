@@ -212,21 +212,7 @@
         "minute_close_mpu_basis": {
           "loss_usdt": "3.4050",
           "position_notional_usdt": "183.8850"
-        },
-        "fills": [
-          {
-            "minute": 1780538400000,
-            "kind": "market",
-            "price": 0.1923,
-            "quantity": 478.0
-          },
-          {
-            "minute": 1780538520000,
-            "kind": "limit",
-            "price": 0.1908,
-            "quantity": 482.0
-          }
-        ]
+        }
       }
     ],
     "curve": [
@@ -241,7 +227,35 @@
     "signals": [
       1780538400000
     ],
-    "cancellations": []
+    "executions": [
+      {
+        "kind": "market",
+        "signal": 1780538400000,
+        "time": 1780538400000,
+        "minute": 1780538400000,
+        "price": 0.1923,
+        "quantity": 478.0,
+        "phase": null
+      },
+      {
+        "kind": "add",
+        "signal": 1780538400000,
+        "time": 1780538580000,
+        "minute": 1780538520000,
+        "price": 0.1908,
+        "quantity": 482.0,
+        "phase": null
+      },
+      {
+        "kind": "TP",
+        "signal": 1780538400000,
+        "time": 1780539240000,
+        "minute": 1780539180000,
+        "price": 0.1926,
+        "quantity": 960.0,
+        "phase": "range"
+      }
+    ]
   },
   "veles": {
     "veles_url": "https://veles.finance/cabinet/backtests/2014004008",
