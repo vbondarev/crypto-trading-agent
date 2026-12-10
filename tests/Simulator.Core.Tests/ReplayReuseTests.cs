@@ -56,7 +56,7 @@ public sealed class ReplayReuseTests
         Assert.Equal(2L, dataset.SignalCache.Evictions);
         var before = dataset.SignalCache;
         var cloned = jobs[0] with { Strategy = jobs[0].Strategy with { Entry = new([[filter with { }]]) } };
-        SignalScheduleComparison.Verify(cases[0].Fixture, cases[0].Expected, dataset.Schedule(cloned));
+        VerifyResult(cases[0].Fixture, cases[0].Expected, dataset.Run(cloned));
         Assert.Equal(before.Misses + 1, dataset.SignalCache.Misses);
         Assert.Equal(before.Hits + 1, dataset.SignalCache.Hits);
     }

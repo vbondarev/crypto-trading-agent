@@ -49,5 +49,11 @@ public sealed class ExecutionRegressionTests
         Assert.Equal(stats.GetProperty("tradeMpu").GetDouble(), report.Statistics.TradeMpu, S01Fixture.MoneyTolerance);
         Assert.Equal(stats.GetProperty("netMarkMpu").GetDouble(), report.Statistics.NetMarkMpu, S01Fixture.MoneyTolerance);
         Assert.Equal(stats.GetProperty("minuteCloseMpu").GetDouble(), report.Statistics.MinuteCloseMpu, S01Fixture.MoneyTolerance);
+        if (stats.TryGetProperty("closedTradeMpu", out var closedTradeMpu))
+        {
+            Assert.Equal(closedTradeMpu.GetArrayLength(), report.Trades.Count);
+            for (var index = 0; index < report.Trades.Count; index++)
+                Assert.Equal(closedTradeMpu[index].GetDouble(), report.Trades[index].TradeMpu, S01Fixture.MoneyTolerance);
+        }
     }
 }

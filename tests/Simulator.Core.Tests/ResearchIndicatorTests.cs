@@ -15,13 +15,39 @@ public sealed class ResearchIndicatorTests
 
     public static TheoryData<string> SyntheticCases() => TestFixtures.Names(Directory);
 
+    public static TheoryData<string, int, string> IndicatorCases()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
+        var cases = new TheoryData<string, int, string>();
+        foreach (var input in doc.RootElement.EnumerateArray())
+        {
+            var name = input.GetProperty("name").GetString()!;
+            var index = 0;
+            foreach (var indicator in input.GetProperty("series").EnumerateArray())
+                cases.Add(name, index++, ResearchFixture.Describe(indicator.GetProperty("argument")));
+        }
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(IndicatorCases))]
+    public void SyntheticIndicatorMatchesPinnedPython(string name, int index, string indicator)
+    {
+        var input = TestFixtures.Case(Directory, name);
+        var comparison = ResearchFixture.ReadComparison(input.GetProperty("series")[index]);
+        Assert.Equal(indicator, comparison.Description);
+        var source = ResearchFixture.ReadSource(input);
+        var closeTimes = input.GetProperty("closeTimes").Deserialize<long[]>(SignalScheduleFixture.Json)!;
+        ResearchFixture.VerifySeries(name, source, closeTimes, comparison);
+    }
+
     [Theory]
     [MemberData(nameof(SyntheticCases))]
     public void SyntheticCatalogMatchesPinnedPython(string name)
     {
         var fixture = ResearchFixture.Read(TestFixtures.Case(Directory, name));
         fixture.VerifyCatalog();
-        fixture.Verify(fixture.Prepare());
+        fixture.VerifySignals(fixture.Schedule(fixture.Prepare()));
     }
 
     [Theory]
@@ -135,7 +161,7 @@ public sealed class ResearchIndicatorTests
 }
 
 internal sealed record ResearchRead(long TimeMs, int Shift, double? Value);
-internal sealed record ResearchComparison(ClosedIndicatorSpec Spec, double?[] Values, ResearchRead[] Samples);
+internal sealed record ResearchComparison(string Description, ClosedIndicatorSpec Spec, double?[] Values, ResearchRead[] Samples);
 
 internal sealed record ResearchFixture(string Name, long Start, long End, HistoryBar[] Rows, Dictionary<int, HistoryBar[]> Warm,
     long[] CloseTimes, ResearchComparison[] Series, Dictionary<string, SignalStrategy> Filters,
@@ -155,12 +181,25 @@ internal sealed record ResearchFixture(string Name, long Start, long End, Histor
             input.GetProperty("rows").Deserialize<HistoryBar[]>(Json)!,
             input.GetProperty("warm").Deserialize<Dictionary<int, HistoryBar[]>>(Json)!,
             input.GetProperty("closeTimes").Deserialize<long[]>(Json)!,
-            input.GetProperty("series").EnumerateArray().Select(value =>
-                new ResearchComparison(ReadSpec(value.GetProperty("argument")),
-                    value.GetProperty("values").Deserialize<double?[]>(Json)!,
-                    value.GetProperty("samples").Deserialize<ResearchRead[]>(Json)!)).ToArray(),
+            input.GetProperty("series").EnumerateArray().Select(ReadComparison).ToArray(),
             input.GetProperty("filters").EnumerateObject().ToDictionary(filter => filter.Name, filter => ReadStrategy(filter.Value)),
             input.GetProperty("signals").Deserialize<Dictionary<string, ExpectedSignalStage>>(Json)!);
+
+    internal static ClosedSeries ReadSource(JsonElement input) =>
+        new(input.GetProperty("rows").Deserialize<HistoryBar[]>(Json)!,
+            input.GetProperty("warm").Deserialize<Dictionary<int, HistoryBar[]>>(Json)!);
+
+    internal static ResearchComparison ReadComparison(JsonElement value)
+    {
+        var argument = value.GetProperty("argument");
+        return new(Describe(argument), ReadSpec(argument), value.GetProperty("values").Deserialize<double?[]>(Json)!,
+            value.GetProperty("samples").Deserialize<ResearchRead[]>(Json)!);
+    }
+
+    internal static string Describe(JsonElement argument) =>
+        argument.GetProperty("name").GetString() + " (" + string.Join(", ",
+            argument.EnumerateObject().Where(field => field.Name is not ("name" or "method"))
+                .Select(field => $"{field.Name}={field.Value.GetRawText()}")) + ")";
 
     internal static ClosedIndicatorSpec ReadSpec(JsonElement value)
     {
@@ -211,16 +250,20 @@ internal sealed record ResearchFixture(string Name, long Start, long End, Histor
     internal void Verify(ClosedSeries source)
     {
         foreach (var comparison in Series)
-        {
-            var series = source.GetSeries(comparison.Spec);
-            Assert.Equal(CloseTimes, series.CloseTimes);
-            Assert.Equal(comparison.Values.Length, series.Values.Count);
-            for (var i = 0; i < series.Values.Count; i++)
-                Compare(comparison, comparison.Values[i], series.Values[i], CloseTimes[i]);
-            foreach (var sample in comparison.Samples)
-                Compare(comparison, sample.Value, source.ValueAt(comparison.Spec, sample.TimeMs, sample.Shift), sample.TimeMs);
-        }
+            VerifySeries(Name, source, CloseTimes, comparison);
         VerifySignals(Schedule(source));
+    }
+
+    internal static void VerifySeries(string name, ClosedSeries source, long[] closeTimes, ResearchComparison comparison)
+    {
+        var series = source.GetSeries(comparison.Spec);
+        Assert.Equal(closeTimes, series.CloseTimes);
+        Assert.Equal(comparison.Values.Length, series.Values.Count);
+        for (var i = 0; i < series.Values.Count; i++)
+            Compare(name, comparison, comparison.Values[i], series.Values[i], closeTimes[i], 0);
+        foreach (var sample in comparison.Samples)
+            Compare(name, comparison, sample.Value, source.ValueAt(comparison.Spec, sample.TimeMs, sample.Shift),
+                sample.TimeMs, sample.Shift);
     }
 
     internal void VerifySignals(Dictionary<string, ScheduledSignalStage> schedule)
@@ -250,15 +293,15 @@ internal sealed record ResearchFixture(string Name, long Start, long End, Histor
             Assert.Equal(CloseTimes.Take(length), series.CloseTimes);
             Assert.Equal(length, series.Values.Count);
             for (var i = 0; i < length; i++)
-                Compare(comparison, comparison.Values[i], series.Values[i], CloseTimes[i]);
+                Compare(Name, comparison, comparison.Values[i], series.Values[i], CloseTimes[i], 0);
         }
     }
 
-    private void Compare(ResearchComparison item, double? expected, double? actual, long time)
+    private static void Compare(string name, ResearchComparison item, double? expected, double? actual, long time, int shift)
     {
         var equal = expected is { } number
             ? actual is { } value && Math.Abs(value - number) <= Math.Max(1e-10, Math.Abs(number) * 1e-10)
             : actual is null;
-        Assert.True(equal, $"{Name}, {item.Spec.ResearchModel!.Name} at {time}: expected {expected:R}, got {actual:R}");
+        Assert.True(equal, $"{name}, {item.Description} at {time}, shift={shift}: expected {expected:R}, got {actual:R}");
     }
 }

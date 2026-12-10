@@ -2,6 +2,7 @@
 
 import argparse
 from copy import deepcopy
+from hashlib import sha256 as sha256_bytes
 import json
 from pathlib import Path
 import tempfile
@@ -355,19 +356,25 @@ def history_payload(case):
 
 
 def read_archive_case(path):
-    case = read_json(path)
-    if "sharedHistory" not in case:
-        return case
-    if case.pop("sharedHistory") != SHARED_HISTORY:
-        raise ValueError(f"{path.name}: unknown shared schedule input")
-    shared = path.parent / SHARED_HISTORY
-    manifest = read_json(path.parent / "manifest.json")
-    if manifest["fixtureSha256"].get(SHARED_HISTORY) != sha256(shared):
-        raise ValueError(f"{SHARED_HISTORY}: SHA-256 mismatch")
-    history = read_json(shared)
-    case.update(rows=history["rows"], warm=history["warm"])
-    case["replay"].update(history["replay"])
-    return case
+    return next(read_archive_cases(path.parent, [path.name]))
+
+
+def read_archive_cases(root, names):
+    history = None
+    for name in names:
+        case = read_json(root / name)
+        if "sharedHistory" in case:
+            if case.pop("sharedHistory") != SHARED_HISTORY:
+                raise ValueError(f"{name}: unknown shared schedule input")
+            if history is None:
+                manifest = read_json(root / "manifest.json")
+                payload = (root / SHARED_HISTORY).read_bytes()
+                if manifest["fixtureSha256"].get(SHARED_HISTORY) != sha256_bytes(payload).hexdigest():
+                    raise ValueError(f"{SHARED_HISTORY}: SHA-256 mismatch")
+                history = json.loads(payload)
+            case.update(rows=history["rows"], warm=history["warm"])
+            case["replay"].update(history["replay"])
+        yield case
 
 
 def generate(target, data, simulate, archive):

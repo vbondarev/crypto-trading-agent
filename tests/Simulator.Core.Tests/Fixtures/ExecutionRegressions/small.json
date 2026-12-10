@@ -449,7 +449,10 @@
       "equityDrawdown": 0.0,
       "tradeMpu": -0.0,
       "netMarkMpu": -0.0,
-      "minuteCloseMpu": -0.0
+      "minuteCloseMpu": -0.0,
+      "closedTradeMpu": [
+        0.0
+      ]
     }
   },
   {
@@ -646,7 +649,10 @@
       "equityDrawdown": 0.0,
       "tradeMpu": -0.0,
       "netMarkMpu": -0.0,
-      "minuteCloseMpu": -0.0
+      "minuteCloseMpu": -0.0,
+      "closedTradeMpu": [
+        0.0
+      ]
     }
   },
   {
@@ -843,7 +849,10 @@
       "equityDrawdown": 0.0,
       "tradeMpu": -0.0,
       "netMarkMpu": -0.0,
-      "minuteCloseMpu": 6.0
+      "minuteCloseMpu": 6.0,
+      "closedTradeMpu": [
+        0.0
+      ]
     }
   },
   {
@@ -1040,7 +1049,10 @@
       "equityDrawdown": 0.0,
       "tradeMpu": -0.0,
       "netMarkMpu": -0.0,
-      "minuteCloseMpu": -0.0
+      "minuteCloseMpu": -0.0,
+      "closedTradeMpu": [
+        0.0
+      ]
     }
   },
   {
@@ -1237,7 +1249,10 @@
       "equityDrawdown": 0.0,
       "tradeMpu": -0.0,
       "netMarkMpu": -0.0,
-      "minuteCloseMpu": -0.0
+      "minuteCloseMpu": -0.0,
+      "closedTradeMpu": [
+        0.0
+      ]
     }
   },
   {
@@ -1434,7 +1449,10 @@
       "equityDrawdown": 0.0,
       "tradeMpu": -0.0,
       "netMarkMpu": -0.0,
-      "minuteCloseMpu": -0.0
+      "minuteCloseMpu": -0.0,
+      "closedTradeMpu": [
+        0.0
+      ]
     }
   },
   {
@@ -1631,7 +1649,10 @@
       "equityDrawdown": 0.0,
       "tradeMpu": -0.0,
       "netMarkMpu": -0.0,
-      "minuteCloseMpu": 6.0
+      "minuteCloseMpu": 6.0,
+      "closedTradeMpu": [
+        0.0
+      ]
     }
   },
   {
@@ -1828,7 +1849,10 @@
       "equityDrawdown": 0.0,
       "tradeMpu": -0.0,
       "netMarkMpu": -0.0,
-      "minuteCloseMpu": -0.0
+      "minuteCloseMpu": -0.0,
+      "closedTradeMpu": [
+        0.0
+      ]
     }
   },
   {

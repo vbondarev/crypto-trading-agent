@@ -8,13 +8,14 @@ namespace Simulator.Core.Tests;
 internal static class TestFixtures
 {
     internal const string PythonCommit = "0025a5d81e891234b09cf956e1665345ade254c2";
-    private static readonly ConcurrentDictionary<(string Directory, string File), JsonElement> verified = new();
-    private static readonly ConcurrentDictionary<(string Directory, string File, string Id, bool Nested), IReadOnlyDictionary<string, JsonElement>> cases = new();
+    private static readonly ConcurrentDictionary<(string Directory, string File), Lazy<JsonElement>> verified = new();
+    private static readonly ConcurrentDictionary<(string Directory, string File, string Id, bool Nested),
+        Lazy<Dictionary<string, JsonElement>>> cases = new();
 
     internal static string DirectoryFor(string stage) => Path.Combine(AppContext.BaseDirectory, "Fixtures", stage);
 
     internal static JsonElement Read(string directory, string file) =>
-        verified.GetOrAdd((directory, file), static key => ReadVerified(key.Directory, key.File));
+        verified.GetOrAdd((directory, file), static key => new(() => ReadVerified(key.Directory, key.File))).Value;
 
     internal static JsonElement ReadVerified(string directory, string file)
     {
@@ -38,8 +39,9 @@ internal static class TestFixtures
     }
 
     internal static JsonElement Case(string directory, string name, string file = "small.json", string id = "name", bool nested = false) =>
-        cases.GetOrAdd((directory, file, id, nested), static key => Read(key.Directory, key.File).EnumerateArray()
-            .ToDictionary(row => Name(row, key.Id, key.Nested), StringComparer.Ordinal))[name];
+        cases.GetOrAdd((directory, file, id, nested), static key => new(() =>
+            Read(key.Directory, key.File).EnumerateArray()
+                .ToDictionary(row => Name(row, key.Id, key.Nested), StringComparer.Ordinal))).Value[name];
 
     private static string Name(JsonElement row, string id, bool nested) =>
         (nested ? row.GetProperty("input") : row).GetProperty(id).GetString()!;

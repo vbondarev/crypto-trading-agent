@@ -81,6 +81,8 @@ def collect(simulate):
             result = observed[0]
             item["statistics"] = dict(equityDrawdown=result["equity_dd"], tradeMpu=result["mpu"],
                                       netMarkMpu=result["net_floating_mpu"], minuteCloseMpu=result["minute_close_mpu_usdt"])
+            if label == "opening-take-mpu":
+                item["statistics"]["closedTradeMpu"] = [trade["mpu"] for trade in observed[1]]
         cases.append(item)
         return observed
 
