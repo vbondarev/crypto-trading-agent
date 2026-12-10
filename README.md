@@ -291,6 +291,26 @@ python -B "$tools/research_benchmark.py" --assembly $assembly --archive "$work/h
 
 Для SOLUSDT проверяются непрерывный ряд 5 минут и ряд 15 минут с архивным прогревом. Замеры разделяют построение 60 рядов, вычисление шести потоков сигналов на кэшированных рядах, обе операции вместе и запуск отдельного процесса. Сверка каталога показывает паритет C# и Python. Сопоставление отдельных моделей с Veles имеет собственное покрытие в Python-тестах.
 
+### S02.11. Статистика и экспорт
+
+`ReplayEngine.RunReport(prepared, options, onMinute)` возвращает прежний результат исполнения вместе со статистикой и, при включении `TrackReferenceMpu`, с десятичной парой убыток/номинал для МПУ по закрытиям Trade. Поминутный callback получает состояние после обработки свечи. Сервисный сбор рассчитывается по UTC-месяцам из положительного ценового PnL и ограничен месячным пределом.
+
+`ReplayArtifactWriter.Encode(evidence, runs)` возвращает готовые UTF-8 артефакты. Метод `Write` записывает их на диск. Передай проверенные конфигурацию, SHA исходников и входов, покрытие сигналов и funding. Имена прогонов `configured`, `legacy-control` и `synchronized` соответствуют Python. Экспорт включает сводку без сравнения с платформой, журнал сделок, отсортированные сигналы входа и кривую на границах суток и в конце окна.
+
+```powershell
+$tools = "tests/Simulator.Core.Tests/tools"
+$work = "$env:TEMP/S02.11-check"
+python -B "$tools/statistics_replay.py" --out "$work/small"
+git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.11 "$work/small"
+python -B "$tools/statistics_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/history"
+$env:SIMULATOR_STATISTICS_ARCHIVE = "$work/history"
+dotnet test --solution Simulator.slnx -c Release
+$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
+python -B "$tools/statistics_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
+```
+
+Для архива подготовь S02.02. В замерах на двух вариантах SOLUSDT каждый движок пересчитывает сигналы на прогретых рядах. Таймеры разделяют расчёт сигналов и прогона со статистикой, сериализацию результатов в память и обе операции вместе.
+
 ### Python-проверки
 
 Для воспроизводимых Python-проверок используй **Python 3.12**. Команды выполняются из корня репозитория.

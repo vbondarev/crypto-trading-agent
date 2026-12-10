@@ -85,12 +85,13 @@ public sealed class HistoricalData
         var execution = new Candle[length];
         for (var i = 0; i < length; i++)
             execution[i] = trade[offset + i].Prices;
-        return new(trade[skip..], mark[skip..], execution, mark[offset..(offset + length)], Coverage(start, end));
+        return new(trade[skip..], mark[skip..], execution, mark[offset..(offset + length)],
+            MeasureFundingCoverage(Funding.Keys, fundingInterval, start, end));
     }
 
-    private FundingCoverage Coverage(long start, long end)
+    public static FundingCoverage MeasureFundingCoverage(IEnumerable<long> fundingTimes, int? fundingInterval, long start, long end)
     {
-        var observed = Funding.Keys.Where(t => t >= start && t < end).ToArray();
+        var observed = fundingTimes.Where(t => t >= start && t < end).Distinct().ToArray();
         if (fundingInterval is not > 0)
             return new("UNVERIFIED", observed.Length);
         var cadence = fundingInterval.Value * Minute;
