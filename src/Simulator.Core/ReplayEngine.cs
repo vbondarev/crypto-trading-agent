@@ -280,7 +280,7 @@ public static class ReplayEngine
                 if (options.Stop is not null)
                     observe?.Invoke(new("stop_level", close, Price: stop,
                         Decision: lastFillStop ? "last_fill_percent" : "anchor_additive", SignalMs: active.Plan.SignalMs,
-                        BarStartMs: candle.StartMs, StopHit: stopHit));
+                        BarStartMs: candle.StartMs) { StopHit = stopHit });
 
                 const double thresholdTolerance = 1e-12;
                 var move = side * (candle.Close / active.Average - 1);

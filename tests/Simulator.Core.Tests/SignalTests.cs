@@ -96,6 +96,54 @@ public sealed class SignalTests
         Assert.Equal("TP", Assert.Single(result.Trades).Reason);
     }
 
+    [Theory]
+    [InlineData("LONG", 95)]
+    [InlineData("SHORT", 105)]
+    public void OrdinaryStopExecutesOnExactTouch(string side, double stop)
+    {
+        var (fixture, _) = Case($"ordinary-exact-touch-{side}");
+        var result = ReplayEngine.RunSeries(fixture.Prepare());
+        Assert.NotEqual(0, result.Minutes[1].Quantity);
+        var trade = Assert.Single(result.Trades);
+        Assert.Equal(fixture.End, trade.ExitMs);
+        Assert.Equal("STOP", trade.Reason);
+        Assert.Equal(stop, trade.ExitPrice, Tolerance);
+    }
+
+    [Theory]
+    [InlineData("signal-stop-LONG-0.02", "SIGNAL_STOP", 0)]
+    [InlineData("signal-stop-SHORT-0.02", "SIGNAL_STOP", 0)]
+    [InlineData("signal-stop-LONG--0.02", "SIGNAL_STOP", 0)]
+    [InlineData("signal-stop-SHORT--0.02", "SIGNAL_STOP", 0)]
+    [InlineData("take-gate-LONG-0.02", "SIGNAL", 1)]
+    [InlineData("take-gate-SHORT-0.02", "SIGNAL", 1)]
+    public void ExactPriceThresholdTriggersOnTheSecondSignal(string name, string reason, int blocked)
+    {
+        var (fixture, _) = Case(name);
+        var result = ReplayEngine.RunSeries(fixture.Prepare());
+        var trade = Assert.Single(result.Trades);
+        Assert.Equal(fixture.End, trade.ExitMs);
+        Assert.Equal(fixture.Trade[^1].Close, trade.ExitPrice, Tolerance);
+        Assert.Equal(reason, trade.Reason);
+        Assert.Equal(blocked, result.BlockedTakeSignals);
+    }
+
+    [Theory]
+    [InlineData("cancel-and-reenter-False-False", 0, 1, "same_bar_reentry_blocked")]
+    [InlineData("cancel-and-reenter-False-True", 0, 1, "limit_entry_submitted")]
+    [InlineData("cancel-and-reenter-True-False", 1, 0, "limit_entry_submitted")]
+    [InlineData("cancel-and-reenter-True-True", 1, 0, "limit_entry_submitted")]
+    public void PendingCancellationIsCountedOnceAndRespectsReentry(string name, int pullUps, int signalExits, string outcome)
+    {
+        var (fixture, _) = Case(name);
+        var result = ReplayEngine.RunSeries(fixture.Prepare());
+        Assert.Equal(pullUps, result.PullUpCancellations);
+        Assert.Equal(signalExits, result.SignalExitCancellations.Count);
+        Assert.Equal(outcome, result.Signals[^1].Reason);
+        Assert.Equal(outcome == "limit_entry_submitted", result.Pending is not null);
+        Assert.Equal(0, result.Fees);
+    }
+
     [Fact]
     public void PreparedActionStreamsAreCopied()
     {

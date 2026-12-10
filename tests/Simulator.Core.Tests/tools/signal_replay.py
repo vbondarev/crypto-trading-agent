@@ -75,6 +75,8 @@ def synthetic():
             yield f"stop-same-limit-bar-{side}-{basis}-{close_stop}", configure_actions(
                 val, side=side, mode="CUSTOM", next_open=False, stop=.04, basis=basis,
                 close_stop=close_stop, **market_grid)
+        val = scenario([100, bar(0, -4.99, 0), bar(0, -5, 0)], [100, 101, 100], [1], takeProfit=.5)
+        yield f"ordinary-exact-touch-{side}", configure_actions(val, side=side, next_open=False, stop=.05)
         for gap in (False, True):
             val = scenario([100, bar(-6 if gap else -1, -8, -7)], [100, 101], [1],
                            slippage=.0002, takeProfit=.5)
@@ -82,7 +84,7 @@ def synthetic():
         for offset in (None, -.02, .02):
             move = -2 if offset is None or offset < 0 else 2
             val = scenario([100, 100 + sign * (move / 2), 100 + sign * move], [100, 100, 102], [1],
-                           slippage=.0002, takeProfit=.5)
+                           slippage=.0002 if offset is None else 0, takeProfit=.5)
             yield f"signal-stop-{side}-{offset}", configure_actions(val, side=side, next_open=False,
                                               signal_stop=True, stop_gate=offset, protect=(2, 3))
         val = scenario([100, 100 - 2*sign, 100 - 3*sign, 100 - 4*sign], [100, 101, 102, 99], [1],
@@ -90,7 +92,7 @@ def synthetic():
         yield f"signal-stop-uses-new-average-{side}", configure_actions(val, mode="CUSTOM", side=side, next_open=False,
             offsets=(0, .02, .08), weights=(1, 1, 1), stop=.02, signal_stop=True, stop_gate=-.02, protect=(2, 4))
         for gate in (None, 0, .02):
-            val = scenario([100, 100 - 2 * sign, 100 + 2 * sign], [100, 101, 100], [1], slippage=.0002)
+            val = scenario([100, 100 - 2 * sign, 100 + 2 * sign], [100, 101, 100], [1], slippage=0 if gate == .02 else .0002)
             yield f"take-gate-{side}-{gate}", configure_actions(val, side=side, next_open=False,
                                                                signal_take=True, gate=gate, take=(2, 3))
         val = scenario([100, 100 - sign, 100 - 10 * sign], [100, 105, 99], [1], slippage=.0002)
@@ -102,6 +104,12 @@ def synthetic():
             val = scenario([100, 100, 100], [100] * 3, [1, 2], takeProfit=.5)
             yield f"cancel-pending-{side}-{full}", configure_actions(val, side=side, next_open=False, first=.05,
                                                       full=full, signal_take=True, gate=.1, take=(2,))
+
+    for by_pull, allow in product((False, True), (False, True)):
+        candle = [100, 105, 99, 104] if by_pull else [100, 101, 99, 100]
+        value = scenario([100, candle, candle[3]], [100, 100, candle[3]], [1, 2])
+        yield f"cancel-and-reenter-{by_pull}-{allow}", configure_actions(value, full=False, next_open=False,
+            first=.05, pull_up=.03, signal_take=True, gate=.1, take=(2,), reentry=allow)
 
     for variant in ("entry", "add", "take", "stop", "fixed-beats-stop", "stop-beats-signal"):
         high = 110 if variant == "fixed-beats-stop" else 100

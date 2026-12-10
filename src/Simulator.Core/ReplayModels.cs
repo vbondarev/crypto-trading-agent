@@ -25,7 +25,10 @@ public sealed record GridRejection(long TimeMs, int Order, double Quantity);
 public sealed record GridEvent(string Kind, long TimeMs, int? Order = null, double? RawPrice = null,
     double? Price = null, double? Quantity = null, double? Fee = null, double? Reference = null,
     bool? Rejected = null, string? Decision = null, bool? Ambiguous = null, long? SignalMs = null,
-    long? BarStartMs = null, double? PullUpPrice = null, double? FundingPayment = null, bool? StopHit = null);
+    long? BarStartMs = null, double? PullUpPrice = null, double? FundingPayment = null)
+{
+    public bool? StopHit { get; init; }
+}
 
 public sealed record ReplayOptions(double Budget, double Leverage, double MakerFee, double TakerFee, double TakeProfit,
     string Calculation = "Full Candle", string Side = "LONG", string Exit = "fixed", bool NextOpen = true,

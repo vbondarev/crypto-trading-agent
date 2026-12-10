@@ -47,10 +47,10 @@ def replay(prepared, simulate, actions=None):
     data, signals, cfg, start, end, full_candle = prepared
     minutes = []
     actions = actions or {}
-    exits = {"signal": set(actions.get("exits", ()))}
+    exits = {"signal": actions.get("exits", ())}
     result, trades, curve = simulate(data, signals, exits, cfg, start, end, full_candle=full_candle,
-                                     add_events=set(actions.get("adds", ())),
-                                     stop_events=set(actions.get("stops", ())) if cfg.get("signal_stop") else None,
+                                     add_events=actions.get("adds", frozenset()),
+                                     stop_events=actions.get("stops", frozenset()) if cfg.get("signal_stop") else None,
                                      on_minute=lambda *point: minutes.append(point))
     return result, trades, curve, minutes
 
