@@ -1,2 +1,3 @@
 /tests/Simulator.Core.Tests/Fixtures/S01/*.json text eol=lf
 /tests/Simulator.Core.Tests/Fixtures/S02.01/*.json text eol=lf
+/tests/Simulator.Core.Tests/Fixtures/S02.02/*.json text eol=lf

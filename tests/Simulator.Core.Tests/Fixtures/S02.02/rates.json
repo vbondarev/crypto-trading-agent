@@ -1,0 +1,17 @@
+[
+  {
+    "symbol": "TESTUSDT",
+    "fundingRateTimestamp": "120000",
+    "fundingRate": "0"
+  },
+  {
+    "symbol": "TESTUSDT",
+    "fundingRateTimestamp": "120000",
+    "fundingRate": "0.0"
+  },
+  {
+    "symbol": "TESTUSDT",
+    "fundingRateTimestamp": "240000",
+    "fundingRate": "-0.0001"
+  }
+]

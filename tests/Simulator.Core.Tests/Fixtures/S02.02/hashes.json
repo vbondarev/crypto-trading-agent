@@ -1,0 +1,15 @@
+{
+  "pythonCommit": "0025a5d81e891234b09cf956e1665345ade254c2",
+  "fixtureSha256": {
+    "instrument.json": "65bc196ed6dd8c2453e496a8cbcf4c1d0646c6be17fd8bfa5d4c4c0a72d138a0",
+    "page.json": "e85d26798f11ecfbb2dfd73d6801fefedcc390c66e790f58fd2fefe219dc5a49",
+    "trade.json": "803e7cc6573c3494e5254e209ee9115a9f8085de85386e0eccf254e4977253e0",
+    "mark.json": "f2313e966960b62e2982ff3804abce136269fb357540667f4c924f1bf3d6b210",
+    "rates.json": "f6ab6ff86aa2f91661f08e7b4a674086af5b595becedd891adc25e8328e5bb62",
+    "warm.json": "33b81141736a74cbe6b381c02d259bfde0447d68a413e6c8ea1a322976e3afe1",
+    "full.json": "bd48f866b7f9d2d189e60b6e21dfa6bc96ea83f3bf4794e071be94c359181e9f",
+    "full-expected.json": "1840729e939ec7e0a7ecc9ea78e3cb3076f030d0113fae93dfe5dea169ac1da0",
+    "inner.json": "0540ed21bd0a41301ebb6cd7d69a8a658bd9d35b0e81a489dcb00f2a15ca8516",
+    "inner-expected.json": "6d7f6c16fec513f41fcaea779b5be4f1a2b4285861a9b07b837bab219c1fa7aa"
+  }
+}
