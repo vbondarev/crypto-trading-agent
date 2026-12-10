@@ -3,7 +3,7 @@
 import argparse
 from copy import deepcopy
 import csv
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import gzip
 import json
 from pathlib import Path
@@ -197,5 +197,14 @@ if __name__ == "__main__":
             path = Path(checkout)
             generate(args.out, oracle(path), use_oracle(path), args.archive.resolve() if args.archive else None,
                      args.trades)
-        except (ArchiveEvidenceError, FileNotFoundError) as error:
+        except ArchiveEvidenceError as error:
             raise SystemExit(str(error)) from error
+        except FileNotFoundError as error:
+            if args.archive is None:
+                raise
+            missing = Path(error.filename).name if error.filename else "archive input"
+            raise SystemExit(f"NEEDS_DATA: {missing}") from error
+        except (OSError, EOFError, ValueError, TypeError, KeyError, IndexError, InvalidOperation) as error:
+            if args.archive is None:
+                raise
+            raise SystemExit(f"UNVERIFIED: {error}") from error

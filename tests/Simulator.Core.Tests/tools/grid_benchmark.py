@@ -176,10 +176,13 @@ def benchmark(root, assembly, output, cases=CASES):
     manifest = verify_archive(root, "manifest.json", required)
     verify_source_inventory(manifest)
     if cases == TICK_CASES:
-        tick_archive = manifest.get("tradeArchive", {})
-        counts = {key: value["trades"] for key, value in tick_archive.get("minutes", {}).items()}
-        if (tick_archive.get("bytes") != ARCHIVE_BYTES or tick_archive.get("sha256") != ARCHIVE_SHA
-                or counts != {str(row[0]): row[3] for row in TICK_CONTROLS.values()}):
+        tick_archive = manifest.get("tradeArchive")
+        minutes = tick_archive.get("minutes") if isinstance(tick_archive, dict) else None
+        expected_counts = {str(row[0]): row[3] for row in TICK_CONTROLS.values()}
+        if (not isinstance(minutes, dict) or minutes.keys() != expected_counts.keys()
+                or any(not isinstance(minutes[stamp], dict) or minutes[stamp].get("trades") != count
+                       for stamp, count in expected_counts.items())
+                or tick_archive.get("bytes") != ARCHIVE_BYTES or tick_archive.get("sha256") != ARCHIVE_SHA):
             raise ArchiveEvidenceError("UNVERIFIED: expected the pinned SOLUSDT public trades archive")
     results = {}
     sizes = {case: (root / f"{case}.json").stat().st_size for case in cases}
