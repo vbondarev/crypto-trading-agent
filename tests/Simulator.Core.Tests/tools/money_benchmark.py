@@ -88,9 +88,12 @@ def legacy(assembly):
 def measure(root, side, commands):
     env = dict(environment(), SIMULATOR_MONEY_TIMING="1", SIMULATOR_MONEY_ARCHIVE=str(root),
                SIMULATOR_MONEY_SIDE=side)
+    return measure_replay(commands, env, summary(read_json(root / f"full-{side}.json")), side)
+
+
+def measure_replay(commands, env, reference, label):
     phases, runtimes = {}, {}
     cold = {engine: [] for engine in commands}
-    reference = summary(read_json(root / f"full-{side}.json"))
     for i in range(5):
         for engine in order(i):
             start = perf_counter_ns()
@@ -119,18 +122,22 @@ def measure(root, side, commands):
                     if i >= 5:
                         samples[engine].append(elapsed / size)
             phases[phase] = dict(batchSize=size, **summarize(samples))
-            print(side, phase, phases[phase]["timings"], flush=True)
+            print(label, phase, phases[phase]["timings"], flush=True)
     return dict(versions=runtimes, phases=phases)
 
 
-def benchmark(root, assembly, output):
-    manifest = verify_archive(root, "manifest.json", ["full.json", "full-LONG.json", "full-SHORT.json"])
+def verify_source_inventory(manifest):
     sources = manifest.get("sources")
     if (not isinstance(sources, dict) or len(sources) != 14
             or any(not isinstance(source, dict) or type(source.get("bytes")) is not int
                    or source["bytes"] <= 0 for source in sources.values())
             or sum(source["bytes"] for source in sources.values()) != 486510):
         raise ArchiveEvidenceError("UNVERIFIED: expected the verified A-C archive")
+
+
+def benchmark(root, assembly, output):
+    manifest = verify_archive(root, "manifest.json", ["full.json", "full-LONG.json", "full-SHORT.json"])
+    verify_source_inventory(manifest)
     if len(read_json(root / "full.json")["trade"]) != 3942:
         raise ArchiveEvidenceError("UNVERIFIED: expected 3942 execution minutes")
 

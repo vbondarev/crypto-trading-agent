@@ -1,0 +1,159 @@
+using System.Text.Json;
+using Simulator.Core;
+
+namespace Simulator.Core.Tests;
+
+internal sealed record GridExpectation(SeriesResult Series, GridEvent[] Events)
+{
+    internal static GridExpectation Read(string path) =>
+        JsonSerializer.Deserialize<GridExpectation>(File.ReadAllBytes(path), S01Fixture.Json)!;
+}
+
+internal static class GridComparison
+{
+    internal static void Verify(GridExpectation expected, SeriesResult actual, IReadOnlyList<GridEvent> events,
+        InstrumentRules instrument, ReplayOptions options)
+    {
+        ThrowFirst(
+            Capture(() => VerifyEvents(expected.Events, events, instrument, options)),
+            Capture(() => ReplayComparison.Verify(expected.Series, actual, instrument, withFundingAndBudget: true)),
+            Capture(() => VerifyGridFields(expected.Series, actual, instrument, options)));
+    }
+
+    private static void VerifyEvents(GridEvent[] expected, IReadOnlyList<GridEvent> events, InstrumentRules instrument,
+        ReplayOptions options)
+    {
+        var pullUpStep = PullUpStep(instrument, options);
+        for (var i = 0; i < Math.Max(expected.Length, events.Count); i++)
+        {
+            var left = i < expected.Length ? expected[i] : null;
+            var right = i < events.Count ? events[i] : null;
+            var time = Math.Min(left?.TimeMs ?? long.MaxValue, right?.TimeMs ?? long.MaxValue);
+            var label = new Site(time, $" событие {i + 1}");
+            Check(label, "тип", left?.Kind, right?.Kind);
+            Check(label, "время", left!.TimeMs, right!.TimeMs);
+            Check(label, "сигнал", left.SignalMs, right.SignalMs);
+            Check(label, "начало свечи", left.BarStartMs, right.BarStartMs);
+            Check(label, "номер ордера", left.Order, right.Order);
+            Check(label, "решение", left.Decision, right.Decision);
+            Check(label, "отказ", left.Rejected, right.Rejected);
+            Check(label, "неоднозначность", left.Ambiguous, right.Ambiguous);
+            Approx(label, "опорная цена", left.Reference, right.Reference);
+            Approx(label, "цена до округления", left.RawPrice, right.RawPrice);
+            Steps(label, "порог подтяжки", left.PullUpPrice, right.PullUpPrice, pullUpStep);
+            Approx(label, "funding", left.FundingPayment, right.FundingPayment);
+            Approx(label, "комиссия", left.Fee, right.Fee);
+            Steps(label, "количество", left.Quantity, right.Quantity, instrument.QuantityStep);
+            if (left.Kind is "placed" or "take" || left is { Kind: "fill", Decision: not "market" }
+                || left is { Kind: "plan", Price: not null } && left.Price != left.RawPrice)
+                Steps(label, "цена по шагам", left.Price, right.Price, (double)instrument.PriceTick);
+            else
+                Approx(label, "цена", left.Price, right.Price);
+        }
+
+    }
+
+    internal static void VerifyResult(SeriesResult series, SeriesResult actual, InstrumentRules instrument, ReplayOptions options) =>
+        ThrowFirst(Capture(() => ReplayComparison.Verify(series, actual, instrument, withFundingAndBudget: true)),
+            Capture(() => VerifyGridFields(series, actual, instrument, options)));
+
+    private static void VerifyGridFields(SeriesResult series, SeriesResult actual, InstrumentRules instrument, ReplayOptions options)
+    {
+        for (var i = 0; i < Math.Min(series.Minutes.Count, actual.Minutes.Count); i++)
+        {
+            if (series.Minutes[i].TimeMs != actual.Minutes[i].TimeMs)
+                break;
+            var time = new Site(series.Minutes[i].TimeMs);
+            Check(time, "исполнено уровней", series.Minutes[i].FilledOrders, actual.Minutes[i].FilledOrders);
+            Check(time, "активных уровней", series.Minutes[i].ActiveOrders, actual.Minutes[i].ActiveOrders);
+        }
+
+        var end = new Site(series.Minutes[^1].TimeMs);
+        if (series.Position is { } leftPosition && actual.Position is { } rightPosition)
+        {
+            Check(end, "исполнено уровней в открытой позиции", leftPosition.FilledOrders, rightPosition.FilledOrders);
+            Check(end, "активно уровней в открытой позиции", leftPosition.ActiveOrders, rightPosition.ActiveOrders);
+            Steps(end, "следующий лимит", leftPosition.NextOrderPrice, rightPosition.NextOrderPrice, (double)instrument.PriceTick);
+        }
+        Check<string?>(end, "ожидающий лимит", series.Pending is null ? null : "pending", actual.Pending is null ? null : "pending");
+        if (series.Pending is { } waiting)
+        {
+            var other = actual.Pending!;
+            Check(end, "время ожидающего сигнала", waiting.SignalMs, other.SignalMs);
+            Approx(end, "опорная цена ожидающего лимита", waiting.Reference, other.Reference);
+            Steps(end, "цена ожидающего лимита", waiting.LimitPrice, other.LimitPrice, (double)instrument.PriceTick);
+            Steps(end, "количество ожидающего лимита", waiting.Quantity, other.Quantity, instrument.QuantityStep);
+            Steps(end, "порог ожидающего лимита", waiting.PullUpPrice, other.PullUpPrice, PullUpStep(instrument, options));
+        }
+        Check(end, "отмены подтяжкой", series.PullUpCancellations, actual.PullUpCancellations);
+        Check(end, "неоднозначные касания", series.AmbiguousLimitEntries, actual.AmbiguousLimitEntries);
+        Check(end, "число отклонённых ордеров", series.RejectedOrders.Count, actual.RejectedOrders.Count);
+        for (var i = 0; i < series.RejectedOrders.Count; i++)
+        {
+            var left = series.RejectedOrders[i];
+            var right = actual.RejectedOrders[i];
+            var time = new Site(Math.Min(left.TimeMs, right.TimeMs));
+            Check(time, "время отказа", left.TimeMs, right.TimeMs);
+            Check(time, "номер отклонённого ордера", left.Order, right.Order);
+            Steps(time, "количество отклонённого ордера", left.Quantity, right.Quantity, instrument.QuantityStep);
+        }
+    }
+
+    private static double PullUpStep(InstrumentRules instrument, ReplayOptions options) =>
+        options is { Side: "SHORT", Calculation: "Full Candle", FirstOrderOffset: > 0, Grid.Mode: "CUSTOM" }
+        && instrument.PriceScale is { } scale ? Math.Pow(10, -scale) : (double)instrument.PriceTick;
+
+    private static ReplayComparison.Mismatch? Capture(Action compare)
+    {
+        try
+        {
+            compare();
+            return null;
+        }
+        catch (ReplayComparison.Mismatch error) { return error; }
+    }
+
+    private static void ThrowFirst(params ReplayComparison.Mismatch?[] errors)
+    {
+        ReplayComparison.Mismatch? first = null;
+        foreach (var error in errors)
+            if (error is not null && (first is null || error.Time < first.Time))
+                first = error;
+        if (first is not null)
+            throw first;
+    }
+
+    private readonly record struct Site(long Time, string Label = "");
+
+    private static void Steps(Site time, string field, double? left, double? right, double step)
+    {
+        if (left is null || right is null)
+        {
+            Check(time, field, left, right);
+            return;
+        }
+        var a = left.Value / step;
+        var b = right.Value / step;
+        if (Math.Abs(a - Math.Round(a)) > 1e-8 || Math.Abs(b - Math.Round(b)) > 1e-8
+            || Math.Round(a) != Math.Round(b) || !double.IsFinite(a) || !double.IsFinite(b))
+            throw Mismatch(time, field, left, right);
+    }
+
+    private static void Approx(Site time, string field, double? left, double? right)
+    {
+        if (left is null || right is null)
+            Check(time, field, left, right);
+        else if (!(Math.Abs(left.Value - right.Value) <= S01Fixture.MoneyTolerance))
+            throw Mismatch(time, field, left, right);
+    }
+
+    private static void Check<T>(Site time, string field, T left, T right)
+    {
+        if (!EqualityComparer<T>.Default.Equals(left, right))
+            throw Mismatch(time, field, left, right);
+    }
+
+    private static ReplayComparison.Mismatch Mismatch<T>(Site site, string field, T left, T right) =>
+        new(site.Time, FormattableString.Invariant(
+            $"{DateTimeOffset.FromUnixTimeMilliseconds(site.Time):O}{site.Label} | {field} | Python: {(object?)left ?? "нет"} | C#: {(object?)right ?? "нет"}"));
+}
