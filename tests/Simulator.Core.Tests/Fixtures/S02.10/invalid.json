@@ -1,0 +1,2575 @@
+[
+  {
+    "name": "Unknown Research",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "unexpected": 1,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "offset": -1,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "offset": 1.1,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "sigma": 10000,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Least Squares Moving Average",
+    "period": 1,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Least Squares Moving Average",
+    "offset": -1,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Least Squares Moving Average",
+    "offset": 1.0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "offset": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "offset": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "sigma": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "sigma": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "sigma": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Arnaud Legoux Moving Average",
+    "sigma": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average Directional Index",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average Directional Index",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average Directional Index",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average Directional Index",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average Directional Index",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average Directional Index",
+    "smoothing": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average Directional Index",
+    "smoothing": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average Directional Index",
+    "smoothing": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average Directional Index",
+    "smoothing": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average Directional Index",
+    "smoothing": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average True Range",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average True Range",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average True Range",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average True Range",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average True Range",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average True Range (%)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average True Range (%)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average True Range (%)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average True Range (%)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Average True Range (%)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Lower)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Lower)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Lower)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Lower)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Lower)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Lower)",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Lower)",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Lower)",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Lower)",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Middle)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Middle)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Middle)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Middle)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Middle)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Middle)",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Middle)",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Middle)",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Middle)",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Upper)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Upper)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Upper)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Upper)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Upper)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Upper)",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Upper)",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Upper)",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Upper)",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Width)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Width)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Width)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Width)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Width)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Width)",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Width)",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Width)",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Bollinger Bands (Width)",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chaikin Oscillator",
+    "fast": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chaikin Oscillator",
+    "fast": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chaikin Oscillator",
+    "fast": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chaikin Oscillator",
+    "fast": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chaikin Oscillator",
+    "fast": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chaikin Oscillator",
+    "slow": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chaikin Oscillator",
+    "slow": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chaikin Oscillator",
+    "slow": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chaikin Oscillator",
+    "slow": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chaikin Oscillator",
+    "slow": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chande Momentum Oscillator",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chande Momentum Oscillator",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chande Momentum Oscillator",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chande Momentum Oscillator",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Chande Momentum Oscillator",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Commodity Channel Index",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Commodity Channel Index",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Commodity Channel Index",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Commodity Channel Index",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Commodity Channel Index",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "rsi_length": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "rsi_length": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "rsi_length": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "rsi_length": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "rsi_length": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "up_down_length": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "up_down_length": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "up_down_length": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "up_down_length": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "up_down_length": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "roc_length": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "roc_length": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "roc_length": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "roc_length": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Connors RSI",
+    "roc_length": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Lower)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Lower)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Lower)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Lower)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Lower)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Middle)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Middle)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Middle)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Middle)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Middle)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Upper)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Upper)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Upper)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Upper)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Donchian Channel (Upper)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ehlers SuperSmoother",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ehlers SuperSmoother",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ehlers SuperSmoother",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ehlers SuperSmoother",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ehlers SuperSmoother",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Hull Moving Average",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Hull Moving Average",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Hull Moving Average",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Hull Moving Average",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Hull Moving Average",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Hull Volume Moving Average",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Hull Volume Moving Average",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Hull Volume Moving Average",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Hull Volume Moving Average",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Hull Volume Moving Average",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Base Line",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Base Line",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Base Line",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Base Line",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Base Line",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Conversion Line",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Conversion Line",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Conversion Line",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Conversion Line",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Conversion Line",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Lagging Span",
+    "lag_shift": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Lagging Span",
+    "lag_shift": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Lagging Span",
+    "lag_shift": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Lagging Span",
+    "lag_shift": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Lagging Span",
+    "lag_shift": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span A",
+    "conversion_period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span A",
+    "conversion_period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span A",
+    "conversion_period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span A",
+    "conversion_period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span A",
+    "conversion_period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span A",
+    "base_period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span A",
+    "base_period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span A",
+    "base_period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span A",
+    "base_period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span A",
+    "base_period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span B",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span B",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span B",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span B",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Ichimoku Leading Span B",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "atr_period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "atr_period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "atr_period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Lower)",
+    "atr_period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "atr_period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "atr_period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "atr_period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Middle)",
+    "atr_period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "atr_period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "atr_period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "atr_period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Keltner Channel (Upper)",
+    "atr_period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Least Squares Moving Average",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Least Squares Moving Average",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Least Squares Moving Average",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Least Squares Moving Average",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Least Squares Moving Average",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Least Squares Moving Average",
+    "offset": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Least Squares Moving Average",
+    "offset": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "fast": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "fast": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "fast": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "fast": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "fast": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "slow": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "slow": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "slow": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "slow": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD",
+    "slow": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "fast": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "fast": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "fast": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "fast": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "fast": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "slow": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "slow": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "slow": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "slow": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "slow": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "MACD (Signal)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Lower)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Lower)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Lower)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Lower)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Lower)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Lower)",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Lower)",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Lower)",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Lower)",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Middle)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Middle)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Middle)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Middle)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Middle)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Middle)",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Middle)",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Middle)",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Middle)",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Upper)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Upper)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Upper)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Upper)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Upper)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Upper)",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Upper)",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Upper)",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Mean Reversion Channel (Upper)",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Rate of Change",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Rate of Change",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Rate of Change",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Rate of Change",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Rate of Change",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Relative Volatility Index",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Relative Volatility Index",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Relative Volatility Index",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Relative Volatility Index",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Relative Volatility Index",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Relative Volume (Previous Median)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Relative Volume (Previous Median)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Relative Volume (Previous Median)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Relative Volume (Previous Median)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Relative Volume (Previous Median)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Simple Moving Average",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Simple Moving Average",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Simple Moving Average",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Simple Moving Average",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Simple Moving Average",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Smoothed Moving Average",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Smoothed Moving Average",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Smoothed Moving Average",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Smoothed Moving Average",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Smoothed Moving Average",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "smooth_k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "smooth_k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "smooth_k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "smooth_k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "smooth_k": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "smooth_d": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "smooth_d": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "smooth_d": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "smooth_d": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%D)",
+    "smooth_d": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%K)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%K)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%K)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%K)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%K)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%K)",
+    "smooth_k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%K)",
+    "smooth_k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%K)",
+    "smooth_k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%K)",
+    "smooth_k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic (%K)",
+    "smooth_k": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "rsi_period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "rsi_period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "rsi_period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "rsi_period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "rsi_period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "stoch_period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "stoch_period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "stoch_period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "stoch_period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "stoch_period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "smooth_k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "smooth_k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "smooth_k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "smooth_k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "smooth_k": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "smooth_d": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "smooth_d": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "smooth_d": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "smooth_d": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%D)",
+    "smooth_d": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "rsi_period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "rsi_period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "rsi_period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "rsi_period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "rsi_period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "stoch_period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "stoch_period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "stoch_period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "stoch_period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "stoch_period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "smooth_k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "smooth_k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "smooth_k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "smooth_k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Stochastic RSI (%K)",
+    "smooth_k": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "SuperTrend",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "SuperTrend",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "SuperTrend",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "SuperTrend",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "SuperTrend",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "SuperTrend",
+    "k": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "SuperTrend",
+    "k": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "SuperTrend",
+    "k": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "SuperTrend",
+    "k": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Lower)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Lower)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Lower)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Lower)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Lower)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Lower)",
+    "inner_amp": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Lower)",
+    "inner_amp": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Lower)",
+    "inner_amp": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Lower)",
+    "inner_amp": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Middle)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Middle)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Middle)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Middle)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Middle)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Middle)",
+    "inner_amp": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Middle)",
+    "inner_amp": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Middle)",
+    "inner_amp": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Middle)",
+    "inner_amp": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Upper)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Upper)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Upper)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Upper)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Upper)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Upper)",
+    "inner_amp": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Upper)",
+    "inner_amp": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Upper)",
+    "inner_amp": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Turtle Zone (Upper)",
+    "inner_amp": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Ratio (Previous SMA)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Ratio (Previous SMA)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Ratio (Previous SMA)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Ratio (Previous SMA)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Ratio (Previous SMA)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Ratio (SMA)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Ratio (SMA)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Ratio (SMA)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Ratio (SMA)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Ratio (SMA)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Spike Detector",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Spike Detector",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Spike Detector",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Spike Detector",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Spike Detector",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Weighted Moving Average",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Weighted Moving Average",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Weighted Moving Average",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Weighted Moving Average",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Volume Weighted Moving Average",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Vortex (+)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Vortex (+)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Vortex (+)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Vortex (+)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Vortex (+)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Vortex (-)",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Vortex (-)",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Vortex (-)",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Vortex (-)",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Vortex (-)",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Weighted Moving Average",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Weighted Moving Average",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Weighted Moving Average",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Weighted Moving Average",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Weighted Moving Average",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Williams %R",
+    "period": true,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Williams %R",
+    "period": "4",
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Williams %R",
+    "period": null,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Williams %R",
+    "period": 0,
+    "tf": 1,
+    "method": "closed"
+  },
+  {
+    "name": "Williams %R",
+    "period": 2.5,
+    "tf": 1,
+    "method": "closed"
+  }
+]

@@ -1,0 +1,240 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Simulator.Core;
+using Xunit;
+
+namespace Simulator.Core.Tests;
+
+public sealed class ResearchIndicatorTests
+{
+    private static string Small(string file) => Path.Combine(AppContext.BaseDirectory, "Fixtures", "S02.10", file);
+    private static string? Archive => Environment.GetEnvironmentVariable("SIMULATOR_RESEARCH_ARCHIVE");
+    public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
+
+    [Fact]
+    public void SyntheticCatalogMatchesPinnedPython()
+    {
+        VerifyManifest(Small, ["small.json", "invalid.json"]);
+        using var document = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            var fixture = ResearchFixture.Read(item);
+            fixture.VerifyCatalog();
+            fixture.Verify(fixture.Prepare());
+            fixture.VerifyPrefix();
+        }
+    }
+
+    [Fact]
+    public void InvalidParametersMatchPython()
+    {
+        using var document = JsonDocument.Parse(File.ReadAllBytes(Small("invalid.json")));
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            var error = Record.Exception(() =>
+            {
+                var spec = ResearchFixture.ReadSpec(item);
+                var row = new HistoryBar(new(0, 100, 101, 99, 100), 1, 100);
+                new ClosedSeries([row]).GetSeries(spec);
+            });
+            Assert.True(error is ArgumentException, $"Invalid argument accepted: {item.GetRawText()}. Error: {error}");
+        }
+
+        Assert.Throws<ArgumentException>(() =>
+            ResearchIndicator.Create("SuperTrend", new Dictionary<string, object?> { ["k"] = double.PositiveInfinity }));
+        Assert.Throws<ArgumentException>(() =>
+            ResearchIndicator.Create("SuperTrend", new Dictionary<string, object?> { ["k"] = double.NaN }));
+    }
+
+    [Fact]
+    public void ResearchSpecsOwnParametersAndHaveValueEquality()
+    {
+        var parameters = new Dictionary<string, object?> { ["period"] = 20, ["atr_period"] = null, ["k"] = 2.0 };
+        var spec = ClosedIndicatorSpec.ForResearch("Keltner Channel (Upper)", 1, parameters);
+        var defaultSpec = ClosedIndicatorSpec.ForResearch("Keltner Channel (Upper)", 1);
+        parameters["k"] = 3;
+        var source = new ClosedSeries([new HistoryBar(new(0, 100, 101, 99, 100), 1, 100)]);
+        Assert.Equal(defaultSpec, spec);
+        Assert.Same(source.GetSeries(defaultSpec), source.GetSeries(spec));
+        Assert.NotEqual(spec, ClosedIndicatorSpec.ForResearch("Keltner Channel (Upper)", 1, parameters));
+        Assert.Throws<ArgumentOutOfRangeException>(() => source.GetSeries(spec with { IntervalMinutes = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => source.ValueAt(spec, PreparedReplay.MinuteMs, -1));
+    }
+
+    [Fact]
+    public void LargeWindowsAreStillUnavailableWhenHistoryIsShort()
+    {
+        var row = new HistoryBar(new(0, 100, 101, 99, 100), 1, 100);
+        var source = new ClosedSeries([row]);
+        foreach (var (name, parameter) in new[] { ("Connors RSI", "roc_length"), ("Hull Moving Average", "period"),
+                     ("Arnaud Legoux Moving Average", "period"), ("Relative Volatility Index", "period") })
+        {
+            var spec = ClosedIndicatorSpec.ForResearch(name, 1, new Dictionary<string, object?> { [parameter] = int.MaxValue });
+            Assert.Null(Assert.Single(source.GetSeries(spec).Values));
+        }
+    }
+
+    [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_RESEARCH_ARCHIVE")]
+    public void HistoricalCatalogAndSignalsMatchPinnedPython()
+    {
+        const long split = 1796180400000;
+        string PathFor(string file) => Path.Combine(Archive!, file);
+        VerifyManifest(PathFor, ["continuous-5m.json", "split-15m.json"]);
+        var historyRoot = Environment.GetEnvironmentVariable("SIMULATOR_HISTORY_ARCHIVE")
+            ?? throw new InvalidDataException("NEEDS_DATA: SIMULATOR_HISTORY_ARCHIVE");
+        var history = new HistoryFixture(Path.Combine(historyRoot, "full.json")).Load().Window.Trade;
+        foreach (var (name, interval, count) in new[] { ("continuous-5m", 5, 788), ("split-15m", 15, 262) })
+        {
+            var fixture = ResearchFixture.Read(PathFor(name + ".json"));
+            Assert.Equal(interval == 5 ? history : history.Where(bar => bar.Prices.StartMs >= split).ToArray(), fixture.Rows);
+            if (interval == 15)
+                Assert.Equal(HistoricalData.AggregateWarm(history.Where(bar => bar.Prices.StartMs < split + interval * PreparedReplay.MinuteMs),
+                    1, interval), fixture.Warm[interval]);
+            else
+                Assert.Empty(fixture.Warm);
+            Assert.Equal(count, fixture.CloseTimes.Length);
+            Assert.All(fixture.Series, comparison => Assert.Contains(comparison.Values, value => value.HasValue));
+            fixture.VerifyCatalog();
+            fixture.Verify(fixture.Prepare());
+            fixture.VerifyPrefix();
+        }
+    }
+
+    private static void VerifyManifest(Func<string, string> path, string[] files)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllBytes(path("manifest.json")));
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", document.RootElement.GetProperty("pythonCommit").GetString());
+        var hashes = document.RootElement.GetProperty("fixtureSha256");
+        foreach (var file in files)
+            Assert.Equal(hashes.GetProperty(file).GetString(), Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path(file)))));
+    }
+}
+
+internal sealed record ResearchRead(long TimeMs, int Shift, double? Value);
+internal sealed record ResearchComparison(ClosedIndicatorSpec Spec, double?[] Values, ResearchRead[] Samples);
+
+internal sealed record ResearchFixture(string Name, long Start, long End, HistoryBar[] Rows, Dictionary<int, HistoryBar[]> Warm,
+    long[] CloseTimes, ResearchComparison[] Series, Dictionary<string, SignalStrategy> Filters,
+    Dictionary<string, ExpectedSignalStage> Signals)
+{
+    private static JsonSerializerOptions Json => SignalScheduleFixture.Json;
+    private static readonly ReplayOptions Options = new(100, 1, 0, 0, 1, Exit: "partial", NextOpen: false);
+
+    internal static ResearchFixture Read(string path)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        return Read(document.RootElement);
+    }
+
+    internal static ResearchFixture Read(JsonElement input) =>
+        new(input.GetProperty("name").GetString()!, input.GetProperty("startMs").GetInt64(), input.GetProperty("endMs").GetInt64(),
+            input.GetProperty("rows").Deserialize<HistoryBar[]>(Json)!,
+            input.GetProperty("warm").Deserialize<Dictionary<int, HistoryBar[]>>(Json)!,
+            input.GetProperty("closeTimes").Deserialize<long[]>(Json)!,
+            input.GetProperty("series").EnumerateArray().Select(value =>
+                new ResearchComparison(ReadSpec(value.GetProperty("argument")),
+                    value.GetProperty("values").Deserialize<double?[]>(Json)!,
+                    value.GetProperty("samples").Deserialize<ResearchRead[]>(Json)!)).ToArray(),
+            input.GetProperty("filters").EnumerateObject().ToDictionary(filter => filter.Name, filter => ReadStrategy(filter.Value)),
+            input.GetProperty("signals").Deserialize<Dictionary<string, ExpectedSignalStage>>(Json)!);
+
+    internal static ClosedIndicatorSpec ReadSpec(JsonElement value)
+    {
+        var name = value.GetProperty("name").GetString()!;
+        if (name == "Constant")
+            return new(ClosedValueKind.Constant) { Constant = value.GetProperty("value").GetDouble() };
+        var parameters = value.EnumerateObject().Where(property => property.Name is not ("name" or "tf" or "method" or "shift"))
+            .ToDictionary(property => property.Name, property => ReadParameter(property.Value));
+        return ClosedIndicatorSpec.ForResearch(name, value.GetProperty("tf").GetInt32(), parameters);
+    }
+
+    private static object? ReadParameter(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Null => null,
+        JsonValueKind.Number when value.TryGetInt32(out var number) => number,
+        JsonValueKind.Number => value.GetDouble(),
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.True or JsonValueKind.False => value.GetBoolean(),
+        _ => value,
+    };
+
+    private static SignalStrategy ReadStrategy(JsonElement filter)
+    {
+        var left = filter.GetProperty("left");
+        Assert.Equal("gt", filter.GetProperty("operator").GetString());
+        var condition = new SignalCondition(new(ReadSpec(left), left.TryGetProperty("shift", out var shift) ? shift.GetInt32() : 0),
+            SignalOperator.GreaterThan, new(ReadSpec(filter.GetProperty("right"))));
+        return new(SignalScheduleMode.UnionCloses, new([[condition]]));
+    }
+
+    internal ClosedSeries Prepare()
+    {
+        var source = new ClosedSeries(Rows, Warm);
+        foreach (var comparison in Series)
+            source.GetSeries(comparison.Spec);
+        return source;
+    }
+
+    internal Dictionary<string, ScheduledSignalStage> Schedule(ClosedSeries source) => Filters.ToDictionary(
+        filter => filter.Key, filter => StrategySignalScheduler.Build(source, filter.Value, Options, Start, End).Stages[ReplaySignalStage.Entry]);
+
+    internal void VerifyCatalog()
+    {
+        Assert.Equal(60, ResearchIndicator.Names.Count);
+        Assert.Equal(ResearchIndicator.Names, Series.Select(item => item.Spec.ResearchModel!.Name).Distinct().Order(StringComparer.Ordinal));
+    }
+
+    internal void Verify(ClosedSeries source)
+    {
+        foreach (var comparison in Series)
+        {
+            var series = source.GetSeries(comparison.Spec);
+            Assert.Equal(CloseTimes, series.CloseTimes);
+            Assert.Equal(comparison.Values.Length, series.Values.Count);
+            for (var i = 0; i < series.Values.Count; i++)
+                Compare(comparison, comparison.Values[i], series.Values[i], CloseTimes[i]);
+            foreach (var sample in comparison.Samples)
+                Compare(comparison, sample.Value, source.ValueAt(comparison.Spec, sample.TimeMs, sample.Shift), sample.TimeMs);
+        }
+        VerifySignals(Schedule(source));
+    }
+
+    internal void VerifySignals(Dictionary<string, ScheduledSignalStage> schedule)
+    {
+        Assert.Equal(Signals.Keys.Order(), schedule.Keys.Order());
+        foreach (var (family, reference) in Signals)
+        {
+            Assert.NotEmpty(reference.Events);
+            var stage = schedule[family];
+            Assert.Equal(reference.Events, stage.Events.Order());
+            Assert.Equal(reference.Coverage.Status, stage.Coverage.Status);
+            Assert.Equal(reference.Coverage.Groups, stage.Coverage.Groups);
+        }
+    }
+
+    internal void VerifyPrefix()
+    {
+        var prefix = Rows[..(Rows.Length * 4 / 5)];
+        if (prefix.Length == 0)
+            return;
+        var source = new ClosedSeries(prefix, Warm);
+        var cutoff = prefix[^1].Prices.StartMs + PreparedReplay.MinuteMs;
+        var length = CloseTimes.TakeWhile(time => time <= cutoff).Count();
+        foreach (var comparison in Series)
+        {
+            var series = source.GetSeries(comparison.Spec);
+            Assert.Equal(CloseTimes.Take(length), series.CloseTimes);
+            Assert.Equal(length, series.Values.Count);
+            for (var i = 0; i < length; i++)
+                Compare(comparison, comparison.Values[i], series.Values[i], CloseTimes[i]);
+        }
+    }
+
+    private void Compare(ResearchComparison item, double? expected, double? actual, long time)
+    {
+        var equal = expected is { } number
+            ? actual is { } value && Math.Abs(value - number) <= Math.Max(1e-10, Math.Abs(number) * 1e-10)
+            : actual is null;
+        Assert.True(equal, $"{Name}, {item.Spec.ResearchModel!.Name} at {time}: expected {expected:R}, got {actual:R}");
+    }
+}
