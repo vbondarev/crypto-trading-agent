@@ -32,14 +32,18 @@ internal sealed class ReplayStatisticsCollector
     private readonly List<ReplayTradeStatistics> trades = [];
     private readonly List<ReplayAddProtection> rejectedAddProtections = [];
     private readonly List<ReplayEquityPoint> curve = [];
+    private readonly Action<MinuteCloseMpuBasis>? observeClosedMinuteMpu;
     private double peak, drawdown, tradeMpu, netMarkMpu, minuteCloseMpu, maximumNotional;
     private double positionMpu, partialGross;
     private int occupied, entrySignals;
     private ReplayDecimal quantity, notional, partialGrossExact, fullQuantity, fullNotional, worstLoss, worstNotional;
+    private ReplayDecimal tradeWorstLoss, tradeWorstNotional;
 
-    internal ReplayStatisticsCollector(InstrumentRules instrument, double slippage, int side, bool trackReferenceMpu)
+    internal ReplayStatisticsCollector(InstrumentRules instrument, double slippage, int side, bool trackReferenceMpu,
+        Action<MinuteCloseMpuBasis>? observeClosedMinuteMpu = null)
     {
         this.side = side;
+        this.observeClosedMinuteMpu = observeClosedMinuteMpu;
         this.trackReferenceMpu = trackReferenceMpu;
         if (trackReferenceMpu)
         {
@@ -59,6 +63,7 @@ internal sealed class ReplayStatisticsCollector
     {
         positionMpu = partialGross = 0;
         quantity = notional = partialGrossExact = fullQuantity = fullNotional = default;
+        tradeWorstLoss = tradeWorstNotional = default;
         OnFill(price, filled, marketReference);
     }
 
@@ -88,7 +93,11 @@ internal sealed class ReplayStatisticsCollector
         notional -= cost;
     }
 
-    internal void OnClose(double cost, double fees) => trades.Add(new(cost, fees, -positionMpu));
+    internal void OnClose(double cost, double fees)
+    {
+        trades.Add(new(cost, fees, -positionMpu));
+        observeClosedMinuteMpu?.Invoke(new(tradeWorstLoss.ToString(), tradeWorstNotional.ToString()));
+    }
 
     internal void OnPeak(double equity) => peak = Math.Max(peak, equity);
 
@@ -128,6 +137,8 @@ internal sealed class ReplayStatisticsCollector
         }
         if (loss.CompareTo(worstLoss) > 0)
             (worstLoss, worstNotional) = (loss, cost);
+        if (observeClosedMinuteMpu is not null && loss.CompareTo(tradeWorstLoss) > 0)
+            (tradeWorstLoss, tradeWorstNotional) = (loss, cost);
     }
 
     internal ReplayReport Complete(PreparedReplay input, SeriesResult replay, ReplayReportOptions options)

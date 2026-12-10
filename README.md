@@ -407,6 +407,30 @@ dotnet test --solution Simulator.slnx -c Release
 
 [Критерии и результаты проверки](https://github.com/vbondarev/crypto-trading-agent/issues/61)
 
+### Контрольные прогоны Full Candle после S02
+
+`LandingReplayTests` включает короткий ADAUSDT LONG в обычный Release-профиль. Строгий архивный профиль дополнительно требует четыре годовых прогона ADAUSDT/SUIUSDT LONG и SHORT. После восстановления пакетов оба профиля работают без Python и сети.
+
+```powershell
+# Обычный профиль, включая короткий контроль.
+dotnet test --solution Simulator.slnx -c Release
+
+# Архивный профиль для приёмки #63.
+$env:SIMULATOR_LANDING_ANNUAL = $frozenLandingAnnual
+$env:SIMULATOR_LANDING_MARKET = Join-Path $landing 'annual-new-pairs-35bacf7/market'
+$env:SIMULATOR_LANDING_REQUIRED = '1'
+dotnet test --solution Simulator.slnx -c Release
+```
+
+`$landing` — корень исходных архивов из «Реализация Landing», доступных у владельца проекта. В нём нужны каталоги `annual-new-pairs-35bacf7` и `mpu-average-precision-control`. Для архивного теста укажи каталог зафиксированных ожиданий в `$frozenLandingAnnual`. Если готовой копии ещё нет, её можно воспроизводимо получить из исходного архива с Python 3.12. Генератор извлекает закреплённый эталон из Git.
+
+```powershell
+python -B tests/Simulator.Core.Tests/tools/landing_replay.py --landing $landing --out $frozenLandingAnnual --annual
+python -B tests/Simulator.Core.Tests/tools/landing_replay.py --landing $landing --out "$env:TEMP/landing-short"
+```
+
+SHA-256 годового `manifest.json` — `bd90e951a4d94ab0101412d8cdb78ac4481115a383eb91cbce67eefd5b793f11`. Короткий манифест лежит рядом с [фикстурой](tests/Simulator.Core.Tests/Fixtures/Landing/manifest.json). Архивный профиль завершается ошибкой при отсутствии обязательного файла или несовпадении SHA. [Покрытие и исключения](docs/development/simulator-migration-parity.md#сквозные-контрольные-прогоны-full-candle)
+
 ### Python-проверки
 
 Для воспроизводимых Python-проверок используй **Python 3.12**. Команды выполняются из корня репозитория.

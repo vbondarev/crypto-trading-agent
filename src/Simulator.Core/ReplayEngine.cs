@@ -44,14 +44,19 @@ public static class ReplayEngine
     internal static ReplayReport RunResearch(PreparedReplay input, ReplayTradeValues values) =>
         RunReport(input, new(), null, values);
 
+    internal static ReplayReport RunReportWithClosedMpu(PreparedReplay input, ReplayReportOptions options,
+        Action<MinuteCloseMpuBasis> observeClosedMinuteMpu) =>
+        RunReport(input, options with { TrackReferenceMpu = true }, null, null, observeClosedMinuteMpu);
+
     internal static SeriesResult RunReference(PreparedReplay input, ReplayTradeValues values) =>
         RunSeries(input, null, null, null, values);
 
     private static ReplayReport RunReport(PreparedReplay input, ReplayReportOptions options, Action<MinuteState>? onMinute,
-        ReplayTradeValues? values)
+        ReplayTradeValues? values, Action<MinuteCloseMpuBasis>? observeClosedMinuteMpu = null)
     {
         var side = input.Options.Side == "LONG" ? 1 : -1;
-        var statistics = new ReplayStatisticsCollector(input.Instrument, input.Options.Slippage, side, options.TrackReferenceMpu);
+        var statistics = new ReplayStatisticsCollector(input.Instrument, input.Options.Slippage, side, options.TrackReferenceMpu,
+            observeClosedMinuteMpu);
         return statistics.Complete(input, RunSeries(input, null, statistics, onMinute, values), options);
     }
 
