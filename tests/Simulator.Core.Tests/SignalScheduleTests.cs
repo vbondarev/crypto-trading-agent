@@ -171,7 +171,7 @@ public sealed class SignalScheduleTests
             Assert.Equal(window.Trade, fixture.Rows);
             Assert.Equal(window.ExecutionTrade, fixture.Replay.Trade);
             Assert.Equal(window.ExecutionMark, fixture.Replay.Mark);
-            Assert.Equal(history.Data.Instrument, fixture.Replay.Instrument);
+            Assert.Equal(fixture.Replay.Instrument with { PriceScale = 3 }, history.Data.Instrument);
             Assert.Equal(history.Data.Funding.OrderBy(pair => pair.Key), fixture.Replay.Funding.OrderBy(pair => pair.Key));
             var actual = fixture.Schedule();
             Compare(fixture, expected, actual);

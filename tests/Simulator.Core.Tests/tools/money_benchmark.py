@@ -91,8 +91,8 @@ def measure(root, side, commands):
     return measure_replay(commands, env, summary(read_json(root / f"full-{side}.json")), side)
 
 
-def measure_replay(commands, env, reference, label, *, initial_batch=100):
-    phases, runtimes = {}, {}
+def measure_replay(commands, env, reference, label, *, initial_batch=100, operations=PHASES, observe=None):
+    phases, runtimes, observations = {}, {}, {}
     cold = {engine: [] for engine in commands}
     for i in range(5):
         for engine in order(i):
@@ -111,7 +111,9 @@ def measure_replay(commands, env, reference, label, *, initial_batch=100):
         for engine, child in children.items():
             if not child.measure("verify")["verified"]:
                 raise ValueError(f"Unverified warm result: {engine}")
-        for phase in PHASES:
+        if observe is not None:
+            observations = {engine: child.measure(observe) for engine, child in children.items()}
+        for phase in operations:
             size = initial_batch
             while min(children[engine].measure(phase, size)["elapsedMs"] for engine in order(0)) < 10:
                 size *= 2
@@ -123,7 +125,10 @@ def measure_replay(commands, env, reference, label, *, initial_batch=100):
                         samples[engine].append(elapsed / size)
             phases[phase] = dict(batchSize=size, **summarize(samples))
             print(label, phase, phases[phase]["timings"], flush=True)
-    return dict(versions=runtimes, phases=phases)
+    result = dict(versions=runtimes, phases=phases)
+    if observe is not None:
+        result["observations"] = observations
+    return result
 
 
 def verify_source_inventory(manifest):

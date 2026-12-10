@@ -78,10 +78,16 @@ public sealed class ClosedSeries
     private readonly ConcurrentDictionary<ClosedIndicatorSpec, ClosedIndicatorSeries> series = new();
 
     public ClosedSeries(IEnumerable<HistoryBar> minuteBars, IReadOnlyDictionary<int, HistoryBar[]>? warm = null)
+        : this(minuteBars, warm, null) { }
+
+    internal ClosedSeries(IEnumerable<HistoryBar> minuteBars, IReadOnlyDictionary<int, HistoryBar[]>? warm, SignalStageCache? cache)
     {
         rows = minuteBars.ToArray();
         this.warm = warm?.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()) ?? [];
+        SignalCache = cache;
     }
+
+    internal SignalStageCache? SignalCache { get; }
 
     public static HistoryBar[] Aggregate(IEnumerable<HistoryBar> rows, int intervalMinutes, int sourceMinutes = 1)
     {

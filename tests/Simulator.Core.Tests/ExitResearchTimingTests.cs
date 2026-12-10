@@ -29,7 +29,7 @@ public sealed class ExitResearchTimingTests
         {
             var request = JsonSerializer.Deserialize<Request>(line, S01Fixture.Json)!;
             fixture ??= ExitResearchFixture.Read(path);
-            ExitFilterPreparation Prepare() => ExitResearch.PrepareFilters(fixture.Data, fixture.Plan!);
+            ExitFilterPreparation Prepare() => ExitResearch.PrepareFilters(fixture.Data, fixture.Plan!, reuseSignals: false);
             cached ??= Prepare();
             current ??= ExitResearch.RunMatrix(cached);
             if (request.Phase == "cold")

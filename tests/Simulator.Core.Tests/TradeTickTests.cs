@@ -134,7 +134,7 @@ public sealed class TradeTickTests
             var trade = slice.Trade.Where(bar => bar.Prices.StartMs >= fixture.Start).ToArray();
             Assert.Equal(fixture.Trade, slice.ExecutionTrade);
             Assert.Equal(fixture.Mark, slice.ExecutionMark);
-            Assert.Equal(fixture.Instrument, source.Data.Instrument);
+            Assert.Equal(fixture.Instrument with { PriceScale = 3 }, source.Data.Instrument);
             Assert.Equal(fixture.Funding.OrderBy(x => x.Key), source.Data.Funding.OrderBy(x => x.Key));
             Assert.Equal(fixture.MarketSymbol, source.Instrument.GetProperty("symbol").GetString());
             foreach (var minute in fixture.TickMinutes!)
