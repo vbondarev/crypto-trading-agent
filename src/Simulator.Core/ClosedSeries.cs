@@ -52,9 +52,14 @@ public sealed class ClosedIndicatorSeries
     public double? ValueAt(long timeMs, int shift = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(shift);
-        var match = Array.BinarySearch(closeTimes, timeMs);
-        var index = (match >= 0 ? match : ~match - 1) - shift;
+        var index = IndexAt(timeMs, shift);
         return index >= 0 ? Values[index] : null;
+    }
+
+    internal int IndexAt(long timeMs, int shift)
+    {
+        var match = Array.BinarySearch(closeTimes, timeMs);
+        return (match >= 0 ? match : ~match - 1) - shift;
     }
 }
 
