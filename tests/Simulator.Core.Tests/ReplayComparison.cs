@@ -31,7 +31,10 @@ internal static class ReplayComparison
                 Equal(exitMs, "время выхода", e?.ExitMs, a?.ExitMs);
                 Equal(exitMs, "причина выхода", e?.Reason, a?.Reason);
                 Equal(exitMs, "исполненные ордера", e!.FilledOrders, a!.FilledOrders);
-                Steps(exitMs, "цена выхода", e.ExitPrice, a.ExitPrice, (double)instrument.PriceTick);
+                if (e.Reason == "TP")
+                    Steps(exitMs, "цена выхода", e.ExitPrice, a.ExitPrice, (double)instrument.PriceTick);
+                else
+                    Money(exitMs, "цена выхода", e.ExitPrice, a.ExitPrice);
                 Money(exitMs, "комиссия выхода", e.ExitFee, a.ExitFee);
                 Money(exitMs, "валовой PnL", e.PricePnl, a.PricePnl);
                 Money(exitMs, "чистый PnL", e.Net, a.Net);
@@ -96,7 +99,10 @@ internal static class ReplayComparison
                     {
                         Equal(time, $"{label} причина", trade.Reason, other.Reason);
                         Equal(time, $"{label} исполнения", trade.FilledOrders, other.FilledOrders);
-                        Steps(time, $"{label} цена", trade.ExitPrice, other.ExitPrice, (double)instrument.PriceTick);
+                        if (trade.Reason == "TP")
+                            Steps(time, $"{label} цена", trade.ExitPrice, other.ExitPrice, (double)instrument.PriceTick);
+                        else
+                            Money(time, $"{label} цена", trade.ExitPrice, other.ExitPrice);
                         Money(time, $"{label} комиссия", trade.ExitFee, other.ExitFee);
                         Money(time, $"{label} валовой PnL", trade.PricePnl, other.PricePnl);
                         Money(time, $"{label} Net", trade.Net, other.Net);

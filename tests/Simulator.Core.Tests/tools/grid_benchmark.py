@@ -1,4 +1,4 @@
-"""Measure the four historical S02.04 variants with the S01 worker protocol."""
+"""Measure the S02.04 grid or S02.05 signal variants with the S01 worker protocol."""
 
 import argparse
 import json
@@ -9,11 +9,12 @@ import sys
 import tempfile
 from time import perf_counter_ns
 
-from grid_oracle import close_summary, prepare, replay
+from grid_oracle import action_fields, close_summary, prepare, replay
 from money_benchmark import environment, legacy, measure_replay, summary as money_summary, verify_source_inventory
 from money_replay import ArchiveEvidenceError, SIDES, verify_archive
 from s01_benchmark import RESULT_PREFIX, Worker, milliseconds, verify
 from s01_replay import epoch, extract_oracle, read_json, use_oracle, write_json
+from signal_replay import prepare as prepare_signals
 
 
 CASES = tuple(f"{mode}-{side}" for mode in ("full-custom", "candle-simple") for side in SIDES)
@@ -29,6 +30,9 @@ def summary(series):
 def verify_result(output, expected):
     result, trades, _, minutes = output
     verify(close_summary(output), summary(expected))
+    if "deferredActions" in expected:
+        actual = action_fields(result)
+        verify(actual, {key: expected[key] for key in actual}, "signal actions")
     journal = [dict(entryMs=epoch(row["entry_utc"]), exitMs=epoch(row["exit_utc"]), reason=row["exit_reason"],
                     filledOrders=row["filled"], entryPrice=row["average_entry"], exitPrice=row["exit_price"],
                     quantity=row["quantity"], pricePnl=row["price_pnl"], fees=row["fees"],
@@ -56,10 +60,14 @@ def python_worker(checkout, root, case):
     source = prepared = cold = None
 
     def prepare_source():
-        return prepare(source)
+        return prepare_signals(source) if "actions" in source else (prepare(source), None)
+
+    def run(value):
+        prepared_input, actions = value
+        return replay(prepared_input, simulate, actions)
 
     def full():
-        return replay(prepare_source(), simulate)
+        return run(prepare_source())
 
     for line in sys.stdin:
         request = json.loads(line)
@@ -67,7 +75,7 @@ def python_worker(checkout, root, case):
         if phase == "cold":
             source = read_json(path)
             prepared = prepare_source()
-            cold = replay(prepared, simulate)
+            cold = run(prepared)
             reply = dict(runtime=platform.python_version(), result=close_summary(cold))
         else:
             if source is None:
@@ -75,11 +83,11 @@ def python_worker(checkout, root, case):
                 prepared = prepare_source()
             if phase == "verify":
                 reference = read_json(root / (case + "-expected.json"))["series"]
-                for output in (cold if cold is not None else full(), replay(prepared, simulate)):
+                for output in (cold if cold is not None else full(), run(prepared)):
                     verify_result(output, reference)
                 reply = dict(verified=True)
             else:
-                operation = dict(prepare=prepare_source, replay=lambda: replay(prepared, simulate), full=full)[phase]
+                operation = dict(prepare=prepare_source, replay=lambda: run(prepared), full=full)[phase]
                 start = perf_counter_ns()
                 for _ in range(request["iterations"]):
                     last = operation()
@@ -102,15 +110,28 @@ def previous_protocols(assembly, money):
         print(f"S02.03 protocol verified for {side}", flush=True)
 
 
-def benchmark(root, assembly, output):
-    required = [name + suffix for name in CASES for suffix in (".json", "-expected.json")]
+def grid_protocols(assembly, root):
+    command = ["dotnet", str(assembly), "-method", "Simulator.Core.Tests.GridTimingTests.Measure"]
+    for case in CASES:
+        ref = summary(read_json(root / f"{case}-expected.json")["series"])
+        env = dict(environment(), SIMULATOR_GRID_TIMING="1", SIMULATOR_GRID_ARCHIVE=str(root),
+                   SIMULATOR_GRID_SCENARIO=case)
+        with Worker(command, env) as child:
+            verify(child.measure("cold")["result"], ref)
+            if not child.measure("verify")["verified"]:
+                raise ValueError(f"S02.04 verification failed for {case}")
+        print(f"S02.04 protocol verified for {case}", flush=True)
+
+
+def benchmark(root, assembly, output, cases=CASES):
+    required = [name + suffix for name in cases for suffix in (".json", "-expected.json")]
     manifest = verify_archive(root, "manifest.json", required)
     verify_source_inventory(manifest)
     results = {}
-    sizes = {case: (root / f"{case}.json").stat().st_size for case in CASES}
+    sizes = {case: (root / f"{case}.json").stat().st_size for case in cases}
     with tempfile.TemporaryDirectory() as checkout:
         extract_oracle(Path(checkout))
-        for case in CASES:
+        for case in cases:
             series = read_json(root / f"{case}-expected.json")["series"]
             if len(series["minutes"]) != 3942:
                 raise ArchiveEvidenceError("UNVERIFIED: expected 3942 minutes")
@@ -132,12 +153,17 @@ if __name__ == "__main__":
         parser.add_argument("--out", type=Path)
         parser.add_argument("--assembly", required=True, type=Path)
         parser.add_argument("--previous-protocols", type=Path, help="directory with prepared S02.03 fixtures")
+        parser.add_argument("--grid-protocols", type=Path, help="directory with prepared S02.04 fixtures")
+        parser.add_argument("--signal-actions", action="store_true", help="measure the two S02.05 signal variants")
         args = parser.parse_args()
         try:
             if args.previous_protocols is not None:
                 previous_protocols(args.assembly.resolve(), args.previous_protocols.resolve())
+            elif args.grid_protocols is not None:
+                grid_protocols(args.assembly.resolve(), args.grid_protocols.resolve())
             elif args.archive is not None and args.out is not None:
-                benchmark(args.archive.resolve(), args.assembly.resolve(), args.out)
+                cases = tuple(f"next-{side}" for side in SIDES) if args.signal_actions else CASES
+                benchmark(args.archive.resolve(), args.assembly.resolve(), args.out, cases)
             else:
                 parser.error("provide --archive and --out or --previous-protocols")
         except ArchiveEvidenceError as error:

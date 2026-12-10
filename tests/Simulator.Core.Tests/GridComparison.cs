@@ -12,12 +12,13 @@ internal sealed record GridExpectation(SeriesResult Series, GridEvent[] Events)
 internal static class GridComparison
 {
     internal static void Verify(GridExpectation expected, SeriesResult actual, IReadOnlyList<GridEvent> events,
-        InstrumentRules instrument, ReplayOptions options)
+        InstrumentRules instrument, ReplayOptions options, bool withSignalActions = false)
     {
         ThrowFirst(
             Capture(() => VerifyEvents(expected.Events, events, instrument, options)),
             Capture(() => ReplayComparison.Verify(expected.Series, actual, instrument, withFundingAndBudget: true)),
-            Capture(() => VerifyGridFields(expected.Series, actual, instrument, options)));
+            Capture(() => VerifyGridFields(expected.Series, actual, instrument, options)),
+            withSignalActions ? Capture(() => VerifyActionFields(expected.Series, actual, instrument)) : null);
     }
 
     private static void VerifyEvents(GridEvent[] expected, IReadOnlyList<GridEvent> events, InstrumentRules instrument,
@@ -38,13 +39,14 @@ internal static class GridComparison
             Check(label, "решение", left.Decision, right.Decision);
             Check(label, "отказ", left.Rejected, right.Rejected);
             Check(label, "неоднозначность", left.Ambiguous, right.Ambiguous);
+            Check(label, "касание стопа", left.StopHit, right.StopHit);
             Approx(label, "опорная цена", left.Reference, right.Reference);
             Approx(label, "цена до округления", left.RawPrice, right.RawPrice);
             Steps(label, "порог подтяжки", left.PullUpPrice, right.PullUpPrice, pullUpStep);
             Approx(label, "funding", left.FundingPayment, right.FundingPayment);
             Approx(label, "комиссия", left.Fee, right.Fee);
             Steps(label, "количество", left.Quantity, right.Quantity, instrument.QuantityStep);
-            if (left.Kind is "placed" or "take" || left is { Kind: "fill", Decision: not "market" }
+            if (left.Kind is "placed" or "take" or "stop_level" || left is { Kind: "fill", Decision: "limit" or "add" }
                 || left is { Kind: "plan", Price: not null } && left.Price != left.RawPrice)
                 Steps(label, "цена по шагам", left.Price, right.Price, (double)instrument.PriceTick);
             else
@@ -53,9 +55,11 @@ internal static class GridComparison
 
     }
 
-    internal static void VerifyResult(SeriesResult series, SeriesResult actual, InstrumentRules instrument, ReplayOptions options) =>
+    internal static void VerifyResult(SeriesResult series, SeriesResult actual, InstrumentRules instrument, ReplayOptions options,
+        bool withSignalActions = false) =>
         ThrowFirst(Capture(() => ReplayComparison.Verify(series, actual, instrument, withFundingAndBudget: true)),
-            Capture(() => VerifyGridFields(series, actual, instrument, options)));
+            Capture(() => VerifyGridFields(series, actual, instrument, options)),
+            withSignalActions ? Capture(() => VerifyActionFields(series, actual, instrument)) : null);
 
     private static void VerifyGridFields(SeriesResult series, SeriesResult actual, InstrumentRules instrument, ReplayOptions options)
     {
@@ -96,6 +100,44 @@ internal static class GridComparison
             Check(time, "время отказа", left.TimeMs, right.TimeMs);
             Check(time, "номер отклонённого ордера", left.Order, right.Order);
             Steps(time, "количество отклонённого ордера", left.Quantity, right.Quantity, instrument.QuantityStep);
+        }
+    }
+
+    private static void VerifyActionFields(SeriesResult expected, SeriesResult actual, InstrumentRules instrument)
+    {
+        ThrowFirst(
+            Capture(() => CompareRecords(expected.DeferredActions, actual.DeferredActions,
+                x => x.TimeMs, (t, a, b) => Check(t, "отложенное действие", a, b))),
+            Capture(() => CompareRecords(expected.SignalExitCancellations, actual.SignalExitCancellations,
+                x => x.TimeMs, (t, a, b) => Check(t, "отмена по сигнальному тейку", a, b))),
+            Capture(() => CompareRecords(expected.RejectedAdds, actual.RejectedAdds, x => x.TimeMs, (t, a, b) =>
+            {
+                Check(t, "индекс отклонённого добора", a.Order, b.Order);
+                Check(t, "минимум количества", a.QuantityBelowMinimum, b.QuantityBelowMinimum);
+                Check(t, "минимум номинала", a.NotionalBelowMinimum, b.NotionalBelowMinimum);
+                Steps(t, "цена порога добора", a.Threshold, b.Threshold, (double)instrument.PriceTick);
+                Steps(t, "количество отклонённого добора", a.Quantity, b.Quantity, instrument.QuantityStep);
+                Approx(t, "цена отклонённого добора", a.Price, b.Price);
+                Approx(t, "номинал отклонённого добора", a.Notional, b.Notional);
+            })));
+        var end = new Site(expected.Minutes[^1].TimeMs);
+        Check(end, "заблокированные тейки", expected.BlockedTakeSignals, actual.BlockedTakeSignals);
+        Check(end, "стопы после блокировки тейка", expected.StopsAfterBlockedTake, actual.StopsAfterBlockedTake);
+        Check(end, "сигнальные стопы", expected.SignalStopExits, actual.SignalStopExits);
+    }
+
+    private static void CompareRecords<T>(IReadOnlyList<T> expected, IReadOnlyList<T> actual, Func<T, long> time,
+        Action<Site, T, T> compare) where T : class
+    {
+        for (var i = 0; i < Math.Max(expected.Count, actual.Count); i++)
+        {
+            var a = i < expected.Count ? expected[i] : null;
+            var b = i < actual.Count ? actual[i] : null;
+            var site = new Site(Math.Min(a is null ? long.MaxValue : time(a), b is null ? long.MaxValue : time(b)));
+            if (a is null || b is null)
+                throw Mismatch(site, "наличие события", a, b);
+            Check(site, "метка события", time(a), time(b));
+            compare(site, a, b);
         }
     }
 

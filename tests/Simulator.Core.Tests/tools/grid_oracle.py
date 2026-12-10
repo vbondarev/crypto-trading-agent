@@ -23,7 +23,7 @@ def prepare(value):
     first = options.get("firstOrderOffset", 0)
     pull_up, resting = grid.get("pullUp"), grid.get("maxRestingLimits")
     if (not math.isfinite(first) or first < 0 or (cfg["side"] == 1 and first >= 1)
-            or grid.get("mode", "SIMPLE") not in ("SIMPLE", "CUSTOM")
+            or grid.get("mode", "SIMPLE") not in ("SIMPLE", "CUSTOM", "SIGNAL")
             or grid.get("limitEntryPriority", "pull_up") not in ("fill", "pull_up")
             or (pull_up is not None and (not math.isfinite(pull_up) or pull_up <= 0))
             or (resting is not None and (type(resting) is not int or resting < 1))):
@@ -43,10 +43,14 @@ def prepare(value):
     return data, signals, cfg, start, end, full_candle
 
 
-def replay(prepared, simulate):
+def replay(prepared, simulate, actions=None):
     data, signals, cfg, start, end, full_candle = prepared
     minutes = []
-    result, trades, curve = simulate(data, signals, {}, cfg, start, end, full_candle=full_candle,
+    actions = actions or {}
+    exits = {"signal": actions.get("exits", ())}
+    result, trades, curve = simulate(data, signals, exits, cfg, start, end, full_candle=full_candle,
+                                     add_events=actions.get("adds", frozenset()),
+                                     stop_events=actions.get("stops", frozenset()) if cfg.get("signal_stop") else None,
                                      on_minute=lambda *point: minutes.append(point))
     return result, trades, curve, minutes
 
@@ -67,10 +71,12 @@ SITES = {
     "blocked": "missed+=1;blocked_reentries+=1",
     "deferred": "defer(close_t, 'entry')",
     "minute": "if on_minute is not None:",
+    "signal_add": "position['fees'] += fee",
+    "stop_level": "target=None;fill=None;reason=None;exit_fee_rate=taker",
 }
 
 
-def observe(prepared, simulate):
+def observe(prepared, simulate, actions=None):
     lines, first = inspect.getsourcelines(simulate)
     points = {}
     for key, statement in SITES.items():
@@ -92,7 +98,7 @@ def observe(prepared, simulate):
     def trace(frame, action, arg):
         if frame.f_code.co_filename != simulate.__code__.co_filename:
             return None
-        if frame.f_code.co_name not in ("simulate", "place_entry", "apply_exit", "settle_funding"):
+        if frame.f_code.co_name not in ("simulate", "place_entry", "apply_exit", "settle_funding", "apply_signal_add"):
             return None
         if action != "line" or frame.f_lineno not in points:
             return trace
@@ -123,11 +129,22 @@ def observe(prepared, simulate):
         elif name == "add":
             event("fill", v["close_t"], order=v["position"]["filled"] - 1, price=v["p"], quantity=v["q"],
                   fee=v["fee"], decision="add", signalMs=v["position"]["signal_ms"], barStartMs=v["t"])
+        elif name == "signal_add":
+            stamp = v["stamp"]
+            event("fill", stamp, order=v["order"], price=v["price"], quantity=v["quantity"],
+                  fee=v["fee"], decision="signal_add", signalMs=v["position"]["signal_ms"],
+                  barStartMs=stamp if cfg["next_open"] else stamp - MINUTE)
+        elif name == "stop_level" and cfg["stop"] is not None:
+            event("stop_level", v["close_t"], price=v["stop_level"], decision=v["stop_basis"],
+                  signalMs=v["position"]["signal_ms"], barStartMs=v["t"], stopHit=v["stop_hit"])
         elif name == "take":
             caller = frame.f_back
+            reason = v["reason"]
             phase = "open" if points.get(caller.f_lineno) == "opening_exit" else "range"
-            event("take", v["close_t"], price=v["fill"], quantity=v["exit_quantity"], fee=v["fee"],
-                  decision=phase, signalMs=v["position"]["signal_ms"], barStartMs=caller.f_locals["t"])
+            event("take" if reason == "TP" else "exit", v["close_t"], price=v["fill"], quantity=v["exit_quantity"],
+                  fee=v["fee"], decision=phase if reason == "TP" else reason, signalMs=v["position"]["signal_ms"],
+                  barStartMs=v["close_t"] if cfg["next_open"] and reason in ("SIGNAL", "SIGNAL_STOP")
+                  else caller.f_locals["t"])
         elif name == "funding":
             event("funding", v["stamp"], price=v["mark_open"], quantity=v["position"]["q"],
                   signalMs=v["position"]["signal_ms"], barStartMs=v["stamp"], fundingPayment=v["payment"])
@@ -150,10 +167,10 @@ def observe(prepared, simulate):
     previous = sys.gettrace()
     try:
         sys.settrace(trace)
-        result = replay(prepared, simulate)
+        result = replay(prepared, simulate, actions)
     finally:
         sys.settrace(previous)
-    if result != replay(prepared, simulate):
+    if result != replay(prepared, simulate, actions):
         raise ValueError("Trace changed the Python result")
     return result, events, signals, states
 
@@ -165,8 +182,8 @@ def close_summary(output):
                 cancellations=result.get("pull_up_cancellations", 0), ambiguous=result.get("ambiguous_limit_entries", 0))
 
 
-def expected(prepared, simulate):
-    output, events, signals, states = observe(prepared, simulate)
+def expected(prepared, simulate, actions=None):
+    output, events, signals, states = observe(prepared, simulate, actions)
     result, trades, _, minutes = output
     fills, payments, takes = {}, {}, []
     for event in events:
@@ -174,7 +191,7 @@ def expected(prepared, simulate):
             fills.setdefault(event["signalMs"], []).append(event["fee"])
         elif event["kind"] == "funding":
             payments.setdefault(event["signalMs"], []).append(event["fundingPayment"])
-        elif event["kind"] == "take":
+        elif event["kind"] in ("take", "exit"):
             takes.append(event)
     side = "LONG" if prepared[2]["side"] == 1 else "SHORT"
     journal = []
@@ -214,4 +231,23 @@ def expected(prepared, simulate):
                   ambiguousLimitEntries=result.get("ambiguous_limit_entries", 0),
                   rejectedOrders=[dict(timeMs=epoch(x["t"]), order=x["order"], quantity=x["quantity"])
                                   for x in result["rejected"]])
+    if actions is not None:
+        series.update(action_fields(result))
     return dict(series=series, events=events)
+
+
+def action_fields(result):
+    return dict(
+        deferredActions=[dict(timeMs=epoch(row["t"]), action=row["action"])
+                         for row in result.get("next_open_deferrals", [])],
+        signalExitCancellations=[dict(timeMs=epoch(row["t"]), signalMs=epoch(row["entry_signal_utc"]))
+                                 for row in result.get("signal_exit_cancellations", [])],
+        rejectedAdds=[dict(timeMs=epoch(row["t"]), order=row["order"], threshold=row["threshold_price"],
+                           price=row["price"], quantity=row["quantity"], notional=row["notional"],
+                           quantityBelowMinimum="quantity" in row["minimums_failed"],
+                           notionalBelowMinimum="notional" in row["minimums_failed"])
+                      for row in result.get("rejected_adds", [])],
+        blockedTakeSignals=result.get("blocked_take_profit_signals", 0),
+        stopsAfterBlockedTake=result.get("stop_exits_after_blocked_take_profit", 0),
+        signalStopExits=result.get("signal_stop_exits", 0),
+    )

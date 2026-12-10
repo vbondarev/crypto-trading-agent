@@ -6,6 +6,9 @@ public sealed class PreparedReplay
     private readonly Candle[] trade;
     private readonly Candle[] mark;
     private readonly Dictionary<long, double> funding = new();
+    private readonly HashSet<long> adds;
+    private readonly HashSet<long> exits;
+    private readonly HashSet<long> stops;
 
     public PreparedReplay(IReadOnlyList<Candle> trade, IReadOnlyList<Candle> mark, long startMs, long endMs,
         long signalMs, InstrumentRules instrument, ReplayOptions options)
@@ -18,6 +21,11 @@ public sealed class PreparedReplay
     public PreparedReplay(IReadOnlyList<Candle> trade, IReadOnlyList<Candle> mark, long startMs, long endMs,
         IReadOnlyList<long> signals, InstrumentRules instrument, ReplayOptions options,
         IReadOnlyDictionary<long, double>? funding)
+        : this(trade, mark, startMs, endMs, signals, instrument, options, funding, null) { }
+
+    public PreparedReplay(IReadOnlyList<Candle> trade, IReadOnlyList<Candle> mark, long startMs, long endMs,
+        IReadOnlyList<long> signals, InstrumentRules instrument, ReplayOptions options,
+        IReadOnlyDictionary<long, double>? funding, ReplayActionStreams? actions)
     {
         ValidateOptions(instrument, options);
         if (startMs < 0 || startMs % MinuteMs != 0 || endMs % MinuteMs != 0 || endMs <= startMs)
@@ -25,6 +33,11 @@ public sealed class PreparedReplay
         SignalTimes = signals.Distinct().Order().ToArray();
         if (SignalTimes.Any(time => time < startMs || time > endMs || time % MinuteMs != 0))
             throw new ArgumentException("Сигнал должен приходиться на границу минуты в окне прогона.", nameof(signals));
+        adds = CopyActions(actions?.Adds, startMs, endMs);
+        exits = CopyActions(actions?.Exits, startMs, endMs);
+        stops = CopyActions(actions?.Stops, startMs, endMs);
+        if (stops.Count != 0 && options.SignalStop is null)
+            throw new ArgumentException("Сигналы защиты требуют настройки сигнального стопа.", nameof(actions));
         if (trade.Count != (endMs - startMs) / MinuteMs || mark.Count != trade.Count)
             throw new ArgumentException("Ряды Trade и Mark должны полностью покрывать окно прогона.");
 
@@ -62,13 +75,21 @@ public sealed class PreparedReplay
     public InstrumentRules Instrument { get; }
     internal ReplayOptions Options { get; }
     internal GridOptions Grid { get; }
+    internal bool HasAdd(long time) => adds.Contains(time);
+    internal bool HasExit(long time) => exits.Contains(time);
+    internal bool HasStop(long time) => stops.Contains(time);
     internal bool TryFunding(long timestamp, out double rate) => funding.TryGetValue(timestamp, out rate);
 
     private static void ValidateOptions(InstrumentRules instrument, ReplayOptions options)
     {
         if (options.Calculation is not ("Full Candle" or "Candle") || options.Side is not ("LONG" or "SHORT")
-            || options.Exit != "fixed" || options.Stop is not null)
-            throw new NotSupportedException("Поддерживается свечной LONG или SHORT с фиксированным тейком.");
+            || options.Exit is not ("fixed" or "signal"))
+            throw new NotSupportedException("Поддерживается свечной LONG или SHORT с фиксированным или сигнальным выходом.");
+        if ((options.Stop is { } stop && !Positive(stop))
+            || options.StopBasis is not ("anchor_additive" or "last_fill_percent")
+            || (options.SignalTakeThreshold is { } take && !NonNegative(take))
+            || (options.SignalStop?.Offset is { } offset && (!double.IsFinite(offset) || offset is <= -1 or >= 1 or 0)))
+            throw new ArgumentException("Недопустимый стоп или порог сигнального выхода.", nameof(options));
         if (!NonNegative(options.FirstOrderOffset) || options.Side == "LONG" && options.FirstOrderOffset >= 1)
             throw new ArgumentException("Недопустимое смещение первого ордера.", nameof(options));
         if (instrument.PriceScale is < 0 or > 15)
@@ -86,9 +107,22 @@ public sealed class PreparedReplay
             throw new ArgumentException("Некорректный бюджет, плечо, комиссия или тейк.", nameof(options));
     }
 
+    private static HashSet<long> CopyActions(long[]? source, long start, long end)
+    {
+        if (source is null) return [];
+        var result = new HashSet<long>();
+        foreach (var time in source)
+        {
+            if (time < start || time > end || time % MinuteMs != 0)
+                throw new ArgumentException($"Действие вне границ минутного окна: {time}.");
+            result.Add(time);
+        }
+        return result;
+    }
+
     private static void ValidateGrid(GridOptions grid)
     {
-        if (grid.Mode is not ("SIMPLE" or "CUSTOM") || grid.MaxRestingLimits is < 1
+        if (grid.Mode is not ("SIMPLE" or "CUSTOM" or "SIGNAL") || grid.MaxRestingLimits is < 1
             || grid.PullUp is { } pullUp && !Positive(pullUp)
             || grid.LimitEntryPriority is not ("fill" or "pull_up")
             || grid.Offsets is not { Length: > 0 } || grid.Weights is null
