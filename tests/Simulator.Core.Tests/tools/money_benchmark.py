@@ -88,9 +88,12 @@ def legacy(assembly):
 def measure(root, side, commands):
     env = dict(environment(), SIMULATOR_MONEY_TIMING="1", SIMULATOR_MONEY_ARCHIVE=str(root),
                SIMULATOR_MONEY_SIDE=side)
+    return measure_replay(commands, env, summary(read_json(root / f"full-{side}.json")), side)
+
+
+def measure_replay(commands, env, reference, label):
     phases, runtimes = {}, {}
     cold = {engine: [] for engine in commands}
-    reference = summary(read_json(root / f"full-{side}.json"))
     for i in range(5):
         for engine in order(i):
             start = perf_counter_ns()
@@ -119,7 +122,7 @@ def measure(root, side, commands):
                     if i >= 5:
                         samples[engine].append(elapsed / size)
             phases[phase] = dict(batchSize=size, **summarize(samples))
-            print(side, phase, phases[phase]["timings"], flush=True)
+            print(label, phase, phases[phase]["timings"], flush=True)
     return dict(versions=runtimes, phases=phases)
 
 

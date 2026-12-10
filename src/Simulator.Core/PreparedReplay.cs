@@ -48,6 +48,9 @@ public sealed class PreparedReplay
             }
         }
 
+        var grid = options.Grid;
+        Grid = grid is null ? new GridOptions([0], [1])
+            : grid with { Offsets = grid.Offsets.ToArray(), Weights = grid.Weights.ToArray() };
         Instrument = instrument;
         Options = options;
     }
@@ -58,13 +61,20 @@ public sealed class PreparedReplay
     internal ReadOnlySpan<long> Signals => SignalTimes;
     public InstrumentRules Instrument { get; }
     internal ReplayOptions Options { get; }
+    internal GridOptions Grid { get; }
     internal bool TryFunding(long timestamp, out double rate) => funding.TryGetValue(timestamp, out rate);
 
     private static void ValidateOptions(InstrumentRules instrument, ReplayOptions options)
     {
-        if (options.Calculation != "Full Candle" || options.Side is not ("LONG" or "SHORT") || options.Exit != "fixed"
-            || !options.NextOpen || options.FirstOrderOffset != 0 || options.Stop is not null)
-            throw new NotSupportedException("Поддерживается рыночный LONG или SHORT на следующем открытии с фиксированным тейком в Full Candle.");
+        if (options.Calculation is not ("Full Candle" or "Candle") || options.Side is not ("LONG" or "SHORT")
+            || options.Exit != "fixed" || options.Stop is not null)
+            throw new NotSupportedException("Поддерживается свечной LONG или SHORT с фиксированным тейком.");
+        if (!NonNegative(options.FirstOrderOffset) || options.Side == "LONG" && options.FirstOrderOffset >= 1)
+            throw new ArgumentException("Недопустимое смещение первого ордера.", nameof(options));
+        if (instrument.PriceScale is < 0 or > 15)
+            throw new ArgumentException("Недопустимая точность цены.", nameof(instrument));
+        if (options.Grid is { } grid)
+            ValidateGrid(grid);
 
         if (instrument.PriceTick <= 0 || instrument.PriceTick.Scale > 15 || !Positive(instrument.QuantityStep)
             || !NonNegative(instrument.MinimumQuantity) || !NonNegative(instrument.MinimumNotional))
@@ -74,6 +84,20 @@ public sealed class PreparedReplay
         if (!Positive(options.Budget) || !Positive(options.Leverage) || !Positive(options.Budget * options.Leverage)
             || !NonNegative(options.MakerFee) || !NonNegative(options.TakerFee) || !NonNegative(options.TakeProfit))
             throw new ArgumentException("Некорректный бюджет, плечо, комиссия или тейк.", nameof(options));
+    }
+
+    private static void ValidateGrid(GridOptions grid)
+    {
+        if (grid.Mode is not ("SIMPLE" or "CUSTOM") || grid.MaxRestingLimits is < 1
+            || grid.PullUp is { } pullUp && !Positive(pullUp)
+            || grid.LimitEntryPriority is not ("fill" or "pull_up")
+            || grid.Offsets is not { Length: > 0 } || grid.Weights is null
+            || grid.Weights.Length != grid.Offsets.Length || grid.Offsets[0] != 0
+            || grid.Weights.Any(weight => !Positive(weight)))
+            throw new ArgumentException("Недопустимые параметры сетки.", nameof(grid));
+        for (var i = 1; i < grid.Offsets.Length; i++)
+            if (!NonNegative(grid.Offsets[i]) || grid.Offsets[i] < grid.Offsets[i - 1])
+                throw new ArgumentException("Смещения сетки должны возрастать или совпадать.", nameof(grid));
     }
 
     private static void ValidateCandle(Candle candle, long expectedTimestamp, string series)
