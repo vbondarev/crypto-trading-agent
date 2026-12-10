@@ -65,8 +65,12 @@ def schedule(source, signals, start, end):
     for family, spec in signals.items():
         coverage = {}
         events = signal_events([[spec]], source, start + 1, end, coverage=coverage)
-        result[family] = dict(events=sorted(events), coverage=coverage)
+        result[family] = dict(events=events, coverage=coverage)
     return result
+
+
+def freeze_signals(signals):
+    return {family: dict(stage, events=sorted(stage["events"])) for family, stage in signals.items()}
 
 
 def signal_filters(source, arguments):
@@ -99,7 +103,7 @@ def create_case(name, rows, warm, interval, *, include_overrides=False, signals=
                 samples.append(dict(timeMs=point, shift=shift, value=source.at(dict(arg, shift=shift), point)))
         cases.append(dict(argument=arg, values=values, samples=samples))
     filters = signal_filters(source, arguments) if signals else {}
-    expected = schedule(source, filters, start, end)
+    expected = freeze_signals(schedule(source, filters, start, end))
     if any(not item["events"] for item in expected.values()):
         raise ValueError(f"{name}: signal family without events")
     return dict(name=name, rows=bars_json(rows), warm={str(tf): bars_json(bars) for tf, bars in warm.items()},
@@ -125,6 +129,12 @@ def synthetic():
         almost_flat.append([row[0], price, price, price, price, row[5], price * row[5]])
     # An almost-flat HLC can magnify a one-ULP difference in CCI and RVI.
     yield create_case("almost-flat", almost_flat, {}, 1)
+    for label, scale in (("tiny-prices", 1e-180), ("large-prices", 1e180)):
+        extreme = []
+        for index, row in enumerate(rows[:40]):
+            price = scale * (1 + index % 3)
+            extreme.append([row[0], price, price, price, price, row[5], price * row[5]])
+        yield create_case(label, extreme, {}, 1, include_overrides=True)
 
 
 def invalid_inputs():
@@ -155,7 +165,18 @@ def invalid_inputs():
         except (ValueError, TypeError):
             continue
         raise ValueError(f"Unexpected valid Python argument: {arg}")
-    return args
+    overflow = [
+        dict(name="Turtle Zone (Upper)", period=1, inner_amp=10000, tf=1, method="closed"),
+        dict(name="Arnaud Legoux Moving Average", offset=0, sigma=1e200, tf=1, method="closed"),
+    ]
+    for arg in overflow:
+        try:
+            ClosedSeries([[0, 100, 105, 95, 100, 1, 100]], {}).series(arg)
+        except OverflowError:
+            continue
+        raise ValueError(f"Unexpected finite Python result: {arg}")
+    return [*(dict(argument=arg, overflow=False) for arg in args),
+            *(dict(argument=arg, overflow=True) for arg in overflow)]
 
 
 def generate(data, root, archive):

@@ -33,17 +33,22 @@ internal static partial class ResearchIndicators
     {
         // Center before taking the mean so rounding near the price level does not flatten tiny moves.
         var origin = window[0]!.Value;
+        var scale = 0.0;
+        foreach (var value in window)
+            scale = Math.Max(scale, Math.Abs(value!.Value - origin));
+        if (scale == 0)
+            return 0;
         var differences = new CompensatedSum();
         foreach (var value in window)
-            differences.Add(value!.Value - origin);
+            differences.Add((value!.Value - origin) / scale);
         var mean = differences.Value / window.Length;
         var squared = new CompensatedSum();
         foreach (var value in window)
         {
-            var centered = (value!.Value - origin) - mean;
+            var centered = (value!.Value - origin) / scale - mean;
             squared.Add(centered * centered);
         }
-        return Math.Sqrt(squared.Value / window.Length);
+        return scale * Math.Sqrt(squared.Value / window.Length);
     }
 
     private static double Median(ReadOnlySpan<double?> window)
@@ -113,9 +118,14 @@ internal static partial class ResearchIndicators
         double Weight(int index)
         {
             var distance = (index - center) / width;
-            return Math.Exp(-0.5 * (distance * distance));
+            var square = distance * distance;
+            if (double.IsFinite(distance) && double.IsPositiveInfinity(square))
+                throw new OverflowException("ALMA weight exponent exceeds the range of a double.");
+            return Math.Exp(-0.5 * square);
         }
 
+        // Python evaluates every weight even when there are too few candles.
+        Weight(center <= (period - 1) / 2.0 ? period - 1 : 0);
         var nearest = (int)Math.Round(center);
         if (Weight(nearest) == 0)
             throw new ArgumentException("ALMA weights underflow.");
@@ -309,7 +319,13 @@ internal static partial class ResearchIndicators
         var widths = SuperSmoother(TrueRanges(bars, true).Select(value => value!.Value).ToArray(), period);
         var direction = band == Band.Lower ? -1 : band == Band.Upper ? 1 : 0;
         for (var i = period - 1; i < bars.Count; i++)
-            result[i] = Math.Exp(centers[i] + direction * innerAmplitude * widths[i]);
+        {
+            var exponent = centers[i] + direction * innerAmplitude * widths[i];
+            var value = Math.Exp(exponent);
+            if (double.IsFinite(exponent) && double.IsPositiveInfinity(value))
+                throw new OverflowException("Turtle Zone exponential exceeds the range of a double.");
+            result[i] = value;
+        }
         return result;
     }
 }

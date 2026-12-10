@@ -11,7 +11,7 @@
   "windows": {},
   "sources": {},
   "fixtureSha256": {
-    "small.json": "a64767bc0931d766d50d9b77378237cb274b3d0580ed961557ae80afadd739c0",
-    "invalid.json": "6a6eda1ccb79bcc2b810d7e01011ac4cf0fd59f2248b5c38a751586a7eb6308f"
+    "small.json": "03a56a968612eece1763c69e485a0ed37a3d160c31685729b87b332fdf423e8b",
+    "invalid.json": "3beb04d06503e3ae587a7b75636835e700716e4ba11e6642714860a71d504807"
   }
 }

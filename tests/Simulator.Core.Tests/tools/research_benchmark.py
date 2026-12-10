@@ -11,7 +11,7 @@ from time import perf_counter_ns
 
 from money_benchmark import environment, measure_replay, verify_source_inventory
 from money_replay import ArchiveEvidenceError, verify_archive
-from research_replay import CASES, build_series, decode, schedule
+from research_replay import CASES, build_series, decode, freeze_signals, schedule
 from s01_benchmark import RESULT_PREFIX, milliseconds
 from s01_replay import extract_oracle, read_json, use_oracle, write_json
 
@@ -42,7 +42,7 @@ def worker(checkout, root, name):
 
     def verify():
         result = replay(cached)
-        if result != fixture["signals"]:
+        if freeze_signals(result) != fixture["signals"]:
             raise ValueError(f"{name}: signal events differ from the oracle")
         for item in fixture["series"]:
             if cached.series(item["argument"]) != (fixture["closeTimes"], item["values"]):

@@ -31,13 +31,16 @@ public sealed class ResearchIndicatorTests
         using var document = JsonDocument.Parse(File.ReadAllBytes(Small("invalid.json")));
         foreach (var item in document.RootElement.EnumerateArray())
         {
+            var argument = item.GetProperty("argument");
+            var overflow = item.GetProperty("overflow").GetBoolean();
             var error = Record.Exception(() =>
             {
-                var spec = ResearchFixture.ReadSpec(item);
-                var row = new HistoryBar(new(0, 100, 101, 99, 100), 1, 100);
+                var spec = ResearchFixture.ReadSpec(argument);
+                var row = new HistoryBar(new(0, 100, 105, 95, 100), 1, 100);
                 new ClosedSeries([row]).GetSeries(spec);
             });
-            Assert.True(error is ArgumentException, $"Invalid argument accepted: {item.GetRawText()}. Error: {error}");
+            Assert.True(overflow ? error is OverflowException : error is ArgumentException,
+                $"Unexpected result for {item.GetRawText()}. Error: {error}");
         }
 
         Assert.Throws<ArgumentException>(() =>
