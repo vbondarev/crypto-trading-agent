@@ -20,6 +20,10 @@ public static class ReplayArtifactWriter
     };
 
     public static IReadOnlyDictionary<string, byte[]> Encode(ReplayArtifactEvidence evidence, IReadOnlyList<ReplayArtifactRun> runs)
+        => Encode(evidence, runs, null);
+
+    public static IReadOnlyDictionary<string, byte[]> Encode(ReplayArtifactEvidence evidence, IReadOnlyList<ReplayArtifactRun> runs,
+        VelesComparisonResult? comparison)
     {
         ArgumentNullException.ThrowIfNull(evidence);
         ArgumentNullException.ThrowIfNull(runs);
@@ -34,7 +38,7 @@ public static class ReplayArtifactWriter
             files.Add(run.Name + "-trades.csv", Csv(TradeRows(report)));
             files.Add(run.Name + "-signals.json", JsonSerializer.SerializeToUtf8Bytes(report.EntrySignals));
             files.Add(run.Name + "-equity.csv", Csv(EquityRows(report)));
-            results.Add(Summary(run));
+            results.Add(Summary(run, comparison?.BalanceRounding));
         }
 
         files.Add("results.json", JsonSerializer.SerializeToUtf8Bytes(new
@@ -45,15 +49,19 @@ public static class ReplayArtifactWriter
             evidence.SourceSha256,
             evidence.InputsSha256,
             Results = results,
-            Comparison = (object?)null,
+            Comparison = comparison?.Fields,
             evidence.Limitations,
         }, Json));
         return files;
     }
 
     public static void Write(string directory, ReplayArtifactEvidence evidence, IReadOnlyList<ReplayArtifactRun> runs)
+        => Write(directory, evidence, runs, null);
+
+    public static void Write(string directory, ReplayArtifactEvidence evidence, IReadOnlyList<ReplayArtifactRun> runs,
+        VelesComparisonResult? comparison)
     {
-        var artifacts = Encode(evidence, runs);
+        var artifacts = Encode(evidence, runs, comparison);
         Directory.CreateDirectory(directory);
         foreach (var (name, bytes) in artifacts)
             File.WriteAllBytes(Path.Combine(directory, name), bytes);
@@ -103,7 +111,7 @@ public static class ReplayArtifactWriter
         }
     }
 
-    private static Dictionary<string, object?> Summary(ReplayArtifactRun run)
+    private static Dictionary<string, object?> Summary(ReplayArtifactRun run, ClosedBalanceRounding? rounding)
     {
         var report = run.Report;
         var replay = report.Replay;
@@ -197,9 +205,10 @@ public static class ReplayArtifactWriter
             SignalScheduleMode.PerGroup => "per_group",
             _ => throw new ArgumentOutOfRangeException(nameof(run)),
         };
-        fields["closed_balance_drawdown_usdt"] = stat.ClosedBalance.DrawdownUsdt;
-        fields["closed_balance_drawdown_ui_usdt"] = stat.ClosedBalance.DisplayDrawdownUsdt;
-        fields["closed_net_ui_usdt"] = stat.ClosedBalance.DisplayNetUsdt;
+        var balance = rounding is { } mode ? ReplayStatisticsCollector.CalculateBalance(replay.Trades, mode) : stat.ClosedBalance;
+        fields["closed_balance_drawdown_usdt"] = balance.DrawdownUsdt;
+        fields["closed_balance_drawdown_ui_usdt"] = balance.DisplayDrawdownUsdt;
+        fields["closed_net_ui_usdt"] = balance.DisplayNetUsdt;
         fields["name"] = run.Name;
         return fields;
     }

@@ -311,6 +311,28 @@ python -B "$tools/statistics_benchmark.py" --assembly $assembly --archive "$work
 
 Для архива подготовь S02.02. В замерах на двух вариантах SOLUSDT каждый движок пересчитывает сигналы на прогретых рядах. Таймеры разделяют расчёт сигналов и прогона со статистикой, сериализацию результатов в память и обе операции вместе.
 
+### S02.12. Сопоставление с Veles
+
+`VelesEvidence` проверяет SHA-256 исходных файлов и читает сводку и журнал независимо. `VelesComparison.Compare` принимает локальные результаты из `VelesLocalRun.FromReport` и одну или обе формы архива. В журнале сохраняются исходные моменты МСК (+03:00), а ключи сопоставления нормализуются в UTC. Для Full Candle закрывающий фиксированный или частичный TP и первое лимитное исполнение сравниваются на границе закрытия соответствующей минуты. Если журнал лимитного входа не содержит минуту исполнения, соответствие остаётся непроверенным.
+
+`auto` выбирает правило округления только по пригодным парным строкам журнала. Режимы и основания хранятся отдельно для баланса, Net заголовка и МПУ. При отсутствии десятичной базы старого прогона МПУ помечается `NEEDS_DATA`. `VelesLocalTrace.Capture` восстанавливает локальные данные, исполнения и сигнальные снимки в доступной точке первого различия. `ReplayArtifactWriter.Encode` и `Write` включают результат в `comparison` и пересчитывают отображаемый баланс всех режимов.
+
+Два архива XRPUSDT (#2011690538 и #2011667297) проверяют C# и Python при одном и том же замороженном локальном результате. Совпадение или различие с Veles оценивается по имеющимся полям. Актуальный двигатель и его трасса отдельно проверяются на синтетике.
+
+```powershell
+$tools = "tests/Simulator.Core.Tests/tools"
+$work = "$env:TEMP/S02.12-check"
+python -B "$tools/veles_replay.py" --out "$work/small"
+git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.12 "$work/small"
+python -B "$tools/veles_replay.py" --archive "$archive" --out "$work/history"
+$env:SIMULATOR_VELES_ARCHIVE = "$work/history"
+dotnet test --solution Simulator.slnx -c Release
+$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
+python -B "$tools/veles_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
+```
+
+`$archive` указывает на локальную папку `xrp-short-20261126` с сохранёнными сводками и журналами. Замеры разделяют чтение с проверкой SHA, сравнение в памяти и обе операции вместе.
+
 ### Python-проверки
 
 Для воспроизводимых Python-проверок используй **Python 3.12**. Команды выполняются из корня репозитория.

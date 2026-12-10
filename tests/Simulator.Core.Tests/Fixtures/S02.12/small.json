@@ -1,0 +1,3316 @@
+[
+  {
+    "label": "summary-only-precision50",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0.009999999999999999989999999999",
+              "position_notional_usdt": "0.02"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": null
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.505,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": 4,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 2.505
+        }
+      ],
+      "header_net": {
+        "local_usdt": 1.51,
+        "veles_usdt": 0.998,
+        "delta_usdt": 0.512
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": -1,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -0.0050000000000001155,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "local_usdt": 0.0,
+        "veles_usdt": 0.01,
+        "delta_usdt": -0.01
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "summary-only-zero-basis",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0",
+              "position_notional_usdt": "0"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": null
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.505,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": 4,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 2.505
+        }
+      ],
+      "header_net": {
+        "local_usdt": 1.51,
+        "veles_usdt": 0.998,
+        "delta_usdt": 0.512
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": -1,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -0.0050000000000001155,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "local_usdt": 0.0,
+        "veles_usdt": 0.01,
+        "delta_usdt": -0.01
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "summary-only-quoted-money",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0.009999999999999999989999999999",
+              "position_notional_usdt": "0.02"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": "0.998",
+          "mpu_usdt": " -0.01 ",
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": null
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": "0.998",
+        "mpu_usdt": " -0.01 ",
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.505,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": 4,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 2.505
+        }
+      ],
+      "header_net": {
+        "local_usdt": 1.51,
+        "veles_usdt": "0.998",
+        "delta_usdt": 0.512
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": -1,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -0.0050000000000001155,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "local_usdt": 0.0,
+        "veles_usdt": 0.01,
+        "delta_usdt": -0.01
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "summary-only-no-basis",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 1,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.005,
+            "open_deal_fees_usdt": 0.5,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 0,
+            "open_position": {
+              "entry_utc": "2026-02-01T00:07:00+00:00",
+              "filled": 2
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": null
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.005,
+          "open_deal_fees_usdt": 0.5,
+          "mpu": 8,
+          "minute_close_mpu_usdt": null,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 1,
+          "economic_net": 2.505
+        }
+      ],
+      "header_net": {
+        "local_usdt": 1.01,
+        "veles_usdt": 0.998,
+        "delta_usdt": 0.012
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": -1,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -0.0050000000000001155,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "status": "NEEDS_DATA",
+        "veles_usdt": 0.01
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "journal-only",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 0,
+            "open_position": null
+          }
+        }
+      ],
+      "summary": null,
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:02,01.02.2026 03:04,,TP,1/9,1.51\n"
+    },
+    "expected": {
+      "deals": {
+        "platform_rows": 1,
+        "local_rows": 1,
+        "matching_entries": 1,
+        "matching_exit_times": 1,
+        "matching_exit_reasons": 1,
+        "matching_raw_exit_reasons": 1,
+        "matching_grid_fills": 1,
+        "only_platform_entries": [],
+        "only_platform_entry_times": [],
+        "only_local_entries": [],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [],
+        "displayed_platform_net_sum": 1.51,
+        "platform_closed_balance_drawdown_ui_usdt": 0.0,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed_net_ui_usdt": 1.51
+        },
+        "closed_balance_drawdown_ui_delta_usdt": 0.0,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use half_up rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": null,
+        "rows": [
+          {
+            "entry_utc": "2026-02-01T00:02:00+00:00",
+            "platform_entry": "2026-02-01T03:02:00+03:00",
+            "platform_entry_fill": null,
+            "platform_entry_normalized": "2026-02-01T03:02:00+03:00",
+            "local_entry": "2026-02-01T00:02:00+00:00",
+            "platform_exit": "2026-02-01T03:04:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:04:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:04:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "TP",
+            "local_reason": "TP",
+            "local_reason_normalized": "TP",
+            "platform_grid": 1,
+            "local_grid": 1,
+            "platform_net_rounded": 1.51,
+            "local_net": 1.505
+          }
+        ]
+      },
+      "closed_balance_rounding": "half_up",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "confirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "no-reference",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0.009999999999999999989999999999",
+              "position_notional_usdt": "0.02"
+            }
+          }
+        }
+      ],
+      "summary": null,
+      "journal": null
+    },
+    "expected": null
+  },
+  {
+    "label": "confirmed-half-up",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:00:00+00:00",
+              "exit_utc": "2026-02-01T00:01:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "legacy-control",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 0,
+            "open_position": null
+          }
+        },
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0.009999999999999999989999999999",
+              "position_notional_usdt": "0.02"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:02,01.02.2026 03:04,,TP,1/9,1.51\n"
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "legacy-control",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.505,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": null,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 2.505
+        },
+        {
+          "name": "configured",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.505,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": 4,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 2.505
+        }
+      ],
+      "header_net": {
+        "local_usdt": 1.51,
+        "veles_usdt": 0.998,
+        "delta_usdt": 0.512
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "confirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      },
+      "closed_delta": -1,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -0.0050000000000001155,
+      "mpu_rounding": "half_up",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "confirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "local_usdt": 0.01,
+        "veles_usdt": 0.01,
+        "delta_usdt": 0.0
+      },
+      "deals": {
+        "platform_rows": 1,
+        "local_rows": 1,
+        "matching_entries": 1,
+        "matching_exit_times": 1,
+        "matching_exit_reasons": 1,
+        "matching_raw_exit_reasons": 1,
+        "matching_grid_fills": 1,
+        "only_platform_entries": [],
+        "only_platform_entry_times": [],
+        "only_local_entries": [],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [],
+        "displayed_platform_net_sum": 1.51,
+        "platform_closed_balance_drawdown_ui_usdt": 0.0,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed_net_ui_usdt": 1.51
+        },
+        "closed_balance_drawdown_ui_delta_usdt": 0.0,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use half_up rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": null,
+        "rows": [
+          {
+            "entry_utc": "2026-02-01T00:02:00+00:00",
+            "platform_entry": "2026-02-01T03:02:00+03:00",
+            "platform_entry_fill": null,
+            "platform_entry_normalized": "2026-02-01T03:02:00+03:00",
+            "local_entry": "2026-02-01T00:02:00+00:00",
+            "platform_exit": "2026-02-01T03:04:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:04:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:04:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "TP",
+            "local_reason": "TP",
+            "local_reason_normalized": "TP",
+            "platform_grid": 1,
+            "local_grid": 1,
+            "platform_net_rounded": 1.51,
+            "local_net": 1.505
+          }
+        ]
+      },
+      "closed_balance_rounding": "half_up",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "confirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "manual",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0.009999999999999999989999999999",
+              "position_notional_usdt": "0.02"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:02,01.02.2026 03:04,,TP,1/9,1.51\n",
+      "rules": {
+        "header_net_rounding": "truncate",
+        "mpu_rounding": "half_up",
+        "closed_balance_rounding": "truncate"
+      }
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.505,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": 4,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 2.505
+        }
+      ],
+      "header_net": {
+        "local_usdt": 1.5,
+        "veles_usdt": 0.998,
+        "delta_usdt": 0.502
+      },
+      "header_net_rounding": "truncate",
+      "header_net_rounding_selection": {
+        "requested": "truncate",
+        "selected": "truncate",
+        "status": "manual",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      },
+      "closed_delta": -1,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -0.0050000000000001155,
+      "mpu_rounding": "half_up",
+      "mpu_rounding_selection": {
+        "requested": "half_up",
+        "selected": "half_up",
+        "status": "manual",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "local_usdt": 0.01,
+        "veles_usdt": 0.01,
+        "delta_usdt": 0.0
+      },
+      "deals": {
+        "platform_rows": 1,
+        "local_rows": 1,
+        "matching_entries": 1,
+        "matching_exit_times": 1,
+        "matching_exit_reasons": 1,
+        "matching_raw_exit_reasons": 1,
+        "matching_grid_fills": 1,
+        "only_platform_entries": [],
+        "only_platform_entry_times": [],
+        "only_local_entries": [],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [],
+        "displayed_platform_net_sum": 1.51,
+        "platform_closed_balance_drawdown_ui_usdt": 0.0,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed_net_ui_usdt": 1.5
+        },
+        "closed_balance_drawdown_ui_delta_usdt": 0.0,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use truncate rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": null,
+        "rows": [
+          {
+            "entry_utc": "2026-02-01T00:02:00+00:00",
+            "platform_entry": "2026-02-01T03:02:00+03:00",
+            "platform_entry_fill": null,
+            "platform_entry_normalized": "2026-02-01T03:02:00+03:00",
+            "local_entry": "2026-02-01T00:02:00+00:00",
+            "platform_exit": "2026-02-01T03:04:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:04:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:04:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "TP",
+            "local_reason": "TP",
+            "local_reason_normalized": "TP",
+            "platform_grid": 1,
+            "local_grid": 1,
+            "platform_net_rounded": 1.51,
+            "local_net": 1.505
+          }
+        ]
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "truncate",
+        "selected": "truncate",
+        "status": "manual",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "Full Candle-fixed",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:04:00+00:00",
+              "exit_utc": "2026-02-01T00:09:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            },
+            {
+              "entry_utc": "2026-02-01T00:11:00+00:00",
+              "exit_utc": "2026-02-01T00:14:00+00:00",
+              "exit_reason": "BREAK_EVEN",
+              "filled": 3,
+              "net": 0,
+              "funding": 0.121
+            },
+            {
+              "entry_utc": "2026-02-01T00:15:00+00:00",
+              "exit_utc": "2026-02-01T00:17:00+00:00",
+              "exit_reason": "SIGNAL_STOP",
+              "filled": 2,
+              "net": 2.12,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 3,
+            "open_count": 0,
+            "economic_net": 4.504,
+            "platform_closed_net": 3.504,
+            "platform_header_net": 3.504,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 2,
+            "open_position": null
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:02,01.02.2026 03:08,01.02.2026 03:03,TP,1/9,1.51\n01.02.2026 03:10,01.02.2026 03:14,01.02.2026 03:10,STOP,3/9,0.00\n01.02.2026 03:14,01.02.2026 03:16,01.02.2026 03:14,STOP,2/9,2.12\n01.02.2026 03:25,01.02.2026 03:27,,STOP,1/9,—\n",
+      "rules": {
+        "calculation": "Full Candle",
+        "exit_kind": "fixed",
+        "limit_entry": true
+      }
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 3.504,
+          "platform_header_net": 3.504,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": null,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed": 3,
+          "stop_exits": 2,
+          "open_count": 0,
+          "economic_net": 4.504
+        }
+      ],
+      "header_net": {
+        "local_usdt": 3.5,
+        "veles_usdt": 0.998,
+        "delta_usdt": 2.502
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "unconfirmed",
+        "compared_closed_deals": 2,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      },
+      "closed_delta": 1,
+      "stop_delta": 1,
+      "platform_parity_proven": false,
+      "net_delta": 1.994,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "unconfirmed",
+        "compared_closed_deals": 2,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "status": "NEEDS_DATA",
+        "veles_usdt": 0.01
+      },
+      "deals": {
+        "platform_rows": 4,
+        "local_rows": 3,
+        "matching_entries": 3,
+        "matching_exit_times": 2,
+        "matching_exit_reasons": 3,
+        "matching_raw_exit_reasons": 1,
+        "matching_grid_fills": 3,
+        "only_platform_entries": [],
+        "only_platform_entry_times": [],
+        "only_local_entries": [],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [
+          "2026-02-01T03:25:00+03:00"
+        ],
+        "displayed_platform_net_sum": null,
+        "platform_closed_balance_drawdown_ui_usdt": null,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed_net_ui_usdt": 3.5
+        },
+        "closed_balance_drawdown_ui_delta_usdt": null,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use truncate rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": {
+          "kind": "exit",
+          "at_utc": "2026-02-01T00:16:00+00:00",
+          "entry_utc": "2026-02-01T00:15:00+00:00",
+          "fields": [
+            "exit"
+          ],
+          "veles": {
+            "entry_utc": "2026-02-01T00:14:00+00:00",
+            "exit_utc": "2026-02-01T00:16:00+00:00",
+            "exit_reason": "STOP",
+            "filled": 2,
+            "entry_fill_utc": "2026-02-01T00:14:00+00:00",
+            "normalized_entry_utc": "2026-02-01T00:15:00+00:00"
+          },
+          "local": {
+            "entry_utc": "2026-02-01T00:15:00+00:00",
+            "exit_utc": "2026-02-01T00:17:00+00:00",
+            "exit_reason": "SIGNAL_STOP",
+            "filled": 2,
+            "normalized_exit_reason": "STOP"
+          },
+          "local_trace": null,
+          "local_trace_status": "needs_data"
+        },
+        "rows": [
+          {
+            "entry_utc": "2026-02-01T00:04:00+00:00",
+            "platform_entry": "2026-02-01T03:02:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:03:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:04:00+03:00",
+            "local_entry": "2026-02-01T00:04:00+00:00",
+            "platform_exit": "2026-02-01T03:08:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:09:00+03:00",
+            "platform_exit_adjustment_seconds": 60.0,
+            "local_exit": "2026-02-01T00:09:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "TP",
+            "local_reason": "TP",
+            "local_reason_normalized": "TP",
+            "platform_grid": 1,
+            "local_grid": 1,
+            "platform_net_rounded": 1.51,
+            "local_net": 1.505
+          },
+          {
+            "entry_utc": "2026-02-01T00:11:00+00:00",
+            "platform_entry": "2026-02-01T03:10:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:10:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:11:00+03:00",
+            "local_entry": "2026-02-01T00:11:00+00:00",
+            "platform_exit": "2026-02-01T03:14:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:14:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:14:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "STOP",
+            "local_reason": "BREAK_EVEN",
+            "local_reason_normalized": "STOP",
+            "platform_grid": 3,
+            "local_grid": 3,
+            "platform_net_rounded": 0.0,
+            "local_net": -0.121
+          },
+          {
+            "entry_utc": "2026-02-01T00:15:00+00:00",
+            "platform_entry": "2026-02-01T03:14:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:14:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:15:00+03:00",
+            "local_entry": "2026-02-01T00:15:00+00:00",
+            "platform_exit": "2026-02-01T03:16:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:16:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:17:00+00:00",
+            "exit_seconds_delta": 60.0,
+            "platform_reason": "STOP",
+            "local_reason": "SIGNAL_STOP",
+            "local_reason_normalized": "STOP",
+            "platform_grid": 2,
+            "local_grid": 2,
+            "platform_net_rounded": 2.12,
+            "local_net": 2.12
+          }
+        ]
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "unconfirmed",
+        "compared_closed_deals": 2,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "Full Candle-partial",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:04:00+00:00",
+              "exit_utc": "2026-02-01T00:09:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            },
+            {
+              "entry_utc": "2026-02-01T00:11:00+00:00",
+              "exit_utc": "2026-02-01T00:14:00+00:00",
+              "exit_reason": "BREAK_EVEN",
+              "filled": 3,
+              "net": 0,
+              "funding": 0.121
+            },
+            {
+              "entry_utc": "2026-02-01T00:15:00+00:00",
+              "exit_utc": "2026-02-01T00:17:00+00:00",
+              "exit_reason": "SIGNAL_STOP",
+              "filled": 2,
+              "net": 2.12,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 3,
+            "open_count": 0,
+            "economic_net": 4.504,
+            "platform_closed_net": 3.504,
+            "platform_header_net": 3.504,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 2,
+            "open_position": null
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:02,01.02.2026 03:08,01.02.2026 03:03,TP,1/9,1.51\n01.02.2026 03:10,01.02.2026 03:14,01.02.2026 03:10,STOP,3/9,0.00\n01.02.2026 03:14,01.02.2026 03:16,01.02.2026 03:14,STOP,2/9,2.12\n01.02.2026 03:25,01.02.2026 03:27,,STOP,1/9,—\n",
+      "rules": {
+        "calculation": "Full Candle",
+        "exit_kind": "partial",
+        "limit_entry": true
+      }
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 3.504,
+          "platform_header_net": 3.504,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": null,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed": 3,
+          "stop_exits": 2,
+          "open_count": 0,
+          "economic_net": 4.504
+        }
+      ],
+      "header_net": {
+        "local_usdt": 3.5,
+        "veles_usdt": 0.998,
+        "delta_usdt": 2.502
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "unconfirmed",
+        "compared_closed_deals": 2,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      },
+      "closed_delta": 1,
+      "stop_delta": 1,
+      "platform_parity_proven": false,
+      "net_delta": 1.994,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "unconfirmed",
+        "compared_closed_deals": 2,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "status": "NEEDS_DATA",
+        "veles_usdt": 0.01
+      },
+      "deals": {
+        "platform_rows": 4,
+        "local_rows": 3,
+        "matching_entries": 3,
+        "matching_exit_times": 2,
+        "matching_exit_reasons": 3,
+        "matching_raw_exit_reasons": 1,
+        "matching_grid_fills": 3,
+        "only_platform_entries": [],
+        "only_platform_entry_times": [],
+        "only_local_entries": [],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [
+          "2026-02-01T03:25:00+03:00"
+        ],
+        "displayed_platform_net_sum": null,
+        "platform_closed_balance_drawdown_ui_usdt": null,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed_net_ui_usdt": 3.5
+        },
+        "closed_balance_drawdown_ui_delta_usdt": null,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use truncate rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": {
+          "kind": "exit",
+          "at_utc": "2026-02-01T00:16:00+00:00",
+          "entry_utc": "2026-02-01T00:15:00+00:00",
+          "fields": [
+            "exit"
+          ],
+          "veles": {
+            "entry_utc": "2026-02-01T00:14:00+00:00",
+            "exit_utc": "2026-02-01T00:16:00+00:00",
+            "exit_reason": "STOP",
+            "filled": 2,
+            "entry_fill_utc": "2026-02-01T00:14:00+00:00",
+            "normalized_entry_utc": "2026-02-01T00:15:00+00:00"
+          },
+          "local": {
+            "entry_utc": "2026-02-01T00:15:00+00:00",
+            "exit_utc": "2026-02-01T00:17:00+00:00",
+            "exit_reason": "SIGNAL_STOP",
+            "filled": 2,
+            "normalized_exit_reason": "STOP"
+          },
+          "local_trace": null,
+          "local_trace_status": "needs_data"
+        },
+        "rows": [
+          {
+            "entry_utc": "2026-02-01T00:04:00+00:00",
+            "platform_entry": "2026-02-01T03:02:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:03:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:04:00+03:00",
+            "local_entry": "2026-02-01T00:04:00+00:00",
+            "platform_exit": "2026-02-01T03:08:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:09:00+03:00",
+            "platform_exit_adjustment_seconds": 60.0,
+            "local_exit": "2026-02-01T00:09:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "TP",
+            "local_reason": "TP",
+            "local_reason_normalized": "TP",
+            "platform_grid": 1,
+            "local_grid": 1,
+            "platform_net_rounded": 1.51,
+            "local_net": 1.505
+          },
+          {
+            "entry_utc": "2026-02-01T00:11:00+00:00",
+            "platform_entry": "2026-02-01T03:10:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:10:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:11:00+03:00",
+            "local_entry": "2026-02-01T00:11:00+00:00",
+            "platform_exit": "2026-02-01T03:14:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:14:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:14:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "STOP",
+            "local_reason": "BREAK_EVEN",
+            "local_reason_normalized": "STOP",
+            "platform_grid": 3,
+            "local_grid": 3,
+            "platform_net_rounded": 0.0,
+            "local_net": -0.121
+          },
+          {
+            "entry_utc": "2026-02-01T00:15:00+00:00",
+            "platform_entry": "2026-02-01T03:14:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:14:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:15:00+03:00",
+            "local_entry": "2026-02-01T00:15:00+00:00",
+            "platform_exit": "2026-02-01T03:16:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:16:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:17:00+00:00",
+            "exit_seconds_delta": 60.0,
+            "platform_reason": "STOP",
+            "local_reason": "SIGNAL_STOP",
+            "local_reason_normalized": "STOP",
+            "platform_grid": 2,
+            "local_grid": 2,
+            "platform_net_rounded": 2.12,
+            "local_net": 2.12
+          }
+        ]
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "unconfirmed",
+        "compared_closed_deals": 2,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "Full Candle-reference",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:04:00+00:00",
+              "exit_utc": "2026-02-01T00:09:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            },
+            {
+              "entry_utc": "2026-02-01T00:11:00+00:00",
+              "exit_utc": "2026-02-01T00:14:00+00:00",
+              "exit_reason": "BREAK_EVEN",
+              "filled": 3,
+              "net": 0,
+              "funding": 0.121
+            },
+            {
+              "entry_utc": "2026-02-01T00:15:00+00:00",
+              "exit_utc": "2026-02-01T00:17:00+00:00",
+              "exit_reason": "SIGNAL_STOP",
+              "filled": 2,
+              "net": 2.12,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 3,
+            "open_count": 0,
+            "economic_net": 4.504,
+            "platform_closed_net": 3.504,
+            "platform_header_net": 3.504,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 2,
+            "open_position": null
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:02,01.02.2026 03:08,01.02.2026 03:03,TP,1/9,1.51\n01.02.2026 03:10,01.02.2026 03:14,01.02.2026 03:10,STOP,3/9,0.00\n01.02.2026 03:14,01.02.2026 03:16,01.02.2026 03:14,STOP,2/9,2.12\n01.02.2026 03:25,01.02.2026 03:27,,STOP,1/9,—\n",
+      "rules": {
+        "calculation": "Full Candle",
+        "exit_kind": "reference",
+        "limit_entry": true
+      }
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 3.504,
+          "platform_header_net": 3.504,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": null,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed": 3,
+          "stop_exits": 2,
+          "open_count": 0,
+          "economic_net": 4.504
+        }
+      ],
+      "header_net": {
+        "local_usdt": 3.5,
+        "veles_usdt": 0.998,
+        "delta_usdt": 2.502
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "unconfirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": 1,
+      "stop_delta": 1,
+      "platform_parity_proven": false,
+      "net_delta": 1.994,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "unconfirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "status": "NEEDS_DATA",
+        "veles_usdt": 0.01
+      },
+      "deals": {
+        "platform_rows": 4,
+        "local_rows": 3,
+        "matching_entries": 3,
+        "matching_exit_times": 1,
+        "matching_exit_reasons": 3,
+        "matching_raw_exit_reasons": 1,
+        "matching_grid_fills": 3,
+        "only_platform_entries": [],
+        "only_platform_entry_times": [],
+        "only_local_entries": [],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [
+          "2026-02-01T03:25:00+03:00"
+        ],
+        "displayed_platform_net_sum": null,
+        "platform_closed_balance_drawdown_ui_usdt": null,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed_net_ui_usdt": 3.5
+        },
+        "closed_balance_drawdown_ui_delta_usdt": null,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use truncate rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": {
+          "kind": "exit",
+          "at_utc": "2026-02-01T00:08:00+00:00",
+          "entry_utc": "2026-02-01T00:04:00+00:00",
+          "fields": [
+            "exit"
+          ],
+          "veles": {
+            "entry_utc": "2026-02-01T00:02:00+00:00",
+            "exit_utc": "2026-02-01T00:08:00+00:00",
+            "exit_reason": "TP",
+            "filled": 1,
+            "entry_fill_utc": "2026-02-01T00:03:00+00:00",
+            "normalized_entry_utc": "2026-02-01T00:04:00+00:00"
+          },
+          "local": {
+            "entry_utc": "2026-02-01T00:04:00+00:00",
+            "exit_utc": "2026-02-01T00:09:00+00:00",
+            "exit_reason": "TP",
+            "filled": 1
+          },
+          "local_trace": null,
+          "local_trace_status": "needs_data"
+        },
+        "rows": [
+          {
+            "entry_utc": "2026-02-01T00:04:00+00:00",
+            "platform_entry": "2026-02-01T03:02:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:03:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:04:00+03:00",
+            "local_entry": "2026-02-01T00:04:00+00:00",
+            "platform_exit": "2026-02-01T03:08:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:08:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:09:00+00:00",
+            "exit_seconds_delta": 60.0,
+            "platform_reason": "TP",
+            "local_reason": "TP",
+            "local_reason_normalized": "TP",
+            "platform_grid": 1,
+            "local_grid": 1,
+            "platform_net_rounded": 1.51,
+            "local_net": 1.505
+          },
+          {
+            "entry_utc": "2026-02-01T00:11:00+00:00",
+            "platform_entry": "2026-02-01T03:10:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:10:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:11:00+03:00",
+            "local_entry": "2026-02-01T00:11:00+00:00",
+            "platform_exit": "2026-02-01T03:14:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:14:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:14:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "STOP",
+            "local_reason": "BREAK_EVEN",
+            "local_reason_normalized": "STOP",
+            "platform_grid": 3,
+            "local_grid": 3,
+            "platform_net_rounded": 0.0,
+            "local_net": -0.121
+          },
+          {
+            "entry_utc": "2026-02-01T00:15:00+00:00",
+            "platform_entry": "2026-02-01T03:14:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:14:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:15:00+03:00",
+            "local_entry": "2026-02-01T00:15:00+00:00",
+            "platform_exit": "2026-02-01T03:16:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:16:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:17:00+00:00",
+            "exit_seconds_delta": 60.0,
+            "platform_reason": "STOP",
+            "local_reason": "SIGNAL_STOP",
+            "local_reason_normalized": "STOP",
+            "platform_grid": 2,
+            "local_grid": 2,
+            "platform_net_rounded": 2.12,
+            "local_net": 2.12
+          }
+        ]
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "unconfirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "Candle-fixed",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:04:00+00:00",
+              "exit_utc": "2026-02-01T00:09:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            },
+            {
+              "entry_utc": "2026-02-01T00:11:00+00:00",
+              "exit_utc": "2026-02-01T00:14:00+00:00",
+              "exit_reason": "BREAK_EVEN",
+              "filled": 3,
+              "net": 0,
+              "funding": 0.121
+            },
+            {
+              "entry_utc": "2026-02-01T00:15:00+00:00",
+              "exit_utc": "2026-02-01T00:17:00+00:00",
+              "exit_reason": "SIGNAL_STOP",
+              "filled": 2,
+              "net": 2.12,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 3,
+            "open_count": 0,
+            "economic_net": 4.504,
+            "platform_closed_net": 3.504,
+            "platform_header_net": 3.504,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 2,
+            "open_position": null
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:02,01.02.2026 03:08,01.02.2026 03:03,TP,1/9,1.51\n01.02.2026 03:10,01.02.2026 03:14,01.02.2026 03:10,STOP,3/9,0.00\n01.02.2026 03:14,01.02.2026 03:16,01.02.2026 03:14,STOP,2/9,2.12\n01.02.2026 03:25,01.02.2026 03:27,,STOP,1/9,—\n",
+      "rules": {
+        "calculation": "Candle",
+        "exit_kind": "fixed",
+        "limit_entry": true
+      }
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 3.504,
+          "platform_header_net": 3.504,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": null,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed": 3,
+          "stop_exits": 2,
+          "open_count": 0,
+          "economic_net": 4.504
+        }
+      ],
+      "header_net": {
+        "local_usdt": 3.5,
+        "veles_usdt": 0.998,
+        "delta_usdt": 2.502
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": 1,
+      "stop_delta": 1,
+      "platform_parity_proven": false,
+      "net_delta": 1.994,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "status": "NEEDS_DATA",
+        "veles_usdt": 0.01
+      },
+      "deals": {
+        "platform_rows": 4,
+        "local_rows": 3,
+        "matching_entries": 0,
+        "matching_exit_times": 0,
+        "matching_exit_reasons": 0,
+        "matching_raw_exit_reasons": 0,
+        "matching_grid_fills": 0,
+        "only_platform_entries": [
+          "2026-02-01T03:03:00+03:00",
+          "2026-02-01T03:10:00+03:00",
+          "2026-02-01T03:14:00+03:00"
+        ],
+        "only_platform_entry_times": [
+          {
+            "platform_entry": "2026-02-01T03:02:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:03:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:03:00+03:00"
+          },
+          {
+            "platform_entry": "2026-02-01T03:10:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:10:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:10:00+03:00"
+          },
+          {
+            "platform_entry": "2026-02-01T03:14:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:14:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:14:00+03:00"
+          }
+        ],
+        "only_local_entries": [],
+        "local_entries_unverified": [
+          "2026-02-01T00:04:00+00:00",
+          "2026-02-01T00:11:00+00:00",
+          "2026-02-01T00:15:00+00:00"
+        ],
+        "platform_entries_without_fill": [
+          "2026-02-01T03:25:00+03:00"
+        ],
+        "displayed_platform_net_sum": null,
+        "platform_closed_balance_drawdown_ui_usdt": null,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed_net_ui_usdt": 3.5
+        },
+        "closed_balance_drawdown_ui_delta_usdt": null,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use truncate rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": {
+          "kind": "entry",
+          "at_utc": "2026-02-01T00:03:00+00:00",
+          "entry_utc": "2026-02-01T00:03:00+00:00",
+          "fields": [
+            "entry"
+          ],
+          "veles": {
+            "entry_utc": "2026-02-01T00:02:00+00:00",
+            "exit_utc": "2026-02-01T00:08:00+00:00",
+            "exit_reason": "TP",
+            "filled": 1,
+            "entry_fill_utc": "2026-02-01T00:03:00+00:00",
+            "normalized_entry_utc": "2026-02-01T00:03:00+00:00"
+          },
+          "local": null,
+          "local_trace": null,
+          "local_trace_status": "needs_data"
+        },
+        "rows": []
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "Candle-partial",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:04:00+00:00",
+              "exit_utc": "2026-02-01T00:09:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            },
+            {
+              "entry_utc": "2026-02-01T00:11:00+00:00",
+              "exit_utc": "2026-02-01T00:14:00+00:00",
+              "exit_reason": "BREAK_EVEN",
+              "filled": 3,
+              "net": 0,
+              "funding": 0.121
+            },
+            {
+              "entry_utc": "2026-02-01T00:15:00+00:00",
+              "exit_utc": "2026-02-01T00:17:00+00:00",
+              "exit_reason": "SIGNAL_STOP",
+              "filled": 2,
+              "net": 2.12,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 3,
+            "open_count": 0,
+            "economic_net": 4.504,
+            "platform_closed_net": 3.504,
+            "platform_header_net": 3.504,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 2,
+            "open_position": null
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:02,01.02.2026 03:08,01.02.2026 03:03,TP,1/9,1.51\n01.02.2026 03:10,01.02.2026 03:14,01.02.2026 03:10,STOP,3/9,0.00\n01.02.2026 03:14,01.02.2026 03:16,01.02.2026 03:14,STOP,2/9,2.12\n01.02.2026 03:25,01.02.2026 03:27,,STOP,1/9,—\n",
+      "rules": {
+        "calculation": "Candle",
+        "exit_kind": "partial",
+        "limit_entry": true
+      }
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 3.504,
+          "platform_header_net": 3.504,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": null,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed": 3,
+          "stop_exits": 2,
+          "open_count": 0,
+          "economic_net": 4.504
+        }
+      ],
+      "header_net": {
+        "local_usdt": 3.5,
+        "veles_usdt": 0.998,
+        "delta_usdt": 2.502
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": 1,
+      "stop_delta": 1,
+      "platform_parity_proven": false,
+      "net_delta": 1.994,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "status": "NEEDS_DATA",
+        "veles_usdt": 0.01
+      },
+      "deals": {
+        "platform_rows": 4,
+        "local_rows": 3,
+        "matching_entries": 0,
+        "matching_exit_times": 0,
+        "matching_exit_reasons": 0,
+        "matching_raw_exit_reasons": 0,
+        "matching_grid_fills": 0,
+        "only_platform_entries": [
+          "2026-02-01T03:03:00+03:00",
+          "2026-02-01T03:10:00+03:00",
+          "2026-02-01T03:14:00+03:00"
+        ],
+        "only_platform_entry_times": [
+          {
+            "platform_entry": "2026-02-01T03:02:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:03:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:03:00+03:00"
+          },
+          {
+            "platform_entry": "2026-02-01T03:10:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:10:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:10:00+03:00"
+          },
+          {
+            "platform_entry": "2026-02-01T03:14:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:14:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:14:00+03:00"
+          }
+        ],
+        "only_local_entries": [],
+        "local_entries_unverified": [
+          "2026-02-01T00:04:00+00:00",
+          "2026-02-01T00:11:00+00:00",
+          "2026-02-01T00:15:00+00:00"
+        ],
+        "platform_entries_without_fill": [
+          "2026-02-01T03:25:00+03:00"
+        ],
+        "displayed_platform_net_sum": null,
+        "platform_closed_balance_drawdown_ui_usdt": null,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed_net_ui_usdt": 3.5
+        },
+        "closed_balance_drawdown_ui_delta_usdt": null,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use truncate rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": {
+          "kind": "entry",
+          "at_utc": "2026-02-01T00:03:00+00:00",
+          "entry_utc": "2026-02-01T00:03:00+00:00",
+          "fields": [
+            "entry"
+          ],
+          "veles": {
+            "entry_utc": "2026-02-01T00:02:00+00:00",
+            "exit_utc": "2026-02-01T00:08:00+00:00",
+            "exit_reason": "TP",
+            "filled": 1,
+            "entry_fill_utc": "2026-02-01T00:03:00+00:00",
+            "normalized_entry_utc": "2026-02-01T00:03:00+00:00"
+          },
+          "local": null,
+          "local_trace": null,
+          "local_trace_status": "needs_data"
+        },
+        "rows": []
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "Candle-reference",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:04:00+00:00",
+              "exit_utc": "2026-02-01T00:09:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            },
+            {
+              "entry_utc": "2026-02-01T00:11:00+00:00",
+              "exit_utc": "2026-02-01T00:14:00+00:00",
+              "exit_reason": "BREAK_EVEN",
+              "filled": 3,
+              "net": 0,
+              "funding": 0.121
+            },
+            {
+              "entry_utc": "2026-02-01T00:15:00+00:00",
+              "exit_utc": "2026-02-01T00:17:00+00:00",
+              "exit_reason": "SIGNAL_STOP",
+              "filled": 2,
+              "net": 2.12,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 3,
+            "open_count": 0,
+            "economic_net": 4.504,
+            "platform_closed_net": 3.504,
+            "platform_header_net": 3.504,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 2,
+            "open_position": null
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:02,01.02.2026 03:08,01.02.2026 03:03,TP,1/9,1.51\n01.02.2026 03:10,01.02.2026 03:14,01.02.2026 03:10,STOP,3/9,0.00\n01.02.2026 03:14,01.02.2026 03:16,01.02.2026 03:14,STOP,2/9,2.12\n01.02.2026 03:25,01.02.2026 03:27,,STOP,1/9,—\n",
+      "rules": {
+        "calculation": "Candle",
+        "exit_kind": "reference",
+        "limit_entry": true
+      }
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 3.504,
+          "platform_header_net": 3.504,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": null,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed": 3,
+          "stop_exits": 2,
+          "open_count": 0,
+          "economic_net": 4.504
+        }
+      ],
+      "header_net": {
+        "local_usdt": 3.5,
+        "veles_usdt": 0.998,
+        "delta_usdt": 2.502
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": 1,
+      "stop_delta": 1,
+      "platform_parity_proven": false,
+      "net_delta": 1.994,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "status": "NEEDS_DATA",
+        "veles_usdt": 0.01
+      },
+      "deals": {
+        "platform_rows": 4,
+        "local_rows": 3,
+        "matching_entries": 0,
+        "matching_exit_times": 0,
+        "matching_exit_reasons": 0,
+        "matching_raw_exit_reasons": 0,
+        "matching_grid_fills": 0,
+        "only_platform_entries": [
+          "2026-02-01T03:03:00+03:00",
+          "2026-02-01T03:10:00+03:00",
+          "2026-02-01T03:14:00+03:00"
+        ],
+        "only_platform_entry_times": [
+          {
+            "platform_entry": "2026-02-01T03:02:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:03:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:03:00+03:00"
+          },
+          {
+            "platform_entry": "2026-02-01T03:10:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:10:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:10:00+03:00"
+          },
+          {
+            "platform_entry": "2026-02-01T03:14:00+03:00",
+            "platform_entry_fill": "2026-02-01T03:14:00+03:00",
+            "platform_entry_normalized": "2026-02-01T03:14:00+03:00"
+          }
+        ],
+        "only_local_entries": [],
+        "local_entries_unverified": [
+          "2026-02-01T00:04:00+00:00",
+          "2026-02-01T00:11:00+00:00",
+          "2026-02-01T00:15:00+00:00"
+        ],
+        "platform_entries_without_fill": [
+          "2026-02-01T03:25:00+03:00"
+        ],
+        "displayed_platform_net_sum": null,
+        "platform_closed_balance_drawdown_ui_usdt": null,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.121,
+          "closed_balance_drawdown_ui_usdt": 0.12,
+          "closed_net_ui_usdt": 3.5
+        },
+        "closed_balance_drawdown_ui_delta_usdt": null,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use truncate rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": {
+          "kind": "entry",
+          "at_utc": "2026-02-01T00:03:00+00:00",
+          "entry_utc": "2026-02-01T00:03:00+00:00",
+          "fields": [
+            "entry"
+          ],
+          "veles": {
+            "entry_utc": "2026-02-01T00:02:00+00:00",
+            "exit_utc": "2026-02-01T00:08:00+00:00",
+            "exit_reason": "TP",
+            "filled": 1,
+            "entry_fill_utc": "2026-02-01T00:03:00+00:00",
+            "normalized_entry_utc": "2026-02-01T00:03:00+00:00"
+          },
+          "local": null,
+          "local_trace": null,
+          "local_trace_status": "needs_data"
+        },
+        "rows": []
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "closed-vs-open",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:03:00+00:00",
+              "exit_utc": "2026-02-01T00:08:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 1,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.005,
+            "open_deal_fees_usdt": 0.5,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 0,
+            "open_position": {
+              "entry_utc": "2026-02-01T00:10:00+00:00",
+              "filled": 2
+            }
+          }
+        }
+      ],
+      "summary": null,
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:03,01.02.2026 03:08,,TP,1/9,1.51\n01.02.2026 03:10,01.02.2026 03:13,,STOP,2/9,-1.0\n"
+    },
+    "expected": {
+      "deals": {
+        "platform_rows": 2,
+        "local_rows": 1,
+        "matching_entries": 1,
+        "matching_exit_times": 1,
+        "matching_exit_reasons": 1,
+        "matching_raw_exit_reasons": 1,
+        "matching_grid_fills": 1,
+        "only_platform_entries": [
+          "2026-02-01T03:10:00+03:00"
+        ],
+        "only_platform_entry_times": [
+          {
+            "platform_entry": "2026-02-01T03:10:00+03:00",
+            "platform_entry_fill": null,
+            "platform_entry_normalized": "2026-02-01T03:10:00+03:00"
+          }
+        ],
+        "only_local_entries": [],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [],
+        "displayed_platform_net_sum": 0.51,
+        "platform_closed_balance_drawdown_ui_usdt": 1.0,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed_net_ui_usdt": 1.51
+        },
+        "closed_balance_drawdown_ui_delta_usdt": -1.0,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use half_up rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": {
+          "kind": "exit",
+          "at_utc": "2026-02-01T00:13:00+00:00",
+          "entry_utc": "2026-02-01T00:10:00+00:00",
+          "fields": [
+            "exit"
+          ],
+          "veles": {
+            "entry_utc": "2026-02-01T00:10:00+00:00",
+            "exit_utc": "2026-02-01T00:13:00+00:00",
+            "exit_reason": "STOP",
+            "filled": 2
+          },
+          "local": {
+            "entry_utc": "2026-02-01T00:10:00+00:00",
+            "exit_utc": null,
+            "exit_reason": null,
+            "filled": 2
+          },
+          "local_trace": null,
+          "local_trace_status": "needs_data"
+        },
+        "rows": [
+          {
+            "entry_utc": "2026-02-01T00:03:00+00:00",
+            "platform_entry": "2026-02-01T03:03:00+03:00",
+            "platform_entry_fill": null,
+            "platform_entry_normalized": "2026-02-01T03:03:00+03:00",
+            "local_entry": "2026-02-01T00:03:00+00:00",
+            "platform_exit": "2026-02-01T03:08:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:08:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:08:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "TP",
+            "local_reason": "TP",
+            "local_reason_normalized": "TP",
+            "platform_grid": 1,
+            "local_grid": 1,
+            "platform_net_rounded": 1.51,
+            "local_net": 1.505
+          }
+        ]
+      },
+      "closed_balance_rounding": "half_up",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "confirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "open-unlisted",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:03:00+00:00",
+              "exit_utc": "2026-02-01T00:08:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 1,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.005,
+            "open_deal_fees_usdt": 0.5,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 0,
+            "open_position": {
+              "entry_utc": "2026-02-01T00:10:00+00:00",
+              "filled": 2
+            }
+          }
+        }
+      ],
+      "summary": null,
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:03,01.02.2026 03:08,,TP,1/9,1.51\n"
+    },
+    "expected": {
+      "deals": {
+        "platform_rows": 1,
+        "local_rows": 1,
+        "matching_entries": 1,
+        "matching_exit_times": 1,
+        "matching_exit_reasons": 1,
+        "matching_raw_exit_reasons": 1,
+        "matching_grid_fills": 1,
+        "only_platform_entries": [],
+        "only_platform_entry_times": [],
+        "only_local_entries": [],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [],
+        "displayed_platform_net_sum": 1.51,
+        "platform_closed_balance_drawdown_ui_usdt": 0.0,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed_net_ui_usdt": 1.51
+        },
+        "closed_balance_drawdown_ui_delta_usdt": 0.0,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use half_up rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": null,
+        "rows": [
+          {
+            "entry_utc": "2026-02-01T00:03:00+00:00",
+            "platform_entry": "2026-02-01T03:03:00+03:00",
+            "platform_entry_fill": null,
+            "platform_entry_normalized": "2026-02-01T03:03:00+03:00",
+            "local_entry": "2026-02-01T00:03:00+00:00",
+            "platform_exit": "2026-02-01T03:08:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:08:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:08:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "TP",
+            "local_reason": "TP",
+            "local_reason_normalized": "TP",
+            "platform_grid": 1,
+            "local_grid": 1,
+            "platform_net_rounded": 1.51,
+            "local_net": 1.505
+          }
+        ]
+      },
+      "closed_balance_rounding": "half_up",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "confirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "same-stamp-exit-wins",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:03:00+00:00",
+              "exit_utc": "2026-02-01T00:08:00+00:00",
+              "exit_reason": "TP",
+              "filled": 2,
+              "net": 1.505,
+              "funding": 0
+            },
+            {
+              "entry_utc": "2026-02-01T00:09:00+00:00",
+              "exit_utc": "2026-02-01T00:20:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 2,
+            "open_count": 0,
+            "economic_net": 4.01,
+            "platform_closed_net": 3.01,
+            "platform_header_net": 3.01,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 0,
+            "open_position": null
+          }
+        }
+      ],
+      "summary": null,
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:03,01.02.2026 03:08,,TP,1/9,—\n01.02.2026 03:08,01.02.2026 03:21,,TP,1/9,2.5\n"
+    },
+    "expected": {
+      "deals": {
+        "platform_rows": 2,
+        "local_rows": 2,
+        "matching_entries": 1,
+        "matching_exit_times": 1,
+        "matching_exit_reasons": 1,
+        "matching_raw_exit_reasons": 1,
+        "matching_grid_fills": 0,
+        "only_platform_entries": [
+          "2026-02-01T03:08:00+03:00"
+        ],
+        "only_platform_entry_times": [
+          {
+            "platform_entry": "2026-02-01T03:08:00+03:00",
+            "platform_entry_fill": null,
+            "platform_entry_normalized": "2026-02-01T03:08:00+03:00"
+          }
+        ],
+        "only_local_entries": [
+          "2026-02-01T00:09:00+00:00"
+        ],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [],
+        "displayed_platform_net_sum": null,
+        "platform_closed_balance_drawdown_ui_usdt": null,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed_net_ui_usdt": 3.0
+        },
+        "closed_balance_drawdown_ui_delta_usdt": null,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use truncate rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": {
+          "kind": "grid_count",
+          "at_utc": "2026-02-01T00:08:00+00:00",
+          "entry_utc": "2026-02-01T00:03:00+00:00",
+          "fields": [
+            "filled"
+          ],
+          "veles": {
+            "entry_utc": "2026-02-01T00:03:00+00:00",
+            "exit_utc": "2026-02-01T00:08:00+00:00",
+            "exit_reason": "TP",
+            "filled": 1
+          },
+          "local": {
+            "entry_utc": "2026-02-01T00:03:00+00:00",
+            "exit_utc": "2026-02-01T00:08:00+00:00",
+            "exit_reason": "TP",
+            "filled": 2
+          },
+          "local_trace": null,
+          "local_trace_status": "needs_data"
+        },
+        "rows": [
+          {
+            "entry_utc": "2026-02-01T00:03:00+00:00",
+            "platform_entry": "2026-02-01T03:03:00+03:00",
+            "platform_entry_fill": null,
+            "platform_entry_normalized": "2026-02-01T03:03:00+03:00",
+            "local_entry": "2026-02-01T00:03:00+00:00",
+            "platform_exit": "2026-02-01T03:08:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:08:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:08:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "TP",
+            "local_reason": "TP",
+            "local_reason_normalized": "TP",
+            "platform_grid": 1,
+            "local_grid": 2,
+            "platform_net_rounded": null,
+            "local_net": 1.505
+          }
+        ]
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "empty-journal",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0.009999999999999999989999999999",
+              "position_notional_usdt": "0.02"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": ""
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.505,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": 4,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 2.505
+        }
+      ],
+      "header_net": {
+        "local_usdt": 1.51,
+        "veles_usdt": 0.998,
+        "delta_usdt": 0.512
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": -1,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -0.0050000000000001155,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "local_usdt": 0.0,
+        "veles_usdt": 0.01,
+        "delta_usdt": -0.01
+      },
+      "deals": {
+        "platform_rows": 0,
+        "local_rows": 1,
+        "matching_entries": 0,
+        "matching_exit_times": 0,
+        "matching_exit_reasons": 0,
+        "matching_raw_exit_reasons": 0,
+        "matching_grid_fills": 0,
+        "only_platform_entries": [],
+        "only_platform_entry_times": [],
+        "only_local_entries": [
+          "2026-02-01T00:02:00+00:00"
+        ],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [],
+        "displayed_platform_net_sum": 0.0,
+        "platform_closed_balance_drawdown_ui_usdt": 0.0,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed_net_ui_usdt": 1.5
+        },
+        "closed_balance_drawdown_ui_delta_usdt": 0.0,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use truncate rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": {
+          "kind": "entry",
+          "at_utc": "2026-02-01T00:02:00+00:00",
+          "entry_utc": "2026-02-01T00:02:00+00:00",
+          "fields": [
+            "entry"
+          ],
+          "veles": null,
+          "local": {
+            "entry_utc": "2026-02-01T00:02:00+00:00",
+            "exit_utc": "2026-02-01T00:04:00+00:00",
+            "exit_reason": "TP",
+            "filled": 1
+          },
+          "local_trace": null,
+          "local_trace_status": "needs_data"
+        },
+        "rows": []
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "duplicate-local",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:06:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            },
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": -1.506,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 2,
+            "open_count": 0,
+            "economic_net": 0.9989999999999999,
+            "platform_closed_net": -0.001000000000000112,
+            "platform_header_net": -0.001000000000000112,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": null,
+            "stop_exits": 0,
+            "open_position": null
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:02,01.02.2026 03:04,,TP,1/9,-1.51\n"
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": -0.001000000000000112,
+          "platform_header_net": -0.001000000000000112,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": null,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 1.506,
+          "closed_balance_drawdown_ui_usdt": 1.51,
+          "closed": 2,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 0.9989999999999999
+        }
+      ],
+      "header_net": {
+        "local_usdt": -0.0,
+        "veles_usdt": 0.998,
+        "delta_usdt": -0.998
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "confirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      },
+      "closed_delta": 0,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -1.5110000000000001,
+      "mpu_rounding": "half_up",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "confirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "status": "NEEDS_DATA",
+        "veles_usdt": 0.01
+      },
+      "deals": {
+        "platform_rows": 1,
+        "local_rows": 1,
+        "matching_entries": 1,
+        "matching_exit_times": 1,
+        "matching_exit_reasons": 1,
+        "matching_raw_exit_reasons": 1,
+        "matching_grid_fills": 1,
+        "only_platform_entries": [],
+        "only_platform_entry_times": [],
+        "only_local_entries": [],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [],
+        "displayed_platform_net_sum": -1.51,
+        "platform_closed_balance_drawdown_ui_usdt": 1.51,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 1.506,
+          "closed_balance_drawdown_ui_usdt": 1.51,
+          "closed_net_ui_usdt": 0.0
+        },
+        "closed_balance_drawdown_ui_delta_usdt": 0.0,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use half_up rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": null,
+        "rows": [
+          {
+            "entry_utc": "2026-02-01T00:02:00+00:00",
+            "platform_entry": "2026-02-01T03:02:00+03:00",
+            "platform_entry_fill": null,
+            "platform_entry_normalized": "2026-02-01T03:02:00+03:00",
+            "local_entry": "2026-02-01T00:02:00+00:00",
+            "platform_exit": "2026-02-01T03:04:00+03:00",
+            "platform_exit_normalized": "2026-02-01T03:04:00+03:00",
+            "platform_exit_adjustment_seconds": 0.0,
+            "local_exit": "2026-02-01T00:04:00+00:00",
+            "exit_seconds_delta": 0.0,
+            "platform_reason": "TP",
+            "local_reason": "TP",
+            "local_reason_normalized": "TP",
+            "platform_grid": 1,
+            "local_grid": 1,
+            "platform_net_rounded": -1.51,
+            "local_net": -1.506
+          }
+        ]
+      },
+      "closed_balance_rounding": "half_up",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "confirmed",
+        "compared_closed_deals": 1,
+        "matches": {
+          "half_up": 1,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "duplicate-veles",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0.009999999999999999989999999999",
+              "position_notional_usdt": "0.02"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 03:01,01.02.2026 03:04,01.02.2026 03:02,TP,1/9,1.51\n01.02.2026 03:02,01.02.2026 03:04,,TP,1/9,1.50\n"
+    },
+    "duplicate": true
+  },
+  {
+    "label": "outside-local-period",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0.009999999999999999989999999999",
+              "position_notional_usdt": "0.02"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": "entry_msk,exit_msk,entry_fill_msk,reason,grid,net_usdt\n01.02.2026 02:59,01.02.2026 03:04,,TP,1/9,1.51\n"
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.505,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": 4,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 2.505
+        }
+      ],
+      "header_net": {
+        "local_usdt": 1.51,
+        "veles_usdt": 0.998,
+        "delta_usdt": 0.512
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": -1,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -0.0050000000000001155,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "local_usdt": 0.0,
+        "veles_usdt": 0.01,
+        "delta_usdt": -0.01
+      },
+      "deals": {
+        "platform_rows": 1,
+        "local_rows": 1,
+        "matching_entries": 0,
+        "matching_exit_times": 0,
+        "matching_exit_reasons": 0,
+        "matching_raw_exit_reasons": 0,
+        "matching_grid_fills": 0,
+        "only_platform_entries": [
+          "2026-02-01T02:59:00+03:00"
+        ],
+        "only_platform_entry_times": [
+          {
+            "platform_entry": "2026-02-01T02:59:00+03:00",
+            "platform_entry_fill": null,
+            "platform_entry_normalized": "2026-02-01T02:59:00+03:00"
+          }
+        ],
+        "only_local_entries": [
+          "2026-02-01T00:02:00+00:00"
+        ],
+        "local_entries_unverified": [],
+        "platform_entries_without_fill": [],
+        "displayed_platform_net_sum": 1.51,
+        "platform_closed_balance_drawdown_ui_usdt": 0.0,
+        "local_closed_balance": {
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed_net_ui_usdt": 1.5
+        },
+        "closed_balance_drawdown_ui_delta_usdt": 0.0,
+        "note": "Counts use closed deals. Unmatched entries refer to the supplied CSV. Limit entries use the first order fill. Full Candle fill minutes are compared at their closing boundary. UI net values have cent precision. Entry and exit matching use normalized platform timestamps. Veles STOP also matches local SIGNAL_STOP and BREAK_EVEN. Drawdowns cover supplied deals ordered by close and then open. Local UI values use truncate rounding per deal. Grid totals do not identify individual fill times.",
+        "first_difference": {
+          "kind": "entry",
+          "at_utc": "2026-01-31T23:59:00+00:00",
+          "entry_utc": "2026-01-31T23:59:00+00:00",
+          "fields": [
+            "entry"
+          ],
+          "veles": {
+            "entry_utc": "2026-01-31T23:59:00+00:00",
+            "exit_utc": "2026-02-01T00:04:00+00:00",
+            "exit_reason": "TP",
+            "filled": 1
+          },
+          "local": null,
+          "local_trace": null,
+          "local_trace_status": "outside_local_period"
+        },
+        "rows": []
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  }
+]

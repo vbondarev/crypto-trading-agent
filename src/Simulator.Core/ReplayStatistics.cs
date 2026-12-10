@@ -203,7 +203,7 @@ internal sealed class ReplayStatisticsCollector
         return new(max.ToDouble(), uiMax.ToDouble(), ui.ToDouble());
     }
 
-    private static void Accumulate(ReplayDecimal amount, ref ReplayDecimal balance, ref ReplayDecimal peak, ref ReplayDecimal max)
+    internal static void Accumulate(ReplayDecimal amount, ref ReplayDecimal balance, ref ReplayDecimal peak, ref ReplayDecimal max)
     {
         balance += amount;
         if (balance.CompareTo(peak) > 0)

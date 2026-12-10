@@ -7,9 +7,11 @@ internal readonly record struct ReplayDecimal(BigInteger Coefficient, int Expone
 {
     private const int Precision = 28;
 
-    internal static ReplayDecimal FromDouble(double value)
+    internal static ReplayDecimal FromDouble(double value) => FromText(value.ToString("R", CultureInfo.InvariantCulture));
+
+    internal static ReplayDecimal FromText(string text)
     {
-        var text = value.ToString("R", CultureInfo.InvariantCulture);
+        text = text.Trim();
         var exponentAt = text.AsSpan().IndexOfAny('e', 'E');
         var mantissa = exponentAt < 0 ? text : text[..exponentAt];
         var exponent = exponentAt < 0 ? 0 : int.Parse(text.AsSpan(exponentAt + 1), CultureInfo.InvariantCulture);
@@ -39,15 +41,19 @@ internal readonly record struct ReplayDecimal(BigInteger Coefficient, int Expone
     public static ReplayDecimal operator -(ReplayDecimal left, ReplayDecimal right) =>
         left + new ReplayDecimal(-right.Coefficient, right.Exponent);
 
-    public static ReplayDecimal operator *(ReplayDecimal left, ReplayDecimal right) =>
-        RoundContext(left.Coefficient * right.Coefficient, left.Exponent + right.Exponent);
+    public static ReplayDecimal operator *(ReplayDecimal left, ReplayDecimal right) => Multiply(left, right, Precision);
 
-    public static ReplayDecimal operator /(ReplayDecimal left, ReplayDecimal right)
+    internal static ReplayDecimal Multiply(ReplayDecimal left, ReplayDecimal right, int precision) =>
+        RoundContext(left.Coefficient * right.Coefficient, left.Exponent + right.Exponent, precision);
+
+    public static ReplayDecimal operator /(ReplayDecimal left, ReplayDecimal right) => Divide(left, right, Precision);
+
+    internal static ReplayDecimal Divide(ReplayDecimal left, ReplayDecimal right, int precision)
     {
-        var shift = Precision + Digits(right.Coefficient) - Digits(left.Coefficient);
+        var shift = precision + Digits(right.Coefficient) - Digits(left.Coefficient);
         var numerator = left.Coefficient * BigInteger.Pow(10, Math.Max(0, shift));
         var divisor = right.Coefficient * BigInteger.Pow(10, Math.Max(0, -shift));
-        if (BigInteger.Abs(numerator / divisor) >= BigInteger.Pow(10, Precision))
+        if (BigInteger.Abs(numerator / divisor) >= BigInteger.Pow(10, precision))
         {
             divisor *= 10;
             shift--;
@@ -72,9 +78,9 @@ internal readonly record struct ReplayDecimal(BigInteger Coefficient, int Expone
         return Coefficient.Sign < 0 ? "-" + magnitude : magnitude;
     }
 
-    private static ReplayDecimal RoundContext(BigInteger coefficient, int exponent)
+    private static ReplayDecimal RoundContext(BigInteger coefficient, int exponent, int precision = Precision)
     {
-        var extra = Digits(coefficient) - Precision;
+        var extra = Digits(coefficient) - precision;
         if (extra <= 0)
             return new(coefficient, exponent);
         var rounded = RoundedQuotient(coefficient, BigInteger.Pow(10, extra), MidpointRounding.ToEven);
