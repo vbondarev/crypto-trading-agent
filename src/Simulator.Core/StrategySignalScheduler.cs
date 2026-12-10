@@ -6,11 +6,12 @@ public static class StrategySignalScheduler
 {
     private const long MinuteMs = PreparedReplay.MinuteMs;
 
-    internal static ScheduledSignalStage EvaluateClosedWindow(ClosedSeries source, SignalCondition[][] groups, long start, long end)
+    internal static ScheduledSignalStage EvaluateClosedWindow(ClosedSeries source, SignalCondition[][] groups, long start, long end,
+        bool reuseSignals)
     {
         var rules = new SignalStageRules(groups);
         ValidateRules(rules, false);
-        return BuildStage(source, rules, SignalScheduleMode.UnionCloses, checked(start + 1), checked(end + 1), null);
+        return BuildStage(source, rules, SignalScheduleMode.UnionCloses, checked(start + 1), checked(end + 1), null, reuseSignals);
     }
 
     public static ScheduledReplaySignals Build(ClosedSeries source, SignalStrategy strategy, ReplayOptions options,
@@ -95,6 +96,13 @@ public static class StrategySignalScheduler
     }
 
     private static ScheduledSignalStage BuildStage(ClosedSeries source, SignalStageRules rule, SignalScheduleMode mode,
+        long start, long end, int? legacyMinutes, bool reuseSignals = true) =>
+        reuseSignals && source.SignalCache is { } cache
+            ? cache.GetOrAdd(rule, mode, start, end, legacyMinutes,
+                snapshot => CalculateStage(source, snapshot, mode, start, end, legacyMinutes))
+            : CalculateStage(source, rule, mode, start, end, legacyMinutes);
+
+    private static ScheduledSignalStage CalculateStage(ClosedSeries source, SignalStageRules rule, SignalScheduleMode mode,
         long start, long end, int? legacyMinutes)
     {
         var conditions = rule.Groups.Select(group => group.Select(filter => Bind(source, filter)).ToArray()).ToArray();
@@ -186,6 +194,9 @@ public sealed class ScheduledReplaySignals
     public PreparedReplay PrepareReplay(IReadOnlyList<Candle> trade, IReadOnlyList<Candle> mark, InstrumentRules instrument,
         IReadOnlyDictionary<long, double>? funding = null) =>
         new(trade, mark, startMs, endMs, StageEvents(ReplaySignalStage.Entry), instrument, options, funding, Actions());
+
+    public PreparedReplay PrepareReplay(ReplayDataset dataset) =>
+        dataset.Prepare(startMs, endMs, StageEvents(ReplaySignalStage.Entry), options, Actions());
 
     public PreparedReplay PrepareReplay(IReadOnlyList<HistoryBar> trade, IReadOnlyList<Candle> mark,
         InstrumentRules instrument, IReadOnlyDictionary<long, double>? funding, string symbol,

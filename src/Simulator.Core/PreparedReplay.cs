@@ -3,13 +3,13 @@ namespace Simulator.Core;
 public sealed class PreparedReplay
 {
     public const long MinuteMs = 60_000;
-    private readonly Candle[] trade;
-    private readonly Candle[] mark;
+    private readonly ReadOnlyMemory<Candle> trade;
+    private readonly ReadOnlyMemory<Candle> mark;
     private readonly Dictionary<long, double> funding = new();
     private readonly HashSet<long> adds;
     private readonly HashSet<long> exits;
     private readonly HashSet<long> stops;
-    private readonly Dictionary<long, TradeTickMinute>? tradeTickMinutes;
+    private readonly IReadOnlyDictionary<long, TradeTickMinute>? tradeTickMinutes;
 
     public PreparedReplay(IReadOnlyList<Candle> trade, IReadOnlyList<Candle> mark, long startMs, long endMs,
         long signalMs, InstrumentRules instrument, ReplayOptions options)
@@ -27,6 +27,17 @@ public sealed class PreparedReplay
     public PreparedReplay(IReadOnlyList<Candle> trade, IReadOnlyList<Candle> mark, long startMs, long endMs,
         IReadOnlyList<long> signals, InstrumentRules instrument, ReplayOptions options,
         IReadOnlyDictionary<long, double>? funding, ReplayActionStreams? actions)
+        : this(trade.ToArray(), mark.ToArray(), startMs, endMs, signals, instrument, options, funding, actions, false, null) { }
+
+    internal static PreparedReplay FromValidated(ReadOnlyMemory<Candle> trade, ReadOnlyMemory<Candle> mark, long startMs,
+        long endMs, IReadOnlyList<long> signals, InstrumentRules instrument, ReplayOptions options,
+        IReadOnlyDictionary<long, double>? funding, ReplayActionStreams? actions,
+        IReadOnlyDictionary<long, TradeTickMinute>? tickMinutes = null) =>
+        new(trade, mark, startMs, endMs, signals, instrument, options, funding, actions, true, tickMinutes);
+
+    private PreparedReplay(ReadOnlyMemory<Candle> trade, ReadOnlyMemory<Candle> mark, long startMs, long endMs,
+        IReadOnlyList<long> signals, InstrumentRules instrument, ReplayOptions options, IReadOnlyDictionary<long, double>? funding,
+        ReplayActionStreams? actions, bool validated, IReadOnlyDictionary<long, TradeTickMinute>? tickMinutes)
     {
         ValidateOptions(instrument, options);
         if (startMs < 0 || startMs % MinuteMs != 0 || endMs % MinuteMs != 0 || endMs <= startMs)
@@ -39,16 +50,20 @@ public sealed class PreparedReplay
         stops = CopyActions(actions?.Stops, startMs, endMs);
         if (stops.Count != 0 && options.SignalStop is null)
             throw new ArgumentException("Сигналы защиты требуют настройки сигнального стопа.", nameof(actions));
-        if (trade.Count != (endMs - startMs) / MinuteMs || mark.Count != trade.Count)
+        if (trade.Length != (endMs - startMs) / MinuteMs || mark.Length != trade.Length)
             throw new ArgumentException("Ряды Trade и Mark должны полностью покрывать окно прогона.");
 
-        this.trade = trade.ToArray();
-        this.mark = mark.ToArray();
-        for (var i = 0; i < this.trade.Length; i++)
+        this.trade = trade;
+        this.mark = mark;
+        tradeTickMinutes = tickMinutes;
+        if (!validated)
         {
-            var timestamp = startMs + i * MinuteMs;
-            ValidateCandle(this.trade[i], timestamp, nameof(trade));
-            ValidateCandle(this.mark[i], timestamp, nameof(mark));
+            for (var i = 0; i < trade.Length; i++)
+            {
+                var timestamp = startMs + i * MinuteMs;
+                ValidateCandle(trade.Span[i], timestamp, nameof(trade));
+                ValidateCandle(mark.Span[i], timestamp, nameof(mark));
+            }
         }
 
         if (funding is not null)
@@ -77,29 +92,36 @@ public sealed class PreparedReplay
         IReadOnlyList<TradeTickBatch> tickBatches)
         : this(trade.Select(bar => bar.Prices).ToArray(), mark, startMs, endMs, signals, instrument, options, funding, actions)
     {
+        tradeTickMinutes = ValidateTickMinutes(trade, this.trade.Span, startMs, endMs, symbol, tickBatches);
+    }
+
+    internal static IReadOnlyDictionary<long, TradeTickMinute>? ValidateTickMinutes(IReadOnlyList<HistoryBar> trade,
+        ReadOnlySpan<Candle> prices, long startMs, long endMs, string symbol, IReadOnlyList<TradeTickBatch> tickBatches)
+    {
         if (string.IsNullOrWhiteSpace(symbol))
             throw new ArgumentException("Для проверки сделок нужен рынок Trade.", nameof(symbol));
         ArgumentNullException.ThrowIfNull(tickBatches);
         if (tickBatches.Count == 0)
-            return;
+            return null;
 
-        tradeTickMinutes = new();
+        var minutes = new Dictionary<long, TradeTickMinute>();
         foreach (var batch in tickBatches)
         {
             var time = batch.StartMs;
-            if (time < startMs || time >= endMs || time % MinuteMs != 0 || tradeTickMinutes.ContainsKey(time))
+            if (time < startMs || time >= endMs || time % MinuteMs != 0 || minutes.ContainsKey(time))
                 throw new InvalidDataException($"Trade ticks {time}: минута вне окна или дублируется.");
             var index = (int)((time - startMs) / MinuteMs);
             var source = trade[index];
-            if (source.Prices != this.trade[index])
+            if (source.Prices != prices[index])
                 throw new InvalidDataException($"Trade ticks {time}: исходная свеча изменилась при подготовке.");
-            tradeTickMinutes.Add(time, new(symbol, source, batch.Trades));
+            minutes.Add(time, new(symbol, source, batch.Trades));
         }
+        return minutes;
     }
 
     internal TradeTickMinute? TradeTicksAt(long time) => tradeTickMinutes?.GetValueOrDefault(time);
-    internal ReadOnlySpan<Candle> Trade => trade;
-    internal ReadOnlySpan<Candle> Mark => mark;
+    internal ReadOnlySpan<Candle> Trade => trade.Span;
+    internal ReadOnlySpan<Candle> Mark => mark.Span;
     private long[] SignalTimes { get; }
     internal ReadOnlySpan<long> Signals => SignalTimes;
     public InstrumentRules Instrument { get; }
@@ -203,7 +225,7 @@ public sealed class PreparedReplay
                 throw new ArgumentException("Смещения сетки должны возрастать или совпадать.", nameof(grid));
     }
 
-    private static void ValidateCandle(Candle candle, long expectedTimestamp, string series)
+    internal static void ValidateCandle(Candle candle, long expectedTimestamp, string series)
     {
         if (candle.StartMs != expectedTimestamp)
             throw new ArgumentException($"Ожидалась свеча с началом {expectedTimestamp}.", series);

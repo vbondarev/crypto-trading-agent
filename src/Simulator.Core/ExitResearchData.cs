@@ -28,8 +28,8 @@ public sealed class ExitResearchData
         for (var i = 0; i < trade.Count; i++)
         {
             var expected = origin + i * minute;
-            if (trade[i].Prices.StartMs != expected || mark[i].StartMs != expected)
-                throw new InvalidDataException($"Missing or unsynchronized minute: {expected}.");
+            PreparedReplay.ValidateCandle(trade[i].Prices, expected, nameof(trade));
+            PreparedReplay.ValidateCandle(mark[i], expected, nameof(mark));
         }
         var coverage = HistoricalData.MeasureFundingCoverage(funding.Keys, fundingIntervalMinutes, startMs, endMs);
         if (coverage.Status != "COMPLETE" || coverage.Observed != funding.Count || funding.Values.Any(value => !double.IsFinite(value)))
@@ -39,7 +39,7 @@ public sealed class ExitResearchData
         this.mark = mark.ToArray();
         this.funding = funding.ToDictionary();
         Instrument = instrument;
-        Source = new(trade, warm);
+        Source = new(trade, warm, new());
         StartMs = startMs;
         EndMs = endMs;
     }
@@ -86,7 +86,7 @@ public sealed class ExitResearchData
     {
         var first = (int)((start - origin) / PreparedReplay.MinuteMs);
         var count = (int)((end - start) / PreparedReplay.MinuteMs);
-        return new(new ArraySegment<Candle>(trade, first, count), new ArraySegment<Candle>(mark, first, count),
+        return PreparedReplay.FromValidated(trade.AsMemory(first, count), mark.AsMemory(first, count),
             start, end, signals, Instrument, options, funding, actions);
     }
 }

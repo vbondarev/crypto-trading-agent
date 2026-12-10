@@ -58,7 +58,9 @@ internal sealed record FilterWindow(string Label, long Start, long End, Dictiona
 
 public static partial class ExitResearch
 {
-    public static ExitFilterPreparation PrepareFilters(ExitResearchData data, ExitResearchPlan plan)
+    public static ExitFilterPreparation PrepareFilters(ExitResearchData data, ExitResearchPlan plan) => PrepareFilters(data, plan, true);
+
+    internal static ExitFilterPreparation PrepareFilters(ExitResearchData data, ExitResearchPlan plan, bool reuseSignals)
     {
         plan = plan with
         {
@@ -81,7 +83,7 @@ public static partial class ExitResearch
             throw new ArgumentOutOfRangeException(nameof(plan), "Validation start must be inside the pilot period.");
 
         FilterWindow Window(string label, long start, long end) => new(label, start, end, plan.Filters.ToDictionary(
-            filter => filter.Key, filter => StrategySignalScheduler.EvaluateClosedWindow(data.Source, filter.Value, start, end),
+            filter => filter.Key, filter => StrategySignalScheduler.EvaluateClosedWindow(data.Source, filter.Value, start, end, reuseSignals),
             StringComparer.Ordinal));
 
         return new(data, plan,

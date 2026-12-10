@@ -87,7 +87,7 @@ python tests/Simulator.Core.Tests/tools/s01_benchmark.py --assembly $assembly --
 
 ### S02.02. Минутная история Bybit
 
-Тестовый адаптер читает `market`, `period`, `data` из [примера без версии](tests/Simulator.Core.Tests/Fixtures/S02.02/full.json) или [конфигурации версии 1](tests/Simulator.Core.Tests/Fixtures/S02.02/inner.json). Пути отсчитываются от манифеста. Для каждого файла проверяется SHA-256 исходных байтов. Поддержаны JSON-массивы и ответы Bybit с `retCode=0` и `result.list`. Рынок — LinearPerpetual с расчётом в USDT.
+`HistoricalReplayManifest` читает `market`, `period`, `data` из [примера без версии](tests/Simulator.Core.Tests/Fixtures/S02.02/full.json) или [конфигурации версии 1](tests/Simulator.Core.Tests/Fixtures/S02.02/inner.json). Пути отсчитываются от манифеста. Для каждого файла проверяется SHA-256 исходных байтов. Поддержаны JSON-массивы и ответы Bybit с `retCode=0` и `result.list`. Рынок — LinearPerpetual с расчётом в USDT.
 
 Ядро сортирует Trade и Mark, сворачивает одинаковые дубли и проверяет непрерывность до среза. Время задаётся в миллисекундах UTC. Перед `start_ms` нужна хотя бы одна минута. Необязательный `minute_start_ms` ограничивает историю слева. Данные после окна сохраняются. В RunSeries передаются только свечи из `[start_ms,end_ms)`. Прогрев warm содержит полные UTC-интервалы. Ставки сохраняются без начисления. COMPLETE означает точное совпадение с расписанием, INCOMPLETE показывает число пропусков и лишних меток, UNVERIFIED означает неизвестный или неположительный интервал.
 
@@ -352,6 +352,40 @@ python -B "$tools/exit_research_benchmark.py" --assembly $assembly --archive "$w
 ```
 
 `$archive` указывает на `solusdt-entry-20261201T152255Z`. Сверка использует годовой Bybit SOLUSDT, сохранённый Donchian-вход и закреплённый план одной пары. Двух- и семидневный срезы используются для замеров подготовки фильтров и выполнения матрицы. На этих срезах годовой порог числа наблюдений сохраняется.
+
+### S02.14. Повторное использование данных и итоговая сверка
+
+`HistoricalReplayManifest.Load()` читает исходные файлы и сверяет SHA-256. `LoadCached()` читает или создаёт совместимый с Python файл SIMBARS2 в `.simulator-cache` рядом с манифестом. Можно передать каталог кеша отдельным аргументом. При попадании проверяются SHA-256 всех указанных источников. Повреждение бинарника приводит к чтению исходников. Для двух окон с одинаковыми входами файл хранит полные ряды Trade и Mark.
+
+```csharp
+var manifest = new HistoricalReplayManifest(manifestPath);
+var loaded = manifest.LoadCached();
+var dataset = new ReplayDataset(loaded.Data, manifest.Start, manifest.End,
+    minuteStart: loaded.Window.Trade[0].Prices.StartMs);
+var results = dataset.RunBatch(requests); // IEnumerable<ReplayBatchRequest>
+var signalCache = dataset.SignalCache;
+```
+
+`ReplayBatchRequest` задаёт ID, окно, настройки исполнения, группы фильтров и необязательный режим входа. Итоги возвращаются в порядке запросов. Набор владеет проверенными рядами, ставками funding и предысторией, а каждый прогон хранит своё состояние. Кеш на восемь запросов стадий учитывает группы, фильтры, окно и часы. Промах при чередовании нескольких расписаний виден в `SignalCache`.
+
+Для архивной сверки подготовь каталоги S02.02 и S02.09 по инструкциям выше. Перед экспортом C#-бинарника задай пустой каталог для межъязыковой проверки.
+
+```powershell
+$work = "$env:TEMP/S02.14-check"
+New-Item -ItemType Directory -Force "$work/wire" | Out-Null
+$env:SIMULATOR_REUSE_WIRE_EXPORT = "$work/wire"
+dotnet build Simulator.slnx -c Release
+dotnet test --solution Simulator.slnx -c Release --no-build --no-restore
+$tools = "tests/Simulator.Core.Tests/tools"
+python -B "$tools/reuse_fixture.py" --out "$work/small" --verify-csharp-wire "$work/wire"
+git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.14 "$work/small"
+Remove-Item Env:SIMULATOR_REUSE_WIRE_EXPORT
+$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
+python -B "$tools/s01_benchmark.py" --assembly $assembly --out "$work/short.json"
+python -B "$tools/reuse_benchmark.py" --assembly $assembly --history "$env:SIMULATOR_HISTORY_ARCHIVE" --schedules "$env:SIMULATOR_SCHEDULE_ARCHIVE" --out "$work/reuse.json"
+```
+
+[Итоговая карта переноса и проверок](docs/development/simulator-migration-parity.md).
 
 ### Python-проверки
 

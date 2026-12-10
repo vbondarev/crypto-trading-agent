@@ -17,6 +17,7 @@ public sealed class HistoricalData
     public InstrumentRules Instrument { get; }
     public IReadOnlyDictionary<long, double> Funding { get; }
     public IReadOnlyDictionary<int, HistoryBar[]> Warm { get; }
+    internal ValidatedCandleRows FullRows => new(trade, mark);
 
     public HistoricalData(IEnumerable<HistoryBar> trades, IEnumerable<Candle> marks,
         IEnumerable<KeyValuePair<long, double>> funding, int? fundingInterval, InstrumentRules instrument,
