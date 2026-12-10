@@ -20,28 +20,35 @@ internal sealed class HistoryFixture
     internal HistoryFixture(string path)
     {
         directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
-        var root = document.RootElement;
-        if (root.TryGetProperty("schema_version", out var version)
-            && (version.ValueKind != JsonValueKind.Number || !version.TryGetDecimal(out var schema) || schema != 1))
-            throw new InvalidDataException($"{path}: unsupported schema_version");
-        var market = root.GetProperty("market");
-        symbol = market.GetProperty("symbol").GetString()!;
-        data = root.GetProperty("data").Clone();
-        if ((market.TryGetProperty("category", out var category) && category.GetString() != "linear")
-            || string.IsNullOrWhiteSpace(symbol) || market.GetProperty("contractType").GetString() != "LinearPerpetual"
-            || market.GetProperty("settleCoin").GetString() != "USDT" || data.GetProperty("source_interval_minutes").GetInt32() != 1)
-            throw new InvalidDataException($"{path}: invalid market or interval");
-        var period = root.GetProperty("period");
-        Start = period.GetProperty("start_ms").GetInt64();
-        End = period.GetProperty("end_ms").GetInt64();
-        minuteStart = data.TryGetProperty("minute_start_ms", out var first) ? first.GetInt64() : null;
-        Add(data.GetProperty("instrument"));
-        foreach (var kind in new[] { "trade", "mark", "funding" })
-            foreach (var spec in data.GetProperty(kind).EnumerateArray())
-                Add(spec);
-        foreach (var entry in data.GetProperty("warm").EnumerateObject())
-            Add(entry.Value);
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+            var root = document.RootElement;
+            if (root.TryGetProperty("schema_version", out var version)
+                && (version.ValueKind != JsonValueKind.Number || !version.TryGetDecimal(out var schema) || schema != 1))
+                throw new InvalidDataException($"{path}: unsupported schema_version");
+            var market = root.GetProperty("market");
+            symbol = Decode($"{path}: market.symbol", () => market.GetProperty("symbol").GetString()!);
+            data = root.GetProperty("data").Clone();
+            if ((market.TryGetProperty("category", out var category) && category.GetString() != "linear")
+                || string.IsNullOrWhiteSpace(symbol) || market.GetProperty("contractType").GetString() != "LinearPerpetual"
+                || market.GetProperty("settleCoin").GetString() != "USDT" || data.GetProperty("source_interval_minutes").GetInt32() != 1)
+                throw new InvalidDataException($"{path}: invalid market or interval");
+            var period = root.GetProperty("period");
+            Start = Decode($"{path}: period.start_ms", () => period.GetProperty("start_ms").GetInt64());
+            End = Decode($"{path}: period.end_ms", () => period.GetProperty("end_ms").GetInt64());
+            minuteStart = data.TryGetProperty("minute_start_ms", out var first) ? Decode($"{path}: data.minute_start_ms", () => first.GetInt64()) : null;
+            Add(data.GetProperty("instrument"));
+            foreach (var kind in new[] { "trade", "mark", "funding" })
+                foreach (var spec in data.GetProperty(kind).EnumerateArray())
+                    Add(spec);
+            foreach (var entry in data.GetProperty("warm").EnumerateObject())
+                Add(entry.Value);
+        }
+        catch (Exception e) when (IsFormatError(e))
+        {
+            throw new InvalidDataException($"{path}: invalid manifest: {e.Message}", e);
+        }
     }
 
     private static string Name(JsonElement spec) => spec.GetProperty("path").GetString()!;
@@ -73,11 +80,13 @@ internal sealed class HistoryFixture
     private static long Integer(JsonElement value) => value.ValueKind == JsonValueKind.String
         ? long.Parse(value.GetString()!, CultureInfo.InvariantCulture) : value.GetInt64();
 
+    private static bool IsFormatError(Exception e) => e is JsonException or FormatException
+        or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or OverflowException;
+
     private static T Decode<T>(string name, Func<T> decode)
     {
         try { return decode(); }
-        catch (Exception e) when (e is JsonException or FormatException or InvalidOperationException
-            or KeyNotFoundException or IndexOutOfRangeException or OverflowException)
+        catch (Exception e) when (IsFormatError(e))
         {
             throw new InvalidDataException($"{name}: {e.Message}", e);
         }

@@ -63,6 +63,22 @@ public sealed class HistoricalData
         return bars;
     }
 
+    // Neumaier compensation preserves small contributions as in Python 3.12 sum().
+    private struct WarmSum
+    {
+        private double sum;
+        private double correction;
+
+        internal void Add(double value)
+        {
+            var next = sum + value;
+            correction += sum >= value ? (sum - next) + value : (value - next) + sum;
+            sum = next;
+        }
+
+        internal readonly double Value => sum + correction;
+    }
+
     public static HistoryBar[] AggregateWarm(IEnumerable<HistoryBar> source, int sourceMinutes, int targetMinutes)
     {
         if (sourceMinutes <= 0 || targetMinutes <= 0 || targetMinutes % sourceMinutes != 0)
@@ -77,15 +93,15 @@ public sealed class HistoricalData
                 continue;
             var high = first.High;
             var low = first.Low;
-            double volume = 0, turnover = 0;
+            WarmSum volume = default, turnover = default;
             for (var j = i; j < i + count; j++)
             {
                 high = Math.Max(high, bars[j].Prices.High);
                 low = Math.Min(low, bars[j].Prices.Low);
-                volume += bars[j].Volume;
-                turnover += bars[j].Turnover;
+                volume.Add(bars[j].Volume);
+                turnover.Add(bars[j].Turnover);
             }
-            result.Add(new(new(first.StartMs, first.Open, high, low, bars[i + count - 1].Prices.Close), volume, turnover));
+            result.Add(new(new(first.StartMs, first.Open, high, low, bars[i + count - 1].Prices.Close), volume.Value, turnover.Value));
             i += count - 1;
         }
         return result.ToArray();

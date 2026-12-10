@@ -91,6 +91,21 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public void WeeklyWarmPreservesSmallContributions()
+    {
+        const int minutes = 7 * 24 * 60;
+        var source = Enumerable.Range(0, minutes).Select(i =>
+        {
+            var volume = i == 0 ? 1e16 : 1d;
+            return new HistoryBar(new(i * PreparedReplay.MinuteMs, 2, 2, 2, 2), volume, 2 * volume);
+        });
+        var week = Assert.Single(HistoricalData.AggregateWarm(source, 1, minutes));
+        // Python 3.12 aggregate rounds the exact sums to the nearest binary64.
+        Assert.Equal(10_000_000_000_010_080d, week.Volume);
+        Assert.Equal(20_000_000_000_020_160d, week.Turnover);
+    }
+
+    [Fact]
     public void FundingAndWarmBoundaries()
     {
         var loaded = new HistoryFixture(Path.Combine(Small, "full.json")).Load();
@@ -107,6 +122,8 @@ public sealed class HistoryTests
     }
 
     [Theory]
+    [InlineData("full", "/market/symbol", "42", "market.symbol")]
+    [InlineData("full", "/data/minute_start_ms", "\"bad\"", "data.minute_start_ms")]
     [InlineData("full", "/schema_version", "2", "schema_version")]
     [InlineData("full", "/schema_version", "\"1\"", "schema_version")]
     [InlineData("full", "/market/settleCoin", "\"BTC\"", "market")]
@@ -154,6 +171,7 @@ public sealed class HistoryTests
                 File.WriteAllText(manifest, File.ReadAllText(manifest).Replace(before, Digest(pathToFile)));
             var error = Assert.Throws<InvalidDataException>(() => new HistoryFixture(manifest).Load());
             Assert.Contains(diagnostic, error.Message);
+            if (file == "full") Assert.Contains("full.json", error.Message);
         }
         finally { temp.Delete(true); }
     }
