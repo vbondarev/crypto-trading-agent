@@ -74,9 +74,10 @@ public static partial class ExitResearch
         var stopFilter = protection?.Filter is { } stopName ? events[stopName] : null;
         var options = engine with
         {
+            Grid = CopyGrid(engine.Grid),
             Exit = take.Kind,
             TakeProfit = take.Profit ?? 0,
-            PartialExit = take.Partial,
+            PartialExit = CopyTakes(take.Partial),
             SignalTakeThreshold = takeFilter is not null ? take.Profit : null,
             SignalStop = stopFilter is not null ? new(protection!.Offset) : null,
         };

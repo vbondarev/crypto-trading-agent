@@ -37,6 +37,11 @@ public sealed class ExitResearchTests
         var prepared = ExitResearch.PrepareFilters(fixture.Data, plan);
         externalFilters.Clear();
         externalTakes[0] = externalTakes[0] with { Profit = 1 };
+        var first = ExitResearch.RunMatrix(prepared);
+        var training = first.Pairs[0].Windows["train"];
+        training[0].Engine.Grid!.Offsets[0] = .25;
+        var takes = training.First(result => result.Engine.PartialExit is not null).Engine.PartialExit!.Takes;
+        takes[0] = takes[0] with { Offset = .25 };
         fixture.Verify(scenario.GetProperty("expected"), ExitResearch.RunMatrix(prepared));
     }
 

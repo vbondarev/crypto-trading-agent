@@ -67,8 +67,7 @@ public static partial class ExitResearch
                 Entries = pair.Entries with { Times = pair.Entries.Times.ToArray() },
                 Engine = pair.Engine with
                 {
-                    Grid = pair.Engine.Grid is { } grid ? grid with
-                        { Offsets = grid.Offsets.ToArray(), Weights = grid.Weights.ToArray() } : null,
+                    Grid = CopyGrid(pair.Engine.Grid),
                     PartialExit = CopyTakes(pair.Engine.PartialExit),
                 },
             }).ToArray(),
@@ -91,6 +90,9 @@ public static partial class ExitResearch
 
     private static PartialExitOptions? CopyTakes(PartialExitOptions? options) =>
         options is null ? null : options with { Takes = options.Takes.ToArray() };
+
+    private static GridOptions? CopyGrid(GridOptions? grid) =>
+        grid is null ? null : grid with { Offsets = grid.Offsets.ToArray(), Weights = grid.Weights.ToArray() };
 
     public static ExitMatrixResult RunMatrix(ExitResearchData data, ExitResearchPlan plan) => RunMatrix(PrepareFilters(data, plan));
 
@@ -133,7 +135,11 @@ public static partial class ExitResearch
                     {
                         validation = new("UNVERIFIED", ["no_entry_signals"]);
                         matrix.Add(new(pair.Id, window.Label, selected.Id, selected.Take.Id, selected.Protection!.Id, 0, null,
-                            validation) { TakeWithoutValidation = selected.Take, ProtectionWithoutValidation = selected.Protection });
+                            validation)
+                        {
+                            TakeWithoutValidation = selected.Take with { Partial = CopyTakes(selected.Take.Partial) },
+                            ProtectionWithoutValidation = selected.Protection,
+                        });
                     }
                     else
                         validation = Validate(summaries[0], rules.MinimumStrongObservations);
