@@ -85,6 +85,30 @@ python tests/Simulator.Core.Tests/tools/s01_benchmark.py --assembly $assembly --
 
 В каждом шестиминутном примере четыре сигнала, две закрытые сделки и открытая позиция. Проверка результатов выполняется за пределами измеряемых фаз. Для каждого направления и фазы общий пакет стартует со 100 повторов и удваивается до 10 мс у обоих движков. После 5 прогревочных пакетов измеряются 20 пакетов и отдельно 5 холодных процессов на движок. Сравнение ограничено этой нагрузкой. Python дополнительно вычисляет показатели риска, а время процесса включает запуск раннера и передачу результата.
 
+### S02.02. Минутная история Bybit
+
+Тестовый адаптер читает `market`, `period`, `data` из [примера без версии](tests/Simulator.Core.Tests/Fixtures/S02.02/full.json) или [конфигурации версии 1](tests/Simulator.Core.Tests/Fixtures/S02.02/inner.json). Пути отсчитываются от манифеста. Для каждого файла проверяется SHA-256 исходных байтов. Поддержаны JSON-массивы и ответы Bybit с `retCode=0` и `result.list`. Рынок — LinearPerpetual с расчётом в USDT.
+
+Ядро сортирует Trade и Mark, сворачивает одинаковые дубли и проверяет непрерывность до среза. Время задаётся в миллисекундах UTC. Перед `start_ms` нужна хотя бы одна минута. Необязательный `minute_start_ms` ограничивает историю слева. Данные после окна сохраняются. В RunSeries передаются только свечи из `[start_ms,end_ms)`. Прогрев warm содержит полные UTC-интервалы. Ставки сохраняются без начисления. COMPLETE означает точное совпадение с расписанием, INCOMPLETE показывает число пропусков и лишних меток, UNVERIFIED означает неизвестный или неположительный интервал.
+
+Обычный `dotnet test --solution Simulator.slnx -c Release` использует малый набор без Python и сети после восстановления пакетов. Для повторной генерации нужен Python 3.12 и объект Git `0025a5d81e891234b09cf956e1665345ade254c2`. Задай `BYBIT_ARCHIVES` как корень локальных архивов A–C из [Issue #35](https://github.com/vbondarev/crypto-trading-agent/issues/35). Генератор ищет manifest.json по трём SHA-256. При отсутствии архива результат NEEDS_DATA, при непроверяемом происхождении UNVERIFIED. Без архивного прогона и замеров приёмка остаётся открытой.
+
+```powershell
+$tools = "tests/Simulator.Core.Tests/tools"
+$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+python -B "$tools/history_fixture.py" --out "$work/small"
+git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.02 "$work/small"
+$env:SIMULATOR_HISTORY_ARCHIVE = "$work/archive"
+python -B "$tools/history_fixture.py" --archives "$env:BYBIT_ARCHIVES" --out "$work/archive"
+dotnet test --solution Simulator.slnx -c Release
+$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
+python -B "$tools/history_benchmark.py" --archive "$work/archive" --assembly $assembly --out "$work/times.json"
+```
+
+Проверяются 3 943 и 2 143 строки каждого ряда, 3 942 и 861 минута исполнения, покрытие 9/9 и 2/2. При расхождении тест показывает путь к полю, индекс и оба значения. Числа сверяются точно после преобразования в binary64. Для сумм warm допуск равен `max(1e-12, 1e-12 × abs(expected))`.
+
+Замеры на 14 файлах (486 510 байт) выполняются без двоичного кеша. Отдельно измеряются чтение с SHA-256, разбор байтов в памяти, срез с покрытием, полный путь от манифеста и запуск нового процесса до ответа с числом минут. Сверка вынесена за таймер. Размер общего пакета удваивается со 100 до достижения 10 мс у обоих движков. После 5 прогревов записываются 20 времён на операцию и отдельно 5 холодных запусков. Отношение медиан Python / C# больше единицы означает преимущество C#.
+
 ### Python-проверки
 
 Для воспроизводимых Python-проверок используй **Python 3.12**. Команды выполняются из корня репозитория.

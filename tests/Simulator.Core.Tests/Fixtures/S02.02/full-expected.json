@@ -1,0 +1,210 @@
+{
+  "instrument": {
+    "symbol": "TESTUSDT",
+    "contractType": "LinearPerpetual",
+    "settleCoin": "USDT",
+    "fundingInterval": "2",
+    "priceFilter": {
+      "tickSize": "0.01"
+    },
+    "lotSizeFilter": {
+      "qtyStep": "0.01",
+      "minOrderQty": "0.01",
+      "minNotionalValue": "1"
+    }
+  },
+  "sources": {
+    "instrument.json": "65bc196ed6dd8c2453e496a8cbcf4c1d0646c6be17fd8bfa5d4c4c0a72d138a0",
+    "page.json": "e85d26798f11ecfbb2dfd73d6801fefedcc390c66e790f58fd2fefe219dc5a49",
+    "trade.json": "803e7cc6573c3494e5254e209ee9115a9f8085de85386e0eccf254e4977253e0",
+    "mark.json": "f2313e966960b62e2982ff3804abce136269fb357540667f4c924f1bf3d6b210",
+    "rates.json": "f6ab6ff86aa2f91661f08e7b4a674086af5b595becedd891adc25e8328e5bb62",
+    "warm.json": "33b81141736a74cbe6b381c02d259bfde0447d68a413e6c8ea1a322976e3afe1"
+  },
+  "funding": {
+    "120000": 0.0,
+    "240000": -0.0001
+  },
+  "warm": {
+    "2": [
+      {
+        "prices": {
+          "startMs": -120000,
+          "open": 100.0,
+          "high": 102.0,
+          "low": 88.0,
+          "close": 99.0
+        },
+        "volume": 2.2,
+        "turnover": 222.0
+      }
+    ]
+  },
+  "window": {
+    "trade": [
+      {
+        "prices": {
+          "startMs": 0,
+          "open": 100.0,
+          "high": 102.0,
+          "low": 98.0,
+          "close": 101.0
+        },
+        "volume": 1.25,
+        "turnover": 125.0
+      },
+      {
+        "prices": {
+          "startMs": 60000,
+          "open": 100.0,
+          "high": 102.0,
+          "low": 98.0,
+          "close": 101.0
+        },
+        "volume": 1.25,
+        "turnover": 125.0
+      },
+      {
+        "prices": {
+          "startMs": 120000,
+          "open": 100.0,
+          "high": 102.0,
+          "low": 98.0,
+          "close": 101.0
+        },
+        "volume": 1.25,
+        "turnover": 125.0
+      },
+      {
+        "prices": {
+          "startMs": 180000,
+          "open": 100.0,
+          "high": 102.0,
+          "low": 98.0,
+          "close": 101.0
+        },
+        "volume": 1.25,
+        "turnover": 125.0
+      },
+      {
+        "prices": {
+          "startMs": 240000,
+          "open": 100.0,
+          "high": 102.0,
+          "low": 98.0,
+          "close": 101.0
+        },
+        "volume": 1.25,
+        "turnover": 125.0
+      },
+      {
+        "prices": {
+          "startMs": 300000,
+          "open": 100.0,
+          "high": 102.0,
+          "low": 98.0,
+          "close": 101.0
+        },
+        "volume": 1.25,
+        "turnover": 125.0
+      }
+    ],
+    "mark": [
+      {
+        "startMs": 0,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      },
+      {
+        "startMs": 60000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      },
+      {
+        "startMs": 120000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      },
+      {
+        "startMs": 180000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      },
+      {
+        "startMs": 240000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      },
+      {
+        "startMs": 300000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      }
+    ],
+    "executionTrade": [
+      {
+        "startMs": 120000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      },
+      {
+        "startMs": 180000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      },
+      {
+        "startMs": 240000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      }
+    ],
+    "executionMark": [
+      {
+        "startMs": 120000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      },
+      {
+        "startMs": 180000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      },
+      {
+        "startMs": 240000,
+        "open": 100.0,
+        "high": 102.0,
+        "low": 98.0,
+        "close": 101.0
+      }
+    ],
+    "coverage": {
+      "status": "COMPLETE",
+      "observed": 2,
+      "expected": 2,
+      "missing": 0,
+      "offCadence": 0
+    }
+  }
+}

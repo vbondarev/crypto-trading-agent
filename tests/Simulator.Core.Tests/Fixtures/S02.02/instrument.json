@@ -1,0 +1,16 @@
+[
+  {
+    "symbol": "TESTUSDT",
+    "contractType": "LinearPerpetual",
+    "settleCoin": "USDT",
+    "fundingInterval": "2",
+    "priceFilter": {
+      "tickSize": "0.01"
+    },
+    "lotSizeFilter": {
+      "qtyStep": "0.01",
+      "minOrderQty": "0.01",
+      "minNotionalValue": "1"
+    }
+  }
+]

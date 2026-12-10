@@ -1,0 +1,47 @@
+{
+  "market": {
+    "symbol": "TESTUSDT",
+    "contractType": "LinearPerpetual",
+    "settleCoin": "USDT"
+  },
+  "period": {
+    "start_ms": 120000,
+    "end_ms": 300000
+  },
+  "data": {
+    "source_interval_minutes": 1,
+    "instrument": {
+      "path": "instrument.json",
+      "sha256": "65bc196ed6dd8c2453e496a8cbcf4c1d0646c6be17fd8bfa5d4c4c0a72d138a0"
+    },
+    "trade": [
+      {
+        "path": "page.json",
+        "sha256": "e85d26798f11ecfbb2dfd73d6801fefedcc390c66e790f58fd2fefe219dc5a49"
+      },
+      {
+        "path": "trade.json",
+        "sha256": "803e7cc6573c3494e5254e209ee9115a9f8085de85386e0eccf254e4977253e0"
+      }
+    ],
+    "mark": [
+      {
+        "path": "mark.json",
+        "sha256": "f2313e966960b62e2982ff3804abce136269fb357540667f4c924f1bf3d6b210"
+      }
+    ],
+    "funding": [
+      {
+        "path": "rates.json",
+        "sha256": "f6ab6ff86aa2f91661f08e7b4a674086af5b595becedd891adc25e8328e5bb62"
+      }
+    ],
+    "warm": {
+      "2": {
+        "path": "warm.json",
+        "sha256": "33b81141736a74cbe6b381c02d259bfde0447d68a413e6c8ea1a322976e3afe1",
+        "source_interval_minutes": 1
+      }
+    }
+  }
+}
