@@ -11,6 +11,7 @@ internal readonly record struct ReplayDecimal(BigInteger Coefficient, int Expone
 
     internal static ReplayDecimal FromText(string text)
     {
+        text = text.Trim();
         var exponentAt = text.AsSpan().IndexOfAny('e', 'E');
         var mantissa = exponentAt < 0 ? text : text[..exponentAt];
         var exponent = exponentAt < 0 ? 0 : int.Parse(text.AsSpan(exponentAt + 1), CultureInfo.InvariantCulture);

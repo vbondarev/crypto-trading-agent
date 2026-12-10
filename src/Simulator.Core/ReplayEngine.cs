@@ -34,6 +34,9 @@ public static class ReplayEngine
 
     public static SeriesResult RunSeries(PreparedReplay input, Action<GridEvent>? observe) => RunSeries(input, observe, null, null);
 
+    internal static SeriesResult RunObserved(PreparedReplay input, Action<GridEvent> observe, Action<MinuteState> onMinute) =>
+        RunSeries(input, observe, null, onMinute);
+
     public static ReplayReport RunReport(PreparedReplay input, ReplayReportOptions? options = null,
         Action<MinuteState>? onMinute = null)
     {

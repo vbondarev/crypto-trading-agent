@@ -124,6 +124,254 @@
     }
   },
   {
+    "label": "summary-only-zero-basis",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0",
+              "position_notional_usdt": "0"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": 0.998,
+          "mpu_usdt": -0.01,
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": null
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": 0.998,
+        "mpu_usdt": -0.01,
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.505,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": 4,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 2.505
+        }
+      ],
+      "header_net": {
+        "local_usdt": 1.51,
+        "veles_usdt": 0.998,
+        "delta_usdt": 0.512
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": -1,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -0.0050000000000001155,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "local_usdt": 0.0,
+        "veles_usdt": 0.01,
+        "delta_usdt": -0.01
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
+    "label": "summary-only-quoted-money",
+    "input": {
+      "runs": [
+        {
+          "trades": [
+            {
+              "entry_utc": "2026-02-01T00:02:00+00:00",
+              "exit_utc": "2026-02-01T00:04:00+00:00",
+              "exit_reason": "TP",
+              "filled": 1,
+              "net": 1.505,
+              "funding": 0
+            }
+          ],
+          "result": {
+            "name": "configured",
+            "start": "2026-02-01T00:00:00+00:00",
+            "end": "2026-02-01T01:00:00+00:00",
+            "closed": 1,
+            "open_count": 0,
+            "economic_net": 2.505,
+            "platform_closed_net": 1.505,
+            "platform_header_net": 1.505,
+            "open_deal_fees_usdt": 0,
+            "mpu": 8,
+            "equity_dd": 10,
+            "minute_close_mpu_usdt": 4,
+            "stop_exits": 0,
+            "open_position": null,
+            "minute_close_mpu_basis": {
+              "loss_usdt": "0.009999999999999999989999999999",
+              "position_notional_usdt": "0.02"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "url": "https://example.test/veles/report",
+        "platform_results": {
+          "closed_net_usdt": 1.51,
+          "header_net_usdt": "0.998",
+          "mpu_usdt": " -0.01 ",
+          "closed_trades": 2,
+          "stop_exits": 1
+        }
+      },
+      "journal": null
+    },
+    "expected": {
+      "reference_url": "https://example.test/veles/report",
+      "platform": {
+        "closed_net_usdt": 1.51,
+        "header_net_usdt": "0.998",
+        "mpu_usdt": " -0.01 ",
+        "closed_trades": 2,
+        "stop_exits": 1
+      },
+      "local": [
+        {
+          "name": "configured",
+          "platform_closed_net": 1.505,
+          "platform_header_net": 1.505,
+          "open_deal_fees_usdt": 0,
+          "mpu": 8,
+          "minute_close_mpu_usdt": 4,
+          "equity_dd": 10,
+          "closed_balance_drawdown_usdt": 0.0,
+          "closed_balance_drawdown_ui_usdt": 0.0,
+          "closed": 1,
+          "stop_exits": 0,
+          "open_count": 0,
+          "economic_net": 2.505
+        }
+      ],
+      "header_net": {
+        "local_usdt": 1.51,
+        "veles_usdt": "0.998",
+        "delta_usdt": 0.512
+      },
+      "header_net_rounding": "half_up",
+      "header_net_rounding_selection": {
+        "requested": "auto",
+        "selected": "half_up",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "closed_delta": -1,
+      "stop_delta": -1,
+      "platform_parity_proven": false,
+      "net_delta": -0.0050000000000001155,
+      "mpu_rounding": "truncate",
+      "mpu_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      },
+      "minute_close_mpu": {
+        "local_usdt": 0.0,
+        "veles_usdt": 0.01,
+        "delta_usdt": -0.01
+      },
+      "closed_balance_rounding": "truncate",
+      "closed_balance_rounding_selection": {
+        "requested": "auto",
+        "selected": "truncate",
+        "status": "no_comparable_net",
+        "compared_closed_deals": 0,
+        "matches": {
+          "half_up": 0,
+          "truncate": 0
+        }
+      }
+    }
+  },
+  {
     "label": "summary-only-no-basis",
     "input": {
       "runs": [

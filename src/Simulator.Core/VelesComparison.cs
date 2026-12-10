@@ -93,14 +93,16 @@ public static partial class VelesComparison
         if (header.Selected == VelesRounding.Truncate)
             localHeader = localHeader.Quantize(-12, MidpointRounding.ToEven);
         localHeader = ToCents(localHeader, header.Selected);
-        var platformClosed = DecimalProperty(platform, "closed_net_usdt");
-        var platformHeader = DecimalProperty(platform, "header_net_usdt") ?? platformClosed;
+        var closedField = OptionalProperty(platform, "closed_net_usdt");
+        var headerField = platform.TryGetProperty("header_net_usdt", out var rawHeader)
+            ? rawHeader.ValueKind == JsonValueKind.Null ? (JsonElement?)null : rawHeader : closedField;
+        var platformClosed = closedField is { } closed ? DecimalValue(closed) : (ReplayDecimal?)null;
         var fields = new Dictionary<string, object?>
         {
             ["reference_url"] = summary.Url,
             ["platform"] = platform,
             ["local"] = runs.Select(run => SummaryRow(run, balance)).ToArray(),
-            ["header_net"] = platformHeader is { } value ? MoneyDelta(localHeader, value)
+            ["header_net"] = headerField is { } value ? MoneyDelta(localHeader, DecimalValue(value), value)
                 : new { Status = "NEEDS_DATA" },
             ["header_net_rounding"] = Name(header.Selected),
             ["header_net_rounding_selection"] = header.Projection(),
@@ -111,8 +113,9 @@ public static partial class VelesComparison
         if (platformClosed is { } net)
             fields["net_delta"] = last.PlatformClosedNet - net.ToDouble();
 
-        if (DecimalProperty(platform, "mpu_usdt") is { } mpu)
+        if (OptionalProperty(platform, "mpu_usdt") is { } mpuField)
         {
+            var mpu = DecimalValue(mpuField);
             var mpuRule = Resolve(rules.MpuRounding, evidence, VelesRounding.Truncate);
             var platformMpu = mpu with { Coefficient = System.Numerics.BigInteger.Abs(mpu.Coefficient) };
             fields["mpu_rounding"] = Name(mpuRule.Selected);
@@ -153,12 +156,14 @@ public static partial class VelesComparison
         };
     }
 
-    private static object MoneyDelta(ReplayDecimal local, ReplayDecimal platform) =>
-        new { LocalUsdt = local.ToDouble(), VelesUsdt = platform.ToDouble(), DeltaUsdt = (local - platform).ToDouble() };
+    private static object MoneyDelta(ReplayDecimal local, ReplayDecimal platform, object? reported = null) =>
+        new { LocalUsdt = local.ToDouble(), VelesUsdt = reported ?? platform.ToDouble(), DeltaUsdt = (local - platform).ToDouble() };
 
-    private static ReplayDecimal? DecimalProperty(JsonElement platform, string field) =>
-        platform.TryGetProperty(field, out var value) && value.ValueKind != JsonValueKind.Null
-            ? ReplayDecimal.FromText(value.GetRawText()) : null;
+    private static JsonElement? OptionalProperty(JsonElement platform, string field) =>
+        platform.TryGetProperty(field, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
+
+    private static ReplayDecimal DecimalValue(JsonElement value) => ReplayDecimal.FromText(
+        value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText());
 
     private static ReplayDecimal ToCents(ReplayDecimal amount, VelesRounding rounding) =>
         amount.Quantize(-2, rounding == VelesRounding.HalfUp ? MidpointRounding.AwayFromZero : MidpointRounding.ToZero);

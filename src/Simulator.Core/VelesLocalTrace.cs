@@ -11,12 +11,14 @@ public sealed record VelesLocalTrace(long TimeMs, Candle Trade, Candle Mark, Min
             return null;
 
         var index = (int)(delta / PreparedReplay.MinuteMs) - 1;
-        var events = new List<GridEvent>();
-        var result = ReplayEngine.RunSeries(input, item =>
+        var current = new List<GridEvent>();
+        GridEvent[] events = [];
+        var result = ReplayEngine.RunObserved(input, current.Add, minute =>
         {
-            if (item.TimeMs == timeMs || item.BarStartMs == timeMs - PreparedReplay.MinuteMs)
-                events.Add(item);
+            if (minute.TimeMs == timeMs)
+                events = current.ToArray();
+            current.Clear();
         });
-        return new(timeMs, input.Trade[index], input.Mark[index], result.Minutes[index], events.AsReadOnly(), signals?.Describe(timeMs));
+        return new(timeMs, input.Trade[index], input.Mark[index], result.Minutes[index], Array.AsReadOnly(events), signals?.Describe(timeMs));
     }
 }

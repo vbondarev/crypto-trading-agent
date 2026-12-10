@@ -110,7 +110,7 @@ def compare(value, summary_calculation):
             rule = resolve_rounding(requested["mpu_rounding"], selection, fallback="truncate")
             result["platform"] = value["summary"]["platform_results"]
             result.update(mpu_rounding=rule["selected"], mpu_rounding_selection=rule,
-                          minute_close_mpu=dict(status="NEEDS_DATA", veles_usdt=abs(mpu)))
+                          minute_close_mpu=dict(status="NEEDS_DATA", veles_usdt=float(abs(Decimal(str(mpu))))))
     else:
         result = {}
     if journal is not None:
@@ -160,6 +160,9 @@ def synthetic():
     exact_basis = local([deal(2, 4)], basis=("0.009999999999999999989999999999", "0.02"))
     same = journal((2, 4, None, "TP", 1, "1.51"))
     yield "summary-only-precision50", dict(runs=[exact_basis], summary=summary, journal=None)
+    yield "summary-only-zero-basis", dict(runs=[local([deal(2, 4)], basis=("0", "0"))], summary=summary, journal=None)
+    quoted = dict(summary, platform_results=dict(summary["platform_results"], header_net_usdt="0.998", mpu_usdt=" -0.01 "))
+    yield "summary-only-quoted-money", dict(runs=[exact_basis], summary=quoted, journal=None)
     yield "summary-only-no-basis", dict(runs=[local([deal(2, 4)], opened=7)], summary=summary, journal=None)
     yield "journal-only", dict(runs=[local([deal(2, 4)])], summary=None, journal=same)
     yield "no-reference", dict(runs=[exact_basis], summary=None, journal=None)

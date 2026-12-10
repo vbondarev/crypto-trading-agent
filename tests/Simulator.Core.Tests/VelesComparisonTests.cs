@@ -95,6 +95,22 @@ public sealed class VelesComparisonTests
     }
 
     [Fact]
+    public void FundingAtNextOpenIsExcludedFromPreviousMinuteTrace()
+    {
+        const long minute = PreparedReplay.MinuteMs;
+        Candle[] prices = [new(0, 100, 100, 100, 100), new(minute, 100, 100, 100, 100),
+            new(2 * minute, 100, 100, 100, 100)];
+        var input = new PreparedReplay(prices, prices, 0, 3 * minute, [0], new(.01m, .01, .01, 1),
+            new(100, 1, 0, 0, .1), new Dictionary<long, double> { [minute] = .01 });
+        var first = VelesLocalTrace.Capture(input, minute)!;
+        var second = VelesLocalTrace.Capture(input, 2 * minute)!;
+        Assert.Equal(0, first.State.Funding);
+        Assert.DoesNotContain(first.Executions, item => item.Kind == "funding");
+        Assert.Equal(-1, second.State.Funding);
+        Assert.Equal(minute, Assert.Single(second.Executions, item => item.Kind == "funding").TimeMs);
+    }
+
+    [Fact]
     public void ConfirmedHalfUpUpdatesBothArtifactModes()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "S02.11", "small.json");
@@ -128,13 +144,16 @@ public sealed class VelesComparisonTests
     }
 }
 
-internal sealed record VelesFixture(VelesLocalRun[] Local, VelesSummary? Summary, string? Journal, VelesComparisonOptions Options)
+internal sealed record VelesFixture(Func<VelesLocalRun[]> ReadRuns, VelesSummary? Summary, string? Journal, VelesComparisonOptions Options)
 {
-    internal static VelesFixture Read(JsonElement input) => new(
-        input.GetProperty("runs").EnumerateArray().Select(run =>
-            ReadLocal(run.GetProperty("result"), run.GetProperty("trades").EnumerateArray().Select(ReadTrade).ToArray(), false)).ToArray(),
-        input.GetProperty("summary").ValueKind == JsonValueKind.Null ? null : VelesEvidence.ReadSummary(input.GetProperty("summary").GetRawText()),
-        input.GetProperty("journal").GetString(), input.TryGetProperty("rules", out var rules) ? ReadOptions(rules) : new());
+    internal static VelesFixture Read(JsonElement input)
+    {
+        var runs = input.GetProperty("runs").EnumerateArray().Select(run =>
+            ReadLocal(run.GetProperty("result"), run.GetProperty("trades").EnumerateArray().Select(ReadTrade).ToArray(), false)).ToArray();
+        return new(() => runs,
+            input.GetProperty("summary").ValueKind == JsonValueKind.Null ? null : VelesEvidence.ReadSummary(input.GetProperty("summary").GetRawText()),
+            input.GetProperty("journal").GetString(), input.TryGetProperty("rules", out var rules) ? ReadOptions(rules) : new());
+    }
 
     internal static VelesFixture ReadHistorical(string directory, JsonElement files)
     {
@@ -145,12 +164,13 @@ internal sealed record VelesFixture(VelesLocalRun[] Local, VelesSummary? Summary
         var runs = saved.GetProperty("results").EnumerateArray().Select(report =>
         {
             var name = report.GetProperty("name").GetString()!;
-            return ReadLocal(report, ReadTrades(raw[name + "-trades.csv"]), true);
+            return (Report: report.Clone(), Trades: ReadTrades(raw[name + "-trades.csv"]));
         }).ToArray();
         var config = saved.GetProperty("config");
         var execution = config.GetProperty("execution");
         var engine = config.GetProperty("engine");
-        return new(runs, VelesEvidence.ReadSummary(raw["summary.json"]), raw["journal.csv"], new(
+        return new(() => runs.Select(run => ReadLocal(run.Report, run.Trades.Select(trade => trade.Materialize()).ToArray(), true)).ToArray(),
+            VelesEvidence.ReadSummary(raw["summary.json"]), raw["journal.csv"], new(
             OptionalString(execution, "veles_calculation"), OptionalString(engine, "exit"),
             engine.TryGetProperty("first_order_offset", out var offset) && offset.GetDouble() != 0));
     }
@@ -163,22 +183,28 @@ internal sealed record VelesFixture(VelesLocalRun[] Local, VelesSummary? Summary
         Funding = row.GetProperty("funding").GetDouble(),
     };
 
-    private static ClosedTrade[] ReadTrades(string csv)
+    private sealed record ArchiveTrade(string Entry, string Exit, string Reason, int Filled, double Fees, double Net, double Funding)
+    {
+        internal ClosedTrade Materialize() => new(Time(Entry), Time(Exit), "", Reason, Filled, 0, 0, 0, 0, Fees, 0, Net)
+        {
+            Funding = Funding,
+        };
+
+        private static long Time(string value) => DateTimeOffset.Parse(value, CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
+    }
+
+    private static ArchiveTrade[] ReadTrades(string csv)
     {
         using var reader = new TextFieldParser(new StringReader(csv)) { TrimWhiteSpace = false, HasFieldsEnclosedInQuotes = true };
         reader.SetDelimiters(",");
         var header = reader.ReadFields() ?? throw new InvalidDataException("Archived local trade header missing.");
         var indices = header.Select((column, i) => (column, i)).ToDictionary(pair => pair.column, pair => pair.i);
-        var result = new List<ClosedTrade>();
+        var result = new List<ArchiveTrade>();
         while (reader.ReadFields() is { } row)
         {
             double Number(string key) => double.Parse(row[indices[key]], CultureInfo.InvariantCulture);
-            long Time(string key) => DateTimeOffset.Parse(row[indices[key]], CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
-            result.Add(new(Time("entry_utc"), Time("exit_utc"), "", row[indices["exit_reason"]],
-                int.Parse(row[indices["filled"]], CultureInfo.InvariantCulture), 0, 0, 0, 0, Number("fees"), 0, Number("net"))
-            {
-                Funding = Number("funding"),
-            });
+            result.Add(new(row[indices["entry_utc"]], row[indices["exit_utc"]], row[indices["exit_reason"]],
+                int.Parse(row[indices["filled"]], CultureInfo.InvariantCulture), Number("fees"), Number("net"), Number("funding")));
         }
         return result.ToArray();
     }
@@ -221,7 +247,7 @@ internal sealed record VelesFixture(VelesLocalRun[] Local, VelesSummary? Summary
 
     private static long Stamp(JsonElement value) => DateTimeOffset.Parse(value.GetString()!, CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
 
-    internal VelesComparisonResult? Compare() => VelesComparison.Compare(Local, Summary, Journal, Options);
+    internal VelesComparisonResult? Compare() => VelesComparison.Compare(ReadRuns(), Summary, Journal, Options);
 
     internal static JsonDocument Serialize(VelesComparisonResult? result) => JsonDocument.Parse(
         JsonSerializer.SerializeToUtf8Bytes(result?.Fields, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower }));
