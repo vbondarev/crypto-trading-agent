@@ -6,6 +6,13 @@ public static class StrategySignalScheduler
 {
     private const long MinuteMs = PreparedReplay.MinuteMs;
 
+    internal static ScheduledSignalStage EvaluateClosedWindow(ClosedSeries source, SignalCondition[][] groups, long start, long end)
+    {
+        var rules = new SignalStageRules(groups);
+        ValidateRules(rules, false);
+        return BuildStage(source, rules, SignalScheduleMode.UnionCloses, checked(start + 1), checked(end + 1), null);
+    }
+
     public static ScheduledReplaySignals Build(ClosedSeries source, SignalStrategy strategy, ReplayOptions options,
         long startMs, long endMs, SignalScheduleMode? entryOverride = null)
     {
