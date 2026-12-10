@@ -163,6 +163,130 @@ public sealed class ReplayReuseTests
     }
 
     [Fact]
+    public void StageCacheUsesTheEffectiveClockAndGroupOrder()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "S02.02", "full.json");
+        var manifest = new HistoricalReplayManifest(path);
+        var dataset = FromHistory(manifest, manifest.Load());
+        var left = new SignalOperand(new(ClosedValueKind.Candle, 1));
+        var right = new SignalOperand(new(ClosedValueKind.Constant) { Constant = 100 });
+        var filter = new SignalCondition(left, SignalOperator.GreaterThan, right);
+        var inverse = filter with { Operator = SignalOperator.LessThan };
+        SignalGroupClock Clock(int interval) => new(SignalGroupClockMode.FixedCloses, [interval]);
+        var entry = new SignalStageRules([[filter], [inverse]], [Clock(1), Clock(2)]);
+        var strategy = new SignalStrategy(SignalScheduleMode.PerGroup, entry) { Exit = entry, LegacyTriggerMinutes = 1 };
+        var original = new ReplayBatchRequest("legacy", manifest.Start, manifest.End, new(100, 1, 0, 0, .1),
+            strategy, SignalScheduleMode.LegacyTriggerOnly);
+        var alternate = strategy with { Entry = entry with { Clocks = [Clock(2), Clock(1)] } };
+
+        ScheduledSignalStage Stage(ReplayBatchRequest job) => dataset.Schedule(job).Stages[ReplaySignalStage.Entry];
+
+        var legacy = Stage(original);
+        Assert.Same(legacy, Stage(original with { Strategy = alternate }));
+        var perGroup = original with { EntryOverride = null };
+        var first = Stage(perGroup);
+        var second = Stage(perGroup with { Strategy = alternate });
+        Assert.NotSame(first, second);
+        Assert.NotEqual(first.Events.ToArray(), second.Events.ToArray());
+
+        var reordered = strategy with { Entry = entry with { Groups = [[inverse], [filter]] } };
+        Assert.NotSame(legacy, Stage(original with { Strategy = reordered }));
+    }
+
+    [Fact]
+    public void ManifestKeepsInstrumentScaleOnBothLoadPaths()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "S02.04", "small.json");
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+        var row = doc.RootElement.EnumerateArray().Single(item => item.GetProperty("name").GetString() == "scale-3-11.742");
+        var fixture = MoneyFixture.Read(row.GetProperty("input"));
+        var expected = row.GetProperty("expected").Deserialize<GridExpectation>(S01Fixture.Json)!;
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            object Source(string name, object value)
+            {
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+                File.WriteAllBytes(Path.Combine(temp.FullName, name), bytes);
+                return new { path = name, sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)) };
+            }
+
+            var market = new { symbol = "TESTUSDT", contractType = "LinearPerpetual", settleCoin = "USDT" };
+            var instrument = Source("instrument.json", new[]
+            {
+                new
+                {
+                    market.symbol, market.contractType, market.settleCoin,
+                    priceScale = "3",
+                    priceFilter = new { tickSize = fixture.Instrument.PriceTick },
+                    lotSizeFilter = new
+                    {
+                        qtyStep = fixture.Instrument.QuantityStep, minOrderQty = fixture.Instrument.MinimumQuantity,
+                        minNotionalValue = fixture.Instrument.MinimumNotional,
+                    },
+                },
+            });
+            var prior = fixture.Start - PreparedReplay.MinuteMs;
+            object[] TradeRow(Candle bar) => [bar.StartMs, bar.Open, bar.High, bar.Low, bar.Close, 0, 0];
+            object[] MarkRow(Candle bar) => [bar.StartMs, bar.Open, bar.High, bar.Low, bar.Close];
+            var trade = fixture.Trade.Prepend(fixture.Trade[0] with { StartMs = prior });
+            var mark = fixture.Mark.Prepend(fixture.Mark[0] with { StartMs = prior });
+            Source("full.json", new
+            {
+                market,
+                period = new { start_ms = fixture.Start, end_ms = fixture.End },
+                data = new
+                {
+                    source_interval_minutes = 1, instrument,
+                    trade = new[] { Source("trade.json", trade.Select(TradeRow)) },
+                    mark = new[] { Source("mark.json", mark.Select(MarkRow)) },
+                    funding = Array.Empty<object>(), warm = new { },
+                },
+            });
+            var manifest = new HistoricalReplayManifest(Path.Combine(temp.FullName, "full.json"));
+            foreach (var hit in new[] { false, true })
+            {
+                var loaded = manifest.LoadCached();
+                Assert.Equal(hit, loaded.CandleCacheHit);
+                Assert.Equal(fixture.Instrument, loaded.Data.Instrument);
+                var dataset = FromHistory(manifest, loaded);
+                var events = new List<GridEvent>();
+                var prepared = dataset.Prepare(fixture.Start, fixture.End, fixture.Signals, fixture.Options, new([], [], []));
+                var result = ReplayEngine.RunSeries(prepared, events.Add);
+                GridComparison.Verify(expected, result, events, fixture.Instrument, fixture.Options);
+                Assert.Equal(0, result.PullUpCancellations);
+            }
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CompleteLongerIntervalOutsideWindowRemainsUnavailableAtTheCutoff()
+    {
+        var manifest = new HistoricalReplayManifest(Path.Combine(AppContext.BaseDirectory, "Fixtures", "S02.02", "full.json"));
+        var history = manifest.Load().Data;
+        const long start = PreparedReplay.MinuteMs;
+        const long end = 2 * PreparedReplay.MinuteMs;
+        var dataset = new ReplayDataset(history, start, end);
+        var spec = new ClosedIndicatorSpec(ClosedValueKind.Candle, 3);
+        var rule = new SignalStageRules([[new(new(spec), SignalOperator.GreaterThan,
+            new(new(ClosedValueKind.Constant) { Constant = 0 }))]]);
+        var strategy = new SignalStrategy(SignalScheduleMode.UnionCloses, rule) { Exit = rule };
+        var job = new ReplayBatchRequest("before-3m-close", start, end, new(100, 1, 0, 0, .1), strategy);
+        var result = dataset.Run(job);
+        var entry = result.Schedule.Stages[ReplaySignalStage.Entry];
+        Assert.Null(dataset.GetSeries(spec).ValueAt(end));
+        Assert.Empty(entry.Events);
+        Assert.Equal("INCOMPLETE", entry.Coverage.Status);
+        Assert.Equal(0, Assert.Single(entry.Coverage.Groups).Checked);
+        Assert.Empty(result.Replay.Signals);
+        Assert.Single(result.Replay.Minutes);
+    }
+
+    [Fact]
     public void ReusableSourceOwnsTheVerifiedTickMinute()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "S02.07", "small.json");

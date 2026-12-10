@@ -42,7 +42,7 @@ public sealed class HistoryTests
             Assert.Equal(archive ? 9 : 2, loaded.Data.Funding.Count);
             int rates = archive && !inner ? 9 : 2;
             Assert.Equal(new FundingCoverage("COMPLETE", rates, rates, 0, 0), window.Coverage);
-            var rules = archive ? new InstrumentRules(0.01m, 0.1, 0.1, 5) : new InstrumentRules(0.01m, 0.01, 0.01, 1);
+            var rules = archive ? new InstrumentRules(0.01m, 0.1, 0.1, 5) { PriceScale = 3 } : new InstrumentRules(0.01m, 0.01, 0.01, 1);
             Assert.Equal(rules, loaded.Data.Instrument);
             var direct = expected.RootElement.GetProperty("window").Deserialize<HistoryWindow>(S01Fixture.Json)!;
             foreach (var side in new[] { "LONG", "SHORT" })

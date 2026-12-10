@@ -68,7 +68,9 @@ internal sealed class SignalStageCache
         internal Request(SignalStageRules rules, SignalScheduleMode mode, long start, long end, int? legacyMinutes)
         {
             Rules = new(rules.Groups.Select(group => group.ToArray()).ToArray(),
-                rules.Clocks?.Select(clock => clock with { Intervals = clock.Intervals?.Order().ToArray() }).ToArray());
+                mode == SignalScheduleMode.PerGroup
+                    ? rules.Clocks!.Select(clock => clock with { Intervals = clock.Intervals?.Order().ToArray() }).ToArray()
+                    : null);
             var fields = new List<object> { mode, start, end, mode == SignalScheduleMode.LegacyTriggerOnly ? legacyMinutes!.Value : 0 };
             fields.Add(Rules.Groups.Length);
             foreach (var group in Rules.Groups)

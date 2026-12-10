@@ -24,12 +24,12 @@ public sealed class ReplayDataset
         EndMs = endMs;
         trade = window.ExecutionTrade;
         mark = window.ExecutionMark;
-        var offset = (int)((startMs - window.Trade[0].Prices.StartMs) / PreparedReplay.MinuteMs);
-        source = new(new ArraySegment<HistoryBar>(window.Trade, 0, offset + trade.Length), history.Warm, cache);
+        source = new(window.Trade, history.Warm, cache);
         funding = history.Funding.ToDictionary();
         instrument = history.Instrument;
         if (tickBatches is { Count: > 0 })
         {
+            var offset = (int)((startMs - window.Trade[0].Prices.StartMs) / PreparedReplay.MinuteMs);
             ticks = PreparedReplay.ValidateTickMinutes(new ArraySegment<HistoryBar>(window.Trade, offset, trade.Length), trade,
                 startMs, endMs, symbol ?? "", tickBatches);
         }

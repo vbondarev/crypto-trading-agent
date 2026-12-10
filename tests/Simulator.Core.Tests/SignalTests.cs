@@ -164,11 +164,7 @@ public sealed class SignalTests
         var root = Environment.GetEnvironmentVariable("SIMULATOR_HISTORY_ARCHIVE")
             ?? throw new InvalidDataException("NEEDS_DATA: SIMULATOR_HISTORY_ARCHIVE");
         var source = new HistoryFixture(Path.Combine(root, "full.json")).Load();
-        var rule = source.Data.Instrument with
-        {
-            PriceScale = source.Instrument.TryGetProperty("priceScale", out var scale) ? int.Parse(scale.ToString(),
-                System.Globalization.CultureInfo.InvariantCulture) : null,
-        };
+        var rule = source.Data.Instrument;
         foreach (var label in labels)
         {
             var fixture = MoneyFixture.Read(PathFor(label + ".json"));

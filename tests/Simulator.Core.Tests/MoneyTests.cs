@@ -169,7 +169,7 @@ public sealed class MoneyTests
             var slice = historic.Window(input.Start, input.End);
             Assert.Equal(input.Trade, slice.ExecutionTrade);
             Assert.Equal(input.Mark, slice.ExecutionMark);
-            Assert.Equal(input.Instrument, historic.Instrument);
+            Assert.Equal(input.Instrument with { PriceScale = 3 }, historic.Instrument);
             Assert.Equal(input.Funding.OrderBy(x => x.Key), historic.Funding.OrderBy(x => x.Key));
             Assert.Equal(name == "full" ? 3942 : 3, slice.ExecutionTrade.Length);
             Assert.Equal(name == "full" ? 9 : 1, slice.Coverage.Observed);

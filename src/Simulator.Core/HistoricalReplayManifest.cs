@@ -178,10 +178,15 @@ public sealed class HistoricalReplayManifest
             var tick = instrument.GetProperty("priceFilter").GetProperty("tickSize");
             var rules = new InstrumentRules(decimal.Parse(tick.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture),
                 Number(lot.GetProperty("qtyStep")), Number(lot.GetProperty("minOrderQty")),
-                lot.TryGetProperty("minNotionalValue", out var minimum) ? Number(minimum) : 0);
+                lot.TryGetProperty("minNotionalValue", out var minimum) ? Number(minimum) : 0)
+            {
+                PriceScale = instrument.TryGetProperty("priceScale", out var scale) && scale.ValueKind != JsonValueKind.Null
+                    ? checked((int)Integer(scale)) : null,
+            };
             if (rules.PriceTick <= 0 || !double.IsFinite(rules.QuantityStep) || rules.QuantityStep <= 0
                 || !double.IsFinite(rules.MinimumQuantity) || rules.MinimumQuantity < 0
-                || !double.IsFinite(rules.MinimumNotional) || rules.MinimumNotional < 0)
+                || !double.IsFinite(rules.MinimumNotional) || rules.MinimumNotional < 0
+                || rules.PriceScale is < 0 or > 15)
                 throw new InvalidDataException($"{Name(spec)}: invalid instrument limits");
             int? interval = instrument.TryGetProperty("fundingInterval", out var value) && value.ValueKind != JsonValueKind.Null
                 ? checked((int)Integer(value)) : null;

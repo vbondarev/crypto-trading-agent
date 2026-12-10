@@ -159,6 +159,7 @@ internal static class ValidatedCandleCache
     {
         var directory = Path.GetDirectoryName(path)!;
         var temporary = Path.Combine(directory, Path.GetRandomFileName() + ".tmp");
+        var ownsTemporary = false;
         try
         {
             var bytes = new byte[checked(HeaderSize + rows.Trade.Length * PayloadWidth + DigestSize)];
@@ -179,8 +180,12 @@ internal static class ValidatedCandleCache
             SHA256.HashData(bytes.AsSpan(0, bytes.Length - DigestSize), bytes.AsSpan(bytes.Length - DigestSize));
             Directory.CreateDirectory(directory);
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                ownsTemporary = true;
                 stream.Write(bytes);
+            }
             File.Move(temporary, path, overwrite: true);
+            ownsTemporary = false;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or OverflowException)
         {
@@ -188,8 +193,11 @@ internal static class ValidatedCandleCache
         }
         finally
         {
-            try { File.Delete(temporary); }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            if (ownsTemporary)
+            {
+                try { File.Delete(temporary); }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 

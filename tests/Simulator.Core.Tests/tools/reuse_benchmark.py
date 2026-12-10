@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import subprocess
 import sys
 import tempfile
 from time import perf_counter_ns
@@ -14,7 +15,7 @@ from history_fixture import slice_window, snapshot
 from money_benchmark import environment, measure_replay, summary, verify_source_inventory
 from money_replay import verify_archive
 from s01_benchmark import RESULT_PREFIX, milliseconds, verify
-from s01_replay import ORACLE_SHA, epoch, extract_oracle, read_json, sha256, use_oracle, write_json
+from s01_replay import ORACLE_SHA, ROOT, epoch, extract_oracle, read_json, sha256, use_oracle, write_json
 
 LABELS = ("union", "per-group", "legacy")
 
@@ -33,19 +34,21 @@ def replay_worker(root, labels):
     marks = [row[:5] for row in first["rows"][:extra]] + data[1]
 
     class Observed(PreparedReplay):
-        def __init__(self, source):
+        def __init__(self, source, count_cache):
             super().__init__(source, marks, data[2], data[3])
+            self.count_cache = count_cache
             self.events = []
             self.hits = self.misses = self.evictions = 0
 
         def signal_events(self, groups, start, end, schedule, *, legacy_tf=None, group_schedules=None, coverage=None):
-            key = json.dumps((groups, start, end, schedule, legacy_tf, group_schedules),
-                             sort_keys=True, separators=(",", ":"))
-            if key in self._signal_cache:
-                self.hits += 1
-            else:
-                self.misses += 1
-                self.evictions += len(self._signal_cache) == self._SIGNAL_CACHE_SIZE
+            if self.count_cache:
+                key = json.dumps((groups, start, end, schedule, legacy_tf, group_schedules),
+                                 sort_keys=True, separators=(",", ":"))
+                if key in self._signal_cache:
+                    self.hits += 1
+                else:
+                    self.misses += 1
+                    self.evictions += len(self._signal_cache) == self._SIGNAL_CACHE_SIZE
             events = super().signal_events(groups, start, end, schedule, legacy_tf=legacy_tf,
                                            group_schedules=group_schedules, coverage=coverage)
             self.events.append(dict(events=sorted(events), coverage=coverage.copy()))
@@ -54,9 +57,9 @@ def replay_worker(root, labels):
         def statistics(self):
             return dict(count=len(self._signal_cache), hits=self.hits, misses=self.misses, evictions=self.evictions)
 
-    def prepare(observed=False):
+    def prepare(observed=False, *, count_cache=False):
         source = first["source_type"](first["rows"], first["warm"])
-        return Observed(source) if observed else PreparedReplay(source, marks, data[2], data[3])
+        return Observed(source, count_cache) if observed else PreparedReplay(source, marks, data[2], data[3])
 
     def run(prepared):
         outputs = []
@@ -91,7 +94,7 @@ def replay_worker(root, labels):
                    [[row[key] for key in ("entryMs", "exitMs", "reason", "quantity", "net", "funding")]
                     for row in series["trades"]])
 
-    prepared = prepare()
+    prepared = None
     observed = prepare(observed=True)
     cold = run(observed)
     for line in sys.stdin:
@@ -104,12 +107,14 @@ def replay_worker(root, labels):
             check(run(observed))
             reply = dict(verified=True)
         elif phase == "cache":
-            cache = prepare(observed=True)
+            cache = prepare(observed=True, count_cache=True)
             run(cache)
             first_batch = cache.statistics()
             run(cache)
             reply = dict(firstBatch=first_batch, afterRepeat=cache.statistics())
         else:
+            if phase == "replay" and prepared is None:
+                prepared = prepare()
             operation = dict(prepare=prepare, replay=lambda: run(prepared), full=lambda: run(prepare()))[phase]
             reply = measure(operation, request["iterations"])
         print(RESULT_PREFIX + json.dumps(reply), flush=True)
@@ -128,40 +133,42 @@ def disk_worker(root):
     data.cache_location = cache_location
     path = root / "full.json"
 
+    def load():
+        config = read_json(path)
+        loaded = data.load_data(config, root)
+        return loaded, slice_window(data, config, loaded)
+
     def read():
         data.read_cache = lambda *args: None
         data.write_cache = lambda *args: None
         try:
-            return data.load_data(read_json(path), root)
+            return load()
         finally:
             data.read_cache, data.write_cache = read_cache, write_cache
-
-    def hit():
-        return data.load_data(read_json(path), root)
 
     baseline = read()
     for line in sys.stdin:
         request = json.loads(line)
         phase = request["phase"]
         if phase == "cold":
-            trade, _, _ = slice_window(data, read_json(path), baseline)
-            reply = dict(runtime=platform.python_version(), result=dict(count=len(trade), funding=len(baseline[2])))
+            loaded, (trade, _, _) = baseline
+            reply = dict(runtime=platform.python_version(), result=dict(count=len(trade), funding=len(loaded[2])))
         elif phase == "verify":
-            hit()
+            load()
 
             def unexpected_cache_miss(*args):
                 raise ValueError("Disk benchmark missed the validated candle cache")
 
             data.write_cache = unexpected_cache_miss
-            cached = hit()
+            cached = load()
             data.write_cache = write_cache
-            if cached != baseline or len(cached[-1]) != 14:
+            if cached != baseline or len(cached[0][-1]) != 14:
                 raise ValueError("The disk benchmark did not verify all 14 inputs")
-            verify(json.loads(json.dumps(snapshot(data, read_json(path), root, cached))),
+            verify(json.loads(json.dumps(snapshot(data, read_json(path), root, cached[0]))),
                    read_json(root / "full-expected.json"))
             reply = dict(verified=True)
         else:
-            reply = measure({"read": read, "hit": hit}[phase], request["iterations"])
+            reply = measure({"read": read, "hit": load}[phase], request["iterations"])
         print(RESULT_PREFIX + json.dumps(reply), flush=True)
 
 
@@ -216,7 +223,8 @@ def benchmark(history, schedules, assembly, output):
                     lang: 1000 / stats["medianMs"] for lang, stats in results["timings"].items()
                 }
             outcomes[scenario] = measured
-    write_json(output, dict(pythonCommit=ORACLE_SHA, assemblySha256=sha256(assembly),
+    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    write_json(output, dict(pythonCommit=ORACLE_SHA, csharpCommit=head, assemblySha256=sha256(assembly),
                            history=history_hashes, schedules=schedule_hashes,
                            sources=inventory, machine=dict(os=platform.platform(), cpuCount=os.cpu_count()),
                            protocol=dict(cold=5, warmup=5, measured=20), outcomes=outcomes))
