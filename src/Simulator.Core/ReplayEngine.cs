@@ -46,6 +46,7 @@ public static class ReplayEngine
         var fixedTake = options.Exit == "fixed";
         var partial = input.Partial;
         var hasTake = fixedTake || partial is not null;
+        var useTradeTicks = fullCandle && side == 1 && fixedTake && !options.StopClose && options.SignalStop is null;
         var shortFullPartial = fullCandle && side == -1 && partial is not null;
         var lastFillStop = signalGrid || options.StopBasis == "last_fill_percent";
         var signals = input.Signals;
@@ -390,6 +391,20 @@ public static class ReplayEngine
                         Decision: lastFillStop ? "last_fill_percent" : "anchor_additive", SignalMs: active.Plan.SignalMs,
                         BarStartMs: candle.StartMs) { StopHit = stopHit });
 
+                var ticksPreferTake = false;
+                if (useTradeTicks && stopHit && active.EntryMs < candle.StartMs && !filledLimit && adds == 0
+                    && stop < candle.Open && input.TradeTicksAt(candle.StartMs) is { } ticks)
+                {
+                    var take = Target(active);
+                    if (candle.Open < take && take <= candle.High)
+                    {
+                        ticksPreferTake = ticks.TakePrecedesStop(take, stop!.Value);
+                        observe?.Invoke(new("trade_tick_order", close, Price: take, Reference: stop,
+                            Decision: ticksPreferTake ? "take_first" : "stop_priority", SignalMs: active.Plan.SignalMs,
+                            BarStartMs: candle.StartMs));
+                    }
+                }
+
                 const double thresholdTolerance = 1e-12;
                 var move = side * (candle.Close / active.Average - 1);
                 var signalStopHit = options.SignalStop is { } protection && input.HasStop(close)
@@ -416,7 +431,7 @@ public static class ReplayEngine
                     fill = (side == 1 ? Math.Min(candle.Open, breakEvenFillLevel) : Math.Max(candle.Open, breakEvenFillLevel)) * exitFactor;
                     exitReason = "BREAK_EVEN";
                 }
-                else if (stopHit)
+                else if (stopHit && !ticksPreferTake)
                 {
                     var raw = options.StopClose ? candle.Close : side == 1
                         ? Math.Min(candle.Open, stop!.Value) : Math.Max(candle.Open, stop!.Value);

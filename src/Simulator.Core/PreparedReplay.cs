@@ -9,6 +9,7 @@ public sealed class PreparedReplay
     private readonly HashSet<long> adds;
     private readonly HashSet<long> exits;
     private readonly HashSet<long> stops;
+    private readonly Dictionary<long, TradeTickMinute>? tradeTickMinutes;
 
     public PreparedReplay(IReadOnlyList<Candle> trade, IReadOnlyList<Candle> mark, long startMs, long endMs,
         long signalMs, InstrumentRules instrument, ReplayOptions options)
@@ -70,6 +71,33 @@ public sealed class PreparedReplay
         RemainingShares = Partial is { } plan ? BuildRemainingShares(plan.Takes) : [];
     }
 
+    public PreparedReplay(IReadOnlyList<HistoryBar> trade, IReadOnlyList<Candle> mark, long startMs, long endMs,
+        IReadOnlyList<long> signals, InstrumentRules instrument, ReplayOptions options,
+        IReadOnlyDictionary<long, double>? funding, ReplayActionStreams? actions, string symbol,
+        IReadOnlyList<TradeTickBatch> tickBatches)
+        : this(trade.Select(bar => bar.Prices).ToArray(), mark, startMs, endMs, signals, instrument, options, funding, actions)
+    {
+        if (string.IsNullOrWhiteSpace(symbol))
+            throw new ArgumentException("Для проверки сделок нужен рынок Trade.", nameof(symbol));
+        ArgumentNullException.ThrowIfNull(tickBatches);
+        if (tickBatches.Count == 0)
+            return;
+
+        tradeTickMinutes = new();
+        foreach (var batch in tickBatches)
+        {
+            var time = batch.StartMs;
+            if (time < startMs || time >= endMs || time % MinuteMs != 0 || tradeTickMinutes.ContainsKey(time))
+                throw new InvalidDataException($"Trade ticks {time}: минута вне окна или дублируется.");
+            var index = (int)((time - startMs) / MinuteMs);
+            var source = trade[index];
+            if (source.Prices != this.trade[index])
+                throw new InvalidDataException($"Trade ticks {time}: исходная свеча изменилась при подготовке.");
+            tradeTickMinutes.Add(time, new(symbol, source, batch.Trades));
+        }
+    }
+
+    internal TradeTickMinute? TradeTicksAt(long time) => tradeTickMinutes?.GetValueOrDefault(time);
     internal ReadOnlySpan<Candle> Trade => trade;
     internal ReadOnlySpan<Candle> Mark => mark;
     private long[] SignalTimes { get; }

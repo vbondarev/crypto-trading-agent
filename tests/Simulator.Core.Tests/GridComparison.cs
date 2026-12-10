@@ -40,13 +40,16 @@ internal static class GridComparison
             Check(label, "отказ", left.Rejected, right.Rejected);
             Check(label, "неоднозначность", left.Ambiguous, right.Ambiguous);
             Check(label, "касание стопа", left.StopHit, right.StopHit);
-            Approx(label, "опорная цена", left.Reference, right.Reference);
+            if (left.Kind == "trade_tick_order")
+                Steps(label, "цена стопа", left.Reference, right.Reference, (double)instrument.PriceTick);
+            else
+                Approx(label, "опорная цена", left.Reference, right.Reference);
             Approx(label, "цена до округления", left.RawPrice, right.RawPrice);
             Steps(label, "порог подтяжки", left.PullUpPrice, right.PullUpPrice, pullUpStep);
             Approx(label, "funding", left.FundingPayment, right.FundingPayment);
             Approx(label, "комиссия", left.Fee, right.Fee);
             Steps(label, "количество", left.Quantity, right.Quantity, instrument.QuantityStep);
-            if (left.Kind is "placed" or "take" or "stop_level" or "break_even_armed" || left is { Kind: "fill", Decision: "limit" or "add" }
+            if (left.Kind is "placed" or "take" or "stop_level" or "break_even_armed" or "trade_tick_order" || left is { Kind: "fill", Decision: "limit" or "add" }
                 || left is { Kind: "plan", Price: not null } && left.Price != left.RawPrice)
                 Steps(label, "цена по шагам", left.Price, right.Price, (double)instrument.PriceTick);
             else
