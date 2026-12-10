@@ -31,8 +31,13 @@ def worker(checkout, root, case):
     path = root / (case + ".json")
     source = prepared = cold = None
 
+    def read_source():
+        return prepare(read_json(path))
+
     def prepare_source():
-        return prepare(source)
+        rows, warm, intervals, specs, queries = source
+        return ([bar.copy() for bar in rows], {tf: [bar.copy() for bar in bars] for tf, bars in warm.items()},
+                list(intervals), [spec.copy() for spec in specs], list(queries))
 
     def full():
         return evaluate(prepare_source())
@@ -41,13 +46,13 @@ def worker(checkout, root, case):
         request = json.loads(line)
         phase = request["phase"]
         if phase == "cold":
-            source = read_json(path)
+            source = read_source()
             prepared = prepare_source()
             cold = evaluate(prepared)
             reply = dict(runtime=platform.python_version(), result=summary(cold))
         else:
             if source is None:
-                source = read_json(path)
+                source = read_source()
                 prepared = prepare_source()
             if phase == "verify":
                 expected = read_json(root / (case + "-expected.json"))

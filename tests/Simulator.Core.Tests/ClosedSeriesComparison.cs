@@ -23,7 +23,7 @@ internal static class ClosedSeriesComparison
         foreach (var tf in fixture.Intervals)
             Observe(() => VerifyCandles(tf, python.Candles[tf], actual.Candles[tf]));
         for (var i = 0; i < fixture.Specs.Length; i++)
-            Observe(() => VerifySeries(fixture.Specs[i], fixture.Queries, python.Series[i], actual.Series[i]));
+            VerifySeries(fixture.Specs[i], fixture.Queries, python.Series[i], actual.Series[i], Observe);
         if (first is not null)
             throw first;
     }
@@ -49,26 +49,33 @@ internal static class ClosedSeriesComparison
         }
     }
 
-    private static void VerifySeries(ClosedIndicatorSpec spec, SeriesQuery[] queries, SeriesOutput expected, SeriesOutput actual)
+    private static void VerifySeries(ClosedIndicatorSpec spec, SeriesQuery[] queries, SeriesOutput expected,
+        SeriesOutput actual, Action<Action> observe)
     {
         var label = $"{spec.IntervalMinutes}m {spec.Kind}";
         if (spec.Kind == ClosedValueKind.Candle)
             label += $" {spec.Field}";
         var scaled = spec.Kind == ClosedValueKind.Candle && spec.Field is CandleField.Volume or CandleField.Turnover;
-        for (var i = 0; i < Math.Max(expected.CloseTimes.Count, actual.CloseTimes.Count); i++)
+        observe(() =>
         {
-            long? a = i < expected.CloseTimes.Count ? expected.CloseTimes[i] : null;
-            long? b = i < actual.CloseTimes.Count ? actual.CloseTimes[i] : null;
-            var site = new Point(Math.Min(a ?? long.MaxValue, b ?? long.MaxValue), label);
-            Exact(site, "время закрытия", a, b);
-            Number(site, "значение", expected.Values[i], actual.Values[i], scaled);
-        }
+            for (var i = 0; i < Math.Max(expected.CloseTimes.Count, actual.CloseTimes.Count); i++)
+            {
+                long? a = i < expected.CloseTimes.Count ? expected.CloseTimes[i] : null;
+                long? b = i < actual.CloseTimes.Count ? actual.CloseTimes[i] : null;
+                var site = new Point(Math.Min(a ?? long.MaxValue, b ?? long.MaxValue), label);
+                Exact(site, "время закрытия", a, b);
+                Number(site, "значение", expected.Values[i], actual.Values[i], scaled);
+            }
+        });
 
-        for (var i = 0; i < queries.Length; i++)
+        observe(() =>
         {
-            var query = queries[i];
-            Number(new(query.TimeMs, label), $"значение со сдвигом {query.Shift}", expected.Samples[i], actual.Samples[i], scaled);
-        }
+            foreach (var i in Enumerable.Range(0, queries.Length).OrderBy(index => queries[index].TimeMs))
+            {
+                var query = queries[i];
+                Number(new(query.TimeMs, label), $"значение со сдвигом {query.Shift}", expected.Samples[i], actual.Samples[i], scaled);
+            }
+        });
     }
 
     private static void Exact<T>(Point site, string field, T left, T right)

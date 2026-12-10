@@ -46,7 +46,7 @@ public sealed class ClosedSeriesTests
     }
 
     [Fact]
-    public void ClosedSeriesRejectsInconsistentWarmthAndLacksAFormingMode()
+    public void ClosedSeriesRejectsInconsistentWarmupAndFormingMode()
     {
         var (fixture, _) = Case("warm-overlap-and-future");
         var rows = fixture.Rows;
@@ -95,6 +95,13 @@ public sealed class ClosedSeriesTests
         Assert.Equal(original.CloseTimes[2], error.Time);
         Assert.Contains("1m ExponentialMovingAverage", error.Message);
         Assert.Contains("1000", error.Message);
+
+        var samples = original.Samples.ToArray();
+        samples[0] = 1001;
+        expected.Series[index] = expected.Series[index] with { Samples = samples };
+        error = Assert.Throws<ReplayComparison.Mismatch>(() => ClosedSeriesComparison.Verify(fixture, expected, fixture.Evaluate()));
+        Assert.Equal(fixture.Queries[0].TimeMs, error.Time);
+        Assert.Contains("1001", error.Message);
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_SERIES_ARCHIVE")]
