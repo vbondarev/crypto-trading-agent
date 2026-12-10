@@ -12,6 +12,7 @@
 | [crypto-agent-delivery](crypto-agent-delivery/SKILL.md) | Проверяемый план, реализация и Draft PR |
 | [crypto-agent-pr-review](crypto-agent-pr-review/SKILL.md) | Независимое ревью, допуск и проверка поставки |
 | [next-stage](next-stage/SKILL.md) | Следующее действие по Issue или PR и передача в новый чат |
+| [dev-flow](dev-flow/SKILL.md) | Проверенный черновик, поставка одной задачи и последовательная поставка списка |
 
 ## Ядро и модульные тесты
 
