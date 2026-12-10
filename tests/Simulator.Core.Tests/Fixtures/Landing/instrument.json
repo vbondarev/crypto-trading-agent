@@ -1,0 +1,51 @@
+[
+  {
+    "symbol": "ADAUSDT",
+    "contractType": "LinearPerpetual",
+    "status": "Trading",
+    "baseCoin": "ADA",
+    "quoteCoin": "USDT",
+    "launchTime": "1610668800000",
+    "deliveryTime": "0",
+    "deliveryFeeRate": "",
+    "priceScale": "4",
+    "leverageFilter": {
+      "minLeverage": "1",
+      "maxLeverage": "75.00",
+      "leverageStep": "0.01"
+    },
+    "priceFilter": {
+      "minPrice": "0.0001",
+      "maxPrice": "1999.9998",
+      "tickSize": "0.0001"
+    },
+    "lotSizeFilter": {
+      "maxOrderQty": "5920000",
+      "minOrderQty": "1",
+      "qtyStep": "1",
+      "postOnlyMaxOrderQty": "5920000",
+      "maxMktOrderQty": "1480000",
+      "minNotionalValue": "5"
+    },
+    "unifiedMarginTrade": true,
+    "fundingInterval": 480,
+    "settleCoin": "USDT",
+    "copyTrading": "both",
+    "upperFundingRate": "0.0058",
+    "lowerFundingRate": "-0.0058",
+    "isPreListing": false,
+    "preListingInfo": null,
+    "riskParameters": {
+      "priceLimitRatioX": "0.05",
+      "priceLimitRatioY": "0.1"
+    },
+    "displayName": "ADAUSDT",
+    "symbolType": "",
+    "forbidUplWithdrawal": false,
+    "symbolId": 27,
+    "fullName": "Cardano",
+    "marketRegion": "",
+    "underlyingTicker": "",
+    "tags": []
+  }
+]

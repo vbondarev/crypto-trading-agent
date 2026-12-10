@@ -1,0 +1,11 @@
+{
+  "pythonCommit": "0025a5d81e891234b09cf956e1665345ade254c2",
+  "fixtureSha256": {
+    "ADAUSDT-19M.json": "eb1dd0196f52614b798e8708991c4bb17a72528da25ed5b45f8b284a6e948c4d",
+    "funding.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "history.json": "bd085fcafb054778c31e672fe29c083cc2c21ce06a1cbb9d53d47ceedc9a53ca",
+    "instrument.json": "0ca4ba11e4d3d42eacf6b8b111bd68ba1df2347645b39ef598d4b36dab985413",
+    "mark.json": "4a028020336220ddce3c5ca658f2af029b58d4933a2f63f5bbde9feb5913f0fa",
+    "trade.json": "107c071beae3f9a09a88bb8a5a298b222375e2c52a93eba2573d9d4da7adf7f7"
+  }
+}

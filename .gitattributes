@@ -14,3 +14,4 @@
 /tests/Simulator.Core.Tests/Fixtures/S02.13/*.json text eol=lf
 /tests/Simulator.Core.Tests/Fixtures/S02.14/*.json text eol=lf
 /tests/Simulator.Core.Tests/Fixtures/ExecutionRegressions/*.json text eol=lf
+/tests/Simulator.Core.Tests/Fixtures/Landing/*.json text eol=lf

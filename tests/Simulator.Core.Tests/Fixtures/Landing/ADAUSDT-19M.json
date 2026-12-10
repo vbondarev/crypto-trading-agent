@@ -1,0 +1,396 @@
+{
+  "config": {
+    "schema_version": 1,
+    "execution": {
+      "veles_calculation": "Full Candle",
+      "allow_entry_on_exit_bar": false
+    },
+    "strategy": {
+      "evaluation_schedule": "union_closes",
+      "entry_groups": [
+        [
+          {
+            "left": {
+              "tf": 15,
+              "method": "closed",
+              "shift": 0,
+              "name": "Candle",
+              "source": "CLOSE"
+            },
+            "operator": "lt",
+            "right": {
+              "tf": 15,
+              "method": "closed",
+              "shift": 0,
+              "name": "Bollinger Bands (Lower)",
+              "period": 20,
+              "k": 2
+            }
+          }
+        ]
+      ],
+      "exit_groups": [
+        [
+          {
+            "left": {
+              "tf": 15,
+              "method": "closed",
+              "shift": 0,
+              "name": "Candle",
+              "source": "CLOSE"
+            },
+            "operator": "lt",
+            "right": {
+              "name": "Constant",
+              "value": 0
+            }
+          }
+        ]
+      ]
+    },
+    "engine": {
+      "deposit_usdt": 184,
+      "leverage": 1,
+      "maker_fee": 0.0002,
+      "taker_fee": 0.00055,
+      "slippage": 0,
+      "reinvest": 0,
+      "weights": [
+        0.5,
+        0.5
+      ],
+      "mode": "CUSTOM",
+      "next_open": true,
+      "max_resting_limits": 2,
+      "allow_entry_on_exit_bar": false,
+      "stop_basis": "last_fill_percent",
+      "side": 1,
+      "offsets": [
+        0,
+        0.0075
+      ],
+      "first_order_offset": 0,
+      "pull_up": null,
+      "exit": "fixed",
+      "pnl": 0.006,
+      "stop": 0.018
+    },
+    "service_fee_model": {
+      "monthly_cap_usdt": 0,
+      "positive_gross_share": 0
+    },
+    "market": {
+      "symbol": "ADAUSDT",
+      "contractType": "LinearPerpetual",
+      "settleCoin": "USDT"
+    },
+    "period": {
+      "start_ms": 1780538160000,
+      "end_ms": 1780539300000
+    },
+    "reference": {}
+  },
+  "expected": {
+    "result": {
+      "start": "2026-06-04T01:56:00+00:00",
+      "end": "2026-06-04T02:15:00+00:00",
+      "days": 0.013194444444444444,
+      "config": {
+        "deposit_usdt": 184,
+        "leverage": 1,
+        "maker_fee": 0.0002,
+        "taker_fee": 0.00055,
+        "slippage": 0,
+        "reinvest": 0,
+        "weights": [
+          0.5,
+          0.5
+        ],
+        "mode": "CUSTOM",
+        "next_open": true,
+        "max_resting_limits": 2,
+        "allow_entry_on_exit_bar": false,
+        "stop_basis": "last_fill_percent",
+        "side": 1,
+        "offsets": [
+          0,
+          0.0075
+        ],
+        "first_order_offset": 0,
+        "pull_up": null,
+        "exit": "fixed",
+        "pnl": 0.006,
+        "stop": 0.018
+      },
+      "closed": 1,
+      "open_count": 0,
+      "realized_net": 0.9050720099999957,
+      "open_net": 0.0,
+      "total_net": 0.9050720099999957,
+      "mpu": 3.9809999999999945,
+      "net_floating_mpu": 3.957001589999987,
+      "equity_dd": 3.957001589999987,
+      "minute_close_mpu_usdt": 3.405000000000001,
+      "stop_exits": 0,
+      "wins": 1,
+      "fees": 0.10592799,
+      "funding": 0.0,
+      "max_notional": 183.885,
+      "budget_final": 184.0,
+      "raw_entry_signals": 1,
+      "missed": 0,
+      "rejected": [],
+      "occupied_pct": 73.68421052631578,
+      "max_losing_streak": 0,
+      "max_hours": 0.23333333333333334,
+      "same_bar_reentries_blocked": 0,
+      "open_position": null,
+      "minute_close_mpu_basis": {
+        "loss_usdt": "3.4050",
+        "position_notional_usdt": "183.8850"
+      },
+      "order_rejections_observed": false,
+      "next_open_deferrals": [],
+      "signal_coverage": {
+        "entry": {
+          "status": "COMPLETE",
+          "groups": [
+            {
+              "checked": 2,
+              "undefined": 0
+            }
+          ]
+        },
+        "exit": {
+          "status": "COMPLETE",
+          "groups": [
+            {
+              "checked": 2,
+              "undefined": 0
+            }
+          ]
+        }
+      },
+      "funding_coverage": {
+        "status": "COMPLETE",
+        "observed": 0,
+        "expected": 0,
+        "missing": 0,
+        "off_cadence": 0
+      },
+      "platform_closed_net": 0.9050720099999957,
+      "open_deal_fees_usdt": 0.0,
+      "platform_header_net": 0.9050720099999957,
+      "service_fee": 0,
+      "economic_net": 0.9050720099999957,
+      "profit_factor": null,
+      "schedule": "union_closes",
+      "closed_balance_drawdown_usdt": 0.0,
+      "closed_balance_drawdown_ui_usdt": 0.0,
+      "closed_net_ui_usdt": 0.9
+    },
+    "trades": [
+      {
+        "entry_utc": "2026-06-04T02:00:00+00:00",
+        "exit_utc": "2026-06-04T02:14:00+00:00",
+        "duration_hours": 0.23333333333333334,
+        "filled": 2,
+        "average_entry": 0.19154687499999998,
+        "exit_price": 0.1926,
+        "quantity": 960.0,
+        "notional": 183.885,
+        "price_pnl": 1.0109999999999957,
+        "fees": 0.10592799,
+        "funding": 0.0,
+        "net": 0.9050720099999957,
+        "mpu": -3.9809999999999945,
+        "exit_reason": "TP",
+        "signal_ms": 1780538400000,
+        "exit_ms": 1780539240000,
+        "peak_net_usdt": 0.9050720099999957,
+        "peak_giveback_usdt": 0.0,
+        "minute_close_mpu_basis": {
+          "loss_usdt": "3.4050",
+          "position_notional_usdt": "183.8850"
+        },
+        "fills": [
+          {
+            "minute": 1780538400000,
+            "kind": "market",
+            "price": 0.1923,
+            "quantity": 478.0
+          },
+          {
+            "minute": 1780538520000,
+            "kind": "limit",
+            "price": 0.1908,
+            "quantity": 482.0
+          }
+        ]
+      }
+    ],
+    "curve": [
+      {
+        "utc": "2026-06-04T02:15:00+00:00",
+        "realized": 0.9050720099999957,
+        "open_net": 0.0,
+        "total_net": 0.9050720099999957,
+        "budget": 184.0
+      }
+    ],
+    "signals": [
+      1780538400000
+    ],
+    "cancellations": []
+  },
+  "veles": {
+    "veles_url": "https://veles.finance/cabinet/backtests/2014004008",
+    "period_msk": [
+      "04.06.2026 04:56",
+      "04.06.2026 05:15"
+    ],
+    "ui_mode": "Full Candle",
+    "closed_deals": 1,
+    "net_header_usdt": "0.91",
+    "net_deal_usdt": "0.91",
+    "mpu_header_usdt": "3.40",
+    "mpu_deal_usdt": "3.41",
+    "mpu_header_pct": "1.85",
+    "mpu_deal_pct": "1.85",
+    "veles_fills": [
+      [
+        "04.06.2026 05:00",
+        "market",
+        "0.1923",
+        "478"
+      ],
+      [
+        "04.06.2026 05:02",
+        "limit",
+        "0.1908",
+        "482"
+      ],
+      [
+        "04.06.2026 05:13",
+        "limit",
+        "0.1926",
+        "960"
+      ]
+    ],
+    "fills_match": true,
+    "prelaunch_protocol_sha256": "3ec81ba653e307dc09de0d90495dd98ab6ce6dc9ffce0b944850218e8c467bd6",
+    "decimal_calculations": {
+      "6": {
+        "average_price": "0.191546",
+        "fraction18": "0.018512524406669938",
+        "unrounded": "3.4041755505205015491300",
+        "half_up": "3.40",
+        "truncate": "3.40"
+      },
+      "7": {
+        "average_price": "0.1915468",
+        "fraction18": "0.018516623613654731",
+        "unrounded": "3.4049293331969002099350",
+        "half_up": "3.40",
+        "truncate": "3.40"
+      },
+      "8": {
+        "average_price": "0.19154687",
+        "fraction18": "0.018516982292636784",
+        "unrounded": "3.4049952888815150258400",
+        "half_up": "3.40",
+        "truncate": "3.40"
+      },
+      "9": {
+        "average_price": "0.191546875",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "10": {
+        "average_price": "0.1915468750",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "11": {
+        "average_price": "0.19154687500",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "12": {
+        "average_price": "0.191546875000",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "13": {
+        "average_price": "0.1915468750000",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "14": {
+        "average_price": "0.19154687500000",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "15": {
+        "average_price": "0.191546875000000",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "16": {
+        "average_price": "0.1915468750000000",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "17": {
+        "average_price": "0.19154687500000000",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "18": {
+        "average_price": "0.191546875000000000",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "19": {
+        "average_price": "0.1915468750000000000",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      },
+      "20": {
+        "average_price": "0.19154687500000000000",
+        "fraction18": "0.018517007912554042",
+        "unrounded": "3.4050000000000000131700",
+        "half_up": "3.41",
+        "truncate": "3.40"
+      }
+    }
+  },
+  "id": "2014004008",
+  "source": {
+    "marketManifest": "3aa4bb6ae873e4c1a0e99d4b432389ba95167ea65dcda033d7de17a2bc8ce139",
+    "platformEvidence": "5ac7e0ab12838f9e34eed9ea0662d2864b1caa76494e7abcef4e5b58c1acfeec",
+    "orderSamples": null
+  }
+}
