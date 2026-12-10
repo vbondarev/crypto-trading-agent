@@ -66,6 +66,8 @@ public sealed class PreparedReplay
             : grid with { Offsets = grid.Offsets.ToArray(), Weights = grid.Weights.ToArray() };
         Instrument = instrument;
         Options = options;
+        Partial = options.PartialExit is { } partial ? partial with { Takes = partial.Takes.ToArray() } : null;
+        RemainingShares = Partial is { } plan ? BuildRemainingShares(plan.Takes) : [];
     }
 
     internal ReadOnlySpan<Candle> Trade => trade;
@@ -75,6 +77,8 @@ public sealed class PreparedReplay
     public InstrumentRules Instrument { get; }
     internal ReplayOptions Options { get; }
     internal GridOptions Grid { get; }
+    internal PartialExitOptions? Partial { get; }
+    internal double[] RemainingShares { get; }
     internal bool HasAdd(long time) => adds.Contains(time);
     internal bool HasExit(long time) => exits.Contains(time);
     internal bool HasStop(long time) => stops.Contains(time);
@@ -83,8 +87,9 @@ public sealed class PreparedReplay
     private static void ValidateOptions(InstrumentRules instrument, ReplayOptions options)
     {
         if (options.Calculation is not ("Full Candle" or "Candle") || options.Side is not ("LONG" or "SHORT")
-            || options.Exit is not ("fixed" or "signal"))
-            throw new NotSupportedException("Поддерживается свечной LONG или SHORT с фиксированным или сигнальным выходом.");
+            || options.Exit is not ("fixed" or "signal" or "partial"))
+            throw new NotSupportedException("Поддерживается свечной LONG или SHORT с фиксированным, сигнальным или частичным выходом.");
+        ValidatePartial(options);
         if ((options.Stop is { } stop && !Positive(stop))
             || options.StopBasis is not ("anchor_additive" or "last_fill_percent")
             || (options.SignalTakeThreshold is { } take && !NonNegative(take))
@@ -105,6 +110,42 @@ public sealed class PreparedReplay
         if (!Positive(options.Budget) || !Positive(options.Leverage) || !Positive(options.Budget * options.Leverage)
             || !NonNegative(options.MakerFee) || !NonNegative(options.TakerFee) || !NonNegative(options.TakeProfit))
             throw new ArgumentException("Некорректный бюджет, плечо, комиссия или тейк.", nameof(options));
+    }
+
+    private static double[] BuildRemainingShares(TakeProfitLevel[] takes)
+    {
+        var shares = takes.Select(take => take.Share).ToArray();
+        var remaining = new double[shares.Length];
+        for (var i = 0; i < remaining.Length; i++)
+            remaining[i] = ReplayGrid.SumWeights(shares.AsSpan(i));
+        return remaining;
+    }
+
+    private static void ValidatePartial(ReplayOptions options)
+    {
+        if (options.Exit != "partial")
+        {
+            if (options.PartialExit is not null)
+                throw new ArgumentException("Уровни тейков доступны только для частичного выхода.", nameof(options));
+            return;
+        }
+
+        if (options.PartialExit?.Takes is not { Length: >= 1 and <= 40 } takes)
+            throw new ArgumentException("Нужны от одного до сорока уровней тейка.", nameof(options));
+        double previous = 0;
+        foreach (var take in takes)
+        {
+            if (take is null || !double.IsFinite(take.Offset) || take.Offset <= previous || take.Offset >= 1
+                || !double.IsFinite(take.Share) || take.Share is <= 0 or > 1)
+                throw new ArgumentException("Недопустимый уровень частичного тейка.", nameof(options));
+            previous = take.Offset;
+        }
+        if (Math.Abs(BuildRemainingShares(takes)[0] - 1) > 1e-9)
+            throw new ArgumentException("Сумма долей частичного тейка должна равняться единице.", nameof(options));
+        if (options.PartialExit.BreakEven is { } protection &&
+            (takes.Length < 2 || protection.Basis is not ("average" or "take_profit")
+             || !double.IsFinite(protection.Offset) || protection.Offset is <= -1 or >= 1))
+            throw new ArgumentException("Недопустимые параметры безубытка.", nameof(options));
     }
 
     private static HashSet<long> CopyActions(long[]? source, long start, long end)

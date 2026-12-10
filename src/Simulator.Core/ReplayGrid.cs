@@ -69,16 +69,27 @@ internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullU
     private static decimal AsDecimal(double value) => decimal.Parse(value.ToString("R", CultureInfo.InvariantCulture),
         NumberStyles.Float, CultureInfo.InvariantCulture);
 
-    // Python 3.12 sum compensates for contributions that would be lost in a simple double sum.
-    private static double SumWeights(ReadOnlySpan<double> weights)
+    internal static double SumWeights(ReadOnlySpan<double> weights)
     {
-        double sum = 0, correction = 0;
+        var sum = new CompensatedSum();
         foreach (var weight in weights)
-        {
-            var next = sum + weight;
-            correction += sum >= weight ? (sum - next) + weight : (weight - next) + sum;
-            sum = next;
-        }
-        return sum + correction;
+            sum.Add(weight);
+        return sum.Value;
+    }
+}
+
+// Python 3.12 sum compensates for contributions lost to rounding, including mixed signs.
+internal struct CompensatedSum
+{
+    private double sum;
+    private double correction;
+
+    internal readonly double Value => correction != 0 && double.IsFinite(correction) ? sum + correction : sum;
+
+    internal void Add(double value)
+    {
+        var next = sum + value;
+        correction += Math.Abs(sum) >= Math.Abs(value) ? (sum - next) + value : (value - next) + sum;
+        sum = next;
     }
 }

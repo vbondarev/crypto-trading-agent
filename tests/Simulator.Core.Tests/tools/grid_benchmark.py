@@ -1,4 +1,4 @@
-"""Measure the S02.04 grid or S02.05 signal variants with the S01 worker protocol."""
+"""Measure the grid, signal or partial-exit variants with the S01 worker protocol."""
 
 import argparse
 import json
@@ -12,12 +12,16 @@ from time import perf_counter_ns
 from grid_oracle import action_fields, close_summary, prepare, replay
 from money_benchmark import environment, legacy, measure_replay, summary as money_summary, verify_source_inventory
 from money_replay import ArchiveEvidenceError, SIDES, verify_archive
+from partial_replay import prepare as prepare_partial
 from s01_benchmark import RESULT_PREFIX, Worker, milliseconds, verify
 from s01_replay import epoch, extract_oracle, read_json, use_oracle, write_json
 from signal_replay import prepare as prepare_signals
 
 
 CASES = tuple(f"{mode}-{side}" for mode in ("full-custom", "candle-simple") for side in SIDES)
+SIGNAL_CASES = tuple(f"next-{side}" for side in SIDES)
+PARTIAL_CASES = tuple(f"be-open-{side}" for side in SIDES)
+PARTIAL_REMAINDER = "be-close-LONG"
 
 
 def summary(series):
@@ -49,9 +53,35 @@ def verify_result(output, expected):
         verify(dict(entryMs=epoch(position["entry_utc"]), entryPrice=position["average_entry"],
                     quantity=position["quantity"], net=position["net"], filledOrders=position["filled"]),
                {k: ref_position[k] for k in ("entryMs", "entryPrice", "quantity", "net", "filledOrders")}, "position")
+    if "partialTakeFills" in expected:
+        verify_partial(result, trades, expected)
     keys = ("timeMs", "equity", "realized", "quantity", "markPrice")
     verify([dict(zip(keys, row)) for row in minutes],
            [{k: row[k] for k in keys} for row in expected["minutes"]], "minutes")
+
+
+def verify_partial(result, trades, expected):
+    counts = dict(partialTakeFills=result["partial_tp_fills"], rejectedTakeLevels=result["rejected_take_levels"],
+                  breakEvenExits=result["break_even_exits"])
+    verify(counts, {key: expected[key] for key in counts}, "partial counts")
+
+    def check_legs(raw, reference):
+        keys = ("reason", "price", "quantity", "funding", "net")
+        actual = [{**{key: row[key] for key in keys}, "timeMs": epoch(row["utc"]), "cost": row["notional"],
+                   "pricePnl": row["price_pnl"], "fees": row["fees"]} for row in raw]
+        projected = [{**{key: row[key] for key in (*keys, "timeMs", "cost", "pricePnl")},
+                      "fees": row["entryFee"] + row["exitFee"]} for row in reference]
+        verify(actual, projected, "exit legs")
+
+    for trade, reference in zip(trades, expected["trades"], strict=True):
+        check_legs(trade["exit_fills"], reference["exitLegs"])
+    if position := result["open_position"]:
+        reference = expected["position"]
+        open_fields = dict(realizedPartialNet=position["realized_partial_net"],
+                           breakEvenPrice=position["break_even_price"], averagingCancelled=position["averaging_cancelled"],
+                           remainingCost=position["average_entry"] * position["quantity"])
+        verify(open_fields, {key: reference[key] for key in open_fields}, "partial open position")
+        check_legs(position["exit_fills"], reference["exitLegs"])
 
 
 def python_worker(checkout, root, case):
@@ -60,6 +90,8 @@ def python_worker(checkout, root, case):
     source = prepared = cold = None
 
     def prepare_source():
+        if source["options"].get("partialExit") is not None:
+            return prepare_partial(source)
         return prepare_signals(source) if "actions" in source else (prepare(source), None)
 
     def run(value):
@@ -110,28 +142,31 @@ def previous_protocols(assembly, money):
         print(f"S02.03 protocol verified for {side}", flush=True)
 
 
-def grid_protocols(assembly, root):
+def grid_protocols(assembly, root, cases=CASES, stage="S02.04"):
     command = ["dotnet", str(assembly), "-method", "Simulator.Core.Tests.GridTimingTests.Measure"]
-    for case in CASES:
+    for case in cases:
         ref = summary(read_json(root / f"{case}-expected.json")["series"])
         env = dict(environment(), SIMULATOR_GRID_TIMING="1", SIMULATOR_GRID_ARCHIVE=str(root),
                    SIMULATOR_GRID_SCENARIO=case)
         with Worker(command, env) as child:
             verify(child.measure("cold")["result"], ref)
             if not child.measure("verify")["verified"]:
-                raise ValueError(f"S02.04 verification failed for {case}")
-        print(f"S02.04 protocol verified for {case}", flush=True)
+                raise ValueError(f"{stage} verification failed for {case}")
+        print(f"{stage} protocol verified for {case}", flush=True)
 
 
 def benchmark(root, assembly, output, cases=CASES):
-    required = [name + suffix for name in cases for suffix in (".json", "-expected.json")]
+    verify_remainder = cases == PARTIAL_CASES
+    checked_cases = (*cases, PARTIAL_REMAINDER) if verify_remainder else cases
+    required = [name + suffix for name in checked_cases for suffix in (".json", "-expected.json")]
     manifest = verify_archive(root, "manifest.json", required)
     verify_source_inventory(manifest)
     results = {}
     sizes = {case: (root / f"{case}.json").stat().st_size for case in cases}
+    evidence = {}
     with tempfile.TemporaryDirectory() as checkout:
         extract_oracle(Path(checkout))
-        for case in cases:
+        for case in checked_cases:
             series = read_json(root / f"{case}-expected.json")["series"]
             if len(series["minutes"]) != 3942:
                 raise ArchiveEvidenceError("UNVERIFIED: expected 3942 minutes")
@@ -139,9 +174,23 @@ def benchmark(root, assembly, output, cases=CASES):
                             csharp=["dotnet", str(assembly), "-method", "Simulator.Core.Tests.GridTimingTests.Measure"])
             env = dict(environment(), SIMULATOR_GRID_TIMING="1", SIMULATOR_GRID_ARCHIVE=str(root),
                        SIMULATOR_GRID_SCENARIO=case)
-            results[case] = measure_replay(commands, env, summary(series), case)
+            if case == PARTIAL_REMAINDER:
+                position = series["position"]
+                if not position or not position["exitLegs"] or position["breakEvenPrice"] is None:
+                    raise ArchiveEvidenceError("UNVERIFIED: expected a protected remainder with an executed exit leg")
+                verified = {}
+                for engine, command in commands.items():
+                    with Worker(command, env) as child:
+                        verify(child.measure("cold")["result"], summary(series))
+                        verified[engine] = child.measure("verify")["verified"]
+                        if not verified[engine]:
+                            raise ArchiveEvidenceError(f"UNVERIFIED: {engine} remainder verification failed")
+                evidence["openRemainderVerified"] = dict(case=case, engines=verified)
+                print(f"{case} open remainder verified on both engines", flush=True)
+            else:
+                results[case] = measure_replay(commands, env, summary(series), case)
     write_json(output, dict(head=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-                            configuration="Release", normalizedBytes=sizes, manifest=manifest, results=results))
+                            configuration="Release", normalizedBytes=sizes, manifest=manifest, results=results, **evidence))
 
 
 if __name__ == "__main__":
@@ -154,15 +203,20 @@ if __name__ == "__main__":
         parser.add_argument("--assembly", required=True, type=Path)
         parser.add_argument("--previous-protocols", type=Path, help="directory with prepared S02.03 fixtures")
         parser.add_argument("--grid-protocols", type=Path, help="directory with prepared S02.04 fixtures")
-        parser.add_argument("--signal-actions", action="store_true", help="measure the two S02.05 signal variants")
+        parser.add_argument("--signal-protocols", type=Path, help="directory with prepared S02.05 fixtures")
+        variants = parser.add_mutually_exclusive_group()
+        variants.add_argument("--signal-actions", action="store_true", help="measure the two S02.05 signal variants")
+        variants.add_argument("--partial", action="store_true", help="measure the two S02.06 partial-exit variants")
         args = parser.parse_args()
         try:
             if args.previous_protocols is not None:
                 previous_protocols(args.assembly.resolve(), args.previous_protocols.resolve())
             elif args.grid_protocols is not None:
                 grid_protocols(args.assembly.resolve(), args.grid_protocols.resolve())
+            elif args.signal_protocols is not None:
+                grid_protocols(args.assembly.resolve(), args.signal_protocols.resolve(), SIGNAL_CASES, "S02.05")
             elif args.archive is not None and args.out is not None:
-                cases = tuple(f"next-{side}" for side in SIDES) if args.signal_actions else CASES
+                cases = PARTIAL_CASES if args.partial else SIGNAL_CASES if args.signal_actions else CASES
                 benchmark(args.archive.resolve(), args.assembly.resolve(), args.out, cases)
             else:
                 parser.error("provide --archive and --out or --previous-protocols")

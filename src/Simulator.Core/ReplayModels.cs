@@ -15,6 +15,11 @@ public sealed record PendingEntry(long SignalMs, double Reference, double LimitP
 
 public sealed record ReplayActionStreams(long[] Adds, long[] Exits, long[] Stops);
 public sealed record SignalProtection(double? Offset);
+public sealed record TakeProfitLevel(double Offset, double Share);
+public sealed record BreakEvenOptions(string Basis, double Offset);
+public sealed record PartialExitOptions(TakeProfitLevel[] Takes, BreakEvenOptions? BreakEven = null);
+public sealed record ExitLeg(long TimeMs, string Reason, double Price, double Quantity,
+    double Cost, double PricePnl, double EntryFee, double ExitFee, double Funding, double Net);
 public sealed record DeferredAction(long TimeMs, string Action);
 public sealed record PendingCancellation(long TimeMs, long SignalMs);
 public sealed record SignalAddRejection(long TimeMs, int Order, double Threshold, double Price, double Quantity,
@@ -28,6 +33,7 @@ public sealed record GridEvent(string Kind, long TimeMs, int? Order = null, doub
     long? BarStartMs = null, double? PullUpPrice = null, double? FundingPayment = null)
 {
     public bool? StopHit { get; init; }
+    public ExitLeg? Leg { get; init; }
 }
 
 public sealed record ReplayOptions(double Budget, double Leverage, double MakerFee, double TakerFee, double TakeProfit,
@@ -39,12 +45,14 @@ public sealed record ReplayOptions(double Budget, double Leverage, double MakerF
     public bool StopClose { get; init; }
     public double? SignalTakeThreshold { get; init; }
     public SignalProtection? SignalStop { get; init; }
+    public PartialExitOptions? PartialExit { get; init; }
 }
 
 public sealed record ClosedTrade(long EntryMs, long ExitMs, string Side, string Reason, int FilledOrders,
     double EntryPrice, double ExitPrice, double Quantity, double PricePnl, double EntryFee, double ExitFee, double Net)
 {
     public double Funding { get; init; }
+    public IReadOnlyList<ExitLeg> ExitLegs { get; init; } = [];
 }
 
 public sealed record OpenPosition(long EntryMs, double EntryPrice, double Quantity, double Net)
@@ -54,6 +62,11 @@ public sealed record OpenPosition(long EntryMs, double EntryPrice, double Quanti
     public int FilledOrders { get; init; } = 1;
     public double? NextOrderPrice { get; init; }
     public int ActiveOrders { get; init; }
+    public double RemainingCost { get; init; }
+    public double RealizedPartialNet { get; init; }
+    public double? BreakEvenPrice { get; init; }
+    public bool AveragingCancelled { get; init; }
+    public IReadOnlyList<ExitLeg> ExitLegs { get; init; } = [];
 }
 
 public readonly record struct MinuteState(long TimeMs, double Equity, double Realized, double Quantity, double MarkPrice)
@@ -79,6 +92,9 @@ public sealed record ReplayResult(ClosedTrade? Trade, OpenPosition? Position, do
     public int BlockedTakeSignals { get; init; }
     public int StopsAfterBlockedTake { get; init; }
     public int SignalStopExits { get; init; }
+    public int PartialTakeFills { get; init; }
+    public int RejectedTakeLevels { get; init; }
+    public int BreakEvenExits { get; init; }
 }
 
 public sealed record SignalOutcome(long TimeMs, string Reason);
@@ -99,4 +115,7 @@ public sealed record SeriesResult(string Side, IReadOnlyList<ClosedTrade> Trades
     public int BlockedTakeSignals { get; init; }
     public int StopsAfterBlockedTake { get; init; }
     public int SignalStopExits { get; init; }
+    public int PartialTakeFills { get; init; }
+    public int RejectedTakeLevels { get; init; }
+    public int BreakEvenExits { get; init; }
 }

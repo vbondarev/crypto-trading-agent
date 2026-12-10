@@ -4,9 +4,11 @@ public static class ReplayEngine
 {
     private readonly record struct Position(ReplayGrid Plan, long EntryMs, long FundingSince, double Cost,
         double Quantity, double EntryFee, int Filled, int ActiveEnd, double LastFill,
-        double Funding = 0, bool TakeSignalBlocked = false)
+        double Funding = 0, bool TakeSignalBlocked = false, List<ExitLeg>? Legs = null,
+        double PartialNet = 0, double? BreakEven = null)
     {
         internal double Average => Cost / Quantity;
+        internal int CompletedTakes => Legs?.Count ?? 0;
     }
 
     public static ReplayResult Run(PreparedReplay input)
@@ -23,7 +25,8 @@ public static class ReplayEngine
             RejectedOrders = series.RejectedOrders, DeferredActions = series.DeferredActions,
             SignalExitCancellations = series.SignalExitCancellations, RejectedAdds = series.RejectedAdds,
             BlockedTakeSignals = series.BlockedTakeSignals, StopsAfterBlockedTake = series.StopsAfterBlockedTake,
-            SignalStopExits = series.SignalStopExits,
+            SignalStopExits = series.SignalStopExits, PartialTakeFills = series.PartialTakeFills,
+            RejectedTakeLevels = series.RejectedTakeLevels, BreakEvenExits = series.BreakEvenExits,
         };
     }
 
@@ -41,6 +44,9 @@ public static class ReplayEngine
         var limitEntry = options.FirstOrderOffset > 0;
         var signalGrid = grid.Mode == "SIGNAL";
         var fixedTake = options.Exit == "fixed";
+        var partial = input.Partial;
+        var hasTake = fixedTake || partial is not null;
+        var shortFullPartial = fullCandle && side == -1 && partial is not null;
         var lastFillStop = signalGrid || options.StopBasis == "last_fill_percent";
         var signals = input.Signals;
         var signalIndex = 0;
@@ -54,6 +60,9 @@ public static class ReplayEngine
         var blockedTakes = 0;
         var stopsAfterBlockedTake = 0;
         var signalStopExits = 0;
+        var partialFills = 0;
+        var breakEvenExits = 0;
+        var takeRejections = new HashSet<(long Entry, int Level, int Filled)>();
         var missed = 0;
         var blocked = 0;
         var cancellations = 0;
@@ -116,8 +125,29 @@ public static class ReplayEngine
             return true;
         }
 
-        double Target(Position active) =>
-            ReplayGrid.RoundPrice(active.Average * (1 + side * options.TakeProfit), instrument.PriceTick);
+        double Target(Position active)
+        {
+            var offset = partial is null ? options.TakeProfit : partial.Takes[active.CompletedTakes].Offset;
+            return ReplayGrid.RoundPrice(active.Average * (1 + side * offset), instrument.PriceTick,
+                up: partial is not null && side == -1 && !fullCandle);
+        }
+
+        double? TakeQuantity(Position active, long stamp, long barStart)
+        {
+            if (partial is null) return active.Quantity;
+            const double tolerance = 1e-12;
+            var index = active.CompletedTakes;
+            var quantity = index == partial.Takes.Length - 1 ? active.Quantity
+                : ReplayGrid.Step(active.Quantity * partial.Takes[index].Share / input.RemainingShares[index],
+                    instrument.QuantityStep, up: false);
+            if (quantity > 0 && quantity >= instrument.MinimumQuantity - tolerance
+                && (quantity >= active.Quantity || active.Quantity - quantity >= instrument.MinimumQuantity - tolerance))
+                return quantity;
+            takeRejections.Add((active.EntryMs, index, active.Filled));
+            observe?.Invoke(new("take_rejected", stamp, Order: index, Quantity: quantity,
+                SignalMs: active.Plan.SignalMs, BarStartMs: barStart));
+            return null;
+        }
 
         double? StopLevel(Position active)
         {
@@ -171,24 +201,93 @@ public static class ReplayEngine
             return true;
         }
 
-        void Exit(Position active, double target, long close, long barStart, string phase, string reason = "TP")
+        void Exit(Position active, double target, long close, long barStart, string phase, string reason = "TP",
+            double? takeQuantity = null)
         {
-            var exitValue = active.Quantity * target;
-            var exitFee = exitValue * (reason == "TP" ? options.MakerFee : options.TakerFee);
-            var pricePnl = side * (exitValue - active.Cost);
-            var netBeforeFunding = pricePnl - (active.EntryFee + exitFee);
-            var net = netBeforeFunding + active.Funding;
+            var quantity = takeQuantity ?? active.Quantity;
+            var fraction = quantity / active.Quantity;
+            var cost = active.Cost * fraction;
+            var entryFee = active.EntryFee * fraction;
+            var exitFunding = active.Funding * fraction;
+            var exitFee = quantity * target * (reason == "TP" ? options.MakerFee : options.TakerFee);
+            var pricePnl = side * (quantity * target - cost);
+            var netBeforeFunding = pricePnl - (entryFee + exitFee);
+            var net = netBeforeFunding + exitFunding;
             realized += net;
             fees += exitFee;
+            var leg = partial is null ? null : new ExitLeg(close, reason, target, quantity,
+                cost, pricePnl, entryFee, exitFee, exitFunding, net);
+            observe?.Invoke(new(reason == "TP" ? "take" : "exit", close, Price: target, Quantity: quantity, Fee: exitFee,
+                Decision: reason == "TP" ? phase : reason, SignalMs: active.Plan.SignalMs,
+                BarStartMs: options.NextOpen && reason is "SIGNAL" or "SIGNAL_STOP" ? close : barStart) { Leg = leg });
+
+            if (quantity < active.Quantity)
+            {
+                partialFills++;
+                var legs = active.Legs ?? [];
+                var remaining = active with
+                {
+                    Quantity = active.Quantity - quantity, Cost = active.Cost - cost,
+                    EntryFee = active.EntryFee - entryFee, Funding = active.Funding - exitFunding,
+                    PartialNet = active.PartialNet + net, Legs = legs,
+                };
+                if (partial!.BreakEven is { } protection)
+                {
+                    var basis = protection.Basis == "take_profit" && legs.Count > 0 ? legs[^1].Price : active.Average;
+                    var level = ReplayGrid.RoundPrice(basis * (1 + side * protection.Offset), instrument.PriceTick,
+                        up: side == -1 && !fullCandle);
+                    remaining = remaining with { BreakEven = level, ActiveEnd = active.Filled };
+                    observe?.Invoke(new("break_even_armed", close, Price: level, SignalMs: active.Plan.SignalMs,
+                        BarStartMs: barStart));
+                }
+                legs.Add(leg!);
+                position = remaining;
+                return;
+            }
+
+            var prior = active.Legs;
+            if (prior is not null)
+            {
+                var priorQuantity = new CompensatedSum();
+                var priorCost = new CompensatedSum();
+                var priorPnl = new CompensatedSum();
+                var priorEntryFee = new CompensatedSum();
+                var priorExitFee = new CompensatedSum();
+                var priorTotalFee = new CompensatedSum();
+                var priorFunding = new CompensatedSum();
+                foreach (var earlier in prior)
+                {
+                    priorQuantity.Add(earlier.Quantity);
+                    priorCost.Add(earlier.Cost);
+                    priorPnl.Add(earlier.PricePnl);
+                    priorEntryFee.Add(earlier.EntryFee);
+                    priorExitFee.Add(earlier.ExitFee);
+                    priorTotalFee.Add(earlier.EntryFee + earlier.ExitFee);
+                    priorFunding.Add(earlier.Funding);
+                }
+
+                var totalFee = (entryFee + exitFee) + priorTotalFee.Value;
+                quantity += priorQuantity.Value;
+                cost += priorCost.Value;
+                pricePnl += priorPnl.Value;
+                entryFee += priorEntryFee.Value;
+                exitFee += priorExitFee.Value;
+                exitFunding += priorFunding.Value;
+                net += active.PartialNet;
+                netBeforeFunding = pricePnl - totalFee;
+            }
             trades.Add(new(active.EntryMs, close, options.Side, reason, active.Filled,
-                active.Average, target, active.Quantity, pricePnl, active.EntryFee, exitFee, net) { Funding = active.Funding });
+                cost / quantity, target, quantity, pricePnl, entryFee, exitFee, net)
+            {
+                Funding = exitFunding,
+                ExitLegs = leg is null ? [] : prior is null ? [leg] : [.. prior, leg],
+            });
             budget += Math.Max(0, netBeforeFunding) * options.Reinvest;
             position = null;
             if (reason == "SIGNAL_STOP") signalStopExits++;
-            if (reason is "STOP" or "SIGNAL_STOP" && active.TakeSignalBlocked) stopsAfterBlockedTake++;
-            observe?.Invoke(new(reason == "TP" ? "take" : "exit", close, Price: target, Quantity: active.Quantity, Fee: exitFee,
-                Decision: reason == "TP" ? phase : reason, SignalMs: active.Plan.SignalMs,
-                BarStartMs: options.NextOpen && reason is "SIGNAL" or "SIGNAL_STOP" ? close : barStart));
+            if (reason == "BREAK_EVEN") breakEvenExits++;
+            if ((reason is "STOP" or "SIGNAL_STOP" or "BREAK_EVEN") && active.TakeSignalBlocked)
+                stopsAfterBlockedTake++;
         }
 
         if (!signals.IsEmpty && signals[0] == trade[0].StartMs)
@@ -209,7 +308,7 @@ public static class ReplayEngine
             var filledLimit = false;
             var hasNextOpen = i + 1 < trade.Length;
             double? market = options.NextOpen ? hasNextOpen ? trade[i + 1].Open : null : candle.Close;
-            var profitSignal = !fixedTake && input.HasExit(close);
+            var profitSignal = options.Exit == "signal" && input.HasExit(close);
             SettleFunding(candle.StartMs, mark[i].Open);
 
             if (pending is { } waiting)
@@ -232,17 +331,23 @@ public static class ReplayEngine
                 }
             }
 
-            if (position is { } atOpen && !filledLimit && fixedTake)
+            var openingTake = false;
+            double? openingBreakEven = null;
+            if (position is { } atOpen && !filledLimit && hasTake)
             {
                 var target = Target(atOpen);
                 var addHasPriority = fullCandle && !signalGrid && atOpen.Filled < atOpen.ActiveEnd
                     && side * (adverse - atOpen.Plan.Orders[atOpen.Filled].Price) <= 0;
-                var stopAtOpen = !options.StopClose && StopLevel(atOpen) is { } openingStop
-                    && side * (candle.Open - openingStop) <= 0;
-                if (side * (candle.Open - target) >= 0 && !addHasPriority && !stopAtOpen)
+                var stopAtOpen = (!options.StopClose && StopLevel(atOpen) is { } openingStop
+                    && side * (candle.Open - openingStop) <= 0)
+                    || (atOpen.BreakEven is { } protection && side * (candle.Open - protection) <= 0);
+                if (side * (candle.Open - target) >= 0 && !addHasPriority && !stopAtOpen
+                    && TakeQuantity(atOpen, close, candle.StartMs) is { } openingQuantity)
                 {
-                    Exit(atOpen, target, close, candle.StartMs, "open");
-                    exitReason = "TP";
+                    openingTake = true;
+                    openingBreakEven = atOpen.BreakEven;
+                    Exit(atOpen, target, close, candle.StartMs, "open", takeQuantity: openingQuantity);
+                    exitReason = position is null ? "TP" : null;
                 }
             }
 
@@ -275,6 +380,9 @@ public static class ReplayEngine
                 if (adds != 0 || filledLimit)
                     active = active with { ActiveEnd = Activate(active.Filled, active.Plan.Orders.Length) };
                 position = active;
+                var breakEven = openingTake && !(fullCandle && active.CompletedTakes == 1)
+                    ? openingBreakEven : active.BreakEven;
+                var breakEvenHit = breakEven is { } be && side * (adverse - be) <= 0;
                 var stop = StopLevel(active);
                 var stopHit = stop is { } level && side * ((options.StopClose ? candle.Close : adverse) - level) <= 0;
                 if (options.Stop is not null)
@@ -289,10 +397,26 @@ public static class ReplayEngine
                         ? move <= offset + thresholdTolerance
                         : move >= offset - thresholdTolerance));
                 double? fill = null;
+                var exitQuantity = active.Quantity;
                 var exitDeferred = false;
                 var exitFactor = 1 - side * options.Slippage;
 
-                if (stopHit)
+                if (shortFullPartial && partial!.Takes.Length == 2 && active.CompletedTakes == 1
+                    && !openingTake && !filledLimit && adds == 0 && breakEvenHit && candle.Open < breakEven!.Value
+                    && !stopHit && !signalStopHit && favorable <= Target(active)
+                    && TakeQuantity(active, close, candle.StartMs) is { } restingQuantity)
+                {
+                    fill = Target(active);
+                    exitQuantity = restingQuantity;
+                    exitReason = "TP";
+                }
+                else if (breakEvenHit && (!stopHit || side * (breakEven!.Value - stop!.Value) >= 0))
+                {
+                    var breakEvenFillLevel = breakEven!.Value;
+                    fill = (side == 1 ? Math.Min(candle.Open, breakEvenFillLevel) : Math.Max(candle.Open, breakEvenFillLevel)) * exitFactor;
+                    exitReason = "BREAK_EVEN";
+                }
+                else if (stopHit)
                 {
                     var raw = options.StopClose ? candle.Close : side == 1
                         ? Math.Min(candle.Open, stop!.Value) : Math.Max(candle.Open, stop!.Value);
@@ -304,13 +428,19 @@ public static class ReplayEngine
                     fill = stopMarket * exitFactor;
                     exitReason = "SIGNAL_STOP";
                 }
-                else if (fixedTake && adds == 0 && (fullCandle || !filledLimit))
+                else if (hasTake)
                 {
-                    var target = Target(active);
-                    if (side * (favorable - target) >= 0)
+                    if ((!openingTake || shortFullPartial && active.CompletedTakes == 1 && !signalStopHit)
+                        && adds == 0 && (fullCandle || !filledLimit))
                     {
-                        fill = target;
-                        exitReason = "TP";
+                        var target = Target(active);
+                        if (side * (favorable - target) >= 0
+                            && TakeQuantity(active, close, candle.StartMs) is { } targetQuantity)
+                        {
+                            fill = target;
+                            exitQuantity = targetQuantity;
+                            exitReason = "TP";
+                        }
                     }
                 }
                 else if (profitSignal && !signalStopHit)
@@ -336,7 +466,21 @@ public static class ReplayEngine
                 {
                     if (options.NextOpen && exitReason is "SIGNAL" or "SIGNAL_STOP")
                         SettleFunding(close, mark[i + 1].Open);
-                    Exit(position!.Value, execution, close, candle.StartMs, "range", exitReason!);
+                    Exit(position!.Value, execution, close, candle.StartMs, "range", exitReason!, exitQuantity);
+                    if (fullCandle && exitReason == "TP" && position is { CompletedTakes: 1 } remainder)
+                    {
+                        if (remainder.BreakEven is { } armed && side * (adverse - armed) <= 0)
+                        {
+                            var price = (side == 1 ? Math.Min(execution, armed) : Math.Max(execution, armed)) * exitFactor;
+                            Exit(remainder, price, close, candle.StartMs, "range", "BREAK_EVEN");
+                            exitReason = "BREAK_EVEN";
+                        }
+                        else if (shortFullPartial && !signalStopHit && favorable <= Target(remainder)
+                            && TakeQuantity(remainder, close, candle.StartMs) is { } nextQuantity)
+                            Exit(remainder, Target(remainder), close, candle.StartMs, "range", takeQuantity: nextQuantity);
+                    }
+                    if (position is not null)
+                        exitReason = null;
                 }
                 else
                 {
@@ -350,7 +494,7 @@ public static class ReplayEngine
                     {
                         if (market is not { } addMarket)
                             deferrals.Add(new(close, "signal_add"));
-                        else if (options.NextOpen && fixedTake && side * (addMarket - Target(active)) >= 0)
+                        else if (options.NextOpen && hasTake && side * (addMarket - Target(active)) >= 0)
                             openingAdd = (close, addMarket);
                         else
                         {
@@ -377,7 +521,7 @@ public static class ReplayEngine
                 signalIndex++;
                 var restingStop = exitReason == "STOP" && !options.StopClose;
                 var marketReentry = !limitEntry && (fixedTake && exitReason == "TP" || side == 1 && restingStop);
-                var shortLimitReentry = limitEntry && side == -1 && grid.Mode == "CUSTOM" && restingStop;
+                var shortLimitReentry = limitEntry && side == -1 && grid.Mode == "CUSTOM" && (restingStop || exitReason == "BREAK_EVEN");
                 var entryAfterExit = fullCandle && options.NextOpen && hasNextOpen && (marketReentry || shortLimitReentry);
                 if (position is not null || pending is not null)
                 {
@@ -413,6 +557,9 @@ public static class ReplayEngine
                 EntryFee = left.EntryFee, Funding = left.Funding, FilledOrders = left.Filled,
                 NextOrderPrice = left.Filled < left.Plan.Orders.Length ? left.Plan.Orders[left.Filled].Price : null,
                 ActiveOrders = left.ActiveEnd - left.Filled,
+                RemainingCost = partial is not null ? left.Cost : 0, RealizedPartialNet = left.PartialNet,
+                BreakEvenPrice = left.BreakEven, AveragingCancelled = left.BreakEven is not null,
+                ExitLegs = left.Legs is { } legs ? legs.ToArray() : [],
             }
             : null;
         return new SeriesResult(options.Side, trades, outcomes, open, fees, realized, realized + openNet, minutes, missed, blocked)
@@ -421,6 +568,7 @@ public static class ReplayEngine
             AmbiguousLimitEntries = ambiguous, RejectedOrders = rejections, DeferredActions = deferrals,
             SignalExitCancellations = signalCancellations, RejectedAdds = addRejections,
             BlockedTakeSignals = blockedTakes, StopsAfterBlockedTake = stopsAfterBlockedTake, SignalStopExits = signalStopExits,
+            PartialTakeFills = partialFills, RejectedTakeLevels = takeRejections.Count, BreakEvenExits = breakEvenExits,
         };
     }
 
