@@ -11,38 +11,59 @@ public sealed class ResearchIndicatorTests
     private static string? Archive => Environment.GetEnvironmentVariable("SIMULATOR_RESEARCH_ARCHIVE");
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
 
-    [Fact]
-    public void SyntheticCatalogMatchesPinnedPython()
+    private static string Directory => TestFixtures.DirectoryFor("S02.10");
+
+    public static TheoryData<string> SyntheticCases() => TestFixtures.Names(Directory);
+
+    [Theory]
+    [MemberData(nameof(SyntheticCases))]
+    public void SyntheticCatalogMatchesPinnedPython(string name)
     {
-        VerifyManifest(Small, ["small.json", "invalid.json"]);
-        using var document = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        foreach (var item in document.RootElement.EnumerateArray())
+        var fixture = ResearchFixture.Read(TestFixtures.Case(Directory, name));
+        fixture.VerifyCatalog();
+        fixture.Verify(fixture.Prepare());
+    }
+
+    [Theory]
+    [MemberData(nameof(SyntheticCases))]
+    public void SyntheticIndicatorPrefixDoesNotLookAhead(string name) =>
+        ResearchFixture.Read(TestFixtures.Case(Directory, name)).VerifyPrefix();
+
+    public static TheoryData<int, string, string> InvalidCases()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("invalid.json")));
+        var cases = new TheoryData<int, string, string>();
+        var index = 0;
+        foreach (var item in doc.RootElement.EnumerateArray())
         {
-            var fixture = ResearchFixture.Read(item);
-            fixture.VerifyCatalog();
-            fixture.Verify(fixture.Prepare());
-            fixture.VerifyPrefix();
+            var argument = item.GetProperty("argument");
+            var parameters = argument.EnumerateObject().Where(field => field.Name is not ("name" or "tf" or "method"))
+                .Select(field => field.Name);
+            cases.Add(index++, argument.GetProperty("name").GetString()!, string.Join(", ", parameters));
         }
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidCases))]
+    public void InvalidParametersMatchPython(int index, string indicator, string parameters)
+    {
+        var item = TestFixtures.Read(Directory, "invalid.json")[index];
+        var argument = item.GetProperty("argument");
+        var overflow = item.GetProperty("overflow").GetBoolean();
+        var error = Record.Exception(() =>
+        {
+            var spec = ResearchFixture.ReadSpec(argument);
+            var row = new HistoryBar(new(0, 100, 105, 95, 100), 1, 100);
+            new ClosedSeries([row]).GetSeries(spec);
+        });
+        Assert.True(overflow ? error is OverflowException : error is ArgumentException,
+            $"{indicator} ({parameters}): {item.GetRawText()}. Error: {error}");
     }
 
     [Fact]
-    public void InvalidParametersMatchPython()
+    public void NonfiniteResearchParametersAreRejected()
     {
-        using var document = JsonDocument.Parse(File.ReadAllBytes(Small("invalid.json")));
-        foreach (var item in document.RootElement.EnumerateArray())
-        {
-            var argument = item.GetProperty("argument");
-            var overflow = item.GetProperty("overflow").GetBoolean();
-            var error = Record.Exception(() =>
-            {
-                var spec = ResearchFixture.ReadSpec(argument);
-                var row = new HistoryBar(new(0, 100, 105, 95, 100), 1, 100);
-                new ClosedSeries([row]).GetSeries(spec);
-            });
-            Assert.True(overflow ? error is OverflowException : error is ArgumentException,
-                $"Unexpected result for {item.GetRawText()}. Error: {error}");
-        }
-
         Assert.Throws<ArgumentException>(() =>
             ResearchIndicator.Create("SuperTrend", new Dictionary<string, object?> { ["k"] = double.PositiveInfinity }));
         Assert.Throws<ArgumentException>(() =>

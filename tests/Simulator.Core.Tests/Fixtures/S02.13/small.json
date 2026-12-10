@@ -8025,5 +8025,4078 @@
         ]
       }
     }
+  },
+  {
+    "input": {
+      "label": "incomplete-validation",
+      "start": 60000,
+      "end": 1320000,
+      "rows": [
+        [
+          60000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          120000,
+          102,
+          102,
+          102,
+          102,
+          1,
+          102
+        ],
+        [
+          180000,
+          104,
+          104,
+          104,
+          104,
+          1,
+          104
+        ],
+        [
+          240000,
+          95,
+          95,
+          95,
+          95,
+          1,
+          95
+        ],
+        [
+          300000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          360000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          420000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          480000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          540000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          600000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          660000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          720000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          780000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          840000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          900000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          960000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          1020000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          1080000,
+          102,
+          102,
+          102,
+          102,
+          1,
+          102
+        ],
+        [
+          1140000,
+          104,
+          104,
+          104,
+          104,
+          1,
+          104
+        ],
+        [
+          1200000,
+          95,
+          95,
+          95,
+          95,
+          1,
+          95
+        ],
+        [
+          1260000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ]
+      ],
+      "marks": [
+        [
+          60000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          120000,
+          102,
+          102,
+          102,
+          102
+        ],
+        [
+          180000,
+          104,
+          104,
+          104,
+          104
+        ],
+        [
+          240000,
+          95,
+          95,
+          95,
+          95
+        ],
+        [
+          300000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          360000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          420000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          480000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          540000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          600000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          660000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          720000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          780000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          840000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          900000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          960000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          1020000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          1080000,
+          102,
+          102,
+          102,
+          102
+        ],
+        [
+          1140000,
+          104,
+          104,
+          104,
+          104
+        ],
+        [
+          1200000,
+          95,
+          95,
+          95,
+          95
+        ],
+        [
+          1260000,
+          100,
+          100,
+          100,
+          100
+        ]
+      ],
+      "funding": {},
+      "instrument": {
+        "priceFilter": {
+          "tickSize": ".01"
+        },
+        "fundingInterval": 480,
+        "lotSizeFilter": {
+          "qtyStep": ".01",
+          "minOrderQty": ".01"
+        }
+      },
+      "warm": {},
+      "plan": {
+        "validation_start_ms": 1020000,
+        "filters": {
+          "guard": [
+            [
+              {
+                "left": {
+                  "name": "Candle",
+                  "tf": 8,
+                  "method": "closed",
+                  "source": "CLOSE"
+                },
+                "operator": "gt",
+                "right": {
+                  "name": "Constant",
+                  "value": 30000
+                }
+              }
+            ]
+          ]
+        },
+        "pairs": [
+          {
+            "id": "pair",
+            "entry_id": "entry",
+            "expected_signals": 2,
+            "engine": {
+              "deposit_usdt": 100,
+              "leverage": 1,
+              "maker_fee": 0,
+              "taker_fee": 0,
+              "offsets": [
+                0
+              ],
+              "weights": [
+                1
+              ],
+              "mode": "SIMPLE",
+              "side": 1,
+              "stop": 0.05,
+              "slippage": 0,
+              "reinvest": 0,
+              "allow_entry_on_exit_bar": false,
+              "exit": "fixed",
+              "pnl": 0.01
+            }
+          }
+        ],
+        "take_profits": [
+          {
+            "id": "near",
+            "engine": {
+              "exit": "fixed",
+              "pnl": 0.01
+            }
+          },
+          {
+            "id": "far",
+            "engine": {
+              "exit": "fixed",
+              "pnl": 0.03
+            }
+          }
+        ],
+        "protections": [
+          {
+            "id": "guard",
+            "indicator": "guard",
+            "offset": -0.02
+          }
+        ],
+        "rules": {
+          "reference_horizon_days": 7,
+          "strong_reference_peak_usdt": 3,
+          "loss_limit_usdt": 6,
+          "drawdown_limit_usdt": 10,
+          "mean_giveback_limit_usdt": 1,
+          "minimum_strong_observations": 1,
+          "strong_median_missed_limit_usdt": 5
+        }
+      },
+      "signalsCsv": "﻿entry_id,signal_close_ms,signal_close_usdt\nentry,120000,100\nentry,1080000,100\n",
+      "fixed": null
+    },
+    "expected": {
+      "pairs": [
+        {
+          "id": "pair",
+          "entry_id": "entry",
+          "windows": {
+            "train": [
+              {
+                "case": "near/guard",
+                "take": "near",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.01,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 1,
+                "net_usdt": 1.0,
+                "net_per_signal_usdt": 1.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 1.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.016666666666666666,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 2.0,
+                  "missed_total_usdt": 2.0,
+                  "exits_with_missed_move": 1
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 2.0,
+                  "missed_total_usdt": 2.0,
+                  "exits_with_missed_move": 1
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "COMPLETE",
+                    "groups": [
+                      {
+                        "checked": 1,
+                        "undefined": 0
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": true,
+                "retention_pass": true
+              },
+              {
+                "case": "far/guard",
+                "take": "far",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 1,
+                "net_usdt": 3.0,
+                "net_per_signal_usdt": 3.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 3.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.03333333333333333,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "COMPLETE",
+                    "groups": [
+                      {
+                        "checked": 1,
+                        "undefined": 0
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": true,
+                "retention_pass": true
+              }
+            ],
+            "validation": [
+              {
+                "case": "far/guard",
+                "take": "far",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 1,
+                "net_usdt": 3.0,
+                "net_per_signal_usdt": 3.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 3.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.03333333333333333,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "INCOMPLETE",
+                    "groups": [
+                      {
+                        "checked": 0,
+                        "undefined": 0
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": false,
+                "retention_pass": true
+              }
+            ],
+            "year": [
+              {
+                "case": "far/guard",
+                "take": "far",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 2,
+                "net_usdt": 6.0,
+                "net_per_signal_usdt": 3.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 3.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 2,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.03333333333333333,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 2,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 2,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 2,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 2,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "COMPLETE",
+                    "groups": [
+                      {
+                        "checked": 1,
+                        "undefined": 0
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": true,
+                "retention_pass": true
+              }
+            ]
+          },
+          "selection_validated": false,
+          "validation_status": "UNVERIFIED",
+          "validation_reason": "incomplete_exit_filter_coverage",
+          "validation_reasons": [
+            "incomplete_exit_filter_coverage"
+          ],
+          "selected_on_training": "far/guard"
+        }
+      ],
+      "matrix": [
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "near/guard",
+          "take": "near",
+          "protection": "guard",
+          "raw_signals": "1",
+          "net_usdt": "1.0",
+          "net_per_signal_usdt": "1.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "1.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.016666666666666666",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "True",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{\"guard\": {\"status\": \"COMPLETE\", \"groups\": [{\"checked\": 1, \"undefined\": 0}]}}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "2.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "far/guard",
+          "take": "far",
+          "protection": "guard",
+          "raw_signals": "1",
+          "net_usdt": "3.0",
+          "net_per_signal_usdt": "3.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "3.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.03333333333333333",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "True",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{\"guard\": {\"status\": \"COMPLETE\", \"groups\": [{\"checked\": 1, \"undefined\": 0}]}}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "0.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "validation",
+          "case": "far/guard",
+          "take": "far",
+          "protection": "guard",
+          "raw_signals": "1",
+          "net_usdt": "3.0",
+          "net_per_signal_usdt": "3.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "3.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.03333333333333333",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "False",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{\"guard\": {\"status\": \"INCOMPLETE\", \"groups\": [{\"checked\": 0, \"undefined\": 0}]}}",
+          "validation_status": "UNVERIFIED",
+          "validation_reasons": "[\"incomplete_exit_filter_coverage\"]",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "0.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "year",
+          "case": "far/guard",
+          "take": "far",
+          "protection": "guard",
+          "raw_signals": "2",
+          "net_usdt": "6.0",
+          "net_per_signal_usdt": "3.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "3.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "2",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.03333333333333333",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "True",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{\"guard\": {\"status\": \"COMPLETE\", \"groups\": [{\"checked\": 1, \"undefined\": 0}]}}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "0.0",
+          "strong_observations": "2"
+        }
+      ],
+      "trades": [
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "near/guard",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:03:00+00:00",
+          "duration_hours": "0.016666666666666666",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "101.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "1.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "1.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "180000",
+          "peak_net_usdt": "1.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "2.0",
+          "missed_continuation_observed_usdt": "2.0",
+          "missed_continuation_usdt": "2.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "far/guard",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:04:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "240000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "validation",
+          "case": "far/guard",
+          "entry_utc": "1970-01-01T00:18:00+00:00",
+          "exit_utc": "1970-01-01T00:20:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "1080000",
+          "exit_ms": "1200000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "year",
+          "case": "far/guard",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:04:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "240000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "year",
+          "case": "far/guard",
+          "entry_utc": "1970-01-01T00:18:00+00:00",
+          "exit_utc": "1970-01-01T00:20:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "1080000",
+          "exit_ms": "1200000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        }
+      ],
+      "signalSha256": "6fe8cd1e3a9b966536b96d3947a76bcbf4c1886f0aa4c024d09a99bfe4354999",
+      "windows": {
+        "train": [
+          "1970-01-01T00:01:00+00:00",
+          "1970-01-01T00:17:00+00:00"
+        ],
+        "validation": [
+          "1970-01-01T00:17:00+00:00",
+          "1970-01-01T00:22:00+00:00"
+        ],
+        "year": [
+          "1970-01-01T00:01:00+00:00",
+          "1970-01-01T00:22:00+00:00"
+        ]
+      },
+      "combinations": 2,
+      "funding": 0
+    }
+  },
+  {
+    "input": {
+      "label": "incomplete-validation-and-rejected-order",
+      "start": 60000,
+      "end": 1320000,
+      "rows": [
+        [
+          60000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          120000,
+          102,
+          102,
+          102,
+          102,
+          1,
+          102
+        ],
+        [
+          180000,
+          104,
+          104,
+          104,
+          104,
+          1,
+          104
+        ],
+        [
+          240000,
+          95,
+          95,
+          95,
+          95,
+          1,
+          95
+        ],
+        [
+          300000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          360000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          420000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          480000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          540000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          600000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          660000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          720000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          780000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          840000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          900000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          960000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          1020000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          1080000,
+          102,
+          102,
+          102,
+          102,
+          1,
+          102
+        ],
+        [
+          1140000,
+          104,
+          104,
+          104,
+          104,
+          1,
+          104
+        ],
+        [
+          1200000,
+          95,
+          95,
+          95,
+          95,
+          1,
+          95
+        ],
+        [
+          1260000,
+          20000,
+          20000,
+          20000,
+          20000,
+          1,
+          20000
+        ]
+      ],
+      "marks": [
+        [
+          60000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          120000,
+          102,
+          102,
+          102,
+          102
+        ],
+        [
+          180000,
+          104,
+          104,
+          104,
+          104
+        ],
+        [
+          240000,
+          95,
+          95,
+          95,
+          95
+        ],
+        [
+          300000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          360000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          420000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          480000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          540000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          600000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          660000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          720000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          780000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          840000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          900000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          960000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          1020000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          1080000,
+          102,
+          102,
+          102,
+          102
+        ],
+        [
+          1140000,
+          104,
+          104,
+          104,
+          104
+        ],
+        [
+          1200000,
+          95,
+          95,
+          95,
+          95
+        ],
+        [
+          1260000,
+          20000,
+          20000,
+          20000,
+          20000
+        ]
+      ],
+      "funding": {},
+      "instrument": {
+        "priceFilter": {
+          "tickSize": ".01"
+        },
+        "fundingInterval": 480,
+        "lotSizeFilter": {
+          "qtyStep": ".01",
+          "minOrderQty": ".01"
+        }
+      },
+      "warm": {},
+      "plan": {
+        "validation_start_ms": 1020000,
+        "filters": {
+          "guard": [
+            [
+              {
+                "left": {
+                  "name": "Candle",
+                  "tf": 8,
+                  "method": "closed",
+                  "source": "CLOSE"
+                },
+                "operator": "gt",
+                "right": {
+                  "name": "Constant",
+                  "value": 30000
+                }
+              }
+            ]
+          ]
+        },
+        "pairs": [
+          {
+            "id": "pair",
+            "entry_id": "entry",
+            "expected_signals": 3,
+            "engine": {
+              "deposit_usdt": 100,
+              "leverage": 1,
+              "maker_fee": 0,
+              "taker_fee": 0,
+              "offsets": [
+                0
+              ],
+              "weights": [
+                1
+              ],
+              "mode": "SIMPLE",
+              "side": 1,
+              "stop": 0.05,
+              "slippage": 0,
+              "reinvest": 0,
+              "allow_entry_on_exit_bar": false,
+              "exit": "fixed",
+              "pnl": 0.01
+            }
+          }
+        ],
+        "take_profits": [
+          {
+            "id": "near",
+            "engine": {
+              "exit": "fixed",
+              "pnl": 0.01
+            }
+          },
+          {
+            "id": "far",
+            "engine": {
+              "exit": "fixed",
+              "pnl": 0.03
+            }
+          }
+        ],
+        "protections": [
+          {
+            "id": "guard",
+            "indicator": "guard",
+            "offset": -0.02
+          }
+        ],
+        "rules": {
+          "reference_horizon_days": 7,
+          "strong_reference_peak_usdt": 3,
+          "loss_limit_usdt": 6,
+          "drawdown_limit_usdt": 10,
+          "mean_giveback_limit_usdt": 1,
+          "minimum_strong_observations": 1,
+          "strong_median_missed_limit_usdt": 5
+        }
+      },
+      "signalsCsv": "﻿entry_id,signal_close_ms,signal_close_usdt\nentry,120000,100\nentry,1080000,100\nentry,1320000,20000\n",
+      "fixed": null
+    },
+    "expected": {
+      "pairs": [
+        {
+          "id": "pair",
+          "entry_id": "entry",
+          "windows": {
+            "train": [
+              {
+                "case": "near/guard",
+                "take": "near",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.01,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 1,
+                "net_usdt": 1.0,
+                "net_per_signal_usdt": 1.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 1.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.016666666666666666,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 2.0,
+                  "missed_total_usdt": 2.0,
+                  "exits_with_missed_move": 1
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 2.0,
+                  "missed_total_usdt": 2.0,
+                  "exits_with_missed_move": 1
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "COMPLETE",
+                    "groups": [
+                      {
+                        "checked": 1,
+                        "undefined": 0
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": true,
+                "retention_pass": true
+              },
+              {
+                "case": "far/guard",
+                "take": "far",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 1,
+                "net_usdt": 3.0,
+                "net_per_signal_usdt": 3.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 3.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.03333333333333333,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "COMPLETE",
+                    "groups": [
+                      {
+                        "checked": 1,
+                        "undefined": 0
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": true,
+                "retention_pass": true
+              }
+            ],
+            "validation": [
+              {
+                "case": "far/guard",
+                "take": "far",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 2,
+                "net_usdt": 3.0,
+                "net_per_signal_usdt": 1.5,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 3.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 1,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.03333333333333333,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": false,
+                "risk_breaches": [
+                  "order_rejected"
+                ],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "INCOMPLETE",
+                    "groups": [
+                      {
+                        "checked": 0,
+                        "undefined": 0
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": false,
+                "retention_pass": true
+              }
+            ],
+            "year": [
+              {
+                "case": "far/guard",
+                "take": "far",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 3,
+                "net_usdt": 6.0,
+                "net_per_signal_usdt": 2.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 3.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 2,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 1,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.03333333333333333,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 2,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 2,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 2,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 2,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": false,
+                "risk_breaches": [
+                  "order_rejected"
+                ],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "COMPLETE",
+                    "groups": [
+                      {
+                        "checked": 1,
+                        "undefined": 0
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": true,
+                "retention_pass": true
+              }
+            ]
+          },
+          "selection_validated": false,
+          "validation_status": "REJECTED",
+          "validation_reason": "risk_limits_failed",
+          "validation_reasons": [
+            "risk_limits_failed",
+            "order_rejected",
+            "incomplete_exit_filter_coverage"
+          ],
+          "selected_on_training": "far/guard"
+        }
+      ],
+      "matrix": [
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "near/guard",
+          "take": "near",
+          "protection": "guard",
+          "raw_signals": "1",
+          "net_usdt": "1.0",
+          "net_per_signal_usdt": "1.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "1.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.016666666666666666",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "True",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{\"guard\": {\"status\": \"COMPLETE\", \"groups\": [{\"checked\": 1, \"undefined\": 0}]}}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "2.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "far/guard",
+          "take": "far",
+          "protection": "guard",
+          "raw_signals": "1",
+          "net_usdt": "3.0",
+          "net_per_signal_usdt": "3.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "3.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.03333333333333333",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "True",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{\"guard\": {\"status\": \"COMPLETE\", \"groups\": [{\"checked\": 1, \"undefined\": 0}]}}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "0.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "validation",
+          "case": "far/guard",
+          "take": "far",
+          "protection": "guard",
+          "raw_signals": "2",
+          "net_usdt": "3.0",
+          "net_per_signal_usdt": "1.5",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "3.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "1",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.03333333333333333",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "False",
+          "signal_coverage_pass": "False",
+          "retention_pass": "True",
+          "risk_breaches": "[\"order_rejected\"]",
+          "signal_coverage": "{\"guard\": {\"status\": \"INCOMPLETE\", \"groups\": [{\"checked\": 0, \"undefined\": 0}]}}",
+          "validation_status": "REJECTED",
+          "validation_reasons": "[\"risk_limits_failed\", \"order_rejected\", \"incomplete_exit_filter_coverage\"]",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "0.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "year",
+          "case": "far/guard",
+          "take": "far",
+          "protection": "guard",
+          "raw_signals": "3",
+          "net_usdt": "6.0",
+          "net_per_signal_usdt": "2.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "3.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "2",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "1",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.03333333333333333",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "False",
+          "signal_coverage_pass": "True",
+          "retention_pass": "True",
+          "risk_breaches": "[\"order_rejected\"]",
+          "signal_coverage": "{\"guard\": {\"status\": \"COMPLETE\", \"groups\": [{\"checked\": 1, \"undefined\": 0}]}}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "0.0",
+          "strong_observations": "2"
+        }
+      ],
+      "trades": [
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "near/guard",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:03:00+00:00",
+          "duration_hours": "0.016666666666666666",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "101.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "1.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "1.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "180000",
+          "peak_net_usdt": "1.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "2.0",
+          "missed_continuation_observed_usdt": "2.0",
+          "missed_continuation_usdt": "2.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "far/guard",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:04:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "240000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "validation",
+          "case": "far/guard",
+          "entry_utc": "1970-01-01T00:18:00+00:00",
+          "exit_utc": "1970-01-01T00:20:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "1080000",
+          "exit_ms": "1200000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "year",
+          "case": "far/guard",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:04:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "240000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "year",
+          "case": "far/guard",
+          "entry_utc": "1970-01-01T00:18:00+00:00",
+          "exit_utc": "1970-01-01T00:20:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "1080000",
+          "exit_ms": "1200000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        }
+      ],
+      "signalSha256": "910a49f7abcf42e20050215101c31b27c819a767238dffce3332eec1919ce1c1",
+      "windows": {
+        "train": [
+          "1970-01-01T00:01:00+00:00",
+          "1970-01-01T00:17:00+00:00"
+        ],
+        "validation": [
+          "1970-01-01T00:17:00+00:00",
+          "1970-01-01T00:22:00+00:00"
+        ],
+        "year": [
+          "1970-01-01T00:01:00+00:00",
+          "1970-01-01T00:22:00+00:00"
+        ]
+      },
+      "combinations": 2,
+      "funding": 0
+    }
+  },
+  {
+    "input": {
+      "label": "incomplete-train-only",
+      "start": 60000,
+      "end": 660000,
+      "rows": [
+        [
+          60000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          120000,
+          102,
+          102,
+          102,
+          102,
+          1,
+          102
+        ],
+        [
+          180000,
+          104,
+          104,
+          104,
+          104,
+          1,
+          104
+        ],
+        [
+          240000,
+          95,
+          95,
+          95,
+          95,
+          1,
+          95
+        ],
+        [
+          300000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          360000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          420000,
+          101,
+          101,
+          101,
+          101,
+          1,
+          101
+        ],
+        [
+          480000,
+          102,
+          102,
+          102,
+          102,
+          1,
+          102
+        ],
+        [
+          540000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          600000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ]
+      ],
+      "marks": [
+        [
+          60000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          120000,
+          102,
+          102,
+          102,
+          102
+        ],
+        [
+          180000,
+          104,
+          104,
+          104,
+          104
+        ],
+        [
+          240000,
+          95,
+          95,
+          95,
+          95
+        ],
+        [
+          300000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          360000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          420000,
+          101,
+          101,
+          101,
+          101
+        ],
+        [
+          480000,
+          102,
+          102,
+          102,
+          102
+        ],
+        [
+          540000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          600000,
+          100,
+          100,
+          100,
+          100
+        ]
+      ],
+      "funding": {},
+      "instrument": {
+        "priceFilter": {
+          "tickSize": ".01"
+        },
+        "fundingInterval": 480,
+        "lotSizeFilter": {
+          "qtyStep": ".01",
+          "minOrderQty": ".01"
+        }
+      },
+      "warm": {},
+      "plan": {
+        "validation_start_ms": 360000,
+        "filters": {
+          "guard": [
+            [
+              {
+                "left": {
+                  "name": "Relative Strength Index",
+                  "tf": 1,
+                  "method": "closed",
+                  "period": 80
+                },
+                "operator": "lt",
+                "right": {
+                  "name": "Constant",
+                  "value": 0
+                }
+              }
+            ]
+          ]
+        },
+        "pairs": [
+          {
+            "id": "pair",
+            "entry_id": "entry",
+            "expected_signals": 2,
+            "engine": {
+              "deposit_usdt": 100,
+              "leverage": 1,
+              "maker_fee": 0,
+              "taker_fee": 0,
+              "offsets": [
+                0
+              ],
+              "weights": [
+                1
+              ],
+              "mode": "SIMPLE",
+              "side": 1,
+              "stop": 0.05,
+              "slippage": 0,
+              "reinvest": 0,
+              "allow_entry_on_exit_bar": false,
+              "exit": "fixed",
+              "pnl": 0.01
+            }
+          }
+        ],
+        "take_profits": [
+          {
+            "id": "near",
+            "engine": {
+              "exit": "fixed",
+              "pnl": 0.01
+            }
+          },
+          {
+            "id": "far",
+            "engine": {
+              "exit": "fixed",
+              "pnl": 0.03
+            }
+          }
+        ],
+        "protections": [
+          {
+            "id": "guard",
+            "indicator": "guard",
+            "offset": -0.02
+          }
+        ],
+        "rules": {
+          "reference_horizon_days": 7,
+          "strong_reference_peak_usdt": 3,
+          "loss_limit_usdt": 6,
+          "drawdown_limit_usdt": 10,
+          "mean_giveback_limit_usdt": 1,
+          "minimum_strong_observations": 1,
+          "strong_median_missed_limit_usdt": 5
+        }
+      },
+      "signalsCsv": "﻿entry_id,signal_close_ms,signal_close_usdt\nentry,120000,100\nentry,420000,100\n",
+      "fixed": null
+    },
+    "expected": {
+      "pairs": [
+        {
+          "id": "pair",
+          "entry_id": "entry",
+          "windows": {
+            "train": [
+              {
+                "case": "near/guard",
+                "take": "near",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.01,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 1,
+                "net_usdt": 1.0,
+                "net_per_signal_usdt": 1.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 1.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.016666666666666666,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 2.0,
+                  "missed_total_usdt": 2.0,
+                  "exits_with_missed_move": 1
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 2.0,
+                  "missed_total_usdt": 2.0,
+                  "exits_with_missed_move": 1
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "INCOMPLETE",
+                    "groups": [
+                      {
+                        "checked": 5,
+                        "undefined": 5
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": false,
+                "retention_pass": true
+              },
+              {
+                "case": "far/guard",
+                "take": "far",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 1,
+                "net_usdt": 3.0,
+                "net_per_signal_usdt": 3.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 3.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.03333333333333333,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "INCOMPLETE",
+                    "groups": [
+                      {
+                        "checked": 5,
+                        "undefined": 5
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": false,
+                "retention_pass": true
+              }
+            ],
+            "validation": [],
+            "year": []
+          },
+          "selection_validated": false,
+          "validation_status": "NOT_CHECKED",
+          "validation_reason": "no_training_selection",
+          "validation_reasons": [
+            "no_training_selection"
+          ],
+          "selected_on_training": null
+        }
+      ],
+      "matrix": [
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "near/guard",
+          "take": "near",
+          "protection": "guard",
+          "raw_signals": "1",
+          "net_usdt": "1.0",
+          "net_per_signal_usdt": "1.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "1.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.016666666666666666",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "False",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{\"guard\": {\"status\": \"INCOMPLETE\", \"groups\": [{\"checked\": 5, \"undefined\": 5}]}}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "2.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "far/guard",
+          "take": "far",
+          "protection": "guard",
+          "raw_signals": "1",
+          "net_usdt": "3.0",
+          "net_per_signal_usdt": "3.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "3.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.03333333333333333",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "False",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{\"guard\": {\"status\": \"INCOMPLETE\", \"groups\": [{\"checked\": 5, \"undefined\": 5}]}}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "0.0",
+          "strong_observations": "1"
+        }
+      ],
+      "trades": [
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "near/guard",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:03:00+00:00",
+          "duration_hours": "0.016666666666666666",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "101.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "1.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "1.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "180000",
+          "peak_net_usdt": "1.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "2.0",
+          "missed_continuation_observed_usdt": "2.0",
+          "missed_continuation_usdt": "2.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "far/guard",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:04:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "240000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        }
+      ],
+      "signalSha256": "32fedf7fcdf1f717896f4fce9773d0bed2cf1f2a5413e3151181681dfec7140f",
+      "windows": {
+        "train": [
+          "1970-01-01T00:01:00+00:00",
+          "1970-01-01T00:06:00+00:00"
+        ],
+        "validation": [
+          "1970-01-01T00:06:00+00:00",
+          "1970-01-01T00:11:00+00:00"
+        ],
+        "year": [
+          "1970-01-01T00:01:00+00:00",
+          "1970-01-01T00:11:00+00:00"
+        ]
+      },
+      "combinations": 2,
+      "funding": 0
+    }
+  },
+  {
+    "input": {
+      "label": "incomplete-train-with-alternative",
+      "start": 60000,
+      "end": 660000,
+      "rows": [
+        [
+          60000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          120000,
+          102,
+          102,
+          102,
+          102,
+          1,
+          102
+        ],
+        [
+          180000,
+          104,
+          104,
+          104,
+          104,
+          1,
+          104
+        ],
+        [
+          240000,
+          95,
+          95,
+          95,
+          95,
+          1,
+          95
+        ],
+        [
+          300000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          360000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          420000,
+          101,
+          101,
+          101,
+          101,
+          1,
+          101
+        ],
+        [
+          480000,
+          102,
+          102,
+          102,
+          102,
+          1,
+          102
+        ],
+        [
+          540000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ],
+        [
+          600000,
+          100,
+          100,
+          100,
+          100,
+          1,
+          100
+        ]
+      ],
+      "marks": [
+        [
+          60000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          120000,
+          102,
+          102,
+          102,
+          102
+        ],
+        [
+          180000,
+          104,
+          104,
+          104,
+          104
+        ],
+        [
+          240000,
+          95,
+          95,
+          95,
+          95
+        ],
+        [
+          300000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          360000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          420000,
+          101,
+          101,
+          101,
+          101
+        ],
+        [
+          480000,
+          102,
+          102,
+          102,
+          102
+        ],
+        [
+          540000,
+          100,
+          100,
+          100,
+          100
+        ],
+        [
+          600000,
+          100,
+          100,
+          100,
+          100
+        ]
+      ],
+      "funding": {},
+      "instrument": {
+        "priceFilter": {
+          "tickSize": ".01"
+        },
+        "fundingInterval": 480,
+        "lotSizeFilter": {
+          "qtyStep": ".01",
+          "minOrderQty": ".01"
+        }
+      },
+      "warm": {},
+      "plan": {
+        "validation_start_ms": 360000,
+        "filters": {
+          "guard": [
+            [
+              {
+                "left": {
+                  "name": "Relative Strength Index",
+                  "tf": 1,
+                  "method": "closed",
+                  "period": 80
+                },
+                "operator": "lt",
+                "right": {
+                  "name": "Constant",
+                  "value": 0
+                }
+              }
+            ]
+          ]
+        },
+        "pairs": [
+          {
+            "id": "pair",
+            "entry_id": "entry",
+            "expected_signals": 2,
+            "engine": {
+              "deposit_usdt": 100,
+              "leverage": 1,
+              "maker_fee": 0,
+              "taker_fee": 0,
+              "offsets": [
+                0
+              ],
+              "weights": [
+                1
+              ],
+              "mode": "SIMPLE",
+              "side": 1,
+              "stop": 0.05,
+              "slippage": 0,
+              "reinvest": 0,
+              "allow_entry_on_exit_bar": false,
+              "exit": "fixed",
+              "pnl": 0.01
+            }
+          }
+        ],
+        "take_profits": [
+          {
+            "id": "near",
+            "engine": {
+              "exit": "fixed",
+              "pnl": 0.01
+            }
+          },
+          {
+            "id": "far",
+            "engine": {
+              "exit": "fixed",
+              "pnl": 0.03
+            }
+          }
+        ],
+        "protections": [
+          {
+            "id": "guard",
+            "indicator": "guard",
+            "offset": -0.02
+          },
+          {
+            "id": "covered"
+          }
+        ],
+        "rules": {
+          "reference_horizon_days": 7,
+          "strong_reference_peak_usdt": 3,
+          "loss_limit_usdt": 6,
+          "drawdown_limit_usdt": 10,
+          "mean_giveback_limit_usdt": 1,
+          "minimum_strong_observations": 1,
+          "strong_median_missed_limit_usdt": 5
+        }
+      },
+      "signalsCsv": "﻿entry_id,signal_close_ms,signal_close_usdt\nentry,120000,100\nentry,420000,100\n",
+      "fixed": null
+    },
+    "expected": {
+      "pairs": [
+        {
+          "id": "pair",
+          "entry_id": "entry",
+          "windows": {
+            "train": [
+              {
+                "case": "near/guard",
+                "take": "near",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.01,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 1,
+                "net_usdt": 1.0,
+                "net_per_signal_usdt": 1.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 1.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.016666666666666666,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 2.0,
+                  "missed_total_usdt": 2.0,
+                  "exits_with_missed_move": 1
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 2.0,
+                  "missed_total_usdt": 2.0,
+                  "exits_with_missed_move": 1
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "INCOMPLETE",
+                    "groups": [
+                      {
+                        "checked": 5,
+                        "undefined": 5
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": false,
+                "retention_pass": true
+              },
+              {
+                "case": "near/covered",
+                "take": "near",
+                "protection": "covered",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.01
+                },
+                "raw_signals": 1,
+                "net_usdt": 1.0,
+                "net_per_signal_usdt": 1.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 1.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.016666666666666666,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 2.0,
+                  "missed_total_usdt": 2.0,
+                  "exits_with_missed_move": 1
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 2.0,
+                  "missed_total_usdt": 2.0,
+                  "exits_with_missed_move": 1
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {},
+                "signal_coverage_pass": true,
+                "retention_pass": true
+              },
+              {
+                "case": "far/guard",
+                "take": "far",
+                "protection": "guard",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03,
+                  "signal_stop": {
+                    "offset": -0.02
+                  }
+                },
+                "raw_signals": 1,
+                "net_usdt": 3.0,
+                "net_per_signal_usdt": 3.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 3.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.03333333333333333,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {
+                  "guard": {
+                    "status": "INCOMPLETE",
+                    "groups": [
+                      {
+                        "checked": 5,
+                        "undefined": 5
+                      }
+                    ]
+                  }
+                },
+                "signal_coverage_pass": false,
+                "retention_pass": true
+              },
+              {
+                "case": "far/covered",
+                "take": "far",
+                "protection": "covered",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03
+                },
+                "raw_signals": 1,
+                "net_usdt": 3.0,
+                "net_per_signal_usdt": 3.0,
+                "drawdown_usdt": 0.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 3.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 0,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.03333333333333333,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {},
+                "signal_coverage_pass": true,
+                "retention_pass": true
+              }
+            ],
+            "validation": [
+              {
+                "case": "far/covered",
+                "take": "far",
+                "protection": "covered",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03
+                },
+                "raw_signals": 1,
+                "net_usdt": 0.0,
+                "net_per_signal_usdt": 0.0,
+                "drawdown_usdt": 2.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 0.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 0,
+                "open": 1,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": null,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 0,
+                  "giveback_median_usdt": null,
+                  "giveback_mean_usdt": null,
+                  "giveback_total_usdt": 0,
+                  "missed_evaluable": 0,
+                  "missed_median_usdt": null,
+                  "missed_total_usdt": 0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 0,
+                  "giveback_median_usdt": null,
+                  "giveback_mean_usdt": null,
+                  "giveback_total_usdt": 0,
+                  "missed_evaluable": 0,
+                  "missed_median_usdt": null,
+                  "missed_total_usdt": 0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": false,
+                "risk_breaches": [],
+                "signal_coverage": {},
+                "signal_coverage_pass": true,
+                "retention_pass": false
+              }
+            ],
+            "year": [
+              {
+                "case": "far/covered",
+                "take": "far",
+                "protection": "covered",
+                "engine": {
+                  "deposit_usdt": 100,
+                  "leverage": 1,
+                  "maker_fee": 0,
+                  "taker_fee": 0,
+                  "offsets": [
+                    0
+                  ],
+                  "weights": [
+                    1
+                  ],
+                  "mode": "SIMPLE",
+                  "side": 1,
+                  "stop": 0.05,
+                  "slippage": 0,
+                  "reinvest": 0,
+                  "allow_entry_on_exit_bar": false,
+                  "exit": "fixed",
+                  "pnl": 0.03
+                },
+                "raw_signals": 2,
+                "net_usdt": 3.0,
+                "net_per_signal_usdt": 1.5,
+                "drawdown_usdt": 2.0,
+                "max_notional_usdt": 100.0,
+                "worst_trade_usdt": 3.0,
+                "adverse_mark_usdt": -0.0,
+                "closed": 1,
+                "open": 1,
+                "missed": 0,
+                "pull_up_cancellations": 0,
+                "ambiguous_entries": 0,
+                "rejected_entry_signals": 0,
+                "rejected_take_levels": 0,
+                "partial_fills": 0,
+                "stops": 0,
+                "early_stops": 0,
+                "break_even_exits": 0,
+                "fees_usdt": 0.0,
+                "funding_usdt": 0.0,
+                "median_hours": 0.03333333333333333,
+                "blocked_take_profit_signals": 0,
+                "stop_exits_after_blocked_take_profit": 0,
+                "retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "strong_retention": {
+                  "trades": 1,
+                  "giveback_median_usdt": 0.0,
+                  "giveback_mean_usdt": 0.0,
+                  "giveback_total_usdt": 0.0,
+                  "missed_evaluable": 1,
+                  "missed_median_usdt": 0.0,
+                  "missed_total_usdt": 0.0,
+                  "exits_with_missed_move": 0
+                },
+                "risk_pass": true,
+                "risk_breaches": [],
+                "signal_coverage": {},
+                "signal_coverage_pass": true,
+                "retention_pass": true
+              }
+            ]
+          },
+          "selection_validated": false,
+          "validation_status": "UNVERIFIED",
+          "validation_reason": "insufficient_strong_continuations",
+          "validation_reasons": [
+            "insufficient_strong_continuations"
+          ],
+          "selected_on_training": "far/covered"
+        }
+      ],
+      "matrix": [
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "near/guard",
+          "take": "near",
+          "protection": "guard",
+          "raw_signals": "1",
+          "net_usdt": "1.0",
+          "net_per_signal_usdt": "1.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "1.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.016666666666666666",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "False",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{\"guard\": {\"status\": \"INCOMPLETE\", \"groups\": [{\"checked\": 5, \"undefined\": 5}]}}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "2.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "near/covered",
+          "take": "near",
+          "protection": "covered",
+          "raw_signals": "1",
+          "net_usdt": "1.0",
+          "net_per_signal_usdt": "1.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "1.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.016666666666666666",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "True",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "2.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "far/guard",
+          "take": "far",
+          "protection": "guard",
+          "raw_signals": "1",
+          "net_usdt": "3.0",
+          "net_per_signal_usdt": "3.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "3.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.03333333333333333",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "False",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{\"guard\": {\"status\": \"INCOMPLETE\", \"groups\": [{\"checked\": 5, \"undefined\": 5}]}}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "0.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "far/covered",
+          "take": "far",
+          "protection": "covered",
+          "raw_signals": "1",
+          "net_usdt": "3.0",
+          "net_per_signal_usdt": "3.0",
+          "drawdown_usdt": "0.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "3.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "0",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.03333333333333333",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "True",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "0.0",
+          "strong_observations": "1"
+        },
+        {
+          "pair": "pair",
+          "window": "validation",
+          "case": "far/covered",
+          "take": "far",
+          "protection": "covered",
+          "raw_signals": "1",
+          "net_usdt": "0.0",
+          "net_per_signal_usdt": "0.0",
+          "drawdown_usdt": "2.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "0.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "0",
+          "open": "1",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "False",
+          "signal_coverage_pass": "True",
+          "retention_pass": "False",
+          "risk_breaches": "[]",
+          "signal_coverage": "{}",
+          "validation_status": "UNVERIFIED",
+          "validation_reasons": "[\"insufficient_strong_continuations\"]",
+          "mean_giveback_usdt": "",
+          "strong_median_missed_usdt": "",
+          "strong_observations": "0"
+        },
+        {
+          "pair": "pair",
+          "window": "year",
+          "case": "far/covered",
+          "take": "far",
+          "protection": "covered",
+          "raw_signals": "2",
+          "net_usdt": "3.0",
+          "net_per_signal_usdt": "1.5",
+          "drawdown_usdt": "2.0",
+          "max_notional_usdt": "100.0",
+          "worst_trade_usdt": "3.0",
+          "adverse_mark_usdt": "-0.0",
+          "closed": "1",
+          "open": "1",
+          "missed": "0",
+          "pull_up_cancellations": "0",
+          "ambiguous_entries": "0",
+          "rejected_entry_signals": "0",
+          "rejected_take_levels": "0",
+          "partial_fills": "0",
+          "stops": "0",
+          "early_stops": "0",
+          "break_even_exits": "0",
+          "fees_usdt": "0.0",
+          "funding_usdt": "0.0",
+          "median_hours": "0.03333333333333333",
+          "blocked_take_profit_signals": "0",
+          "stop_exits_after_blocked_take_profit": "0",
+          "risk_pass": "True",
+          "signal_coverage_pass": "True",
+          "retention_pass": "True",
+          "risk_breaches": "[]",
+          "signal_coverage": "{}",
+          "validation_status": "",
+          "validation_reasons": "",
+          "mean_giveback_usdt": "0.0",
+          "strong_median_missed_usdt": "0.0",
+          "strong_observations": "1"
+        }
+      ],
+      "trades": [
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "near/guard",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:03:00+00:00",
+          "duration_hours": "0.016666666666666666",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "101.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "1.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "1.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "180000",
+          "peak_net_usdt": "1.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "2.0",
+          "missed_continuation_observed_usdt": "2.0",
+          "missed_continuation_usdt": "2.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "near/covered",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:03:00+00:00",
+          "duration_hours": "0.016666666666666666",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "101.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "1.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "1.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "180000",
+          "peak_net_usdt": "1.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "2.0",
+          "missed_continuation_observed_usdt": "2.0",
+          "missed_continuation_usdt": "2.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "far/guard",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:04:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "240000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "train",
+          "case": "far/covered",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:04:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "240000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        },
+        {
+          "pair": "pair",
+          "window": "year",
+          "case": "far/covered",
+          "entry_utc": "1970-01-01T00:02:00+00:00",
+          "exit_utc": "1970-01-01T00:04:00+00:00",
+          "duration_hours": "0.03333333333333333",
+          "filled": "1",
+          "average_entry": "100.0",
+          "exit_price": "103.0",
+          "quantity": "1.0",
+          "notional": "100.0",
+          "price_pnl": "3.0",
+          "fees": "0.0",
+          "funding": "0.0",
+          "net": "3.0",
+          "mpu": "0.0",
+          "exit_reason": "TP",
+          "signal_ms": "120000",
+          "exit_ms": "240000",
+          "peak_net_usdt": "3.0",
+          "peak_giveback_usdt": "0.0",
+          "reference_status": "complete",
+          "reference_peak_usdt": "4.0",
+          "reference_pnl_at_exit_usdt": "4.0",
+          "missed_continuation_observed_usdt": "0.0",
+          "missed_continuation_usdt": "0.0",
+          "strong_continuation": "True",
+          "exit_fills": "[]"
+        }
+      ],
+      "signalSha256": "32fedf7fcdf1f717896f4fce9773d0bed2cf1f2a5413e3151181681dfec7140f",
+      "windows": {
+        "train": [
+          "1970-01-01T00:01:00+00:00",
+          "1970-01-01T00:06:00+00:00"
+        ],
+        "validation": [
+          "1970-01-01T00:06:00+00:00",
+          "1970-01-01T00:11:00+00:00"
+        ],
+        "year": [
+          "1970-01-01T00:01:00+00:00",
+          "1970-01-01T00:11:00+00:00"
+        ]
+      },
+      "combinations": 4,
+      "funding": 0
+    }
   }
 ]

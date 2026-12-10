@@ -183,6 +183,14 @@ def synthetic():
                                 journal=journal((3, 8, None, "TP", 1, "1.51")))
     yield "same-stamp-exit-wins", dict(runs=[local([deal(3, 8, "TP", 2), deal(9, 20)])], summary=None,
                                      journal=journal((3, 8, None, "TP", 1, "—"), (8, 21, None, "TP", 1, "2.5")))
+    equivalent = local([deal(2, 4, net=1.23), deal(5, 6, net=-2.49)], basis=("1.239", "100"))
+    yield "equivalent-auto-rounding", dict(runs=[equivalent], summary=summary,
+        journal=journal((2, 4, None, "TP", 1, "1.23"), (5, 6, None, "TP", 1, "-2.49")))
+    limit_local = local([deal(3, 5, "BREAK_EVEN", 1, .01)])
+    for name, first in (("missing-first-fill", None), ("first-fill-shifts-entry-one-minute", 1)):
+        yield name, dict(runs=[limit_local], summary=None,
+                         journal=journal((3, 5, first, "BREAK_EVEN", 1, ".01")),
+                         rules=dict(calculation="Full Candle", limit_entry=True))
     yield "empty-journal", dict(runs=[exact_basis], summary=summary, journal="")
     yield "duplicate-local", dict(runs=[local([deal(2, 6), deal(2, 4, net=-1.506)])], summary=summary,
                                   journal=journal((2, 4, None, "TP", 1, "-1.51")))

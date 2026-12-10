@@ -13,7 +13,7 @@ from money_benchmark import environment, measure_replay, verify_source_inventory
 from money_replay import ArchiveEvidenceError, verify_archive
 from s01_benchmark import RESULT_PREFIX, milliseconds
 from s01_replay import extract_oracle, read_json, use_oracle, write_json
-from schedule_replay import BASELINE, collect_calls, decode, direct_schedule
+from schedule_replay import BASELINE, SHARED_HISTORY, collect_calls, decode, direct_schedule, read_archive_case
 
 
 CASES = ("union", "per-group")
@@ -33,7 +33,7 @@ def worker(checkout, root, case):
 
     def read_source():
         nonlocal calls
-        decoded = decode(read_json(path))
+        decoded = decode(read_archive_case(path))
         calls = collect_calls(decoded["config"], decoded["override"])
         return decoded
 
@@ -92,7 +92,10 @@ def benchmark(root, assembly, output):
                        SIMULATOR_SCHEDULE_SCENARIO=case)
             results[case] = measure_replay(commands, env, expected, case)
     write_json(output, dict(head=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-                            configuration="Release", normalizedBytes=sizes, manifest=manifest, results=results))
+                            configuration="Release", normalizedBytes=sizes,
+                            sharedHistoryBytes=(root / SHARED_HISTORY).stat().st_size
+                            if SHARED_HISTORY in manifest["fixtureSha256"] else 0,
+                            manifest=manifest, results=results))
 
 
 if __name__ == "__main__":

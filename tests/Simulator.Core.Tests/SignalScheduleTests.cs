@@ -10,14 +10,8 @@ public sealed class SignalScheduleTests
     private static string? Archive => Environment.GetEnvironmentVariable("SIMULATOR_SCHEDULE_ARCHIVE");
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
 
-    public static TheoryData<string> Cases()
-    {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var cases = new TheoryData<string>();
-        foreach (var row in doc.RootElement.EnumerateArray())
-            cases.Add(row.GetProperty("name").GetString()!);
-        return cases;
-    }
+    public static TheoryData<string> Cases() =>
+        TestFixtures.Names(Path.GetDirectoryName(Small("small.json"))!);
 
     [Fact]
     public void SyntheticInputsMatchManifest() => VerifyManifest(Small, ["small.json"]);
@@ -45,6 +39,39 @@ public sealed class SignalScheduleTests
         Assert.Equal(eventAtEnd, events.Contains(fixture.Replay.End));
         Assert.Throws<ArgumentOutOfRangeException>(() => signals.Describe(fixture.Replay.Start));
         Assert.Throws<ArgumentOutOfRangeException>(() => signals.Describe(fixture.Replay.End + 1));
+    }
+
+    [Fact]
+    public void SlowCrossFiresOnceEvenOnFasterGroupCloses()
+    {
+        var (fixture, expected) = Case("faster-clock-keeps-one-slow-cross");
+        var schedule = fixture.Schedule();
+        Assert.Equal(fixture.Replay.Start + 6 * PreparedReplay.MinuteMs,
+            Assert.Single(schedule.Stages[ReplaySignalStage.Entry].Events));
+        Compare(fixture, expected, schedule);
+    }
+
+    [Fact]
+    public void LastSignalCannotExecuteAtTheNextOpenOutsideTheWindow()
+    {
+        var (fixture, expected) = Case("last-boundary-entry-deferred");
+        var replay = fixture.Replay;
+        var prefix = fixture.Rows[0].Prices;
+        foreach (var excludedPrice in new[] { 70d, 170d })
+        {
+            var next = new Candle(replay.End, excludedPrice, excludedPrice, excludedPrice, excludedPrice);
+            var history = new HistoricalData(
+                fixture.Rows.Append(new HistoryBar(next)),
+                replay.Mark.Prepend(prefix).Append(next), replay.Funding, null, replay.Instrument, fixture.Warm);
+            var dataset = new ReplayDataset(history, replay.Start, replay.End);
+            var actual = dataset.Run(new("last-close", replay.Start, replay.End, replay.Options, fixture.Strategy, fixture.EntryOverride));
+            Assert.Contains(replay.End, actual.Schedule.Stages[ReplaySignalStage.Entry].Events);
+            Assert.Null(actual.Replay.Position);
+            Assert.Equal("next_open_outside_window", actual.Replay.Signals[^1].Reason);
+            SignalScheduleComparison.Verify(fixture, expected, actual.Schedule);
+            GridComparison.VerifyResult(expected.Replay.Series, actual.Replay, replay.Instrument, replay.Options,
+                withSignalActions: true);
+        }
     }
 
     [Fact]
@@ -190,8 +217,7 @@ public sealed class SignalScheduleTests
 
     private static (SignalScheduleFixture Fixture, SignalScheduleExpectation Expected) Case(string label)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var row = doc.RootElement.EnumerateArray().Single(row => row.GetProperty("name").GetString() == label);
+        var row = TestFixtures.Case(Path.GetDirectoryName(Small("small.json"))!, label);
         return (SignalScheduleFixture.Read(row.GetProperty("input")),
             row.GetProperty("expected").Deserialize<SignalScheduleExpectation>(SignalScheduleFixture.Json)!);
     }

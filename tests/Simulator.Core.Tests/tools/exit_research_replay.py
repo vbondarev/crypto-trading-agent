@@ -119,6 +119,32 @@ def synthetic():
     yield dataset("exit-after-reference", [100, 100, 102, 107, 108, 108], [2 * MINUTE], None, fixed=short_horizon)
     upper = [100, 102, 104, 105, 106, 107]
     yield dataset("cutoff-censored", upper, [2 * MINUTE], None, fixed=dict(fixed, reference_horizon_minutes=20))
+    yield from coverage_regressions()
+
+
+def coverage_regressions():
+    prices = [100, 102, 104, 95] + [100] * 12 + [100, 102, 104, 95, 100]
+    for reject in (False, True):
+        plan = base_plan(17 * MINUTE, 3 if reject else 2)
+        plan["filters"] = {"guard": price_rule("gt", 30000, 8, source="CLOSE")}
+        plan["protections"] = [dict(id="guard", indicator="guard", offset=-.02)]
+        adjusted = prices[:-1] + [20000] if reject else prices
+        signals = [2 * MINUTE, 18 * MINUTE]
+        if reject:
+            signals.append(22 * MINUTE)
+        label = "incomplete-validation-and-rejected-order" if reject else "incomplete-validation"
+        yield dataset(label, adjusted, signals, plan)
+
+    for alternate in (False, True):
+        plan = base_plan(6 * MINUTE)
+        plan["filters"] = {"guard": price_rule("lt", 0, name="Relative Strength Index", period=80)}
+        plan["protections"] = [dict(id="guard", indicator="guard", offset=-.02)]
+        # Place the otherwise eligible incomplete candidate first, ahead of the same profit.
+        if alternate:
+            plan["protections"].append(dict(id="covered"))
+        label = "incomplete-train-with-alternative" if alternate else "incomplete-train-only"
+        yield dataset(label, [100, 102, 104, 95, 100, 100, 101, 102, 100, 100],
+                      [2 * MINUTE, 7 * MINUTE], plan)
 
 
 def data_from(value):

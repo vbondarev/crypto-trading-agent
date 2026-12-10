@@ -14,44 +14,39 @@ public sealed class VelesComparisonTests
     private static string? Archive => Environment.GetEnvironmentVariable("SIMULATOR_VELES_ARCHIVE");
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
 
-    [Fact]
-    public void SyntheticComparisonsMatchPinnedPython()
+    private static string Directory => TestFixtures.DirectoryFor("S02.12");
+
+    public static TheoryData<string> SyntheticCases() => TestFixtures.Names(Directory, id: "label");
+
+    [Theory]
+    [MemberData(nameof(SyntheticCases))]
+    public void SyntheticComparisonsMatchPinnedPython(string label)
     {
-        VelesFixture.VerifyManifest(Small, ["small.json"]);
-        using var root = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        foreach (var scenario in root.RootElement.EnumerateArray())
-        {
-            var fixture = VelesFixture.Read(scenario.GetProperty("input"));
-            if (scenario.TryGetProperty("duplicate", out _))
-                Assert.Throws<InvalidDataException>(() => fixture.Compare());
-            else
-                VelesFixture.Verify(scenario.GetProperty("expected"), fixture.Compare(), scenario.GetProperty("label").GetString()!);
-        }
+        var scenario = TestFixtures.Case(Directory, label, id: "label");
+        var fixture = VelesFixture.Read(scenario.GetProperty("input"));
+        if (scenario.TryGetProperty("duplicate", out _))
+            Assert.Throws<InvalidDataException>(() => fixture.Compare());
+        else
+            VelesFixture.Verify(scenario.GetProperty("expected"), fixture.Compare(), label);
     }
 
-    [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_VELES_ARCHIVE")]
-    public void FrozenXrpComparisonsMatchPinnedPython()
+    [Theory(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_VELES_ARCHIVE")]
+    [InlineData("xrp-long", 113, "2026-01-05T17:20:00Z")]
+    [InlineData("xrp-short", 80, "2026-08-25T21:30:00Z")]
+    public void FrozenXrpComparisonsMatchPinnedPython(string name, int paired, string first)
     {
         string PathFor(string file) => Path.Combine(Archive!, file);
-        VelesFixture.VerifyManifest(PathFor, ["xrp-long/expected.json", "xrp-short/expected.json"]);
+        var expected = TestFixtures.Read(Archive!, name + "/expected.json");
         using var manifest = JsonDocument.Parse(File.ReadAllBytes(PathFor("manifest.json")));
-        foreach (var (name, paired, first) in new[]
-        {
-            ("xrp-long", 113, DateTimeOffset.Parse("2026-01-05T17:20:00Z", CultureInfo.InvariantCulture)),
-            ("xrp-short", 80, DateTimeOffset.Parse("2026-08-25T21:30:00Z", CultureInfo.InvariantCulture)),
-        })
-        {
-            var files = manifest.RootElement.GetProperty("windows").GetProperty(name).GetProperty("files");
-            var fixture = VelesFixture.ReadHistorical(PathFor(name), files);
-            using var expected = JsonDocument.Parse(File.ReadAllBytes(PathFor(name + "/expected.json")));
-            var result = fixture.Compare();
-            VelesFixture.Verify(expected.RootElement, result, name);
-            using var actual = VelesFixture.Serialize(result);
-            var comparison = actual.RootElement.GetProperty("deals");
-            Assert.Equal(paired, comparison.GetProperty("matching_entries").GetInt32());
-            Assert.Equal(first, comparison.GetProperty("first_difference").GetProperty("at_utc").GetDateTimeOffset());
-            Assert.Equal("NEEDS_DATA", actual.RootElement.GetProperty("minute_close_mpu").GetProperty("status").GetString());
-        }
+        var files = manifest.RootElement.GetProperty("windows").GetProperty(name).GetProperty("files");
+        var result = VelesFixture.ReadHistorical(PathFor(name), files).Compare();
+        VelesFixture.Verify(expected, result, name);
+        using var actual = VelesFixture.Serialize(result);
+        var comparison = actual.RootElement.GetProperty("deals");
+        Assert.Equal(paired, comparison.GetProperty("matching_entries").GetInt32());
+        Assert.Equal(DateTimeOffset.Parse(first, CultureInfo.InvariantCulture),
+            comparison.GetProperty("first_difference").GetProperty("at_utc").GetDateTimeOffset());
+        Assert.Equal("NEEDS_DATA", actual.RootElement.GetProperty("minute_close_mpu").GetProperty("status").GetString());
     }
 
     [Fact]
@@ -113,10 +108,8 @@ public sealed class VelesComparisonTests
     [Fact]
     public void ConfirmedHalfUpUpdatesBothArtifactModes()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "S02.11", "small.json");
-        using var small = JsonDocument.Parse(File.ReadAllBytes(path));
-        var fixture = StatisticsFixture.Read(small.RootElement.EnumerateArray().Single(
-            item => item.GetProperty("label").GetString() == "fundingMasksCostLoss"));
+        var fixture = StatisticsFixture.Read(TestFixtures.Case(TestFixtures.DirectoryFor("S02.11"),
+            "fundingMasksCostLoss", id: "label"));
         var run = fixture.Run(fixture.Prepare());
         Assert.Equal(-.50, run.Report.Statistics.ClosedBalance.DisplayNetUsdt);
         var legacy = run with { Name = "legacy-control", Schedule = SignalScheduleMode.LegacyTriggerOnly };

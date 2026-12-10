@@ -23,7 +23,7 @@ LABELS = ("union", "per-group", "legacy")
 def replay_worker(root, labels):
     from simulator.run import PreparedReplay, replay_prepared
 
-    cases = [schedule_replay.decode(read_json(root / (label + ".json"))) for label in labels]
+    cases = [schedule_replay.decode(schedule_replay.read_archive_case(root / (label + ".json"))) for label in labels]
     first = cases[0]
     data = first["prepared"][0]
     common = first["rows"], first["warm"], data[1:]

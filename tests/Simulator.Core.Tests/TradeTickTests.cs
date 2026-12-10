@@ -11,14 +11,8 @@ public sealed class TradeTickTests
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
     private const double Tolerance = S01Fixture.MoneyTolerance;
 
-    public static TheoryData<string> Cases()
-    {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var cases = new TheoryData<string>();
-        foreach (var row in doc.RootElement.EnumerateArray())
-            cases.Add(row.GetProperty("name").GetString()!);
-        return cases;
-    }
+    public static TheoryData<string> Cases() =>
+        TestFixtures.Names(Path.GetDirectoryName(Small("small.json"))!);
 
     [Fact]
     public void SyntheticInputsMatchManifest() => VerifyManifest(Small, ["small.json"]);
@@ -156,8 +150,7 @@ public sealed class TradeTickTests
 
     private static (MoneyFixture Fixture, GridExpectation Expected) Case(string label)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var row = doc.RootElement.EnumerateArray().Single(row => row.GetProperty("name").GetString() == label);
+        var row = TestFixtures.Case(Path.GetDirectoryName(Small("small.json"))!, label);
         return (MoneyFixture.Read(row.GetProperty("input")),
             row.GetProperty("expected").Deserialize<GridExpectation>(S01Fixture.Json)!);
     }

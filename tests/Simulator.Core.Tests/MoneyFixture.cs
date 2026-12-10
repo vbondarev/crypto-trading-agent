@@ -11,13 +11,13 @@ internal sealed record MoneyFixture(Candle[] Trade, Candle[] Mark, long Start, l
     internal string? MarketSymbol { get; init; }
 
     internal sealed record TickMinuteInput(long StartMs, double Volume, TradeTick[] Ticks);
-    internal static MoneyFixture Read(JsonElement root) =>
-        new(S01Fixture.ReadBars(root.GetProperty("trade")), S01Fixture.ReadBars(root.GetProperty("mark")),
+    internal static MoneyFixture Read(JsonElement root, JsonElement? shared = null) =>
+        new(S01Fixture.ReadBars((shared ?? root).GetProperty("trade")), S01Fixture.ReadBars((shared ?? root).GetProperty("mark")),
             root.GetProperty("startMs").GetInt64(), root.GetProperty("endMs").GetInt64(),
             root.GetProperty("signals").Deserialize<long[]>(S01Fixture.Json)!,
-            root.GetProperty("instrument").Deserialize<InstrumentRules>(S01Fixture.Json)!,
+            (shared ?? root).GetProperty("instrument").Deserialize<InstrumentRules>(S01Fixture.Json)!,
             root.GetProperty("options").Deserialize<ReplayOptions>(S01Fixture.Json)!,
-            root.GetProperty("funding").Deserialize<Dictionary<long, double>>(S01Fixture.Json)!)
+            (shared ?? root).GetProperty("funding").Deserialize<Dictionary<long, double>>(S01Fixture.Json)!)
         {
             Actions = root.TryGetProperty("actions", out var actions)
                 ? actions.Deserialize<ReplayActionStreams>(S01Fixture.Json) : null,

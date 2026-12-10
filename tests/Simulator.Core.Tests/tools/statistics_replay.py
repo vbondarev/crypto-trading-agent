@@ -196,6 +196,16 @@ def reporter_options(rounding, basis, cap):
     return dict(service_fee_model=options, **(dict(reference=reference) if basis else {}))
 
 
+SHARED_INPUTS = {
+    label: "S02.05" for label in (
+        "retry-add", "rejected-next-open-mark", "ordinary-gap-LONG-False", "ordinary-gap-LONG-True",
+        "exit-next-open-LONG", "cancel-pending-SHORT-False",
+    )
+} | {label: "S02.06" for label in (
+    "open-ledger", "short-two-opening-legs", "custom-add-after-take", "zero-take",
+)}
+
+
 def generate(root, data, archive):
     root.mkdir(parents=True, exist_ok=True)
     sources, files = {}, []
@@ -205,6 +215,9 @@ def generate(root, data, archive):
             result = case(dict(name="configured", raw=value, reportConfig=reporter_options(rounding, basis, cap),
                                fundingInterval=None), sources)
             result["label"] = label
+            if label in SHARED_INPUTS:
+                del result["input"]["raw"]
+                result["input"]["rawRef"] = dict(stage=SHARED_INPUTS[label], name=label)
             cases.append(result)
         path = root / "small.json"
         path.write_text("[\n" + ",\n".join(json.dumps(item, allow_nan=False) for item in cases) + "\n]\n",

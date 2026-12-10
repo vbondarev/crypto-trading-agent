@@ -269,6 +269,19 @@ def synthetic():
         rules([cond("GreaterThan", indicator("ExponentialMovingAverage", 1, 8), num(0)), never],
               [cond("GreaterThan", indicator("ExponentialMovingAverage", 1, 8), num(0))], [always]))
     yield "constant-clockless", sample([100, 100, 100], rules([always]))
+    slow = sample([100, 100, 100, 101, 101, 102, 103, 103, 104],
+        rules([cond("CrossUp", candle(3), num(100))], clocks=[fixed(1)]), mode="PerGroup",
+        exit=rules([never], clocks=[fixed(1)]))
+    delta = -slow["replay"]["startMs"] % (3 * MINUTE)
+    for key in ("startMs", "endMs"):
+        slow["replay"][key] += delta
+    for key in ("trade", "mark"):
+        for bar in slow["replay"][key]:
+            bar[0] += delta
+    for row in slow["rows"]:
+        row["prices"]["startMs"] += delta
+    slow["diagnoseAt"] = [time + delta for time in slow["diagnoseAt"]]
+    yield "faster-clock-keeps-one-slow-cross", slow
     yield "separate-clocks", sample([100, 100, 102, 103, 101, 98, 99, 105, 99],
         rules([cross], [above], clocks=[fixed(1, 3), fixed(3)]), mode="PerGroup",
         exit=rules([above], clocks=[fixed(2)]), add=rules([above], clocks=[fixed(3)]),
@@ -286,7 +299,7 @@ def synthetic():
     yield "partial-with-stop", sample([100, 100, 102, 99, 98], rules([above]), partial=True,
                                       stop=rules([cond("LessThan", candle(), num(100))]))
     yield "last-boundary-entry-deferred", sample([100, 101, 100, 105],
-        rules([cond("GreaterThan", candle(), num(104))]))
+        rules([cond("GreaterThan", candle(), num(104))]), prior=True)
     legacy_fallback = sample([100, 95, 95], rules([cond("GreaterThan", candle(), num(98))]),
                              exit=rules([cond("LessThan", candle(), num(98))]), next_open=False,
                              offsets=(0,.02), weights=(1,1), signal_take=True, gate=.5)
@@ -333,6 +346,30 @@ def historical(data, archive):
     return sources, cases
 
 
+SHARED_HISTORY = "history.json"
+HISTORY_REPLAY_FIELDS = ("trade", "mark", "funding", "instrument")
+
+
+def history_payload(case):
+    return dict(rows=case["rows"], warm=case["warm"], replay={key: case["replay"][key] for key in HISTORY_REPLAY_FIELDS})
+
+
+def read_archive_case(path):
+    case = read_json(path)
+    if "sharedHistory" not in case:
+        return case
+    if case.pop("sharedHistory") != SHARED_HISTORY:
+        raise ValueError(f"{path.name}: unknown shared schedule input")
+    shared = path.parent / SHARED_HISTORY
+    manifest = read_json(path.parent / "manifest.json")
+    if manifest["fixtureSha256"].get(SHARED_HISTORY) != sha256(shared):
+        raise ValueError(f"{SHARED_HISTORY}: SHA-256 mismatch")
+    history = read_json(shared)
+    case.update(rows=history["rows"], warm=history["warm"])
+    case["replay"].update(history["replay"])
+    return case
+
+
 def generate(target, data, simulate, archive):
     target.mkdir(parents=True, exist_ok=True)
     hashes, sources = {}, {}
@@ -345,14 +382,23 @@ def generate(target, data, simulate, archive):
         hashes[path.name] = sha256(path)
     else:
         sources, cases = historical(data, archive)
+        common = history_payload(cases["union"])
+        shared = target / SHARED_HISTORY
+        write_json(shared, common)
+        hashes[SHARED_HISTORY] = sha256(shared)
         for label, value in cases.items():
+            if history_payload(value) != common:
+                raise ArchiveEvidenceError(f"UNVERIFIED: different historical input for {label}")
             reference = expected(value, simulate)
             series = reference["replay"]["series"]
             observed = (tuple(len(reference["schedule"][stage]["events"]) for stage in STAGES),
                         len(series["trades"]), int(series["position"] is not None), series["signalStopExits"])
             if observed != BASELINE[label] or len(series["minutes"]) != 3942 or len(value["replay"]["funding"]) != 9:
                 raise ArchiveEvidenceError(f"UNVERIFIED: unexpected Python result for {label}: {observed}")
-            for name, payload in ((label, value), (label+"-expected", reference)):
+            reduced = {key: item for key, item in value.items() if key not in ("rows", "warm")}
+            reduced["replay"] = {key: item for key, item in value["replay"].items() if key not in HISTORY_REPLAY_FIELDS}
+            reduced["sharedHistory"] = SHARED_HISTORY
+            for name, payload in ((label, reduced), (label+"-expected", reference)):
                 path=target/(name+".json")
                 write_json(path,payload)
                 hashes[path.name]=sha256(path)

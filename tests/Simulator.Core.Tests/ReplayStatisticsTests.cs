@@ -10,46 +10,65 @@ namespace Simulator.Core.Tests;
 
 public sealed class ReplayStatisticsTests
 {
-    private static string Small(string file) => Path.Combine(AppContext.BaseDirectory, "Fixtures", "S02.11", file);
     private static string? Archive => Environment.GetEnvironmentVariable("SIMULATOR_STATISTICS_ARCHIVE");
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
 
-    [Fact]
-    public void SyntheticStatisticsExportsAndCallbacksMatchPython()
-    {
-        VerifyManifest(Small, ["small.json"]);
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var fixtures = doc.RootElement.EnumerateArray().Select(StatisticsFixture.Read).ToDictionary(item => item.Label!);
-        foreach (var fixture in fixtures.Values)
-            fixture.Verify();
+    public static TheoryData<string> SyntheticCases() =>
+        TestFixtures.Names(TestFixtures.DirectoryFor("S02.11"), id: "label");
 
-        var monthly = fixtures["month-cap"].Run(fixtures["month-cap"].Prepare()).Report.Statistics;
-        Assert.Equal(2.4, monthly.ServiceFee);
-        Assert.Equal(4, monthly.Wins);
-        Assert.Null(monthly.ProfitFactor);
-        var shortCase = fixtures["short-full-basis-at-break-even"];
-        var shortRun = shortCase.Run(shortCase.Prepare()).Report;
-        Assert.Equal("BREAK_EVEN", Assert.Single(shortRun.Replay.Trades).Reason);
-        Assert.Equal(.009999m, decimal.Parse(shortRun.Statistics.MinuteCloseBasis!.LossUsdt, CultureInfo.InvariantCulture));
-        Assert.Equal(98.9901m, decimal.Parse(shortRun.Statistics.MinuteCloseBasis.PositionNotionalUsdt, CultureInfo.InvariantCulture));
-        var empty = fixtures["empty"].Run(fixtures["empty"].Prepare()).Report;
-        Assert.Equal(new MinuteCloseMpuBasis("0", "0"), empty.Statistics.MinuteCloseBasis);
-        foreach (var (label, rounded) in new[] { ("fundingMasksCostLoss", -0.50), ("fundingMasksCostLoss-half-up", -0.51) })
+    [Theory]
+    [MemberData(nameof(SyntheticCases))]
+    public void SyntheticStatisticsExportsAndCallbacksMatchPython(string label)
+    {
+        var fixture = SmallCase(label);
+        var report = fixture.Verify().Report;
+        var statistics = report.Statistics;
+        switch (label)
         {
-            var fixture = fixtures[label];
-            var statistics = fixture.Run(fixture.Prepare()).Report.Statistics;
-            Assert.Equal(rounded, statistics.ClosedBalance.DisplayNetUsdt);
-            Assert.Equal(1, statistics.Wins);
-            Assert.Equal(0, statistics.ProfitFactor);
+            case "month-cap":
+                Assert.Equal(2.4, statistics.ServiceFee);
+                Assert.Equal(4, statistics.Wins);
+                Assert.Null(statistics.ProfitFactor);
+                break;
+            case "short-full-basis-at-break-even":
+                Assert.Equal("BREAK_EVEN", Assert.Single(report.Replay.Trades).Reason);
+                Assert.Equal(.009999m, decimal.Parse(statistics.MinuteCloseBasis!.LossUsdt, CultureInfo.InvariantCulture));
+                Assert.Equal(98.9901m, decimal.Parse(statistics.MinuteCloseBasis.PositionNotionalUsdt, CultureInfo.InvariantCulture));
+                break;
+            case "empty":
+                Assert.Equal(new MinuteCloseMpuBasis("0", "0"), statistics.MinuteCloseBasis);
+                break;
+            case "fundingMasksCostLoss":
+            case "fundingMasksCostLoss-half-up":
+                Assert.Equal(label.EndsWith("half-up", StringComparison.Ordinal) ? -.51 : -.50, statistics.ClosedBalance.DisplayNetUsdt);
+                Assert.Equal(1, statistics.Wins);
+                Assert.Equal(0, statistics.ProfitFactor);
+                break;
         }
+    }
+
+    private static StatisticsFixture SmallCase(string label) =>
+        StatisticsFixture.Read(TestFixtures.Case(TestFixtures.DirectoryFor("S02.11"), label, id: "label"));
+
+    [Fact]
+    public void ReferencedReplayIsReadAsAFreshSnapshot()
+    {
+        var scenarios = TestFixtures.Read(TestFixtures.DirectoryFor("S02.11"), "small.json");
+        var references = scenarios.EnumerateArray().Where(row => row.GetProperty("input").TryGetProperty("rawRef", out _)).ToArray();
+        Assert.Equal(10, references.Length);
+        Assert.All(references, row => Assert.False(row.GetProperty("input").TryGetProperty("raw", out _)));
+        var first = SmallCase("retry-add").Source;
+        var second = SmallCase("retry-add").Source;
+        var price = second.Trade[0];
+        first.Trade[0] = default;
+        Assert.Equal(price, SmallCase("retry-add").Source.Trade[0]);
+        Assert.Equal(price, second.Trade[0]);
     }
 
     [Fact]
     public void RepeatFileExportTruncatesEmptyTradeLedger()
     {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var fixtures = doc.RootElement.EnumerateArray().Select(StatisticsFixture.Read).ToDictionary(item => item.Label!);
-        var combined = new[] { fixtures["month-cap"], fixtures["empty"] };
+        var combined = new[] { SmallCase("month-cap"), SmallCase("empty") };
         var root = Path.Combine(Path.GetTempPath(), "s0211-export-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -131,7 +150,7 @@ internal sealed record StatisticsFixture(string Name, string? Label, MoneyFixtur
     {
         var input = value.GetProperty("input");
         var schedule = input.TryGetProperty("scheduled", out var scenario) ? SignalScheduleFixture.Read(scenario) : null;
-        var source = schedule?.Replay ?? MoneyFixture.Read(input.GetProperty("raw"));
+        var source = schedule?.Replay ?? MoneyFixture.Read(RawInput(input));
         var reportConfig = input.GetProperty("reportConfig");
         var model = reportConfig.GetProperty("service_fee_model");
         var basis = reportConfig.TryGetProperty("reference", out var reference);
@@ -147,6 +166,18 @@ internal sealed record StatisticsFixture(string Name, string? Label, MoneyFixtur
                 evidence.GetProperty("limitations").Deserialize<string[]>()!),
             value.GetProperty("engine").Clone(), value.GetProperty("expected").Deserialize<Dictionary<string, string>>()!,
             value.GetProperty("minuteCallback").Deserialize<double[][]>()!);
+    }
+
+    private static JsonElement RawInput(JsonElement input)
+    {
+        if (input.TryGetProperty("raw", out var raw))
+            return raw;
+        var reference = input.GetProperty("rawRef");
+        var stage = reference.GetProperty("stage").GetString();
+        if (stage is not ("S02.05" or "S02.06"))
+            throw new InvalidDataException($"Unsupported replay fixture stage {stage}.");
+        return TestFixtures.Case(TestFixtures.DirectoryFor(stage), reference.GetProperty("name").GetString()!)
+            .GetProperty("input");
     }
 
     internal ClosedSeries? Prepare()

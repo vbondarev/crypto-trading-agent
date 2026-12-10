@@ -11,14 +11,8 @@ public sealed class ClosedSeriesTests
     private static string? Archive => Environment.GetEnvironmentVariable("SIMULATOR_SERIES_ARCHIVE");
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
 
-    public static TheoryData<string> Cases()
-    {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var cases = new TheoryData<string>();
-        foreach (var row in doc.RootElement.EnumerateArray())
-            cases.Add(row.GetProperty("name").GetString()!);
-        return cases;
-    }
+    public static TheoryData<string> Cases() =>
+        TestFixtures.Names(Path.GetDirectoryName(Small("small.json"))!);
 
     [Fact]
     public void SyntheticInputsMatchManifest() => VerifyManifest(Small, ["small.json", "aggregate.json"]);
@@ -150,8 +144,7 @@ public sealed class ClosedSeriesTests
 
     private static (ClosedSeriesFixture Fixture, SeriesSnapshot Expected) Case(string label)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Small("small.json")));
-        var row = doc.RootElement.EnumerateArray().Single(row => row.GetProperty("name").GetString() == label);
+        var row = TestFixtures.Case(Path.GetDirectoryName(Small("small.json"))!, label);
         return (ClosedSeriesFixture.Read(row.GetProperty("input")),
             row.GetProperty("expected").Deserialize<SeriesSnapshot>(ClosedSeriesFixture.Json)!);
     }
