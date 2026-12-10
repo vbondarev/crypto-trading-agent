@@ -11,6 +11,7 @@ public enum ClosedValueKind
     MoneyFlowIndex,
     MacdTrend,
     ParabolicSar,
+    Research,
 }
 
 public enum CandleField
@@ -33,6 +34,11 @@ public sealed record ClosedIndicatorSpec(ClosedValueKind Kind, int IntervalMinut
     public double Increment { get; init; }
     public double Maximum { get; init; }
     public double Constant { get; init; }
+    public ResearchIndicator? ResearchModel { get; init; }
+
+    public static ClosedIndicatorSpec ForResearch(string name, int intervalMinutes,
+        IReadOnlyDictionary<string, object?>? parameters = null) =>
+        new(ClosedValueKind.Research, intervalMinutes) { ResearchModel = ResearchIndicator.Create(name, parameters) };
 }
 
 public sealed class ClosedIndicatorSeries
@@ -196,6 +202,8 @@ public sealed class ClosedSeries
             ClosedValueKind.MoneyFlowIndex => ClosedIndicators.Mfi(bars, spec.Period),
             ClosedValueKind.MacdTrend => ClosedIndicators.MacdTrend(ClosePrices(), spec.Fast, spec.Slow, spec.Period),
             ClosedValueKind.ParabolicSar => ClosedIndicators.ParabolicSar(bars, spec.Start, spec.Increment, spec.Maximum),
+            ClosedValueKind.Research when spec.ResearchModel is { } research =>
+                ResearchIndicators.Calculate(research, bars, spec.IntervalMinutes),
             _ => throw new ArgumentOutOfRangeException(nameof(spec), "Unknown closed indicator."),
         };
         var width = spec.IntervalMinutes * MinuteMs;

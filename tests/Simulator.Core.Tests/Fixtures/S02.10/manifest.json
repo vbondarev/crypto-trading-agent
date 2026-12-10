@@ -1,0 +1,17 @@
+{
+  "pythonCommit": "0025a5d81e891234b09cf956e1665345ade254c2",
+  "families": {
+    "trend": "SuperTrend",
+    "oscillators": "Stochastic RSI (%D)",
+    "channels": "Turtle Zone (Upper)",
+    "volume": "Relative Volume (Previous Median)",
+    "calendar": "Day of the Week",
+    "shifted": "Ichimoku Lagging Span"
+  },
+  "windows": {},
+  "sources": {},
+  "fixtureSha256": {
+    "small.json": "03a56a968612eece1763c69e485a0ed37a3d160c31685729b87b332fdf423e8b",
+    "invalid.json": "3beb04d06503e3ae587a7b75636835e700716e4ba11e6642714860a71d504807"
+  }
+}

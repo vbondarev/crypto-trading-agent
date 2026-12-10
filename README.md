@@ -271,6 +271,26 @@ python -B "$tools/schedule_benchmark.py" --assembly $assembly --archive "$work/h
 
 Бенчмарк измеряет подготовку источника, расчёт сигналов на уже рассчитанных рядах, оба шага вместе и холодный запуск с чтением одинакового файла. Готовые события рассчитываются заново в каждой итерации. Исполнение сделок, сравнение полных результатов и сериализация журналов находятся за пределами таймера.
 
+### S02.10. Расширенные индикаторы
+
+`ClosedIndicatorSpec.ForResearch(name, intervalMinutes, parameters)` создаёт аргумент закрытого ряда из 60 имён закреплённого Python-каталога. Список имён доступен в `ResearchIndicator.Names`. Через `ClosedSeries` те же ряды используются в условиях стратегии. Параметры передаются по именам Python. Для длин и смещения LSMA используй `int`, для вещественных параметров — `int` или `double`. Календарные значения вычисляются по UTC на закрытии свечи. Для прогрева и сдвигов применяется общая логика закрытых рядов.
+
+Синтетика входит в обычные .NET-тесты. Для архивного контроля подготовь S02.02 и запусти команды из корня репозитория после Release-сборки.
+
+```powershell
+$tools = "tests/Simulator.Core.Tests/tools"
+$work = "$env:TEMP/S02.10-check"
+python -B "$tools/research_replay.py" --out "$work/small"
+git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.10 "$work/small"
+python -B "$tools/research_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/history"
+$env:SIMULATOR_RESEARCH_ARCHIVE = "$work/history"
+dotnet test --solution Simulator.slnx -c Release
+$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
+python -B "$tools/research_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
+```
+
+Для SOLUSDT проверяются непрерывный ряд 5 минут и ряд 15 минут с архивным прогревом. Замеры разделяют построение 60 рядов, вычисление шести потоков сигналов на кэшированных рядах, обе операции вместе и запуск отдельного процесса. Сверка каталога показывает паритет C# и Python. Сопоставление отдельных моделей с Veles имеет собственное покрытие в Python-тестах.
+
 ### Python-проверки
 
 Для воспроизводимых Python-проверок используй **Python 3.12**. Команды выполняются из корня репозитория.

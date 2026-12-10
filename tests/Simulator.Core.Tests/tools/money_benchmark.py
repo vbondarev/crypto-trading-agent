@@ -91,7 +91,7 @@ def measure(root, side, commands):
     return measure_replay(commands, env, summary(read_json(root / f"full-{side}.json")), side)
 
 
-def measure_replay(commands, env, reference, label):
+def measure_replay(commands, env, reference, label, *, initial_batch=100):
     phases, runtimes = {}, {}
     cold = {engine: [] for engine in commands}
     for i in range(5):
@@ -112,7 +112,7 @@ def measure_replay(commands, env, reference, label):
             if not child.measure("verify")["verified"]:
                 raise ValueError(f"Unverified warm result: {engine}")
         for phase in PHASES:
-            size = 100
+            size = initial_batch
             while min(children[engine].measure(phase, size)["elapsedMs"] for engine in order(0)) < 10:
                 size *= 2
             samples = {engine: [] for engine in commands}
