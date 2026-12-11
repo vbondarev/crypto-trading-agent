@@ -17,9 +17,9 @@
 
 Для разработки репозитория используй [процесс разработки](docs/development/README.md) и текущие этапы из [ROADMAP](ROADMAP.md). Issue фиксирует требования и критерии приёмки (WHAT). Approved Implementation Plan фиксирует согласованную реализацию (HOW). Учитывай опубликованные поправки к плану или явно разрешённый сокращённый маршрут для точечной задачи.
 
-- До согласования Issue применяй [crypto-agent-discovery](.agents/skills/crypto-agent-discovery/SKILL.md).
-- От Issue до проверенного Draft PR применяй [crypto-agent-delivery](.agents/skills/crypto-agent-delivery/SKILL.md).
-- Для независимого ревью, допуска и проверки после слияния применяй [crypto-agent-pr-review](.agents/skills/crypto-agent-pr-review/SKILL.md).
+- До согласования Issue применяй [dev-discovery](.agents/skills/dev-discovery/SKILL.md).
+- От Issue до проверенного Draft PR применяй [dev-delivery](.agents/skills/dev-delivery/SKILL.md).
+- Для независимого ревью, допуска и проверки после слияния применяй [dev-pr-review](.agents/skills/dev-pr-review/SKILL.md).
 - Для выбора следующего действия по существующей задаче применяй [next-stage](.agents/skills/next-stage/SKILL.md).
 - Для выполнения одной задачи или последовательности задач применяй [dev-flow](.agents/skills/dev-flow/SKILL.md).
 

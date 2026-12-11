@@ -1,6 +1,6 @@
 ---
-name: crypto-agent-pr-review
-description: Независимо проверяет Issue, план и Pull Request crypto-trading-agent, подтверждает допуск для текущих HEAD и BASE и сверяет поставку после слияния.
+name: dev-pr-review
+description: Независимо проверяет Issue, план и Pull Request, подтверждает допуск для текущих HEAD и BASE и сверяет поставку после слияния.
 ---
 
 # Независимое ревью и допуск
