@@ -15,6 +15,7 @@ public sealed class MayVelesArchiveTests
         "92474c65a0fe1137e21397d52a58362c73a49c1d8a8a9fc20e98177fc8664152", "4.165", "284.393")]
     [InlineData("2013681860", "846b5b2be6c6881f2db21f3a395f29e4cf20709bbdf9619c323c23c2382983c1",
         "bc9a37dcd7e4848b049f07c9197c2c8d7e2f21f68d914d05e834ac1e7bac812d", "1.350", "298.062")]
+    [Trait("Profile", "Archive")]
     public void FullCandleMatchesVeles(string id, string evidenceSha, string configSha, string loss, string notional)
     {
         using var evidence = JsonDocument.Parse(VelesEvidence.ReadVerified(Path.Combine(Archive!, id + ".veles.json"), evidenceSha));

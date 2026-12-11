@@ -99,6 +99,7 @@ public sealed class ClosedSeriesTests
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_SERIES_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void HistoricalContinuousAndSplitSeriesMatchPythonAndKeepTheirPrefix()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);

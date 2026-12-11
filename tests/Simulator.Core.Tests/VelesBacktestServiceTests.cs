@@ -76,6 +76,7 @@ public sealed class VelesBacktestServiceTests : IDisposable
     [InlineData("XRPUSDT-SHORT-55df830bda27", "60c337e250c3b5ec0eb5e8d88b75913f6a9df921ba67196561ccf3b6e2c21fea",
         "ebb520e7a04a55098f4ab6a2db977597439f00ae4f46cf0aa1d2bebad6117c35",
         "fccefc98da30a64ed8cbbcdd8079f3f4b51c4a362a948fbaf1edaa305aee7dbc", "synchronized", VelesRounding.Auto, 80)]
+    [Trait("Profile", "Archive")]
     public void OriginalXrpReportsMatchPinnedPython(string id, string configSha, string summarySha, string journalSha,
         string run, VelesRounding mpuRounding, int pairs)
     {

@@ -147,6 +147,7 @@ public sealed class MoneyTests
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_MONEY_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void HistoryMatchesPython()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);

@@ -125,6 +125,7 @@ public sealed class ResearchIndicatorTests
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_RESEARCH_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void HistoricalCatalogAndSignalsMatchPinnedPython()
     {
         const long split = 1796180400000;

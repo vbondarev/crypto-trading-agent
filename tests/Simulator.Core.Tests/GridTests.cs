@@ -144,6 +144,7 @@ public sealed class GridTests
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_GRID_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void HistoryMatchesPython()
     {
         var labels = new List<string>();

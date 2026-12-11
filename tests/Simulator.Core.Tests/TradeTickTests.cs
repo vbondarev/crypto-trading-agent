@@ -112,6 +112,7 @@ public sealed class TradeTickTests
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_TICK_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void HistoricalMinutesMatchPythonWithAndWithoutTrades()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);

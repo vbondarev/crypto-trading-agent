@@ -68,6 +68,7 @@ public sealed class ExitResearchTests
     [InlineData("annual")]
     [InlineData("two-days")]
     [InlineData("seven-days")]
+    [Trait("Profile", "Archive")]
     public void AnnualAndShortenedSolUsdtStudiesMatchPinnedPython(string label)
     {
         var fixture = ExitResearchFixture.Read(TestFixtures.ReadVerified(Archive!, label + ".json"));

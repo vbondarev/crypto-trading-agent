@@ -33,6 +33,7 @@ public sealed class VelesComparisonTests
     [Theory(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_VELES_ARCHIVE")]
     [InlineData("xrp-long", 113, "2026-01-05T17:20:00Z")]
     [InlineData("xrp-short", 80, "2026-08-25T21:30:00Z")]
+    [Trait("Profile", "Archive")]
     public void FrozenXrpComparisonsMatchPinnedPython(string name, int paired, string first)
     {
         string PathFor(string file) => Path.Combine(Archive!, file);

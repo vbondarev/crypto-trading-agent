@@ -14,6 +14,7 @@ public sealed class FullCandlePartialVelesArchiveTests
     public static bool HasLinkArchive => !string.IsNullOrWhiteSpace(LinkArchive);
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_VELES_FULL_CANDLE_PARTIAL_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void Veles2013674506MatchesPartialExitsAndOpenPosition()
     {
         using var origin = JsonDocument.Parse(VelesEvidence.ReadVerified(Path.Combine(Archive!, "provenance.json"),
@@ -87,6 +88,7 @@ public sealed class FullCandlePartialVelesArchiveTests
     }
 
     [Fact(SkipUnless = nameof(HasLinkArchive), Skip = "NEEDS_DATA: SIMULATOR_VELES_LINK_SHORT_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void Veles2013947762MatchesShortEntryAndTwoPartialTakes()
     {
         using var inputs = JsonDocument.Parse(VelesEvidence.ReadVerified(Path.Combine(LinkArchive!, "inputs.json"),
