@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Simulator.WebApi;
 using Xunit;
@@ -8,6 +9,84 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
 {
     private static string? Archive => Environment.GetEnvironmentVariable("SIMULATOR_VELES_TICK_DATA_ARCHIVE");
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
+
+    private static string? ClosedArchive => Environment.GetEnvironmentVariable("SIMULATOR_VELES_TICK_CLOSED_ARCHIVE");
+    public static bool HasClosedArchive => HasArchive && !string.IsNullOrWhiteSpace(ClosedArchive);
+
+    [Fact(SkipUnless = nameof(HasClosedArchive),
+        Skip = "NEEDS_DATA: SIMULATOR_VELES_TICK_DATA_ARCHIVE and SIMULATOR_VELES_TICK_CLOSED_ARCHIVE")]
+    public void Veles2014252380ReplaysAddAndTwoTakesToClose()
+    {
+        var path = Path.Combine(ClosedArchive!, "veles-2014252380.json");
+        using var evidence = JsonDocument.Parse(VelesEvidence.ReadVerified(path,
+            "2324d85a751b846c6ce5dd78da155b49fcccf7dabe449ecbfef9921947ba4fd4"));
+        using var filter = ReadEvidence("veles-2012654587-ac04-ac05-control.json",
+            "9e6fa3dccfb795b8f10e9e74f9bcf4345b995ba851d0855002e34aa59fe8c32d");
+        var observed = evidence.RootElement;
+        Assert.Equal("2014252380", observed.GetProperty("id").GetString());
+        Assert.Equal("Bybit Futures SOLUSDT", observed.GetProperty("market").GetString());
+        Assert.Equal("LONG", observed.GetProperty("side").GetString());
+        Assert.Equal("Tick Data", observed.GetProperty("mode").GetString());
+        Assert.Equal("Полосы Боллинджера 5 минут", observed.GetProperty("filterUi").GetString());
+
+        var window = observed.GetProperty("windowMsk");
+        var start = Time(window, "startInclusive");
+        var end = Time(window, "end");
+        Assert.Equal(observed.GetProperty("bars").GetInt32() * PreparedReplay.MinuteMs, end - start);
+        var grid = observed.GetProperty("grid");
+        var takes = observed.GetProperty("takeProfit");
+        var options = new ReplayOptions(Number(observed.GetProperty("budgetUsdt")), observed.GetProperty("leverage").GetInt32(),
+            Number(observed.GetProperty("makerPercent")) / 100, Number(observed.GetProperty("takerPercent")) / 100, 0,
+            Calculation: "Tick Data", Exit: "partial")
+        {
+            Grid = new(Percentages(grid, "offsetPercent"), Percentages(grid, "sharesPercent"), "CUSTOM", PullUp: .001),
+            PartialExit = new(Percentages(takes, "offsetPercent").Zip(Percentages(takes, "sharesPercent"),
+                (offset, share) => new TakeProfitLevel(offset, share)).ToArray()),
+        };
+        using var files = new TickDataBybitFixture();
+        var request = new BacktestRequest(files.WriteManifest(Archive!), "SOLUSDT", DateTimeOffset.FromUnixTimeMilliseconds(start),
+            DateTimeOffset.FromUnixTimeMilliseconds(end), options, BollingerStrategy(filter.RootElement));
+        var report = new BacktestService().Run(request).Report;
+        var orders = observed.GetProperty("orders").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "entry", "add", "TP1", "TP2" }, orders.Select(order => order.GetProperty("kind").GetString()));
+        Assert.All(orders, order => Assert.Equal("Исполнен", order.GetProperty("status").GetString()));
+        Assert.Equal(Time(orders[0], "filledMsk"), Assert.Single(report.EntrySignals));
+
+        var trace = Assert.IsAssignableFrom<IReadOnlyList<GridEvent>>(report.TickTrace);
+        var executions = trace.Where(e => e.Kind is "fill" or "take" or "exit").ToArray();
+        Assert.Equal(new[] { "fill", "fill", "take", "take" }, executions.Select(e => e.Kind));
+        Assert.Equal("market", executions[0].Decision);
+        Assert.Equal("add", executions[1].Decision);
+        foreach (var (expected, actual) in orders.Zip(executions))
+        {
+            AssertObserved(actual, expected, "filledMsk", "quantitySol", "priceUsdt");
+        }
+
+        var activations = trace.Where(e => e.Kind == "take_activated").ToArray();
+        Assert.Equal(new int?[] { 0, 0, 1 }, activations.Select(e => e.Order));
+        Assert.Equal(executions[0].TradeTickTimeSeconds, activations[0].TradeTickTimeSeconds);
+        AssertObserved(activations[1], orders[2], "createdMsk", "quantitySol", "priceUsdt");
+        AssertObserved(activations[2], orders[3], "createdMsk", "quantitySol", "priceUsdt");
+        Assert.Equal(executions[1].TradeTickTimeSeconds, activations[1].TradeTickTimeSeconds);
+        Assert.Equal(executions[2].TradeTickTimeSeconds, activations[2].TradeTickTimeSeconds);
+
+        var deal = observed.GetProperty("deal");
+        Assert.Equal("Профит", deal.GetProperty("outcome").GetString());
+        Assert.Equal("2/2", deal.GetProperty("grid").GetString());
+        var closed = Assert.Single(report.Replay.Trades);
+        Assert.Null(report.Replay.Position);
+        Assert.Null(report.Replay.Pending);
+        Assert.Equal("LONG", closed.Side);
+        Assert.Equal("TP", closed.Reason);
+        Assert.Equal(2, closed.FilledOrders);
+        Assert.Equal(deal.GetProperty("takeCount").GetInt32(), closed.ExitLegs.Count);
+        Assert.All(closed.ExitLegs, leg => Assert.Equal("TP", leg.Reason));
+        Assert.Equal(orders.Take(2).Sum(order => Number(order.GetProperty("quantitySol"))), closed.Quantity, 9);
+        Assert.Equal(closed.Quantity, closed.ExitLegs.Sum(leg => leg.Quantity), 9);
+        Assert.Equal(executions[^1].TimeMs, closed.ExitMs);
+        Assert.Equal(Time(deal, "closeMsk"), executions[^1].BarStartMs);
+        Assert.Equal(Number(deal.GetProperty("netUsdt")), report.Statistics.ClosedBalance.DisplayNetUsdt);
+    }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_VELES_TICK_DATA_ARCHIVE")]
     public void Veles2012654587ReplaysPartialTakeFromBybitTicks()
@@ -37,23 +116,7 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
             null, null, trace.Add);
         Verify(controlled, trace);
 
-        var filter = filterEvidence.RootElement.GetProperty("source").GetProperty("configuration");
-        var left = filter.GetProperty("left");
-        var right = filter.GetProperty("right");
-        Assert.Equal("Candle", left.GetProperty("name").GetString());
-        Assert.Equal("CLOSE", left.GetProperty("source").GetString());
-        Assert.Equal("По закрытию", left.GetProperty("evaluation").GetString());
-        Assert.Equal("По закрытию", right.GetProperty("evaluation").GetString());
-        Assert.Equal("Меньше", filter.GetProperty("operator").GetString());
-        var candle = new SignalOperand(new(ClosedValueKind.Candle, left.GetProperty("periodMinutes").GetInt32()),
-            left.GetProperty("shift").GetInt32());
-        var lower = new SignalOperand(ClosedIndicatorSpec.ForResearch(right.GetProperty("name").GetString()!,
-            right.GetProperty("periodMinutes").GetInt32(), new Dictionary<string, object?>
-            {
-                ["period"] = right.GetProperty("period").GetInt32(),
-                ["k"] = right.GetProperty("k").GetInt32(),
-            }), right.GetProperty("shift").GetInt32());
-        var strategy = new SignalStrategy(SignalScheduleMode.UnionCloses, new([[new(candle, SignalOperator.LessThan, lower)]]));
+        var strategy = BollingerStrategy(filterEvidence.RootElement);
         var scheduledEvents = new List<GridEvent>();
         var request = new BacktestRequest(manifestPath, "SOLUSDT", DateTimeOffset.FromUnixTimeMilliseconds(files.Start),
             DateTimeOffset.FromUnixTimeMilliseconds(files.End), options, strategy);
@@ -135,6 +198,33 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
         }
     }
 
+    private static SignalStrategy BollingerStrategy(JsonElement evidence)
+    {
+        var filter = evidence.GetProperty("source").GetProperty("configuration");
+        var left = filter.GetProperty("left");
+        var right = filter.GetProperty("right");
+        Assert.Equal("Candle", left.GetProperty("name").GetString());
+        Assert.Equal("CLOSE", left.GetProperty("source").GetString());
+        Assert.Equal("По закрытию", left.GetProperty("evaluation").GetString());
+        Assert.Equal("По закрытию", right.GetProperty("evaluation").GetString());
+        Assert.Equal("Меньше", filter.GetProperty("operator").GetString());
+        var candle = new SignalOperand(new(ClosedValueKind.Candle, left.GetProperty("periodMinutes").GetInt32()),
+            left.GetProperty("shift").GetInt32());
+        var lower = new SignalOperand(ClosedIndicatorSpec.ForResearch(right.GetProperty("name").GetString()!,
+            right.GetProperty("periodMinutes").GetInt32(), new Dictionary<string, object?>
+            {
+                ["period"] = right.GetProperty("period").GetInt32(),
+                ["k"] = right.GetProperty("k").GetInt32(),
+            }), right.GetProperty("shift").GetInt32());
+        return new(SignalScheduleMode.UnionCloses, new([[new(candle, SignalOperator.LessThan, lower)]]));
+    }
+
+    private static double[] Percentages(JsonElement source, string field) =>
+        source.GetProperty(field).EnumerateArray().Select(value => Number(value) / 100).ToArray();
+
+    private static double Number(JsonElement value) => value.ValueKind == JsonValueKind.String
+        ? double.Parse(value.GetString()!, CultureInfo.InvariantCulture) : value.GetDouble();
+
     private static JsonDocument ReadEvidence(string file, string hash)
     {
         var path = Path.Combine(Archive!, file);
@@ -164,10 +254,11 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
 
     private static long Time(JsonElement order, string field) => TickDataBybitFixture.At(order.GetProperty(field).GetString()!);
 
-    private static void AssertObserved(GridEvent actual, JsonElement expected, string timeField, string quantityField = "quantity")
+    private static void AssertObserved(GridEvent actual, JsonElement expected, string timeField, string quantityField = "quantity",
+        string priceField = "price")
     {
         Assert.Equal(Time(expected, timeField), actual.BarStartMs);
-        Assert.Equal(expected.GetProperty("price").GetDouble(), actual.Price);
-        Assert.Equal(expected.GetProperty(quantityField).GetDouble(), actual.Quantity!.Value, 9);
+        Assert.Equal(Number(expected.GetProperty(priceField)), actual.Price);
+        Assert.Equal(Number(expected.GetProperty(quantityField)), actual.Quantity!.Value, 9);
     }
 }
