@@ -11,7 +11,7 @@ public sealed class S01TimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_S01_BENCHMARK") == "1";
 
-    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается скриптом измерения S01 и S02.01.")]
+    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается по запросу через --simulator-benchmarks.")]
     public void MeasureSol014()
     {
         var configuration = typeof(ReplayEngine).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
