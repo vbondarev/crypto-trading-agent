@@ -513,6 +513,18 @@ var matrix = exits.RunMatrix(inputs, plan, matrixReportDirectory);
 dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.Tests.VelesBacktestServiceTests Simulator.Core.Tests.ExitResearchServiceTests
 ```
 
+### Тиковая сверка частичного тейка с Veles
+
+Режим `Tick Data` офлайн поддерживает LONG с рыночным входом, сеткой CUSTOM и последовательными частичными тейками без стопов и сигнальных выходов. Для минуты исполнения обязательна проверенная лента сделок. Архивный Open учитывается при проверке High/Low, но не используется как сделка. При равном времени сохраняется порядок исходных записей. Для лимитного ордера модель засчитывает весь объём заявки при первом подходящем касании по цене лимита. Объём публичного принта не определяет объём исполнения модели.
+
+Контроль [Veles #2012654587](https://veles.finance/cabinet/backtests/2012654587) использует окно 24.11.2026 04:29–26.11.2026 04:29 UTC. Укажи каталог частного набора в `SIMULATOR_VELES_TICK_DATA_ARCHIVE`. В корне набора нужны выписка `2012654587.veles.json`, в `bybit-raw/` — три дневных CSV.GZ SOLUSDT из [каталога Bybit](https://public.bybit.com/trading/SOLUSDT/), в `market/` — `instrument.json`, `funding.json`, `trade-warm104.json` и `mark-warm104.json`. Свечи Trade и Mark включают 104 минуты прогрева с 02:45 UTC. Тест проверяет закреплённые хеши, готовит манифест и выполняет сверку без сети и Python.
+
+```powershell
+dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.Tests.TickDataPartialTests Simulator.Core.Tests.TickDataVelesArchiveTests
+```
+
+Успешная архивная проверка подтверждает наблюдаемые исполнения и открытый остаток. Она отдельно проверяет модельный сквозной запуск Bollinger 5m 20/2. Расхождение МПУ активной позиции остаётся открытым по [#101](https://github.com/vbondarev/crypto-trading-agent/issues/101).
+
 ### Архивная приёмка C# 23/23
 
 Используй частный реестр [Issue #97](https://github.com/vbondarev/crypto-trading-agent/issues/97), связанный с сохранёнными входами и эталонами. В него входят 20 архивных проверок S02 и Landing, два прикладных XRP-прогона и годовая матрица SOLUSDT из #95. До запуска проверь SHA-256 из реестра и исходных манифестов. Отсутствующий файл означает `NEEDS_DATA`, неверный хеш или неподтверждённый источник — `UNVERIFIED`. Оба статуса блокируют приёмку сценария.

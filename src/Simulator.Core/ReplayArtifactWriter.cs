@@ -256,12 +256,18 @@ public static class ReplayArtifactWriter
         return row;
     }
 
-    private static Dictionary<string, object?> Leg(ExitLeg leg) => new()
+    private static Dictionary<string, object?> Leg(ExitLeg leg)
     {
-        ["utc"] = Iso(leg.TimeMs), ["reason"] = leg.Reason, ["price"] = leg.Price,
-        ["quantity"] = leg.Quantity, ["notional"] = leg.Cost, ["price_pnl"] = leg.PricePnl,
-        ["fees"] = leg.EntryFee + leg.ExitFee, ["funding"] = leg.Funding, ["net"] = leg.Net,
-    };
+        var row = new Dictionary<string, object?>
+        {
+            ["utc"] = Iso(leg.TimeMs), ["reason"] = leg.Reason, ["price"] = leg.Price,
+            ["quantity"] = leg.Quantity, ["notional"] = leg.Cost, ["price_pnl"] = leg.PricePnl,
+            ["fees"] = leg.EntryFee + leg.ExitFee, ["funding"] = leg.Funding, ["net"] = leg.Net,
+        };
+        if (leg.TradeTickTimeSeconds is { } tickTime)
+            row["trade_tick_time_seconds"] = tickTime;
+        return row;
+    }
 
     private static string Iso(long time) => DateTimeOffset.FromUnixTimeMilliseconds(time)
         .ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);

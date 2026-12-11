@@ -48,6 +48,8 @@ public sealed class PreparedReplay
         adds = CopyActions(actions?.Adds, startMs, endMs);
         exits = CopyActions(actions?.Exits, startMs, endMs);
         stops = CopyActions(actions?.Stops, startMs, endMs);
+        if (options.Calculation == "Tick Data" && (adds.Count != 0 || exits.Count != 0 || stops.Count != 0))
+            throw new NotSupportedException("Tick Data не поддерживает сигнальные доборы и выходы.");
         if (stops.Count != 0 && options.SignalStop is null)
             throw new ArgumentException("Сигналы защиты требуют настройки сигнального стопа.", nameof(actions));
         if (trade.Length != (endMs - startMs) / MinuteMs || mark.Length != trade.Length)
@@ -92,11 +94,11 @@ public sealed class PreparedReplay
         IReadOnlyList<TradeTickBatch> tickBatches)
         : this(trade.Select(bar => bar.Prices).ToArray(), mark, startMs, endMs, signals, instrument, options, funding, actions)
     {
-        tradeTickMinutes = ValidateTickMinutes(trade, this.trade.Span, startMs, endMs, symbol, tickBatches);
+        tradeTickMinutes = ValidateTickMinutes(trade, this.trade.Span, startMs, endMs, symbol, tickBatches, options.Calculation == "Tick Data");
     }
 
     internal static IReadOnlyDictionary<long, TradeTickMinute>? ValidateTickMinutes(IReadOnlyList<HistoryBar> trade,
-        ReadOnlySpan<Candle> prices, long startMs, long endMs, string symbol, IReadOnlyList<TradeTickBatch> tickBatches)
+        ReadOnlySpan<Candle> prices, long startMs, long endMs, string symbol, IReadOnlyList<TradeTickBatch> tickBatches, bool includeCandleOpen = false)
     {
         if (string.IsNullOrWhiteSpace(symbol))
             throw new ArgumentException("Для проверки сделок нужен рынок Trade.", nameof(symbol));
@@ -114,7 +116,7 @@ public sealed class PreparedReplay
             var source = trade[index];
             if (source.Prices != prices[index])
                 throw new InvalidDataException($"Trade ticks {time}: исходная свеча изменилась при подготовке.");
-            minutes.Add(time, new(symbol, source, batch.Trades));
+            minutes.Add(time, new(symbol, source, batch.Trades, includeCandleOpen));
         }
         return minutes;
     }
@@ -136,10 +138,16 @@ public sealed class PreparedReplay
 
     private static void ValidateOptions(InstrumentRules instrument, ReplayOptions options)
     {
-        if (options.Calculation is not ("Full Candle" or "Candle") || options.Side is not ("LONG" or "SHORT")
+        if (options.Calculation is not ("Full Candle" or "Candle" or "Tick Data") || options.Side is not ("LONG" or "SHORT")
             || options.Exit is not ("fixed" or "signal" or "partial" or "reference"))
             throw new NotSupportedException("Поддерживается свечной LONG или SHORT с фиксированным, сигнальным или частичным выходом.");
         ValidatePartial(options);
+        if (options.Calculation == "Tick Data"
+            && (options.Side != "LONG" || options.Exit != "partial" || !options.NextOpen
+                || options.FirstOrderOffset != 0 || options.Stop is not null || options.SignalStop is not null
+                || options.StopClose || options.PartialExit?.BreakEven is not null
+                || options.Grid is not { Mode: "CUSTOM", OneFill: false }))
+            throw new NotSupportedException("Tick Data требует LONG, рыночный вход, CUSTOM и частичный выход без стопов.");
         if ((options.Stop is { } stop && !Positive(stop))
             || options.StopBasis is not ("anchor_additive" or "last_fill_percent")
             || (options.SignalTakeThreshold is { } take && !NonNegative(take))

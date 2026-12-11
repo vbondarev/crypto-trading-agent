@@ -19,7 +19,10 @@ public sealed record TakeProfitLevel(double Offset, double Share);
 public sealed record BreakEvenOptions(string Basis, double Offset);
 public sealed record PartialExitOptions(TakeProfitLevel[] Takes, BreakEvenOptions? BreakEven = null);
 public sealed record ExitLeg(long TimeMs, string Reason, double Price, double Quantity,
-    double Cost, double PricePnl, double EntryFee, double ExitFee, double Funding, double Net);
+    double Cost, double PricePnl, double EntryFee, double ExitFee, double Funding, double Net)
+{
+    public decimal? TradeTickTimeSeconds { get; init; }
+}
 public sealed record DeferredAction(long TimeMs, string Action);
 public sealed record PendingCancellation(long TimeMs, long SignalMs);
 public sealed record SignalAddRejection(long TimeMs, int Order, double Threshold, double Price, double Quantity,
@@ -32,6 +35,7 @@ public sealed record GridEvent(string Kind, long TimeMs, int? Order = null, doub
     bool? Rejected = null, string? Decision = null, bool? Ambiguous = null, long? SignalMs = null,
     long? BarStartMs = null, double? PullUpPrice = null, double? FundingPayment = null)
 {
+    public decimal? TradeTickTimeSeconds { get; init; }
     public bool? StopHit { get; init; }
     public ExitLeg? Leg { get; init; }
 }

@@ -52,7 +52,8 @@ public sealed class BacktestService
             throw new InvalidDataException($"{request.ManifestPath}: requested UTC window [{request.Start.UtcDateTime:O}, {request.End.UtcDateTime:O}) " +
                 $"is outside archive window [{manifest.Start}, {manifest.End}) in Unix milliseconds.");
 
-        var history = manifest.Load();
+        var tickData = request.Options.Calculation == "Tick Data";
+        var history = manifest.Load(includeCandleOpen: tickData);
         var coverage = history.Window.Coverage;
         if (requireCompleteFunding && (start != manifest.Start || end != manifest.End || coverage.Status != "COMPLETE"))
         {
@@ -61,7 +62,8 @@ public sealed class BacktestService
         }
 
         var tickBatches = history.TradeTicks.Where(batch => batch.StartMs >= start && batch.StartMs < end).ToArray();
-        var dataset = new ReplayDataset(history.Data, start, end, history.Window.Trade[0].Prices.StartMs, manifest.Symbol, tickBatches);
+        var dataset = new ReplayDataset(history.Data, start, end, history.Window.Trade[0].Prices.StartMs, manifest.Symbol, tickBatches,
+            includeCandleOpen: tickData);
         var schedule = dataset.Schedule(new(manifest.Symbol, start, end, request.Options, request.Strategy));
         var input = schedule.PrepareReplay(dataset);
         var reportOptions = fee is null ? new ReplayReportOptions() : new ReplayReportOptions(fee.MonthlyCapUsdt, fee.PositiveGrossShare);

@@ -11,7 +11,7 @@ internal sealed class TradeTickMinute
     private readonly TradeTick[] ticks;
     private readonly long startMs;
 
-    internal TradeTickMinute(string symbol, HistoryBar trade, IReadOnlyList<TradeTick> trades)
+    internal TradeTickMinute(string symbol, HistoryBar trade, IReadOnlyList<TradeTick> trades, bool includeCandleOpen = false)
     {
         var candle = trade.Prices;
         startMs = candle.StartMs;
@@ -40,10 +40,19 @@ internal sealed class TradeTickMinute
             volume += tick.Quantity;
         }
 
+        if (includeCandleOpen)
+        {
+            var open = ExactDecimal(candle.Open);
+            high = Math.Max(high, open);
+            low = Math.Min(low, open);
+        }
+
         if (high != ExactDecimal(candle.High) || low != ExactDecimal(candle.Low)
             || ticks[^1].Price != ExactDecimal(candle.Close) || volume != ExactDecimal(trade.Volume))
             throw InvalidMinute("сделки не совпадают с High, Low, Close и объёмом Trade");
     }
+
+    internal ReadOnlySpan<TradeTick> Trades => ticks;
 
     internal bool TakePrecedesStop(double take, double stop)
     {

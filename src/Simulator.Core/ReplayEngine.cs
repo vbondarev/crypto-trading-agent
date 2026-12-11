@@ -75,6 +75,11 @@ public static class ReplayEngine
         var grid = input.Grid;
         var side = options.Side == "LONG" ? 1 : -1;
         var fullCandle = options.Calculation == "Full Candle";
+        var tickData = options.Calculation == "Tick Data";
+        if (tickData)
+            foreach (var candle in trade)
+                if (input.TradeTicksAt(candle.StartMs) is null)
+                    throw new InvalidDataException($"Tick Data: отсутствуют сделки для обязательной минуты {candle.StartMs}.");
         var limitEntry = options.FirstOrderOffset > 0;
         var signalGrid = grid.Mode == "SIGNAL";
         var fixedTake = options.Exit == "fixed";
@@ -115,7 +120,7 @@ public static class ReplayEngine
         int Activate(int filled, int orderCount) =>
             filled + Math.Min(grid.MaxRestingLimits ?? orderCount, orderCount - filled);
 
-        void Open(ReplayGrid plan, long stamp, long barStart, bool limit)
+        void Open(ReplayGrid plan, long stamp, long barStart, bool limit, decimal? tickTime = null)
         {
             var order = plan.Orders[0];
             var cost = order.Price * order.Quantity;
@@ -126,10 +131,10 @@ public static class ReplayEngine
             statistics?.OnOpen(order.Price, order.Quantity, limit ? null : plan.Reference);
             research?.OnOpen(plan.SignalMs);
             observe?.Invoke(new("fill", stamp, 0, Price: order.Price, Quantity: order.Quantity, Fee: fee,
-                Decision: limit ? "limit" : "market", SignalMs: plan.SignalMs, BarStartMs: barStart));
+                Decision: limit ? "limit" : "market", SignalMs: plan.SignalMs, BarStartMs: barStart) { TradeTickTimeSeconds = tickTime });
         }
 
-        bool Place(long stamp, double reference)
+        bool Place(long stamp, double reference, decimal? tickTime = null)
         {
             var plan = ReplayGrid.Plan(stamp, reference, budget, side, fullCandle, options, grid, instrument);
             var rejected = false;
@@ -157,7 +162,8 @@ public static class ReplayEngine
                 return false;
             }
 
-            Open(plan, stamp, options.NextOpen ? stamp : stamp - PreparedReplay.MinuteMs, limit: false);
+            var fillStamp = tickTime is { } seconds ? TickMilliseconds(seconds) : stamp;
+            Open(plan, fillStamp, options.NextOpen ? stamp : stamp - PreparedReplay.MinuteMs, limit: false, tickTime);
             outcomes.Add(new(stamp, "opened"));
             return true;
         }
@@ -271,7 +277,7 @@ public static class ReplayEngine
         }
 
         void Exit(Position active, double target, long close, long barStart, string phase, string reason = "TP",
-            double? takeQuantity = null)
+            double? takeQuantity = null, decimal? tickTime = null, double? tickPrice = null)
         {
             var quantity = takeQuantity ?? active.Quantity;
             var fraction = quantity / active.Quantity;
@@ -286,10 +292,10 @@ public static class ReplayEngine
             realized += net;
             fees += exitFee;
             var leg = partial is null ? null : new ExitLeg(close, reason, target, quantity,
-                cost, pricePnl, entryFee, exitFee, exitFunding, net);
+                cost, pricePnl, entryFee, exitFee, exitFunding, net) { TradeTickTimeSeconds = tickTime };
             observe?.Invoke(new(reason == "TP" ? "take" : "exit", close, Price: target, Quantity: quantity, Fee: exitFee,
-                Decision: reason == "TP" ? phase : reason, SignalMs: active.Plan.SignalMs,
-                BarStartMs: options.NextOpen && reason is "SIGNAL" or "SIGNAL_STOP" ? close : barStart) { Leg = leg });
+                Reference: tickPrice, Decision: reason == "TP" ? phase : reason, SignalMs: active.Plan.SignalMs,
+                BarStartMs: options.NextOpen && reason is "SIGNAL" or "SIGNAL_STOP" ? close : barStart) { Leg = leg, TradeTickTimeSeconds = tickTime });
 
             if (quantity < active.Quantity)
             {
@@ -363,7 +369,106 @@ public static class ReplayEngine
                 stopsAfterBlockedTake++;
         }
 
-        if (!signals.IsEmpty && signals[0] == trade[0].StartMs)
+        static long TickMilliseconds(decimal seconds) => (long)(seconds * 1000);
+
+        (decimal Price, double Quantity)? activeTickTake = null;
+        var tickExitInPreviousMinute = false;
+
+        decimal TickLevel(double price) => decimal.Round((decimal)price, instrument.PriceTick.Scale);
+
+        void RefreshTickTake(TradeTick tick, long barStart)
+        {
+            activeTickTake = null;
+            if (position is not { } held || TakeQuantity(held, TickMilliseconds(tick.TimeSeconds), barStart) is not { } quantity)
+                return;
+
+            var target = Target(held);
+            activeTickTake = (TickLevel(target), quantity);
+            observe?.Invoke(new("take_activated", TickMilliseconds(tick.TimeSeconds), held.CompletedTakes,
+                Price: target, Quantity: quantity, SignalMs: held.Plan.SignalMs, BarStartMs: barStart)
+            {
+                TradeTickTimeSeconds = tick.TimeSeconds
+            });
+        }
+
+        void RunTickMinute(Candle candle, Candle marking, bool enter)
+        {
+            SettleFunding(candle.StartMs, marking.Open);
+            var ticks = input.TradeTicksAt(candle.StartMs)!.Trades;
+            if (enter && Place(candle.StartMs, (double)ticks[0].Price, ticks[0].TimeSeconds))
+            {
+                RefreshTickTake(ticks[0], candle.StartMs);
+                ticks = ticks[1..];
+            }
+
+            if (position is not null)
+                statistics?.OnOccupied();
+            tickExitInPreviousMinute = false;
+            foreach (var tick in ticks)
+            {
+                if (position is not { } held)
+                    break;
+                var stamp = TickMilliseconds(tick.TimeSeconds);
+                if (held.Filled < held.ActiveEnd && tick.Price <= TickLevel(held.Plan.Orders[held.Filled].Price))
+                {
+                    var order = held.Plan.Orders[held.Filled];
+                    var cost = order.Price * order.Quantity;
+                    var fee = cost * options.MakerFee;
+                    var filled = held.Filled + 1;
+                    position = held with
+                    {
+                        Cost = held.Cost + cost, Quantity = held.Quantity + order.Quantity,
+                        EntryFee = held.EntryFee + fee, Filled = filled, LastFill = order.Price,
+                        ActiveEnd = Activate(filled, held.Plan.Orders.Length),
+                    };
+                    fees += fee;
+                    statistics?.OnFill(order.Price, order.Quantity, null);
+                    observe?.Invoke(new("fill", stamp, held.Filled, Price: order.Price, Quantity: order.Quantity,
+                        Fee: fee, Decision: "add", SignalMs: held.Plan.SignalMs, BarStartMs: candle.StartMs)
+                    {
+                        TradeTickTimeSeconds = tick.TimeSeconds
+                    });
+                    RefreshTickTake(tick, candle.StartMs);
+                }
+                else if (activeTickTake is { } take && tick.Price >= take.Price)
+                {
+                    Exit(held, (double)take.Price, stamp, candle.StartMs, "tick", takeQuantity: take.Quantity,
+                        tickTime: tick.TimeSeconds, tickPrice: (double)tick.Price);
+                    tickExitInPreviousMinute = position is null;
+                    RefreshTickTake(tick, candle.StartMs);
+                }
+            }
+
+            if (position is { } left)
+                RecordMinuteClose(left, candle.Close);
+            RecordRisk(candle.Close, marking.Close);
+        }
+
+        void FinishMinute(Candle candle, int i, double markPrice, bool isLast)
+        {
+            var close = candle.StartMs + PreparedReplay.MinuteMs;
+            openNet = position is { } current ? MarkedNet(current, markPrice, options.TakerFee, side) : 0;
+            if (research is not null && position is { } studied)
+            {
+                var closePrice = candle.Close * (1 - side * options.Slippage);
+                var closeNotional = studied.Quantity * closePrice;
+                var net = side * (closeNotional - studied.Cost) - studied.EntryFee + studied.Funding
+                    - closeNotional * options.TakerFee + studied.PartialNet;
+                research.OnMinute(close, net);
+            }
+
+            statistics?.OnEquity(realized + openNet);
+            if (close % 86_400_000 == 0 || isLast)
+                statistics?.OnCurve(close, realized, openNet, budget);
+            minutes[i] = new MinuteState(close, realized + openNet, realized, side * position?.Quantity ?? 0, markPrice)
+            {
+                Funding = funding, Budget = budget, FilledOrders = position?.Filled ?? 0,
+                ActiveOrders = position is { } p ? p.ActiveEnd - p.Filled : 0,
+            };
+            onMinute?.Invoke(minutes[i]);
+        }
+
+        if (!tickData && !signals.IsEmpty && signals[0] == trade[0].StartMs)
         {
             signalIndex++;
             if (fullCandle && options.NextOpen && !limitEntry)
@@ -382,6 +487,43 @@ public static class ReplayEngine
             var candle = trade[i];
             var close = candle.StartMs + PreparedReplay.MinuteMs;
             var markPrice = mark[i].Close;
+            if (tickData)
+            {
+                var enter = signalIndex < signals.Length && candle.StartMs == signals[signalIndex];
+                if (enter)
+                {
+                    signalIndex++;
+                    statistics?.OnEntrySignal();
+                    if (position is not null || tickExitInPreviousMinute && !grid.AllowEntryOnExitBar)
+                    {
+                        missed++;
+                        if (position is null)
+                            blocked++;
+                        outcomes.Add(new(candle.StartMs, position is null ? "same_bar_reentry_blocked" : "position_open"));
+                        enter = false;
+                    }
+                }
+
+                RunTickMinute(candle, mark[i], enter);
+                if (i + 1 == trade.Length && signalIndex < signals.Length && signals[signalIndex] == close)
+                {
+                    statistics?.OnEntrySignal();
+                    if (position is not null)
+                    {
+                        missed++;
+                        outcomes.Add(new(close, "position_open"));
+                    }
+                    else
+                    {
+                        outcomes.Add(new(close, "next_open_outside_window"));
+                        deferrals.Add(new(close, "entry"));
+                    }
+                }
+
+                FinishMinute(candle, i, markPrice, i + 1 == trade.Length);
+                continue;
+            }
+
             var adverse = side == 1 ? candle.Low : candle.High;
             var favorable = side == 1 ? candle.High : candle.Low;
             string? exitReason = null;
@@ -680,24 +822,7 @@ public static class ReplayEngine
                 }
             }
 
-            openNet = position is { } current ? MarkedNet(current, markPrice, options.TakerFee, side) : 0;
-            if (research is not null && position is { } studied)
-            {
-                var closePrice = candle.Close * (1 - side * options.Slippage);
-                var closeNotional = studied.Quantity * closePrice;
-                var net = side * (closeNotional - studied.Cost) - studied.EntryFee + studied.Funding
-                    - closeNotional * options.TakerFee + studied.PartialNet;
-                research.OnMinute(close, net);
-            }
-            statistics?.OnEquity(realized + openNet);
-            if (close % 86_400_000 == 0 || i == trade.Length - 1)
-                statistics?.OnCurve(close, realized, openNet, budget);
-            minutes[i] = new MinuteState(close, realized + openNet, realized, side * position?.Quantity ?? 0, markPrice)
-            {
-                Funding = funding, Budget = budget, FilledOrders = position?.Filled ?? 0,
-                ActiveOrders = position is { } p ? p.ActiveEnd - p.Filled : 0,
-            };
-            onMinute?.Invoke(minutes[i]);
+            FinishMinute(candle, i, markPrice, i + 1 == trade.Length);
         }
 
         var open = position is { } left
