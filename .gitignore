@@ -18,7 +18,30 @@ Thumbs.db
 .vscode/
 .simulator-cache/
 __pycache__/
+
+# .NET и C# — сборка и пакеты
 [Bb]in/
 [Oo]bj/
+/artifacts/
+*.nupkg
+*.snupkg
+*.binlog
+
+# Visual Studio и Rider — настройки пользователя
+.vs/
+*.user
+*.suo
+*.rsuser
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# Тесты, покрытие и замеры
 TestResults/
+*.trx
+*.coverage
+*.coveragexml
+coverage.cobertura.xml
+coverage.opencover.xml
+BenchmarkDotNet.Artifacts/
 /s01-benchmark.json
