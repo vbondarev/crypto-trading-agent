@@ -112,6 +112,43 @@ class BacktestConfigMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r'engine\.exit'):
             migration.convert(config, source.parent, source.parent)
 
+    def test_archived_signal_exit_aliases_keep_groups_threshold_and_entry_type(self):
+        source = PAIR / 'signal-zero.python.json'
+        for alias, threshold, offset in (('sar5-close15-pnl0.7', .007, 0),
+                                         ('indicator', None, 0), ('indicator', None, .001)):
+            with self.subTest(alias=alias, offset=offset):
+                config = read(source)
+                config['engine'].update(pnl=threshold, first_order_offset=offset)
+                expected = migration.convert(config, source.parent, source.parent)
+                config['engine']['exit'] = alias
+                actual = migration.convert(config, source.parent, source.parent)
+                self.assertEqual(expected['strategy'], actual['strategy'])
+                self.assertEqual('signal', actual['options']['exit'])
+                self.assertEqual(threshold, actual['options']['signal_take_threshold'])
+                self.assertEqual(offset, actual['options']['first_order_offset'])
+
+    def test_tick_minute_hash_and_file_survive_relocation(self):
+        source = PAIR / 'ada.python.json'
+        config = read(source)
+        spec = dict(config['data']['trade'][0], minute_ms=config['period']['start_ms'])
+        config['data']['trade_ticks'] = [spec]
+        target = PAIR / 'dotnet'
+        migrated = migration.convert(config, source.parent, target)['data']['trade_ticks']
+        self.assertEqual(1, len(migrated))
+        self.assertEqual(spec['minute_ms'], migrated[0]['minute_ms'])
+        self.assertEqual(spec['sha256'], migrated[0]['sha256'])
+        self.assertEqual((source.parent / spec['path']).resolve(), (target / migrated[0]['path']).resolve())
+
+        for field in ('minute_ms', 'duplicate', 'sha256'):
+            with self.subTest(field=field):
+                config['data']['trade_ticks'] = [dict(spec)]
+                if field == 'duplicate':
+                    config['data']['trade_ticks'].append(dict(spec))
+                else:
+                    config['data']['trade_ticks'][0][field] = spec['minute_ms'] + 1 if field == 'minute_ms' else 'bad'
+                with self.assertRaisesRegex(ValueError, r'data\.trade_ticks'):
+                    migration.convert(config, source.parent, target)
+
     def test_rejects_bad_version_unknown_engine_parameter_and_reference(self):
         for field in ('schema_version', 'engine.unknown_option', 'reference'):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as work:

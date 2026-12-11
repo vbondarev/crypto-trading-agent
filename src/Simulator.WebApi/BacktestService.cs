@@ -36,7 +36,8 @@ public sealed class BacktestService
                 $"is outside archive window [{manifest.Start}, {manifest.End}) in Unix milliseconds.");
 
         var history = manifest.Load();
-        var dataset = new ReplayDataset(history.Data, start, end, history.Window.Trade[0].Prices.StartMs);
+        var tickBatches = history.TradeTicks.Where(batch => batch.StartMs >= start && batch.StartMs < end).ToArray();
+        var dataset = new ReplayDataset(history.Data, start, end, history.Window.Trade[0].Prices.StartMs, manifest.Symbol, tickBatches);
         var schedule = dataset.Schedule(new(manifest.Symbol, start, end, request.Options, request.Strategy));
         var input = schedule.PrepareReplay(dataset);
         var reportOptions = fee is null ? null : new ReplayReportOptions(fee.MonthlyCapUsdt, fee.PositiveGrossShare);

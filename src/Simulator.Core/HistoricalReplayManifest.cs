@@ -5,8 +5,6 @@ using System.Collections.ObjectModel;
 
 namespace Simulator.Core;
 
-public sealed record LoadedReplayHistory(HistoricalData Data, JsonElement Instrument, HistoryWindow Window, bool CandleCacheHit);
-
 public sealed class HistoricalReplayManifest
 {
     private readonly string directory;
@@ -18,6 +16,7 @@ public sealed class HistoricalReplayManifest
     public long End { get; }
     public string Symbol => symbol;
     private readonly long? minuteStart;
+    private readonly JsonElement[] tradeTicks;
     public IReadOnlyDictionary<string, string> Sources { get; }
 
     public HistoricalReplayManifest(string path)
@@ -47,6 +46,9 @@ public sealed class HistoricalReplayManifest
                     Add(spec);
             foreach (var entry in data.GetProperty("warm").EnumerateObject())
                 Add(entry.Value);
+            tradeTicks = data.TryGetProperty("trade_ticks", out var ticks) ? ticks.EnumerateArray().ToArray() : [];
+            foreach (var spec in tradeTicks)
+                Add(spec);
             Sources = new ReadOnlyDictionary<string, string>(sources);
         }
         catch (Exception e) when (IsFormatError(e))
@@ -206,11 +208,40 @@ public sealed class HistoricalReplayManifest
 
     internal HistoryWindow Slice(HistoricalData history) => history.Window(Start, End, minuteStart);
 
-    public LoadedReplayHistory Load()
+    private TradeTickBatch ReadTradeTicks(JsonElement spec, Dictionary<string, byte[]> files) =>
+        Decode(Name(spec), () =>
+        {
+            var minute = spec.GetProperty("minute_ms").GetInt64();
+            var trades = Rows(spec, files).EnumerateArray().Select(row =>
+            {
+                if (row.GetArrayLength() != 4)
+                    throw new InvalidDataException($"{Name(spec)}: expected time, symbol, price and quantity in each trade.");
+                return new TradeTick(TradeNumber(row[0]), row[1].GetString()!, TradeNumber(row[2]), TradeNumber(row[3]));
+            }).ToArray();
+            return new TradeTickBatch(minute, Array.AsReadOnly(trades));
+        });
+
+    private static decimal TradeNumber(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String
+            ? decimal.Parse(value.GetString()!, NumberStyles.Float, CultureInfo.InvariantCulture)
+            : value.GetDecimal();
+
+    private LoadedReplayHistory LoadVerified(Dictionary<string, byte[]> files, ValidatedCandleRows? cached = null)
     {
-        var (history, instrument) = ParseSources(ReadSources());
-        return new(history, instrument, Slice(history), false);
+        var (history, instrument) = ParseSources(files, cached);
+        var window = Slice(history);
+        var result = new LoadedReplayHistory(history, instrument, window, cached is not null);
+        if (tradeTicks.Length == 0)
+            return result;
+
+        var batches = tradeTicks.Select(spec => ReadTradeTicks(spec, files)).ToArray();
+        var offset = (int)((Start - window.Trade[0].Prices.StartMs) / PreparedReplay.MinuteMs);
+        var tradeWindow = new ArraySegment<HistoryBar>(window.Trade, offset, window.ExecutionTrade.Length);
+        PreparedReplay.ValidateTickMinutes(tradeWindow, window.ExecutionTrade, Start, End, symbol, batches);
+        return result with { TradeTicks = Array.AsReadOnly(batches) };
     }
+
+    public LoadedReplayHistory Load() => LoadVerified(ReadSources());
 
     public LoadedReplayHistory LoadCached(string? cacheDirectory = null)
     {
@@ -226,8 +257,8 @@ public sealed class HistoricalReplayManifest
             skip.Remove(Name(data.GetProperty("instrument")));
             skip.ExceptWith(data.GetProperty("funding").EnumerateArray().Select(Name));
             skip.ExceptWith(data.GetProperty("warm").EnumerateObject().Select(pair => Name(pair.Value)));
-            var (history, instrument) = ParseSources(ReadSources(skip), cached);
-            return new(history, instrument, Slice(history), true);
+            skip.ExceptWith(tradeTicks.Select(Name));
+            return LoadVerified(ReadSources(skip), cached);
         }
 
         var loaded = Load();
