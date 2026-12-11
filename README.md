@@ -527,22 +527,28 @@ dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.T
 
 Поле `veles_tick_open_mpu` использует исходный объём входа и минимальный Trade Close. Оно доступно в Tick Data для открытого LONG с одним исполненным входным ордером, ровно одним исполненным частичным тейком и нулевым проскальзыванием. Оба отчёта отображают −3,33 USDT и −7,78% при исходных 0,6 SOL, хотя остатки различаются. Показатели риска по текущему остатку сохранены отдельно. На другие сценарии это правило сравнения не распространяется.
 
-### Архивная приёмка C# 23/23
+### Архивная приёмка C#
 
-Используй частный реестр [Issue #97](https://github.com/vbondarev/crypto-trading-agent/issues/97), связанный с сохранёнными входами и эталонами. В него входят 20 архивных проверок S02 и Landing, два прикладных XRP-прогона и годовая матрица SOLUSDT из #95. До запуска проверь SHA-256 из реестра и исходных манифестов. Отсутствующий файл означает `NEEDS_DATA`, неверный хеш или неподтверждённый источник — `UNVERIFIED`. Оба статуса блокируют приёмку сценария.
+Используй частный реестр [Issue #97](https://github.com/vbondarev/crypto-trading-agent/issues/97), связанный с сохранёнными входами и эталонами. В него входят майская пара [#2013681691](https://veles.finance/cabinet/backtests/2013681691) и [#2013681860](https://veles.finance/cabinet/backtests/2013681860), совместный тиковый контроль обоих отчётов [#101](https://github.com/vbondarev/crypto-trading-agent/issues/101) и проверки частичных выходов Full Candle [#2013674506](https://veles.finance/cabinet/backtests/2013674506) и [#2013947762](https://veles.finance/cabinet/backtests/2013947762). До запуска проверь SHA-256 из реестра и исходных манифестов. Отсутствующий файл означает `NEEDS_DATA`, неверный хеш или неподтверждённый источник — `UNVERIFIED`. Оба статуса блокируют приёмку сценария.
 
-Локальный `archives.json` сопоставляет имена переменных окружения с каталогами сохранённых данных. Для исторических наборов используются `SIMULATOR_*_ARCHIVE`, для Landing — `SIMULATOR_LANDING_ANNUAL` и `SIMULATOR_LANDING_MARKET`, для #95 дополнительно — `SIMULATOR_VELES_WORKFLOWS` и `SIMULATOR_EXIT_RESEARCH_SOURCE`. При переносе архива укажи актуальные каталоги. Пути внутри исходных манифестов разрешаются относительно их каталога, а абсолютные ссылки в локальных XRP-входах должны вести к тем же проверенным файлам.
+Локальный `archives.json` сопоставляет имена переменных окружения с каталогами сохранённых данных. Для исторических наборов используются `SIMULATOR_*_ARCHIVE`, для Landing — `SIMULATOR_LANDING_ANNUAL` и `SIMULATOR_LANDING_MARKET`, для #95 дополнительно — `SIMULATOR_VELES_WORKFLOWS` и `SIMULATOR_EXIT_RESEARCH_SOURCE`. `SIMULATOR_VELES_MAY_ARCHIVE` указывает на каталог `may` с конфигами, выписками Veles и общей папкой `market`. `SIMULATOR_VELES_TICK_DATA_ARCHIVE` указывает на `tp1` с общей лентой для #101. `SIMULATOR_VELES_FULL_CANDLE_PARTIAL_ARCHIVE` указывает на каталог #89 с `config.dotnet.json` и `provenance.json` для #2013674506. `SIMULATOR_VELES_LINK_SHORT_ARCHIVE` указывает на `link-short` с `config.dotnet.json` и `inputs.json` для #2013947762. `SIMULATOR_VELES_OPENING_TAKE_ARCHIVE` указывает на каталог #89 с `config.dotnet.json` и `provenance.json` для [#2013686512](https://veles.finance/cabinet/backtests/2013686512). Тест проверяет МПУ Full Candle после двух исполнений набора и тейка на открытии свечи. При переносе архива укажи актуальные каталоги. Пути внутри исходных манифестов разрешаются относительно их каталога, а абсолютные ссылки должны вести к тем же проверенным файлам.
 
 ```powershell
+$profileCheck = Join-Path $archiveProfile "verify-profile.py"
+python -B $profileCheck verify
+if ($LASTEXITCODE) { throw "Archive verification failed" }
 $archives = Get-Content -Raw (Join-Path $archiveProfile "archives.json") | ConvertFrom-Json -AsHashtable
 foreach ($entry in $archives.GetEnumerator()) {
     Set-Item "Env:$($entry.Key)" $entry.Value
 }
 $env:SIMULATOR_LANDING_REQUIRED = '1'
 dotnet test --solution Simulator.slnx -c Release --report-xunit-xml --results-directory $results --report-xunit-xml-filename archive-results.xml
+if ($LASTEXITCODE) { throw "Archive tests failed" }
+python -B $profileCheck report --xml (Join-Path $results "archive-results.xml")
+if ($LASTEXITCODE) { throw "Archive report verification failed" }
 ```
 
-Сверь XML с реестром по классу, методу и варианту. Для каждого из 23 идентификаторов должен быть ровно один результат Pass. Архивная проверка использует сохранённые ожидания в окружении без Python в PATH и без сетевых вызовов. Публичный тест Bybit запускается отдельно. Исходные архивы, подробные отчёты и реестр хранятся частно.
+Сверь XML с реестром по классу, методу и варианту. Для каждого из 29 идентификаторов должен быть ровно один результат Pass. Утилита профиля на Python проверяет входы и XML. Тесты C# используют сохранённые ожидания без запуска Python-симулятора и обращений к сети. Публичный тест Bybit запускается отдельно. Исходные архивы, подробные отчёты и реестр хранятся частно.
 
 ### Исторический запуск Python
 
