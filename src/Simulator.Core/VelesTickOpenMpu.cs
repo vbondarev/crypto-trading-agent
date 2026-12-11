@@ -14,10 +14,9 @@ public sealed record VelesTickOpenMpu(decimal InitialFillQuantity, decimal Initi
             return null;
 
         var entry = trace.Last(e => e is { Kind: "fill", Decision: "market" } && e.TimeMs == position.EntryMs);
-        var tickScale = input.Instrument.PriceTick.Scale;
         var lotStep = Exact(input.Instrument.QuantityStep);
         var quantity = decimal.Round(Exact(entry.Quantity!.Value) / lotStep) * lotStep;
-        var price = decimal.Round(Exact(entry.Price!.Value), tickScale);
+        var price = Exact(entry.Price!.Value);
         var minimum = decimal.MaxValue;
         var minimumMinute = entry.BarStartMs!.Value;
         foreach (var candle in input.Trade)

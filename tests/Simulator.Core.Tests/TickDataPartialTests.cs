@@ -82,6 +82,15 @@ public sealed class TickDataPartialTests
     }
 
     [Fact]
+    public void VelesOpenMpuUsesExactMarketFillPrice()
+    {
+        var report = ReplayEngine.RunReport(Prepare([Tick(120m, 101.5m), Tick(121m, 90)], entryPrice: 100.005m));
+        var mpu = Assert.IsType<VelesTickOpenMpu>(report.Statistics.VelesOpenMpu);
+        Assert.Equal(100.005m, mpu.InitialFillPrice);
+        Assert.Equal(10.005m * mpu.InitialFillQuantity, mpu.LossUsdt);
+    }
+
+    [Fact]
     public void SeveralPartialTakesDoNotPublishVelesOpenMpu()
     {
         var report = ReplayEngine.RunReport(Prepare([Tick(120m, 101), Tick(121m, 102), Tick(122m, 90)],
@@ -119,12 +128,13 @@ public sealed class TickDataPartialTests
     private static TradeTick Tick(decimal time, decimal price) => new(time, Symbol, price, 1);
 
     private static PreparedReplay Prepare(TradeTick[] second, double open = 100, bool includeSecond = true, long[]? signals = null,
-        GridOptions? grid = null, TakeProfitLevel[]? takes = null)
+        GridOptions? grid = null, TakeProfitLevel[]? takes = null, decimal entryPrice = 100)
     {
-        var firstBar = new Candle(Start, 100, 100, 100, 100);
+        var price = (double)entryPrice;
+        var firstBar = new Candle(Start, price, price, price, price);
         var secondBar = new Candle(120_000, open, Math.Max(open, (double)second.Max(t => t.Price)),
             Math.Min(open, (double)second.Min(t => t.Price)), (double)second[^1].Price);
-        List<TradeTickBatch> batches = [new(Start, [Tick(60.1234m, 100)])];
+        List<TradeTickBatch> batches = [new(Start, [Tick(60.1234m, entryPrice)])];
         if (includeSecond)
             batches.Add(new(120_000, second));
         var options = new ReplayOptions(grid is null ? 100 : 300, 1, .0002, .00055, 0, Calculation: "Tick Data", Exit: "partial")
