@@ -59,6 +59,7 @@ public sealed class ExitResearchServiceTests : IDisposable
     }
 
     [Fact(SkipUnless = nameof(HasAnnualInputs), Skip = "NEEDS_DATA: SIMULATOR_EXIT_RESEARCH_SOURCE and SIMULATOR_EXIT_RESEARCH_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void AnnualSolUsdtMatrixUsesVerifiedOriginalInputs()
     {
         var manifest = ReadSource("exit-retention/bybit/manifest.json", "33b6eebdd6045400a3e83180d154a7a2366015318f843d88518a0502e4857f41");

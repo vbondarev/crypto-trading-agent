@@ -23,6 +23,7 @@ public sealed partial class LandingReplayTests
     [InlineData("ADAUSDT-SHORT")]
     [InlineData("SUIUSDT-LONG")]
     [InlineData("SUIUSDT-SHORT")]
+    [Trait("Profile", "Archive")]
     public void AnnualFullCandle(string name)
     {
         Assert.False(string.IsNullOrWhiteSpace(Annual) || string.IsNullOrWhiteSpace(Market),

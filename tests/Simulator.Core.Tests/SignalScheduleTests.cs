@@ -182,6 +182,7 @@ public sealed class SignalScheduleTests
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_SCHEDULE_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void HistoricalSignalsAndExecutionsMatchPython()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);

@@ -11,6 +11,7 @@ public sealed class FullCandleVelesMpuArchiveTests
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_VELES_OPENING_TAKE_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void Veles2013686512MatchesMpuAfterTwoFillsAndTakeAtOpen()
     {
         using var origin = JsonDocument.Parse(VelesEvidence.ReadVerified(Path.Combine(Archive!, "provenance.json"),

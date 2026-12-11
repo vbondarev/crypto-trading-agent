@@ -15,6 +15,7 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
 
     [Fact(SkipUnless = nameof(HasClosedArchive),
         Skip = "NEEDS_DATA: SIMULATOR_VELES_TICK_DATA_ARCHIVE and SIMULATOR_VELES_TICK_CLOSED_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void Veles2014252380ReplaysAddAndTwoTakesToClose()
     {
         var path = Path.Combine(ClosedArchive!, "veles-2014252380.json");
@@ -89,6 +90,7 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_VELES_TICK_DATA_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void Veles2012654587ReplaysPartialTakeFromBybitTicks()
     {
         using var files = new TickDataBybitFixture();

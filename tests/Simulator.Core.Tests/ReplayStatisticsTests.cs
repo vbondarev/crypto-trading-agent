@@ -123,6 +123,7 @@ public sealed class ReplayStatisticsTests
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_STATISTICS_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void BothSolUsdtReportsMatchPythonAndCanBeExportedTogether()
     {
         string PathFor(string file) => Path.Combine(Archive!, file);

@@ -247,6 +247,7 @@ public sealed class ReplayReuseTests
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_HISTORY_ARCHIVE and SIMULATOR_SCHEDULE_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void HistoricalBatchAndDiskHitMatchPinnedPython()
     {
         var temp = Directory.CreateTempSubdirectory();

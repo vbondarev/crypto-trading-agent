@@ -12,6 +12,11 @@ internal static class Program
             return SimulatorBenchmarks.RunAsync(args[1..]);
         }
 
+        if (args.FirstOrDefault() == "--simulator-archive")
+        {
+            return SimulatorArchive.RunAsync(args[1..]);
+        }
+
         if (args.Any(arg => arg is "--server" or "--internal-msbuild-node"))
         {
             return TestPlatformTestFramework.RunAsync(args, SelfRegisteredExtensions.AddSelfRegisteredExtensions);

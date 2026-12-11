@@ -362,22 +362,27 @@ dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.T
 
 Локальный `archives.json` сопоставляет имена переменных окружения с каталогами сохранённых данных. Для исторических наборов используются `SIMULATOR_*_ARCHIVE`, для Landing — `SIMULATOR_LANDING_ANNUAL` и `SIMULATOR_LANDING_MARKET`, для #95 дополнительно — `SIMULATOR_VELES_WORKFLOWS` и `SIMULATOR_EXIT_RESEARCH_SOURCE`. `SIMULATOR_VELES_MAY_ARCHIVE` указывает на каталог `may` с конфигами, выписками Veles и общей папкой `market`. `SIMULATOR_VELES_TICK_DATA_ARCHIVE` указывает на `tp1` с общей лентой для #101. `SIMULATOR_VELES_FULL_CANDLE_PARTIAL_ARCHIVE` указывает на каталог #89 с `config.dotnet.json` и `provenance.json` для #2013674506. `SIMULATOR_VELES_LINK_SHORT_ARCHIVE` указывает на `link-short` с `config.dotnet.json` и `inputs.json` для #2013947762. `SIMULATOR_VELES_OPENING_TAKE_ARCHIVE` указывает на каталог #89 с `config.dotnet.json` и `provenance.json` для [#2013686512](https://veles.finance/cabinet/backtests/2013686512). Тест проверяет МПУ Full Candle после двух исполнений набора и тейка на открытии свечи. При переносе архива укажи актуальные каталоги. Пути внутри исходных манифестов разрешаются относительно их каталога, а абсолютные ссылки должны вести к тем же проверенным файлам.
 
+Из корня репозитория собери тесты в Release. Укажи локальный каталог со связанными `registry.json` и `archives.json`, а также каталог результатов.
+
 ```powershell
-$profileCheck = Join-Path $archiveProfile "verify-profile.py"
-python -B $profileCheck verify
-if ($LASTEXITCODE) { throw "Archive verification failed" }
-$archives = Get-Content -Raw (Join-Path $archiveProfile "archives.json") | ConvertFrom-Json -AsHashtable
-foreach ($entry in $archives.GetEnumerator()) {
-    Set-Item "Env:$($entry.Key)" $entry.Value
-}
-$env:SIMULATOR_LANDING_REQUIRED = '1'
-dotnet test --solution Simulator.slnx -c Release --report-xunit-xml --results-directory $results --report-xunit-xml-filename archive-results.xml
-if ($LASTEXITCODE) { throw "Archive tests failed" }
-python -B $profileCheck report --xml (Join-Path $results "archive-results.xml")
-if ($LASTEXITCODE) { throw "Archive report verification failed" }
+dotnet build Simulator.slnx -c Release
+$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
+dotnet $assembly --simulator-archive --profile $archiveProfile --out $results
 ```
 
-Сверь XML с реестром по классу, методу и варианту. Для каждого из 30 идентификаторов должен быть ровно один результат Pass. В `archive-acceptance.json` результат эталонного профиля выводится отдельно от 11 бенчмарков и сетевого теста Bybit. Для проверок по запросу отчёт показывает `Pass`, `Fail`, `Skip` и `NotRun` при отсутствии строки в XML. При отдельном запуске используй XML сетевого теста или отчёт замера бенчмарка как источник результата. Утилита профиля на Python проверяет входы и XML. Тесты C# используют сохранённые ожидания без запуска Python-симулятора и обращений к сети. Исходные архивы, подробные отчёты и реестр хранятся частно.
+Команда C# сверяет реестр, метаданные, пути архивов и SHA-256. Затем она запускает xUnit/MTP с фильтром архивного профиля, порогом 30 и ошибкой на пропуске. В отдельном подкаталоге запуска сохраняются `archive-results.xml` и квитанция `archive-acceptance.json` при успехе. Для каждого из 30 утверждённых идентификаторов нужен ровно один Pass. Ненулевой код строгого запуска, лишний или отсутствующий случай либо повтор результата блокируют приёмку. Для прогона по сохранённым архивам достаточно .NET и восстановленных пакетов.
+
+Для отдельной сетевой проверки при необходимости укажи новый каталог результатов Bybit и включи отчёт xUnit.
+
+```powershell
+$env:SIMULATOR_BYBIT_OUTPUT = Join-Path $results "bybit-data"
+dotnet test --project tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj -c Release --no-build -- --filter-method "*PublicBybitBacktest" --report-xunit-xml --results-directory $results --report-xunit-xml-filename bybit.xml
+Remove-Item Env:SIMULATOR_BYBIT_OUTPUT
+```
+
+Для общей сводки передай необязательные `--benchmarks <json>` из [отдельного запуска замеров](#замеры-производительности-net) и `--bybit <xml>` из отдельного сетевого прогона. В сводке `archive_profile` содержит строгий результат, а `on_demand` показывает 11 бенчмарков и Bybit по их собственным источникам. Отсутствующий результат обозначается `NotRun`.
+
+При добавлении эталона согласуй изменение состава, обнови утверждённый список в `ArchiveProfileCases.cs`, отметь архивный тест и дополни приватный реестр. `cases` связывает идентификатор и вариант теста с источниками и группами. `groups` содержит описи файлов, а `files` — SHA-256 и сведения о происхождении. При изменении путей обнови записи реестра и `archives.json` согласованно. Команда приёмки проверяет профиль без пересборки архивов. При согласованном изменении состава входов обнови утверждённый SHA-256 описи в `ArchiveInventory.cs` по диагностике проверки. Опись включает логические пути, хеши файлов и связи с группами. Внешние данные и подробные отчёты хранятся локально.
 
 ### Исторический запуск Python
 

@@ -150,6 +150,7 @@ public sealed class SignalTests
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_SIGNAL_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void HistoricalActionsMatchPython()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);

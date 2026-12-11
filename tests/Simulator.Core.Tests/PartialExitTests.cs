@@ -164,6 +164,7 @@ public sealed class PartialExitTests
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_PARTIAL_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void HistoricalPartialExitsMatchPython()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);

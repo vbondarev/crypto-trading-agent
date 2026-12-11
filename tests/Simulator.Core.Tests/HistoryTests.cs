@@ -17,6 +17,7 @@ public sealed class HistoryTests
     public void SmallInputsMatchOracle() => Check(Small, false);
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_HISTORY_ARCHIVE")]
+    [Trait("Profile", "Archive")]
     public void ArchiveMatchesOracle() => Check(Archive!, true);
 
     private static void Check(string directory, bool archive)
