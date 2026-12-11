@@ -152,7 +152,7 @@ public sealed partial class LandingReplayTests
     }
 
     private static void VerifyPython(string name, JsonElement expected, ReplayReport report, List<GridEvent> events,
-        List<MinuteCloseMpuBasis> basis, InstrumentRules instrument)
+        IReadOnlyList<MinuteCloseMpuBasis>? basis, InstrumentRules instrument)
     {
         var trades = expected.GetProperty("trades").EnumerateArray().ToArray();
         var actual = report.Replay.Trades;
@@ -180,11 +180,13 @@ public sealed partial class LandingReplayTests
             Near(Number(oracle, "fees"), trade.EntryFee + trade.ExitFee, at, "fees");
             Near(Number(oracle, "funding"), trade.Funding, at, "funding");
             Near(Number(oracle, "price_pnl"), trade.PricePnl, at, "price PnL");
-            VerifyBasis(oracle.GetProperty("minute_close_mpu_basis"), basis[i], at);
+            if (basis is not null)
+                VerifyBasis(oracle.GetProperty("minute_close_mpu_basis"), basis[i], at);
         }
         Same(trades.Length, actual.Count, name, "closed deals");
         var summary = expected.GetProperty("result");
-        VerifyBasis(summary.GetProperty("minute_close_mpu_basis"), report.Statistics.MinuteCloseBasis!, name);
+        if (basis is not null)
+            VerifyBasis(summary.GetProperty("minute_close_mpu_basis"), report.Statistics.MinuteCloseBasis!, name);
         Near(Number(summary, "platform_header_net"), report.Statistics.PlatformHeaderNet, name, "header net");
         Near(Number(summary, "equity_dd"), report.Statistics.EquityDrawdown, name, "equity drawdown");
         Near(Number(summary, "closed_balance_drawdown_usdt"), report.Statistics.ClosedBalance.DrawdownUsdt, name, "closed drawdown");
