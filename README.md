@@ -431,6 +431,18 @@ python -B tests/Simulator.Core.Tests/tools/landing_replay.py --landing $landing 
 
 SHA-256 годового `manifest.json` — `bd90e951a4d94ab0101412d8cdb78ac4481115a383eb91cbce67eefd5b793f11`. Короткий манифест лежит рядом с [фикстурой](tests/Simulator.Core.Tests/Fixtures/Landing/manifest.json). Архивный профиль завершается ошибкой при отсутствии обязательного файла или несовпадении SHA. [Покрытие и исключения](docs/development/simulator-migration-parity.md#сквозные-контрольные-прогоны-full-candle)
 
+### Прикладной запуск бэктеста S03
+
+`BacktestService` из `Simulator.WebApi` принимает `BacktestRequest` с путём к описанию локального рыночного архива, символом, границами окна и типизированными настройками исполнения и стратегии. Результат содержит отчёт, фактическое окно в UTC, применённые настройки и SHA-256 рыночных файлов.
+
+Сквозной тест вызывает сервис напрямую. В короткой фикстуре `Fixtures/Landing` сервис читает `history.json` и указанные в нём файлы Trade, Mark, funding и инструмента. Тест использует `manifest.json` для проверки хешей фикстуры и SHA Python-эталона, а `ADAUSDT-19M.json` содержит стратегию и сохранённые ожидания.
+
+```powershell
+dotnet test --solution Simulator.slnx -c Release --filter-method "*BacktestService*"
+```
+
+После восстановления пакетов для теста достаточно .NET 11 и файлов фикстуры.
+
 ### Python-проверки
 
 Для воспроизводимых Python-проверок используй **Python 3.12**. Команды выполняются из корня репозитория.
