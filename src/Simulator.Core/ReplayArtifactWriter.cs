@@ -151,6 +151,8 @@ public static class ReplayArtifactWriter
         };
         if (stat.MinuteCloseBasis is { } basis)
             fields["minute_close_mpu_basis"] = basis;
+        if (stat.VelesOpenMpu is { } velesOpenMpu)
+            fields["veles_tick_open_mpu"] = velesOpenMpu;
 
         var rejectionReasons = new List<string>();
         if (replay.RejectedOrders.Count != 0) rejectionReasons.Add("entry_grid_order_rejected");

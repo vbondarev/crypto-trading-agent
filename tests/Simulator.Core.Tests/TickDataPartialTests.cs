@@ -68,13 +68,28 @@ public sealed class TickDataPartialTests
     {
         var events = new List<GridEvent>();
         var grid = new GridOptions([0, .10, .20], [1, 1, 1], "CUSTOM", MaxRestingLimits: maxResting);
-        ReplayEngine.RunSeries(Prepare([Tick(120.5m, 79), Tick(121m, 100)], grid: grid), events.Add);
+        var report = ReplayEngine.RunReport(Prepare([Tick(120.5m, 79), Tick(121m, 100)], grid: grid),
+            null, null, events.Add);
+        var position = Assert.IsType<OpenPosition>(report.Replay.Position);
+        Assert.Single(position.ExitLegs);
+        Assert.Null(report.Statistics.VelesOpenMpu);
         var adds = events.Where(e => e is { Kind: "fill", Decision: "add" }).ToArray();
         Assert.Equal(expectedAdds, adds.Length);
         Assert.Equal(90d, adds[0].Price);
         if (expectedAdds == 2)
             Assert.Equal(80d, adds[1].Price);
         Assert.All(adds, e => Assert.Equal(120.5m, e.TradeTickTimeSeconds));
+    }
+
+    [Fact]
+    public void SeveralPartialTakesDoNotPublishVelesOpenMpu()
+    {
+        var report = ReplayEngine.RunReport(Prepare([Tick(120m, 101), Tick(121m, 102), Tick(122m, 90)],
+            takes: [new(.01, .2), new(.02, .3), new(.10, .5)]));
+        var position = Assert.IsType<OpenPosition>(report.Replay.Position);
+        Assert.Equal(1, position.FilledOrders);
+        Assert.Equal(2, position.ExitLegs.Count);
+        Assert.Null(report.Statistics.VelesOpenMpu);
     }
 
     [Fact]
@@ -104,7 +119,7 @@ public sealed class TickDataPartialTests
     private static TradeTick Tick(decimal time, decimal price) => new(time, Symbol, price, 1);
 
     private static PreparedReplay Prepare(TradeTick[] second, double open = 100, bool includeSecond = true, long[]? signals = null,
-        GridOptions? grid = null)
+        GridOptions? grid = null, TakeProfitLevel[]? takes = null)
     {
         var firstBar = new Candle(Start, 100, 100, 100, 100);
         var secondBar = new Candle(120_000, open, Math.Max(open, (double)second.Max(t => t.Price)),
@@ -115,7 +130,7 @@ public sealed class TickDataPartialTests
         var options = new ReplayOptions(grid is null ? 100 : 300, 1, .0002, .00055, 0, Calculation: "Tick Data", Exit: "partial")
         {
             Grid = grid ?? new([0], [1], "CUSTOM"),
-            PartialExit = new([new(.01, .5), new(.02, .5)]),
+            PartialExit = new(takes ?? [new(.01, .5), new(.02, .5)]),
         };
         return new([new(firstBar, 1), new(secondBar, second.Length)], [firstBar, secondBar], Start, End,
             signals ?? [Start], new(.01m, .1, .1, 1), options, null, null, Symbol, batches);

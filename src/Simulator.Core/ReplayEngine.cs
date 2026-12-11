@@ -74,7 +74,12 @@ public static class ReplayEngine
         }
 
         var report = statistics.Complete(input, RunSeries(input, Capture, statistics, onMinute, values), options);
-        return report with { TickTrace = trace.AsReadOnly() };
+        var velesOpenMpu = VelesTickOpenMpu.Calculate(input, report.Replay.Position, trace);
+        return report with
+        {
+            TickTrace = trace.AsReadOnly(),
+            Statistics = report.Statistics with { VelesOpenMpu = velesOpenMpu },
+        };
     }
 
     private static SeriesResult RunSeries(PreparedReplay input, Action<GridEvent>? observe,

@@ -13,10 +13,12 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
     public void Veles2012654587ReplaysPartialTakeFromBybitTicks()
     {
         using var files = new TickDataBybitFixture();
-        var path = Path.Combine(Archive!, "2012654587.veles.json");
-        using var stream = File.OpenRead(path);
-        TickDataBybitFixture.VerifyHash(stream, "12cc54b65eeffc8586c0aad32b1eb1ae6e7df84496248f5a28f9eeea15c5b507", path);
-        using var evidence = JsonDocument.Parse(stream);
+        using var evidence = ReadEvidence("2012654587.veles.json",
+            "12cc54b65eeffc8586c0aad32b1eb1ae6e7df84496248f5a28f9eeea15c5b507");
+        using var filterEvidence = ReadEvidence("veles-2012654587-ac04-ac05-control.json",
+            "9e6fa3dccfb795b8f10e9e74f9bcf4345b995ba851d0855002e34aa59fe8c32d");
+        using var pair = ReadEvidence("veles-2014222720-mpu-control-result.json",
+            "50f27088dacd07f639039260c335fcbef73bd99067e3b1b4a934acf033c42291");
         var expected = evidence.RootElement;
         var orders = expected.GetProperty("orders").EnumerateArray().ToDictionary(o => o.GetProperty("kind").GetString()!);
         var manifestPath = files.WriteManifest(Archive!);
@@ -35,13 +37,28 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
             null, null, trace.Add);
         Verify(controlled, trace);
 
-        var candle = new SignalOperand(new(ClosedValueKind.Candle, 5));
-        var lower = new SignalOperand(ClosedIndicatorSpec.ForResearch("Bollinger Bands (Lower)", 5,
-            new Dictionary<string, object?> { ["period"] = 20, ["k"] = 2 }));
+        var filter = filterEvidence.RootElement.GetProperty("source").GetProperty("configuration");
+        var left = filter.GetProperty("left");
+        var right = filter.GetProperty("right");
+        Assert.Equal("Candle", left.GetProperty("name").GetString());
+        Assert.Equal("CLOSE", left.GetProperty("source").GetString());
+        Assert.Equal("По закрытию", left.GetProperty("evaluation").GetString());
+        Assert.Equal("По закрытию", right.GetProperty("evaluation").GetString());
+        Assert.Equal("Меньше", filter.GetProperty("operator").GetString());
+        var candle = new SignalOperand(new(ClosedValueKind.Candle, left.GetProperty("periodMinutes").GetInt32()),
+            left.GetProperty("shift").GetInt32());
+        var lower = new SignalOperand(ClosedIndicatorSpec.ForResearch(right.GetProperty("name").GetString()!,
+            right.GetProperty("periodMinutes").GetInt32(), new Dictionary<string, object?>
+            {
+                ["period"] = right.GetProperty("period").GetInt32(),
+                ["k"] = right.GetProperty("k").GetInt32(),
+            }), right.GetProperty("shift").GetInt32());
         var strategy = new SignalStrategy(SignalScheduleMode.UnionCloses, new([[new(candle, SignalOperator.LessThan, lower)]]));
         var scheduledEvents = new List<GridEvent>();
-        var result = new BacktestService().Run(new(manifestPath, "SOLUSDT", DateTimeOffset.FromUnixTimeMilliseconds(files.Start),
-            DateTimeOffset.FromUnixTimeMilliseconds(files.End), options, strategy), scheduledEvents.Add);
+        var request = new BacktestRequest(manifestPath, "SOLUSDT", DateTimeOffset.FromUnixTimeMilliseconds(files.Start),
+            DateTimeOffset.FromUnixTimeMilliseconds(files.End), options, strategy);
+        var service = new BacktestService();
+        var result = service.Run(request, scheduledEvents.Add);
         Assert.Equal(knownEntry, result.Report.EntrySignals[0]);
         Verify(result.Report, scheduledEvents);
         var tickTrace = Assert.IsAssignableFrom<IReadOnlyList<GridEvent>>(result.Report.TickTrace);
@@ -56,10 +73,44 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
             row => AssertSaved(row, "take_activated", 1795501500.1335m),
             row => AssertSaved(row, "take", 1795502093.0514m),
             row => AssertSaved(row, "take_activated", 1795502093.0514m));
-        output.WriteLine($"Model check with Bollinger 20/2; open MPU in Veles {expected.GetProperty("mpuUsdt").GetDouble():F2}; " +
-            $"minute-close MPU for the local report {result.Report.Statistics.MinuteCloseMpu:F3}.");
-        output.WriteLine($"Local cash commissions: market {scheduledEvents.First(e => e.Kind == "fill").Fee:F6}; " +
-            $"TP1 {scheduledEvents.First(e => e.Kind == "take").Fee:F6}; total {result.Report.Replay.Fees:F6}.");
+        var first = pair.RootElement.GetProperty("original");
+        var control = pair.RootElement.GetProperty("control");
+        VerifyMpu(result.Report, first.GetProperty("mpuUsdt").GetDecimal(), first.GetProperty("mpuPercent").GetDecimal(), 1.563);
+        VerifyMpu(controlled, first.GetProperty("mpuUsdt").GetDecimal(), first.GetProperty("mpuPercent").GetDecimal(), 1.563);
+        using var savedReport = JsonDocument.Parse(artifacts["results.json"]);
+        var savedMpu = savedReport.RootElement.GetProperty("results")[0].GetProperty("veles_tick_open_mpu");
+        Assert.Equal(-3.33m, savedMpu.GetProperty("display_usdt").GetDecimal());
+        Assert.Equal(-7.78m, savedMpu.GetProperty("display_percent").GetDecimal());
+
+        var shares = control.GetProperty("tpSharePercent");
+        var other = service.Run(request with
+        {
+            Options = options with
+            {
+                PartialExit = new([new(.005, shares[0].GetDouble() / 100), new(.01, shares[1].GetDouble() / 100)]),
+            },
+        }).Report;
+        Assert.Equal(knownEntry, other.EntrySignals[0]);
+        var open = Assert.IsType<OpenPosition>(other.Replay.Position);
+        Assert.Empty(other.Replay.Trades);
+        Assert.Equal(control.GetProperty("remainingSol").GetDouble(), open.Quantity, 9);
+        Assert.Equal(1, open.FilledOrders);
+        Assert.Equal(1, open.ActiveOrders);
+        Assert.Single(open.ExitLegs);
+        var otherTrace = Assert.IsAssignableFrom<IReadOnlyList<GridEvent>>(other.TickTrace);
+        var entryB = Assert.Single(otherTrace, e => e.Kind == "fill");
+        var takeB = Assert.Single(otherTrace, e => e.Kind == "take");
+        var activateB = otherTrace.Where(e => e.Kind == "take_activated").ToArray();
+        Assert.Equal(2, activateB.Length);
+        AssertObserved(entryB, control.GetProperty("entry"), "timeMsk", "quantitySol");
+        AssertObserved(takeB, control.GetProperty("tp1"), "filledMsk", "quantitySol");
+        AssertObserved(activateB[0], control.GetProperty("tp1"), "createdMsk", "quantitySol");
+        AssertObserved(activateB[1], control.GetProperty("pendingTp2"), "createdMsk", "quantitySol");
+        Assert.Equal(control.GetProperty("pendingAdd").GetProperty("price").GetDouble(), open.NextOrderPrice);
+        Assert.Equal(control.GetProperty("entry").GetProperty("feeDisplayedUsdt").GetDouble(), Math.Round(entryB.Fee!.Value, 2));
+        VerifyMpu(other, control.GetProperty("mpuHeadlineUsdt").GetDecimal(), control.GetProperty("mpuHeadlinePercent").GetDecimal(), 2.745);
+        VerifyMpu(other, control.GetProperty("mpuDealRowUsdt").GetDecimal(), control.GetProperty("mpuDealRowPercent").GetDecimal(), 2.745);
+        output.WriteLine("Both Veles reports: same −3.33 USDT / −7.78%, with distinct C# remaining-position losses.");
 
         void Verify(ReplayReport replay, List<GridEvent> actual)
         {
@@ -84,6 +135,27 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
         }
     }
 
+    private static JsonDocument ReadEvidence(string file, string hash)
+    {
+        var path = Path.Combine(Archive!, file);
+        using var stream = File.OpenRead(path);
+        TickDataBybitFixture.VerifyHash(stream, hash, path);
+        return JsonDocument.Parse(stream);
+    }
+
+    private static void VerifyMpu(ReplayReport report, decimal expectedUsdt, decimal expectedPercent, double remainingMpu)
+    {
+        var mpu = Assert.IsType<VelesTickOpenMpu>(report.Statistics.VelesOpenMpu);
+        Assert.Equal(0.6m, mpu.InitialFillQuantity);
+        Assert.Equal(71.46m, mpu.InitialFillPrice);
+        Assert.Equal(65.90m, mpu.MinimumTradeClose);
+        Assert.Equal(TickDataBybitFixture.At("2026-11-25T14:44:00Z"), mpu.MinimumTradeCloseMinuteMs);
+        Assert.Equal(3.336m, mpu.LossUsdt);
+        Assert.Equal(expectedUsdt, mpu.DisplayUsdt);
+        Assert.Equal(expectedPercent, mpu.DisplayPercent);
+        Assert.Equal(remainingMpu, report.Statistics.MinuteCloseMpu, 9);
+    }
+
     private static void AssertSaved(JsonElement value, string kind, decimal time)
     {
         Assert.Equal(kind, value.GetProperty("kind").GetString());
@@ -92,10 +164,10 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
 
     private static long Time(JsonElement order, string field) => TickDataBybitFixture.At(order.GetProperty(field).GetString()!);
 
-    private static void AssertObserved(GridEvent actual, JsonElement expected, string timeField)
+    private static void AssertObserved(GridEvent actual, JsonElement expected, string timeField, string quantityField = "quantity")
     {
         Assert.Equal(Time(expected, timeField), actual.BarStartMs);
         Assert.Equal(expected.GetProperty("price").GetDouble(), actual.Price);
-        Assert.Equal(expected.GetProperty("quantity").GetDouble(), actual.Quantity!.Value, 9);
+        Assert.Equal(expected.GetProperty(quantityField).GetDouble(), actual.Quantity!.Value, 9);
     }
 }

@@ -15,7 +15,10 @@ public sealed record ReplayStatistics(double EquityDrawdown, double TradeMpu, do
     double MaxNotional, double OccupiedPercent, int Wins, int MaxLosingStreak, double MaxHours, int StopExits,
     int RawEntrySignals, double PlatformClosedNet, double OpenDealFees, double PlatformHeaderNet,
     double? ProfitFactor, double ServiceFee, double EconomicNet, ClosedBalanceStatistics ClosedBalance,
-    double? OpenTradeMpu, MinuteCloseMpuBasis? MinuteCloseBasis);
+    double? OpenTradeMpu, MinuteCloseMpuBasis? MinuteCloseBasis)
+{
+    public VelesTickOpenMpu? VelesOpenMpu { get; init; }
+}
 
 public sealed record ReplayReport(SeriesResult Replay, ReplayStatistics Statistics, IReadOnlyList<ReplayTradeStatistics> Trades,
     IReadOnlyList<long> EntrySignals, long StartMs, long EndMs, InstrumentRules Instrument, ReplayOptions Options,
