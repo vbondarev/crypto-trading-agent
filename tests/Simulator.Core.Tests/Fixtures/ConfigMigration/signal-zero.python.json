@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "execution": {
+    "veles_calculation": "Full Candle",
+    "allow_entry_on_exit_bar": false
+  },
+  "strategy": {
+    "evaluation_schedule": "union_closes",
+    "entry_groups": [
+      [
+        {
+          "left": {
+            "tf": 15,
+            "method": "closed",
+            "shift": 0,
+            "name": "Candle",
+            "source": "CLOSE"
+          },
+          "operator": "lt",
+          "right": {
+            "tf": 15,
+            "method": "closed",
+            "shift": 0,
+            "name": "Bollinger Bands (Lower)",
+            "period": 20,
+            "k": 2
+          }
+        }
+      ]
+    ],
+    "exit_groups": [
+      [
+        {
+          "left": {
+            "tf": 15,
+            "method": "closed",
+            "shift": 0,
+            "name": "Candle",
+            "source": "CLOSE"
+          },
+          "operator": "lt",
+          "right": {
+            "name": "Constant",
+            "value": 0
+          }
+        }
+      ]
+    ]
+  },
+  "engine": {
+    "deposit_usdt": 184,
+    "leverage": 1,
+    "maker_fee": 0.0002,
+    "taker_fee": 0.00055,
+    "slippage": 0,
+    "reinvest": 0,
+    "weights": [
+      0.5,
+      0.5
+    ],
+    "mode": "CUSTOM",
+    "next_open": true,
+    "max_resting_limits": 2,
+    "allow_entry_on_exit_bar": false,
+    "stop_basis": "last_fill_percent",
+    "side": 1,
+    "offsets": [
+      0,
+      0.0075
+    ],
+    "first_order_offset": 0,
+    "pull_up": null,
+    "exit": "signal",
+    "pnl": 0,
+    "stop": 0.018
+  },
+  "service_fee_model": {
+    "monthly_cap_usdt": 0,
+    "positive_gross_share": 0
+  },
+  "market": {
+    "symbol": "ADAUSDT",
+    "contractType": "LinearPerpetual",
+    "settleCoin": "USDT"
+  },
+  "period": {
+    "start_ms": 1780538160000,
+    "end_ms": 1780539300000
+  },
+  "data": {
+    "instrument": {
+      "path": "../Landing/instrument.json",
+      "sha256": "0ca4ba11e4d3d42eacf6b8b111bd68ba1df2347645b39ef598d4b36dab985413"
+    },
+    "source_interval_minutes": 1,
+    "trade": [
+      {
+        "path": "../Landing/trade.json",
+        "sha256": "107c071beae3f9a09a88bb8a5a298b222375e2c52a93eba2573d9d4da7adf7f7"
+      }
+    ],
+    "mark": [
+      {
+        "path": "../Landing/mark.json",
+        "sha256": "4a028020336220ddce3c5ca658f2af029b58d4933a2f63f5bbde9feb5913f0fa"
+      }
+    ],
+    "funding": [
+      {
+        "path": "../Landing/funding.json",
+        "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+      }
+    ],
+    "warm": {}
+  }
+}
