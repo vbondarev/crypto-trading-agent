@@ -94,6 +94,36 @@ class BacktestConfigMigrationTests(unittest.TestCase):
                 self.assertIn(field, str(raised.exception))
                 self.assertFalse(output.exists())
 
+    def test_rejects_numeric_values_outside_dotnet_ranges(self):
+        cases = {
+            'strategy.entry_groups[0][0].right.k': {'name': 'Bollinger Bands (Lower)', 'k': 0},
+            'strategy.entry_groups[0][0].right.offset': {'name': 'Arnaud Legoux Moving Average', 'offset': 2},
+            'strategy.entry_groups[0][0].right.period': {'name': 'Least Squares Moving Average', 'period': 1},
+            'engine.max_resting_limits': 2_147_483_648,
+            'strategy.group_schedules.entry[0].intervals[0]': 2_147_483_648,
+        }
+        for field, value in cases.items():
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as work:
+                source = Path(work) / 'source.json'
+                output = source.with_name('converted.json')
+                config = read(PAIR / 'ada.python.json')
+                if field.startswith('strategy.entry_groups'):
+                    config['strategy']['entry_groups'][0][0]['right'] = {'tf': 15, 'method': 'closed', **value}
+                elif field.startswith('strategy.group_schedules'):
+                    config['strategy'].update(evaluation_schedule='per_group', group_schedules={
+                        'entry': [{'mode': 'fixed_closes', 'intervals': [value]}],
+                        'exit': [{'mode': 'argument_closes'}],
+                    })
+                else:
+                    config['engine']['max_resting_limits'] = value
+                source.write_text(json.dumps(config), encoding='utf-8')
+
+                with self.assertRaises(ValueError) as raised:
+                    migration.migrate(source, output)
+                self.assertIn(str(source.resolve()), str(raised.exception))
+                self.assertIn(field, str(raised.exception))
+                self.assertFalse(output.exists())
+
     def test_existing_source_or_destination_is_never_replaced(self):
         with tempfile.TemporaryDirectory() as work:
             source = Path(work) / 'source.json'

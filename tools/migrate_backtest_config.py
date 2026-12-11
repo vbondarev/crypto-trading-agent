@@ -103,12 +103,18 @@ def convert_argument(argument, path):
             if key == 'atr_period' and value is None:
                 parameters[key] = None
                 continue
-            if key in ('k', 'sigma', 'inner_amp') or (key == 'offset' and name == 'Arnaud Legoux Moving Average'):
-                parameters[key] = finite_number(value, f'{path}.{key}')
-            elif key == 'offset' and type(value) is int and value == 0:
-                parameters[key] = 0
-            else:
-                parameters[key] = positive_integer(value, f'{path}.{key}')
+            parameter_path = f'{path}.{key}'
+            if key in ('k', 'sigma', 'inner_amp'):
+                if finite_number(value, parameter_path) <= 0:
+                    raise ValueError(f'{parameter_path}: expected a positive number')
+            elif key == 'offset' and name == 'Arnaud Legoux Moving Average':
+                if not 0 <= finite_number(value, parameter_path) <= 1:
+                    raise ValueError(f'{parameter_path}: expected a fraction from 0 to 1')
+            elif key != 'offset' or type(value) is not int or value != 0:
+                number = positive_integer(value, parameter_path)
+                if name == 'Least Squares Moving Average' and key == 'period' and number < 2:
+                    raise ValueError(f'{parameter_path}: expected a period of at least two')
+            parameters[key] = value
         spec.update(kind='Research', research_model={'name': name, 'parameters': parameters})
     else:
         raise ValueError(f'{path}.name: unsupported indicator {name!r}')
@@ -157,10 +163,16 @@ def convert_strategy(strategy, execution, engine):
         key = f'{stage}_groups'
         rules = {'groups': convert_groups(strategy.get(key), f'strategy.{key}')}
         if mode == 'PerGroup':
-            rules['clocks'] = [
-                {'mode': CLOCKS[clock['mode']], **({'intervals': clock['intervals']} if 'intervals' in clock else {})}
-                for clock in schedules[stage]
-            ]
+            clocks = []
+            for index, clock in enumerate(schedules[stage]):
+                converted_clock = {'mode': CLOCKS[clock['mode']]}
+                if 'intervals' in clock:
+                    clock_path = f'strategy.group_schedules.{stage}[{index}].intervals'
+                    converted_clock['intervals'] = [
+                        positive_integer(interval, f'{clock_path}[{i}]') for i, interval in enumerate(clock['intervals'])
+                    ]
+                clocks.append(converted_clock)
+            rules['clocks'] = clocks
         converted[stage] = rules
     return converted
 
@@ -188,6 +200,18 @@ def convert_options(engine, execution):
     if basis not in ('anchor_additive', 'last_fill_percent'):
         raise ValueError(f'engine.stop_basis: unsupported value {basis!r}')
     pnl = engine.get('pnl')
+    if pnl is not None:
+        finite_number(pnl, 'engine.pnl')
+    max_resting = engine.get('max_resting_limits')
+    if max_resting is not None:
+        positive_integer(max_resting, 'engine.max_resting_limits')
+    for key in ('deposit_usdt', 'leverage', 'maker_fee', 'taker_fee', 'slippage'):
+        finite_number(engine[key], f'engine.{key}')
+    if engine['stop'] is not None:
+        finite_number(engine['stop'], 'engine.stop')
+    for key in ('offsets', 'weights'):
+        for index, item in enumerate(engine[key]):
+            finite_number(item, f'engine.{key}[{index}]')
     options = {
         'budget': engine['deposit_usdt'], 'leverage': engine['leverage'],
         'maker_fee': engine['maker_fee'], 'taker_fee': engine['taker_fee'],
@@ -204,7 +228,7 @@ def convert_options(engine, execution):
         'grid': {
             'offsets': engine['offsets'], 'weights': engine['weights'], 'mode': engine['mode'],
             'one_fill': flag(engine.get('one_fill', False), 'engine.one_fill'),
-            'max_resting_limits': engine.get('max_resting_limits'), 'pull_up': engine.get('pull_up'),
+            'max_resting_limits': max_resting, 'pull_up': engine.get('pull_up'),
             'limit_entry_priority': engine.get('limit_entry_priority', 'pull_up'), 'limit_rounding': limit_rounding,
             'allow_entry_on_exit_bar': execution['allow_entry_on_exit_bar'],
         },
