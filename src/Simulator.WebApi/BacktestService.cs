@@ -34,8 +34,7 @@ public sealed class BacktestService
             throw new InvalidDataException($"{request.ManifestPath}: expected market {request.Symbol}, archive market is {manifest.Symbol}.");
         if (start < manifest.Start || end > manifest.End)
             throw new InvalidDataException($"{request.ManifestPath}: requested UTC window [{request.Start.UtcDateTime:O}, {request.End.UtcDateTime:O}) " +
-                $"is outside archive window [{DateTimeOffset.FromUnixTimeMilliseconds(manifest.Start):O}, " +
-                $"{DateTimeOffset.FromUnixTimeMilliseconds(manifest.End):O}).");
+                $"is outside archive window [{manifest.Start}, {manifest.End}) in Unix milliseconds.");
 
         var history = manifest.Load();
         var dataset = new ReplayDataset(history.Data, start, end, history.Window.Trade[0].Prices.StartMs);

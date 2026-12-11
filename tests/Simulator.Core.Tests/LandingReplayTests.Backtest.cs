@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Simulator.WebApi;
 using Xunit;
 
@@ -87,6 +88,31 @@ public sealed partial class LandingReplayTests
 
         Assert.Contains("history.json", error.Message);
         Assert.Contains("outside archive window", error.Message);
+    }
+
+    [Fact]
+    public void BacktestServiceReportsArchivePathForOutOfRangeUnixTimestamp()
+    {
+        var request = ShortAdaRequest();
+        var directory = Directory.CreateTempSubdirectory("simulator-backtest-");
+        try
+        {
+            var archive = JsonNode.Parse(File.ReadAllText(request.ManifestPath))!;
+            archive["period"]!["start_ms"] = request.Start.AddMinutes(1).ToUnixTimeMilliseconds();
+            archive["period"]!["end_ms"] = long.MaxValue;
+            var manifestPath = Path.Combine(directory.FullName, "history.json");
+            File.WriteAllText(manifestPath, archive.ToJsonString());
+
+            var error = Assert.Throws<InvalidDataException>(() =>
+                new BacktestService().Run(request with { ManifestPath = manifestPath }));
+
+            Assert.Contains(manifestPath, error.Message);
+            Assert.Contains("outside archive window", error.Message);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Fact]
