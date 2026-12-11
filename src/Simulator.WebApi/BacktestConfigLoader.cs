@@ -30,24 +30,7 @@ public static class BacktestConfigLoader
         {
             using var document = JsonDocument.Parse(File.ReadAllBytes(fullPath),
                 new JsonDocumentOptions { AllowDuplicateProperties = false });
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("format", out var format)
-                || format.ValueKind != JsonValueKind.String
-                || format.GetString() != Format)
-            {
-                throw new InvalidDataException($"{fullPath}: format must be '{Format}'.");
-            }
-
-            if (!root.TryGetProperty("schema_version", out var version)
-                || version.ValueKind != JsonValueKind.Number
-                || !version.TryGetInt32(out var number) || number != Version)
-            {
-                throw new InvalidDataException($"{fullPath}: unsupported schema_version; expected {Version}.");
-            }
-
-            var config = root.Deserialize<BacktestConfigDocument>(SerializerOptions)!;
-            config.ServiceFeeModel?.Validate(fullPath);
+            var config = ReadTemplate(document.RootElement, fullPath);
             var archive = new HistoricalReplayManifest(fullPath);
             return new(fullPath, archive.Symbol, DateTimeOffset.FromUnixTimeMilliseconds(archive.Start),
                 DateTimeOffset.FromUnixTimeMilliseconds(archive.End), config.Options, config.Strategy)
@@ -63,5 +46,25 @@ public static class BacktestConfigLoader
         {
             throw new InvalidDataException($"{fullPath}: period contains an out-of-range Unix timestamp.", error);
         }
+    }
+
+    internal static BacktestConfigDocument ReadTemplate(JsonElement root, string path)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("format", out var format)
+            || format.ValueKind != JsonValueKind.String || format.GetString() != Format)
+        {
+            throw new InvalidDataException($"{path}: format must be '{Format}'.");
+        }
+
+        if (!root.TryGetProperty("schema_version", out var version)
+            || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number) || number != Version)
+        {
+            throw new InvalidDataException($"{path}: unsupported schema_version; expected {Version}.");
+        }
+
+        var config = root.Deserialize<BacktestConfigDocument>(SerializerOptions)!;
+        config.ServiceFeeModel?.Validate(path);
+        return config;
     }
 }
