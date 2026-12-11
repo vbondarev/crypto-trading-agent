@@ -19,12 +19,16 @@ public sealed class HistoricalReplayManifest
     private readonly JsonElement[] tradeTicks;
     public IReadOnlyDictionary<string, string> Sources { get; }
 
-    public HistoricalReplayManifest(string path)
+    public HistoricalReplayManifest(string path) : this(path, File.ReadAllBytes(path))
+    {
+    }
+
+    public HistoricalReplayManifest(string path, ReadOnlyMemory<byte> content)
     {
         directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+            using var document = JsonDocument.Parse(content);
             var root = document.RootElement;
             if (root.TryGetProperty("schema_version", out var version)
                 && (version.ValueKind != JsonValueKind.Number || !version.TryGetDecimal(out var schema) || schema != 1))

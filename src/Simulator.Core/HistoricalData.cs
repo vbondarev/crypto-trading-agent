@@ -15,6 +15,7 @@ public sealed class HistoricalData
     private readonly Candle[] mark;
     private readonly int? fundingInterval;
     public InstrumentRules Instrument { get; }
+    public int? FundingIntervalMinutes => fundingInterval;
     public IReadOnlyDictionary<long, double> Funding { get; }
     public IReadOnlyDictionary<int, HistoryBar[]> Warm { get; }
     internal ValidatedCandleRows FullRows => new(trade, mark);

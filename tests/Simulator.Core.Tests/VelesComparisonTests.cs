@@ -262,7 +262,7 @@ internal sealed record VelesFixture(Func<VelesLocalRun[]> ReadRuns, VelesSummary
         Match(expected, serialized.RootElement, label);
     }
 
-    internal static void Match(JsonElement expected, JsonElement actual, string field)
+    internal static void Match(JsonElement expected, JsonElement actual, string field, double? absoluteTolerance = null)
     {
         Assert.True(expected.ValueKind == actual.ValueKind, $"{field}: expected {expected.ValueKind}, got {actual.ValueKind}");
         switch (actual.ValueKind)
@@ -273,12 +273,12 @@ internal sealed record VelesFixture(Func<VelesLocalRun[]> ReadRuns, VelesSummary
                 Assert.True(e.Keys.ToHashSet().SetEquals(a.Keys),
                     $"{field}: missing [{string.Join(',', e.Keys.Except(a.Keys))}], extra [{string.Join(',', a.Keys.Except(e.Keys))}]");
                 foreach (var (name, value) in e)
-                    Match(value, a[name], field + "." + name);
+                    Match(value, a[name], field + "." + name, absoluteTolerance);
                 break;
             case JsonValueKind.Array:
                 Assert.Equal(expected.GetArrayLength(), actual.GetArrayLength());
                 for (var i = 0; i < actual.GetArrayLength(); i++)
-                    Match(expected[i], actual[i], $"{field}[{i}]");
+                    Match(expected[i], actual[i], $"{field}[{i}]", absoluteTolerance);
                 break;
             case JsonValueKind.String:
                 if (expected.TryGetDateTimeOffset(out var stamp))
@@ -294,7 +294,7 @@ internal sealed record VelesFixture(Func<VelesLocalRun[]> ReadRuns, VelesSummary
             case JsonValueKind.Number:
                 var valueA = actual.GetDouble();
                 var valueE = expected.GetDouble();
-                Assert.True(Math.Abs(valueA - valueE) <= Math.Max(1e-9, Math.Abs(valueE) * 1e-10),
+                Assert.True(Math.Abs(valueA - valueE) <= (absoluteTolerance ?? Math.Max(1e-9, Math.Abs(valueE) * 1e-10)),
                     $"{field}: {valueE:R} != {valueA:R}");
                 break;
             default:

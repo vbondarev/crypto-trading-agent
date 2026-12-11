@@ -28,15 +28,11 @@ public static class BacktestConfigLoader
         var fullPath = Path.GetFullPath(path);
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllBytes(fullPath),
+            var bytes = File.ReadAllBytes(fullPath);
+            using var document = JsonDocument.Parse(bytes,
                 new JsonDocumentOptions { AllowDuplicateProperties = false });
             var config = ReadTemplate(document.RootElement, fullPath);
-            var archive = new HistoricalReplayManifest(fullPath);
-            return new(fullPath, archive.Symbol, DateTimeOffset.FromUnixTimeMilliseconds(archive.Start),
-                DateTimeOffset.FromUnixTimeMilliseconds(archive.End), config.Options, config.Strategy)
-            {
-                ServiceFeeModel = config.ServiceFeeModel,
-            };
+            return CreateRequest(config, new HistoricalReplayManifest(fullPath, bytes), fullPath);
         }
         catch (JsonException error)
         {
@@ -47,6 +43,13 @@ public static class BacktestConfigLoader
             throw new InvalidDataException($"{fullPath}: period contains an out-of-range Unix timestamp.", error);
         }
     }
+
+    internal static BacktestRequest CreateRequest(BacktestConfigDocument config, HistoricalReplayManifest archive, string path) =>
+        new(path, archive.Symbol, DateTimeOffset.FromUnixTimeMilliseconds(archive.Start),
+            DateTimeOffset.FromUnixTimeMilliseconds(archive.End), config.Options, config.Strategy)
+        {
+            ServiceFeeModel = config.ServiceFeeModel,
+        };
 
     internal static BacktestConfigDocument ReadTemplate(JsonElement root, string path)
     {

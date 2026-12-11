@@ -119,9 +119,14 @@ internal sealed record ExitResearchFixture(string Label, ExitResearchData Data, 
             return new(label, data, data.ReadEntrySignals(csv, "entry", 1), null, Engine(fixedPlan.GetProperty("engine")),
                 fixedPlan.GetProperty("targets").Deserialize<double[]>(), (int)Number(fixedPlan, "reference_horizon_minutes"),
                 Number(fixedPlan, "strong_continuation_usdt"));
-        var plan = input.GetProperty("plan");
+        var plan = ReadMatrixPlan(input.GetProperty("plan"), (id, count) => data.ReadEntrySignals(csv, id, count));
+        return new(label, data, plan.Pairs[0].Entries, plan, null, null, 0, 0);
+    }
+
+    internal static ExitResearchPlan ReadMatrixPlan(JsonElement plan, Func<string, int, FrozenEntrySignals> bindSignals)
+    {
         var pairs = plan.GetProperty("pairs").EnumerateArray().Select(pair => new ExitResearchPair(
-            Text(pair, "id")!, data.ReadEntrySignals(csv, Text(pair, "entry_id")!, (int)Number(pair, "expected_signals")),
+            Text(pair, "id")!, bindSignals(Text(pair, "entry_id")!, (int)Number(pair, "expected_signals")),
             Engine(pair.GetProperty("engine")))).ToArray();
         var takes = plan.GetProperty("take_profits").EnumerateArray().Select(take =>
         {
@@ -140,8 +145,7 @@ internal sealed record ExitResearchFixture(string Label, ExitResearchData Data, 
             Number(rules, "strong_reference_peak_usdt"), Number(rules, "loss_limit_usdt"), Number(rules, "drawdown_limit_usdt"),
             Number(rules, "mean_giveback_limit_usdt"), Number(rules, "strong_median_missed_limit_usdt"),
             (int)Number(rules, "minimum_strong_observations"));
-        return new(label, data, pairs[0].Entries,
-            new(plan.GetProperty("validation_start_ms").GetInt64(), pairs, takes, protections, filters, guards), null, null, 0, 0);
+        return new(plan.GetProperty("validation_start_ms").GetInt64(), pairs, takes, protections, filters, guards);
     }
 
     internal ExitMatrixResult? Verify(JsonElement expected, ExitMatrixResult? computed = null)
