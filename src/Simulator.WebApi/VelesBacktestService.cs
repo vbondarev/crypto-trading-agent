@@ -11,7 +11,7 @@ public sealed class VelesBacktestService
         VelesRounding headerRounding = VelesRounding.Auto, VelesRounding mpuRounding = VelesRounding.Auto)
     {
         var reference = VelesEvidence.ReadSummary(VelesEvidence.ReadVerified(summary.Path, summary.Sha256));
-        var journalCsv = VelesEvidence.ReadVerified(journal.Path, journal.Sha256);
+        var journalCsv = VelesEvidence.ReadVerifiedJournal(journal.Path, journal.Sha256);
         var path = Path.GetFullPath(configPath);
         var bytes = File.ReadAllBytes(path);
         using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });

@@ -14,6 +14,27 @@ public sealed class VelesBacktestServiceTests : IDisposable
 
     public static bool HasArchive => !string.IsNullOrWhiteSpace(Archive);
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("entry_msk,exit_msk")]
+    public void HashVerifiedJournalWithoutRequiredHeaderCannotProduceReport(string csv)
+    {
+        var config = Path.Combine(TestFixtures.DirectoryFor("ConfigMigration"), "dotnet", "ada.json");
+        var summary = Write("summary.json", """{"url":"https://example.com/veles","platform_results":{"closed_trades":1,"stop_exits":0}}""");
+        var journal = Write("journal.csv", csv);
+        var output = Path.Combine(scratch.FullName, "report");
+        var error = Assert.Throws<InvalidDataException>(() => new VelesBacktestService().Run(config, summary, journal, output));
+        Assert.Contains(journal.Path, error.Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(output));
+    }
+
+    [Fact]
+    public void VerifiedJournalWithHeaderCanDescribeZeroDeals()
+    {
+        var journal = Write("journal.csv", "entry_msk,exit_msk,reason,net_usdt,grid\n");
+        Assert.Empty(VelesEvidence.ReadJournal(VelesEvidence.ReadVerifiedJournal(journal.Path, journal.Sha256)));
+    }
+
     [Fact]
     public void VerifiedVelesDifferenceSavesTraceAndRejectsBadEvidence()
     {
