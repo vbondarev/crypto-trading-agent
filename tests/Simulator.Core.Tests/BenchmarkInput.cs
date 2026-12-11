@@ -31,13 +31,7 @@ internal sealed record BenchmarkInput(string Location, string[] RequiredFiles, s
 
         foreach (var item in hashes.EnumerateObject())
         {
-            var path = Path.GetFullPath(item.Name, directory);
-            var relative = Path.GetRelativePath(directory, path);
-            if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            {
-                throw new InvalidDataException($"Путь {item.Name} выходит за границы архива.");
-            }
-
+            var path = ResolveFile(directory, item.Name);
             using var stream = File.OpenRead(path);
             if (!string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)), item.Value.GetString(), StringComparison.Ordinal))
             {
@@ -47,12 +41,28 @@ internal sealed record BenchmarkInput(string Location, string[] RequiredFiles, s
 
         if (SourceInventory)
         {
-            var sources = manifest.GetProperty("sources").EnumerateObject().ToArray();
-            var sizes = sources.Select(source => source.Value.GetProperty("bytes").GetInt64()).ToArray();
-            if (sizes.Length != 14 || sizes.Any(size => size <= 0) || sizes.Sum() != 486510)
+            VerifyCombinedSources(manifest.GetProperty("sources").EnumerateObject()
+                .Select(source => source.Value.GetProperty("bytes").GetInt64()), directory);
+        }
+
+        if (Location == "SIMULATOR_HISTORY_ARCHIVE")
+        {
+            var sources = ReadJson(Path.Combine(directory, "full-expected.json")).GetProperty("sources");
+            VerifyCombinedSources(sources.EnumerateObject().Select(source =>
             {
-                throw new InvalidDataException($"Не подтверждён исходный архив A–C для {directory}.");
-            }
+                if (!hashes.TryGetProperty(source.Name, out _))
+                {
+                    throw new InvalidDataException($"Для исходного файла {source.Name} не указан SHA-256.");
+                }
+
+                return new FileInfo(ResolveFile(directory, source.Name)).Length;
+            }), directory);
+        }
+
+        if (Location == "SIMULATOR_EXIT_RESEARCH_ARCHIVE" &&
+            manifest.GetProperty("sources").EnumerateObject().Count() != 1063)
+        {
+            throw new InvalidDataException("Не подтверждена опись из 1063 исходных файлов исследования выходов.");
         }
 
         if (Location == "SIMULATOR_TICK_ARCHIVE")
@@ -68,8 +78,27 @@ internal sealed record BenchmarkInput(string Location, string[] RequiredFiles, s
                 throw new InvalidDataException("Не подтверждён архив сделок SOLUSDT для тиковых вариантов.");
             }
         }
+    }
 
+    private static void VerifyCombinedSources(IEnumerable<long> sourceSizes, string directory)
+    {
+        var sizes = sourceSizes.ToArray();
+        if (sizes.Length != 14 || sizes.Any(size => size <= 0) || sizes.Sum() != 486510)
+        {
+            throw new InvalidDataException($"Не подтверждён исходный архив A–C для {directory}.");
+        }
+    }
 
+    private static string ResolveFile(string directory, string name)
+    {
+        var path = Path.GetFullPath(name, directory);
+        var relative = Path.GetRelativePath(directory, path);
+        if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException($"Путь {name} выходит за границы архива.");
+        }
+
+        return path;
     }
 
     public static JsonElement ReadJson(string path)

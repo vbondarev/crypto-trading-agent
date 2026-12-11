@@ -80,7 +80,7 @@ internal static class BenchmarkCatalog
         }
 
         yield return BenchmarkScenario.For<ReplayReuseTimingTests>("disk", "REUSE", ["read", "hit"],
-            new BenchmarkInput(Archive("HISTORY"), ["full.json"], "hashes.json"));
+            new BenchmarkInput(Archive("HISTORY"), ["full.json", "full-expected.json"], "hashes.json"));
     }
 
     private static BenchmarkScenario Series(string name, string stage, string file, string expected, string side)

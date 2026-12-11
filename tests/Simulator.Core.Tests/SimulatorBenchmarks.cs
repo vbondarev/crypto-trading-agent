@@ -128,6 +128,7 @@ internal static class SimulatorBenchmarks
             {
                 var cold = await RequestAsync(process, log, "cold", 1);
                 var coldProcessMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                BenchmarkColdEvidence.Verify(scenario, cold);
                 if (scenario.ColdExpectation is { } expectation)
                 {
                     VerifyExpected(BenchmarkInput.ReadJson(Path.Combine(scenario.Input.Directory, expectation)), cold.GetProperty("result"), "result");
@@ -135,16 +136,6 @@ internal static class SimulatorBenchmarks
                 else if (!(await RequestAsync(process, log, "verify", 1)).GetProperty("verified").GetBoolean())
                 {
                     throw new InvalidDataException("Исполнение не совпало с закреплёнными ожиданиями.");
-                }
-
-                if (scenario.VerifyOpenRemainder)
-                {
-                    var series = BenchmarkInput.ReadJson(Path.Combine(scenario.Input.Directory, scenario.Name + "-expected.json")).GetProperty("series");
-                    var position = series.GetProperty("position");
-                    if (position.GetProperty("exitLegs").GetArrayLength() == 0 || position.GetProperty("breakEvenPrice").ValueKind != JsonValueKind.Number)
-                    {
-                        throw new InvalidDataException("Эталон не подтверждает защищённый остаток после частичного выхода.");
-                    }
                 }
 
                 JsonElement? observation = scenario.Observation is { } phase
