@@ -2,9 +2,6 @@ using Simulator.Core;
 
 namespace Simulator.WebApi;
 
-public sealed record BacktestRequest(string ManifestPath, string Symbol, DateTimeOffset Start, DateTimeOffset End,
-    ReplayOptions Options, SignalStrategy Strategy);
-
 public sealed record BacktestResult(string Symbol, SignalStrategy Strategy, ReplayReport Report,
     IReadOnlyDictionary<string, string> InputSha256)
 {
@@ -21,6 +18,8 @@ public sealed class BacktestService
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Symbol);
         ArgumentNullException.ThrowIfNull(request.Options);
         ArgumentNullException.ThrowIfNull(request.Strategy);
+        var fee = request.ServiceFeeModel;
+        fee?.Validate(request.ManifestPath);
 
         if (request.Start >= request.End || request.Start.UtcTicks % TimeSpan.TicksPerMinute != 0
             || request.End.UtcTicks % TimeSpan.TicksPerMinute != 0)
@@ -40,7 +39,8 @@ public sealed class BacktestService
         var dataset = new ReplayDataset(history.Data, start, end, history.Window.Trade[0].Prices.StartMs);
         var schedule = dataset.Schedule(new(manifest.Symbol, start, end, request.Options, request.Strategy));
         var input = schedule.PrepareReplay(dataset);
-        var report = ReplayEngine.RunReport(input, options: null, onMinute: null, observe: observe);
+        var reportOptions = fee is null ? null : new ReplayReportOptions(fee.MonthlyCapUsdt, fee.PositiveGrossShare);
+        var report = ReplayEngine.RunReport(input, options: reportOptions, onMinute: null, observe: observe);
         return new(manifest.Symbol, request.Strategy, report, manifest.Sources);
     }
 }

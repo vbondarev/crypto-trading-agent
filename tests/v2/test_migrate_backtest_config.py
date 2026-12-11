@@ -74,6 +74,44 @@ class BacktestConfigMigrationTests(unittest.TestCase):
             converted = migration.convert(read(source), source.parent, source.parent)
         self.assertEqual((PAIR / '../Landing/trade.json').resolve(), Path(converted['data']['trade'][0]['path']))
 
+    def test_service_fee_settings_are_omitted_only_when_both_are_zero(self):
+        source = PAIR / 'ada.python.json'
+        config = read(source)
+        for cap, share in ((50, .2), (0, .2), (50, 0), (0, 0)):
+            with self.subTest(cap=cap, share=share):
+                settings = {'monthly_cap_usdt': cap, 'positive_gross_share': share}
+                config['service_fee_model'] = settings
+                converted = migration.convert(config, source.parent, source.parent)
+                self.assertEqual(settings if cap or share else None, converted.get('service_fee_model'))
+
+    def test_invalid_service_fee_does_not_publish_a_config(self):
+        for key in ('monthly_cap_usdt', 'positive_gross_share'):
+            for value in (-1, float('inf'), float('nan'), 10**400):
+                with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as work:
+                    source = Path(work) / 'source.json'
+                    output = source.with_name('converted.json')
+                    config = read(PAIR / 'ada.python.json')
+                    config['service_fee_model'][key] = value
+                    source.write_text(json.dumps(config), encoding='utf-8')
+                    with self.assertRaises(ValueError) as raised:
+                        migration.migrate(source, output)
+                    self.assertIn(f'service_fee_model.{key}', str(raised.exception))
+                    self.assertFalse(output.exists())
+
+    def test_only_the_known_legacy_signal_exit_alias_is_mapped(self):
+        source = PAIR / 'signal-zero.python.json'
+        config = read(source)
+        config['engine']['pnl'] = .025
+        expected = migration.convert(config, source.parent, source.parent)
+        config['engine']['exit'] = 'sar5-pnl2.5'
+        actual = migration.convert(config, source.parent, source.parent)
+        self.assertEqual('signal', actual['options']['exit'])
+        self.assertEqual(.025, actual['options']['signal_take_threshold'])
+        self.assertEqual(expected['strategy'], actual['strategy'])
+        config['engine']['exit'] = 'sar5-pnl3'
+        with self.assertRaisesRegex(ValueError, r'engine\.exit'):
+            migration.convert(config, source.parent, source.parent)
+
     def test_rejects_bad_version_unknown_engine_parameter_and_reference(self):
         for field in ('schema_version', 'engine.unknown_option', 'reference'):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as work:

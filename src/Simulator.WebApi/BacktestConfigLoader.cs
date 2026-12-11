@@ -47,9 +47,13 @@ public static class BacktestConfigLoader
             }
 
             var config = root.Deserialize<BacktestConfigDocument>(SerializerOptions)!;
+            config.ServiceFeeModel?.Validate(fullPath);
             var archive = new HistoricalReplayManifest(fullPath);
             return new(fullPath, archive.Symbol, DateTimeOffset.FromUnixTimeMilliseconds(archive.Start),
-                DateTimeOffset.FromUnixTimeMilliseconds(archive.End), config.Options, config.Strategy);
+                DateTimeOffset.FromUnixTimeMilliseconds(archive.End), config.Options, config.Strategy)
+            {
+                ServiceFeeModel = config.ServiceFeeModel,
+            };
         }
         catch (JsonException error)
         {
