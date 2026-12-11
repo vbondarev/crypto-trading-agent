@@ -2,8 +2,8 @@
 
 import argparse
 import json
-import math
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -52,7 +52,7 @@ def positive_integer(value, path):
 
 
 def finite_number(value, path):
-    if type(value) not in (int, float) or not math.isfinite(value):
+    if type(value) not in (int, float) or not -sys.float_info.max <= value <= sys.float_info.max:
         raise ValueError(f'{path}: expected a finite number')
     return value
 
@@ -189,7 +189,8 @@ def convert_options(engine, execution):
         validate_config(dict(engine, allow_entry_on_exit_bar=execution['allow_entry_on_exit_bar']))
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError(f'engine: {error}') from error
-    exit_kind = choice(engine['exit'], {kind: kind for kind in ('fixed', 'partial', 'signal')}, 'engine.exit')
+    exit_kind = choice(engine['exit'], {'fixed': 'fixed', 'partial': 'partial', 'signal': 'signal',
+                                       'sar5-pnl2.5': 'signal'}, 'engine.exit')
     reinvest = finite_number(engine['reinvest'], 'engine.reinvest')
     if not 0 <= reinvest <= 1:
         raise ValueError('engine.reinvest: expected a fraction from 0 to 1')
@@ -304,14 +305,19 @@ def convert(config, source_directory, output_directory):
     fees = members(config['service_fee_model'], 'service_fee_model', ('monthly_cap_usdt', 'positive_gross_share'))
     cap = finite_number(fees['monthly_cap_usdt'], 'service_fee_model.monthly_cap_usdt')
     share = finite_number(fees['positive_gross_share'], 'service_fee_model.positive_gross_share')
-    if cap < 0 or share < 0 or (cap > 0 and share > 0):
-        raise ValueError('service_fee_model: active or negative service fees are unsupported')
-    return {
+    if cap < 0:
+        raise ValueError('service_fee_model.monthly_cap_usdt: expected a nonnegative number')
+    if share < 0:
+        raise ValueError('service_fee_model.positive_gross_share: expected a nonnegative number')
+    converted = {
         'format': FORMAT, 'schema_version': 1, 'market': market, 'period': period,
         'data': relocate_data(config['data'], source_directory, output_directory),
         'options': convert_options(config['engine'], config['execution']),
         'strategy': convert_strategy(config['strategy'], config['execution'], config['engine']),
     }
+    if cap or share:
+        converted['service_fee_model'] = {'monthly_cap_usdt': cap, 'positive_gross_share': share}
+    return converted
 
 
 def publish(payload, output):

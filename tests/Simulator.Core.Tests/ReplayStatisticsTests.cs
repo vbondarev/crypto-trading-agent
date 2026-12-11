@@ -50,6 +50,40 @@ public sealed class ReplayStatisticsTests
     private static StatisticsFixture SmallCase(string label) =>
         StatisticsFixture.Read(TestFixtures.Case(TestFixtures.DirectoryFor("S02.11"), label, id: "label"));
 
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 2)]
+    [InlineData(3, 3)]
+    [InlineData(4, 4)]
+    public void ServiceFeeUsesPositivePricePnlAndCapsEachUtcMonth(int count, double expectedFee)
+    {
+        var input = SmallCase("month-cap").Source.Prepare();
+        var collector = new ReplayStatisticsCollector(input.Instrument, 0, 1, trackReferenceMpu: false);
+        var february = new DateTimeOffset(2025, 2, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        ClosedTrade Trade(long exit, double gross, double fees, double funding) =>
+            new(exit - 60_000, exit, "LONG", "TP", 1, 100, 100 + gross, 1, gross, fees, 0,
+                gross - fees + funding) { Funding = funding };
+        ClosedTrade[] all =
+        [
+            Trade(february - 180_000, 10, 12, 0),
+            Trade(february - 120_000, -5, 0, 6),
+            Trade(february - 60_000, 20, 0, 0),
+            Trade(february, 5, 0, 0),
+        ];
+        var trades = all[..count];
+        foreach (var trade in trades)
+            collector.OnClose(trade.EntryPrice * trade.Quantity, trade.EntryFee + trade.ExitFee);
+        var open = new OpenPosition(february, 100, 1, 30) { RealizedPartialNet = 10 };
+        var realized = trades.Sum(trade => trade.Net);
+        var replay = new SeriesResult("LONG", trades, [], open, 12, realized, realized + open.Net,
+            [new(february + 60_000, realized + open.Net, realized, 1, 130)], 0, 0);
+
+        var statistics = collector.Complete(input, replay, new(3, .2)).Statistics;
+
+        Assert.Equal(expectedFee, statistics.ServiceFee, 10);
+        Assert.Equal(replay.TotalNet - expectedFee, statistics.EconomicNet, 10);
+    }
+
     [Fact]
     public void ReferencedReplayIsReadAsAFreshSnapshot()
     {

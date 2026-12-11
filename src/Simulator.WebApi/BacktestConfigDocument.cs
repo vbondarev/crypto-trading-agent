@@ -4,4 +4,4 @@ using Simulator.Core;
 namespace Simulator.WebApi;
 
 internal sealed record BacktestConfigDocument(string Format, int SchemaVersion, JsonElement Market, JsonElement Period,
-    JsonElement Data, ReplayOptions Options, SignalStrategy Strategy);
+    JsonElement Data, ReplayOptions Options, SignalStrategy Strategy, BacktestServiceFeeModel? ServiceFeeModel = null);
