@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Simulator.Core;
 
 namespace Simulator.WebApi;
@@ -11,7 +12,14 @@ public sealed record BacktestResult(string Symbol, SignalStrategy Strategy, Repl
 
 public sealed class BacktestService
 {
-    public BacktestResult Run(BacktestRequest request, Action<GridEvent>? observe = null)
+    public BacktestResult Run(BacktestRequest request, Action<GridEvent>? observe = null) =>
+        RunCore(request, observe, requireCompleteFunding: false).Result;
+
+    internal (BacktestResult Result, FundingCoverage Funding, IReadOnlyDictionary<ReplaySignalStage, SignalStageCoverage> Signals)
+        RunVerified(BacktestRequest request) => RunCore(request, null, requireCompleteFunding: true);
+
+    private static (BacktestResult Result, FundingCoverage Funding, IReadOnlyDictionary<ReplaySignalStage, SignalStageCoverage> Signals)
+        RunCore(BacktestRequest request, Action<GridEvent>? observe, bool requireCompleteFunding)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ManifestPath);
@@ -36,12 +44,21 @@ public sealed class BacktestService
                 $"is outside archive window [{manifest.Start}, {manifest.End}) in Unix milliseconds.");
 
         var history = manifest.Load();
+        var coverage = history.Window.Coverage;
+        if (requireCompleteFunding && (start != manifest.Start || end != manifest.End || coverage.Status != "COMPLETE"))
+        {
+            throw new InvalidDataException($"{request.ManifestPath}: funding coverage {coverage.Status} for {request.Symbol} " +
+                $"at [{request.Start:O}, {request.End:O}), expected {coverage.Expected}, observed {coverage.Observed}.");
+        }
+
         var tickBatches = history.TradeTicks.Where(batch => batch.StartMs >= start && batch.StartMs < end).ToArray();
         var dataset = new ReplayDataset(history.Data, start, end, history.Window.Trade[0].Prices.StartMs, manifest.Symbol, tickBatches);
         var schedule = dataset.Schedule(new(manifest.Symbol, start, end, request.Options, request.Strategy));
         var input = schedule.PrepareReplay(dataset);
         var reportOptions = fee is null ? null : new ReplayReportOptions(fee.MonthlyCapUsdt, fee.PositiveGrossShare);
         var report = ReplayEngine.RunReport(input, options: reportOptions, onMinute: null, observe: observe);
-        return new(manifest.Symbol, request.Strategy, report, manifest.Sources);
+        return (new(manifest.Symbol, request.Strategy, report, manifest.Sources), coverage,
+            requireCompleteFunding ? schedule.Stages.ToDictionary(pair => pair.Key, pair => pair.Value.Coverage)
+                : FrozenDictionary<ReplaySignalStage, SignalStageCoverage>.Empty);
     }
 }
