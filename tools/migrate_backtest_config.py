@@ -190,7 +190,8 @@ def convert_options(engine, execution):
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError(f'engine: {error}') from error
     exit_kind = choice(engine['exit'], {'fixed': 'fixed', 'partial': 'partial', 'signal': 'signal',
-                                       'sar5-pnl2.5': 'signal'}, 'engine.exit')
+                                       'sar5-pnl2.5': 'signal', 'sar5-close15-pnl0.7': 'signal',
+                                       'indicator': 'signal'}, 'engine.exit')
     reinvest = finite_number(engine['reinvest'], 'engine.reinvest')
     if not 0 <= reinvest <= 1:
         raise ValueError('engine.reinvest: expected a fraction from 0 to 1')
@@ -255,9 +256,9 @@ def relocate_file(spec, source_directory, output_directory, path, extra=()):
     return dict(spec, path=Path(relocated).as_posix())
 
 
-def relocate_data(data, source_directory, output_directory):
+def relocate_data(data, source_directory, output_directory, period):
     members(data, 'data', ('instrument', 'source_interval_minutes', 'trade', 'mark', 'funding', 'warm'),
-            ('minute_start_ms',))
+            ('minute_start_ms', 'trade_ticks'))
     if type(data['source_interval_minutes']) is not int or data['source_interval_minutes'] != 1:
         raise ValueError('data.source_interval_minutes: expected 1')
     moved = dict(data, instrument=relocate_file(data['instrument'], source_directory, output_directory, 'data.instrument'))
@@ -275,6 +276,20 @@ def relocate_data(data, source_directory, output_directory):
                                 ('source_interval_minutes',))
         for interval, spec in data['warm'].items()
     }
+    if 'trade_ticks' in data:
+        if not isinstance(data['trade_ticks'], list):
+            raise ValueError('data.trade_ticks: expected a file list')
+        minutes = set()
+        moved['trade_ticks'] = []
+        for index, spec in enumerate(data['trade_ticks']):
+            field = f'data.trade_ticks[{index}]'
+            relocated = relocate_file(spec, source_directory, output_directory, field, ('minute_ms',))
+            minute = relocated['minute_ms']
+            if (type(minute) is not int or minute % 60_000 != 0
+                    or not period['start_ms'] <= minute < period['end_ms'] or minute in minutes):
+                raise ValueError(f'{field}.minute_ms: expected a unique UTC minute within the replay period')
+            minutes.add(minute)
+            moved['trade_ticks'].append(relocated)
     return moved
 
 
@@ -311,7 +326,7 @@ def convert(config, source_directory, output_directory):
         raise ValueError('service_fee_model.positive_gross_share: expected a nonnegative number')
     converted = {
         'format': FORMAT, 'schema_version': 1, 'market': market, 'period': period,
-        'data': relocate_data(config['data'], source_directory, output_directory),
+        'data': relocate_data(config['data'], source_directory, output_directory, period),
         'options': convert_options(config['engine'], config['execution']),
         'strategy': convert_strategy(config['strategy'], config['execution'], config['engine']),
     }
