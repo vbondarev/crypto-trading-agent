@@ -31,10 +31,20 @@ public static class VelesEvidence
             root.GetProperty("platform_results").Clone());
     }
 
+    public static string ReadVerifiedJournal(string path, string sha256)
+    {
+        var csv = ReadVerified(path, sha256);
+        using var reader = OpenJournal(csv);
+        var header = reader.ReadFields();
+        string[] required = ["entry_msk", "exit_msk", "reason", "net_usdt", "grid"];
+        if (header is null || !required.All(field => header.Contains(field, StringComparer.Ordinal)))
+            throw new InvalidDataException($"{path}: Veles journal header requires {string.Join(", ", required)}.");
+        return csv;
+    }
+
     public static IReadOnlyList<VelesJournalRow> ReadJournal(string csv)
     {
-        using var reader = new TextFieldParser(new StringReader(csv)) { TrimWhiteSpace = false, HasFieldsEnclosedInQuotes = true };
-        reader.SetDelimiters(",");
+        using var reader = OpenJournal(csv);
         var header = reader.ReadFields();
         if (header is null)
             return [];
@@ -54,6 +64,13 @@ public static class VelesEvidence
                 net is "" or "-" or "–" or "—" ? null : net));
         }
         return rows.AsReadOnly();
+    }
+
+    private static TextFieldParser OpenJournal(string csv)
+    {
+        var reader = new TextFieldParser(new StringReader(csv)) { TrimWhiteSpace = false, HasFieldsEnclosedInQuotes = true };
+        reader.SetDelimiters(",");
+        return reader;
     }
 
     private static DateTimeOffset ParseMoscow(string value) =>

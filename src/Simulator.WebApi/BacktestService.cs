@@ -16,10 +16,19 @@ public sealed class BacktestService
         RunCore(request, observe, requireCompleteFunding: false).Result;
 
     internal (BacktestResult Result, FundingCoverage Funding, IReadOnlyDictionary<ReplaySignalStage, SignalStageCoverage> Signals)
-        RunVerified(BacktestRequest request) => RunCore(request, null, requireCompleteFunding: true);
+        RunVerified(BacktestRequest request)
+    {
+        var replay = RunCore(request, null, requireCompleteFunding: true);
+        return (replay.Result, replay.Funding, replay.Signals);
+    }
 
-    private static (BacktestResult Result, FundingCoverage Funding, IReadOnlyDictionary<ReplaySignalStage, SignalStageCoverage> Signals)
-        RunCore(BacktestRequest request, Action<GridEvent>? observe, bool requireCompleteFunding)
+    internal (BacktestResult Result, FundingCoverage Funding, IReadOnlyDictionary<ReplaySignalStage, SignalStageCoverage> Signals,
+        Func<long, VelesLocalTrace?>? Trace) RunComparison(BacktestRequest request, HistoricalReplayManifest manifest) =>
+        RunCore(request, null, requireCompleteFunding: false, comparisonManifest: manifest);
+
+    private static (BacktestResult Result, FundingCoverage Funding, IReadOnlyDictionary<ReplaySignalStage, SignalStageCoverage> Signals,
+        Func<long, VelesLocalTrace?>? Trace) RunCore(BacktestRequest request, Action<GridEvent>? observe,
+        bool requireCompleteFunding, HistoricalReplayManifest? comparisonManifest = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ManifestPath);
@@ -36,7 +45,7 @@ public sealed class BacktestService
 
         var start = request.Start.ToUnixTimeMilliseconds();
         var end = request.End.ToUnixTimeMilliseconds();
-        var manifest = new HistoricalReplayManifest(request.ManifestPath);
+        var manifest = comparisonManifest ?? new HistoricalReplayManifest(request.ManifestPath);
         if (!string.Equals(request.Symbol, manifest.Symbol, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"{request.ManifestPath}: expected market {request.Symbol}, archive market is {manifest.Symbol}.");
         if (start < manifest.Start || end > manifest.End)
@@ -55,10 +64,14 @@ public sealed class BacktestService
         var dataset = new ReplayDataset(history.Data, start, end, history.Window.Trade[0].Prices.StartMs, manifest.Symbol, tickBatches);
         var schedule = dataset.Schedule(new(manifest.Symbol, start, end, request.Options, request.Strategy));
         var input = schedule.PrepareReplay(dataset);
-        var reportOptions = fee is null ? null : new ReplayReportOptions(fee.MonthlyCapUsdt, fee.PositiveGrossShare);
+        var reportOptions = fee is null ? new ReplayReportOptions() : new ReplayReportOptions(fee.MonthlyCapUsdt, fee.PositiveGrossShare);
+        if (comparisonManifest is not null)
+            reportOptions = reportOptions with { TrackReferenceMpu = true };
         var report = ReplayEngine.RunReport(input, options: reportOptions, onMinute: null, observe: observe);
         return (new(manifest.Symbol, request.Strategy, report, manifest.Sources), coverage,
-            requireCompleteFunding ? schedule.Stages.ToDictionary(pair => pair.Key, pair => pair.Value.Coverage)
-                : FrozenDictionary<ReplaySignalStage, SignalStageCoverage>.Empty);
+            requireCompleteFunding || comparisonManifest is not null
+                ? schedule.Stages.ToDictionary(pair => pair.Key, pair => pair.Value.Coverage)
+                : FrozenDictionary<ReplaySignalStage, SignalStageCoverage>.Empty,
+            comparisonManifest is null ? null : time => VelesLocalTrace.Capture(input, time, schedule));
     }
 }

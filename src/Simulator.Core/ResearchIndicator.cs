@@ -17,6 +17,10 @@ public sealed class ResearchIndicator : IEquatable<ResearchIndicator>
 
     public static IReadOnlyList<string> Names => ResearchIndicators.Names;
 
+    public IReadOnlyDictionary<string, double?> Parameters => new ReadOnlyDictionary<string, double?>(
+        ResearchIndicators.GetDefinition(Name).Parameters.Select((parameter, index) => (parameter.Name, Value: values[index]))
+            .ToDictionary(parameter => parameter.Name, parameter => parameter.Value, StringComparer.Ordinal));
+
     public static ResearchIndicator Create(string name, IReadOnlyDictionary<string, object?>? parameters = null)
     {
         ArgumentNullException.ThrowIfNull(name);

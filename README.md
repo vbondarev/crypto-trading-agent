@@ -487,6 +487,38 @@ dotnet test --solution Simulator.slnx -c Release --filter-method "*PublicBybitBa
 Remove-Item Env:SIMULATOR_BYBIT_OUTPUT
 ```
 
+### Сравнение с Veles и исследование выходов в C#
+
+Для сравнения нужны C#-конфиг v1 с локальными рыночными файлами, исходная сводка Veles в JSON и журнал Veles в CSV. Зафиксируй SHA-256 обоих файлов Veles. Из C#-теста можно вызвать оба сервиса напрямую. Для каждого отчёта укажи новый каталог.
+
+```csharp
+var comparison = new VelesBacktestService().Run(
+    configPath, new(summaryPath, summarySha256), new(journalPath, journalSha256),
+    velesReportDirectory);
+
+var exits = new ExitResearchService();
+var inputs = exits.Load(new(manifestPath, manifestSha256), new(signalsPath, signalsSha256));
+var entries = inputs.ReadEntrySignals(entryId, expectedSignalCount);
+var fixedExits = exits.CompareFixed(inputs, entries, candleOptions, 0.01, 0.02,
+    referenceHorizonMinutes: 1440, strongThreshold: 3, outputDirectory: fixedReportDirectory);
+
+var plan = new ExitResearchPlan(validationStartMs,
+    [new(pairId, entries, candleOptions)], takes, protections, filters, rules);
+var matrix = exits.RunMatrix(inputs, plan, matrixReportDirectory);
+```
+
+Сравнение сохраняет `results.json` с данными обеих сторон, основаниями округления, исходными отметками МСК и нормализованным временем. При отличии отчёт показывает первую точку и доступную локальную трассу. Сигналы, сделки и капитал сохраняются в `configured-signals.json`, `configured-trades.csv` и `configured-equity.csv`. Округление баланса, итога и МПУ можно задать отдельно. Для XRPUSDT LONG #2011690538 передай `mpuRounding: VelesRounding.HalfUp`. XRPUSDT SHORT #2011667297 использует синхронизированное расписание из конфига.
+
+Для выходов нужен манифест с Trade, Mark, funding, инструментом и предусмотренным планом прогревом. CSV содержит `entry_id`, `signal_close_ms` и `signal_close_usdt`. Для каждой пары задай фиксированный бюджет, параметры Candle-сетки и ожидаемое число сигналов. Сравнение фиксированных тейков использует общий путь с обычным стопом. Для матрицы задай тейки, защиты, условия фильтрации, правила оценки и начало validation. Все варианты проверяются на train. В validation и year проверяется вариант, выбранный на train.
+
+Оба исследования сохраняют `results.json`, `plan.json` и `trades.json`. Сводка содержит SHA-256 плана, манифеста, CSV и рыночных файлов. Матрица записывает `matrix.json`, а сравнение тейков записывает обе кривые в `equity.json`. Наблюдение, оборванное границей окна, остаётся в журнале с признаком неполноты. Ошибка чтения или проверки SHA останавливает работу с указанием источника. Статусы отбора относятся к исследуемому варианту. Отчёты имеют общий статус `DRAFT / NO_TRADE_READY`.
+
+Для архивной проверки по [Issue #95](https://github.com/vbondarev/crypto-trading-agent/issues/95) укажи `SIMULATOR_VELES_WORKFLOWS` как корень двух каталогов XRP с идентификаторами из #89. Каждый каталог содержит `inputs.json` с полями `dotnet`, `reference.path`, `journal.path`, `window.start_ms`, `window.end_ms` и `calculation`, а также `python/` с сохранёнными эталонными отчётами. Для SOLUSDT укажи `SIMULATOR_EXIT_RESEARCH_SOURCE` как корень исходного архива #57 и `SIMULATOR_EXIT_RESEARCH_ARCHIVE` как корень проверенных ожиданий S02.13. Генерация исторических эталонов выполняется отдельно на закреплённом Python SHA. Тесты читают сохранённые входы и выполняются без Python и сети.
+
+```powershell
+dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.Tests.VelesBacktestServiceTests Simulator.Core.Tests.ExitResearchServiceTests
+```
+
 ### Python-проверки
 
 Для воспроизводимых Python-проверок используй **Python 3.12**. Команды выполняются из корня репозитория.
