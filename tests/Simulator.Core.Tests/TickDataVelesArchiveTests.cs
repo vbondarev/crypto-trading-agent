@@ -44,6 +44,18 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
             DateTimeOffset.FromUnixTimeMilliseconds(files.End), options, strategy), scheduledEvents.Add);
         Assert.Equal(knownEntry, result.Report.EntrySignals[0]);
         Verify(result.Report, scheduledEvents);
+        var tickTrace = Assert.IsAssignableFrom<IReadOnlyList<GridEvent>>(result.Report.TickTrace);
+        Assert.Equal(scheduledEvents.Where(e => e.TradeTickTimeSeconds is not null), tickTrace);
+        var config = JsonSerializer.SerializeToElement(new { calculation = "Tick Data" });
+        var artifacts = ReplayArtifactWriter.Encode(new(config, "", manifest.Sources, result.InputSha256, []),
+            [new("configured", SignalScheduleMode.UnionCloses, result.Report, config,
+                new Dictionary<ReplaySignalStage, SignalStageCoverage>(), history.Window.Coverage)]);
+        using var savedTrace = JsonDocument.Parse(artifacts["configured-tick-events.json"]);
+        Assert.Collection(savedTrace.RootElement.EnumerateArray(),
+            row => AssertSaved(row, "fill", 1795501500.1335m),
+            row => AssertSaved(row, "take_activated", 1795501500.1335m),
+            row => AssertSaved(row, "take", 1795502093.0514m),
+            row => AssertSaved(row, "take_activated", 1795502093.0514m));
         output.WriteLine($"Model check with Bollinger 20/2; open MPU in Veles {expected.GetProperty("mpuUsdt").GetDouble():F2}; " +
             $"minute-close MPU for the local report {result.Report.Statistics.MinuteCloseMpu:F3}.");
         output.WriteLine($"Local cash commissions: market {scheduledEvents.First(e => e.Kind == "fill").Fee:F6}; " +
@@ -70,6 +82,12 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
             Assert.Single(position.ExitLegs);
             Assert.Equal(orders["entry"].GetProperty("feeUsdt").GetDouble(), Math.Round(entry.Fee!.Value, 2));
         }
+    }
+
+    private static void AssertSaved(JsonElement value, string kind, decimal time)
+    {
+        Assert.Equal(kind, value.GetProperty("kind").GetString());
+        Assert.Equal(time, value.GetProperty("trade_tick_time_seconds").GetDecimal());
     }
 
     private static long Time(JsonElement order, string field) => TickDataBybitFixture.At(order.GetProperty(field).GetString()!);

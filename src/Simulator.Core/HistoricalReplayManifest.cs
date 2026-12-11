@@ -170,8 +170,7 @@ public sealed class HistoricalReplayManifest
     }
 
     internal (HistoricalData Data, JsonElement Instrument) ParseSources(Dictionary<string, byte[]> files,
-        ValidatedCandleRows? cached = null,
-        bool includeCandleOpen = false)
+        ValidatedCandleRows? cached = null)
     {
         var spec = data.GetProperty("instrument");
         var instrument = Decode(Name(spec), () => Rows(spec, files)[0]);

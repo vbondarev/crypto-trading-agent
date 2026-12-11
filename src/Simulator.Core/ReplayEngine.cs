@@ -62,7 +62,19 @@ public static class ReplayEngine
         var side = input.Options.Side == "LONG" ? 1 : -1;
         var statistics = new ReplayStatisticsCollector(input.Instrument, input.Options.Slippage, side, options.TrackReferenceMpu,
             observeClosedMinuteMpu);
-        return statistics.Complete(input, RunSeries(input, observe, statistics, onMinute, values), options);
+        if (input.Options.Calculation != "Tick Data")
+            return statistics.Complete(input, RunSeries(input, observe, statistics, onMinute, values), options);
+
+        var trace = new List<GridEvent>();
+        void Capture(GridEvent value)
+        {
+            if (value.TradeTickTimeSeconds is not null)
+                trace.Add(value);
+            observe?.Invoke(value);
+        }
+
+        var report = statistics.Complete(input, RunSeries(input, Capture, statistics, onMinute, values), options);
+        return report with { TickTrace = trace.AsReadOnly() };
     }
 
     private static SeriesResult RunSeries(PreparedReplay input, Action<GridEvent>? observe,
@@ -131,7 +143,11 @@ public static class ReplayEngine
             statistics?.OnOpen(order.Price, order.Quantity, limit ? null : plan.Reference);
             research?.OnOpen(plan.SignalMs);
             observe?.Invoke(new("fill", stamp, 0, Price: order.Price, Quantity: order.Quantity, Fee: fee,
-                Decision: limit ? "limit" : "market", SignalMs: plan.SignalMs, BarStartMs: barStart) { TradeTickTimeSeconds = tickTime });
+                Reference: tickTime is not null ? plan.Reference : null,
+                Decision: limit ? "limit" : "market", SignalMs: plan.SignalMs, BarStartMs: barStart)
+            {
+                TradeTickTimeSeconds = tickTime
+            });
         }
 
         bool Place(long stamp, double reference, decimal? tickTime = null)
@@ -409,25 +425,30 @@ public static class ReplayEngine
                 if (position is not { } held)
                     break;
                 var stamp = TickMilliseconds(tick.TimeSeconds);
-                if (held.Filled < held.ActiveEnd && tick.Price <= TickLevel(held.Plan.Orders[held.Filled].Price))
+                var afterAdds = held;
+                // Only orders already active at the beginning of this record may fill on this print.
+                while (afterAdds.Filled < held.ActiveEnd && tick.Price <= TickLevel(held.Plan.Orders[afterAdds.Filled].Price))
                 {
-                    var order = held.Plan.Orders[held.Filled];
+                    var order = held.Plan.Orders[afterAdds.Filled];
                     var cost = order.Price * order.Quantity;
                     var fee = cost * options.MakerFee;
-                    var filled = held.Filled + 1;
-                    position = held with
-                    {
-                        Cost = held.Cost + cost, Quantity = held.Quantity + order.Quantity,
-                        EntryFee = held.EntryFee + fee, Filled = filled, LastFill = order.Price,
-                        ActiveEnd = Activate(filled, held.Plan.Orders.Length),
-                    };
                     fees += fee;
                     statistics?.OnFill(order.Price, order.Quantity, null);
-                    observe?.Invoke(new("fill", stamp, held.Filled, Price: order.Price, Quantity: order.Quantity,
-                        Fee: fee, Decision: "add", SignalMs: held.Plan.SignalMs, BarStartMs: candle.StartMs)
+                    observe?.Invoke(new("fill", stamp, afterAdds.Filled, Price: order.Price, Quantity: order.Quantity,
+                        Fee: fee, Reference: (double)tick.Price, Decision: "add", SignalMs: held.Plan.SignalMs, BarStartMs: candle.StartMs)
                     {
                         TradeTickTimeSeconds = tick.TimeSeconds
                     });
+                    afterAdds = afterAdds with
+                    {
+                        Cost = afterAdds.Cost + cost, Quantity = afterAdds.Quantity + order.Quantity,
+                        EntryFee = afterAdds.EntryFee + fee, Filled = afterAdds.Filled + 1, LastFill = order.Price,
+                    };
+                }
+
+                if (afterAdds.Filled != held.Filled)
+                {
+                    position = afterAdds with { ActiveEnd = Activate(afterAdds.Filled, held.Plan.Orders.Length) };
                     RefreshTickTake(tick, candle.StartMs);
                 }
                 else if (activeTickTake is { } take && tick.Price >= take.Price)

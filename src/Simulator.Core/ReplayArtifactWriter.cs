@@ -38,6 +38,8 @@ public static class ReplayArtifactWriter
             files.Add(run.Name + "-trades.csv", Csv(TradeRows(report)));
             files.Add(run.Name + "-signals.json", JsonSerializer.SerializeToUtf8Bytes(report.EntrySignals));
             files.Add(run.Name + "-equity.csv", Csv(EquityRows(report)));
+            if (report.TickTrace is { } tickTrace)
+                files.Add(run.Name + "-tick-events.json", JsonSerializer.SerializeToUtf8Bytes(tickTrace, Json));
             results.Add(Summary(run, comparison?.BalanceRounding));
         }
 

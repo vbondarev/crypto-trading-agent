@@ -61,6 +61,22 @@ public sealed class TickDataPartialTests
         Assert.Equal("next_open_outside_window", Assert.Single(outside.Signals).Reason);
     }
 
+    [Theory]
+    [InlineData(null, 2)]
+    [InlineData(1, 1)]
+    public void OneRecordCanFillOnlyTheAddOrdersAlreadyActiveAtItsStart(int? maxResting, int expectedAdds)
+    {
+        var events = new List<GridEvent>();
+        var grid = new GridOptions([0, .10, .20], [1, 1, 1], "CUSTOM", MaxRestingLimits: maxResting);
+        ReplayEngine.RunSeries(Prepare([Tick(120.5m, 79), Tick(121m, 100)], grid: grid), events.Add);
+        var adds = events.Where(e => e is { Kind: "fill", Decision: "add" }).ToArray();
+        Assert.Equal(expectedAdds, adds.Length);
+        Assert.Equal(90d, adds[0].Price);
+        if (expectedAdds == 2)
+            Assert.Equal(80d, adds[1].Price);
+        Assert.All(adds, e => Assert.Equal(120.5m, e.TradeTickTimeSeconds));
+    }
+
     [Fact]
     public void MissingMinuteCannotFallbackToCandle()
     {
@@ -87,7 +103,8 @@ public sealed class TickDataPartialTests
 
     private static TradeTick Tick(decimal time, decimal price) => new(time, Symbol, price, 1);
 
-    private static PreparedReplay Prepare(TradeTick[] second, double open = 100, bool includeSecond = true, long[]? signals = null)
+    private static PreparedReplay Prepare(TradeTick[] second, double open = 100, bool includeSecond = true, long[]? signals = null,
+        GridOptions? grid = null)
     {
         var firstBar = new Candle(Start, 100, 100, 100, 100);
         var secondBar = new Candle(120_000, open, Math.Max(open, (double)second.Max(t => t.Price)),
@@ -95,9 +112,9 @@ public sealed class TickDataPartialTests
         List<TradeTickBatch> batches = [new(Start, [Tick(60.1234m, 100)])];
         if (includeSecond)
             batches.Add(new(120_000, second));
-        var options = new ReplayOptions(100, 1, .0002, .00055, 0, Calculation: "Tick Data", Exit: "partial")
+        var options = new ReplayOptions(grid is null ? 100 : 300, 1, .0002, .00055, 0, Calculation: "Tick Data", Exit: "partial")
         {
-            Grid = new([0], [1], "CUSTOM"),
+            Grid = grid ?? new([0], [1], "CUSTOM"),
             PartialExit = new([new(.01, .5), new(.02, .5)]),
         };
         return new([new(firstBar, 1), new(secondBar, second.Length)], [firstBar, secondBar], Start, End,
