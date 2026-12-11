@@ -445,17 +445,13 @@ dotnet test --solution Simulator.slnx -c Release --filter-method "*BacktestServi
 
 ### Сохранённые конфиги бэктеста S03
 
-До завершения перехода старый Python-конфиг `schema_version: 1` и новый C#-конфиг используются рядом. C#-формат имеет `format: "simulator-dotnet-backtest"` и `schema_version: 1`. В нём `market`, `period` и `data` описывают тот же рыночный архив, а `options` и `strategy` содержат настройки прогона. Свечи, funding, прогрев и параметры инструмента остаются в существующих файлах.
-
-Разовый перенос выполняется Python 3.12 из корня репозитория. Каталог назначения должен существовать и поддерживать атомарную запись файла без перезаписи. Мигратор записывает новый файл, сохраняя исходный конфиг и историю. Относительные пути пересчитываются от каталога назначения. Если на Windows файлы лежат на разных томах, сохраняется абсолютный путь.
+Рабочий C#-формат имеет `format: "simulator-dotnet-backtest"` и `schema_version: 1`. В нём `market`, `period` и `data` описывают рыночный архив, а `options` и `strategy` содержат настройки прогона. Свечи, funding, прогрев и параметры инструмента читаются из файлов, указанных в конфиге.
 
 ```powershell
-python -B -m tools.migrate_backtest_config tests/Simulator.Core.Tests/Fixtures/ConfigMigration/ada.python.json ./ada.dotnet.json
-python -B -m unittest discover -s tests/v2 -p test_migrate_backtest_config.py
-dotnet test --solution Simulator.slnx -c Release --filter-method "*Migrated*" --filter-method "*BacktestConfigLoader*"
+dotnet test --solution Simulator.slnx -c Release --filter-method "*Migrated*" "*BacktestConfigLoader*"
 ```
 
-C# читает сохранённый файл через `BacktestConfigLoader.Load(path)`. Полученный запрос передаётся в `new BacktestService().Run(request)`. Сквозной тест использует пары из `tests/Simulator.Core.Tests/Fixtures/ConfigMigration`. Файл `ada.python.json` можно запустить через `python -B -m simulator.run --config <путь> --out <каталог>`, в том числе с извлечённым из Git Python-эталоном `0025a5d81e891234b09cf956e1665345ade254c2` и теми же рыночными файлами.
+C# читает сохранённый файл через `BacktestConfigLoader.Load(path)`. Полученный запрос передаётся в `new BacktestService().Run(request)`. Сквозной тест использует пары из `tests/Simulator.Core.Tests/Fixtures/ConfigMigration`. Прежние настройки и их перенос приведены ниже для чтения старых конфигов.
 
 | Старые настройки | Перенос |
 | --- | --- |
@@ -469,9 +465,7 @@ C# читает сохранённый файл через `BacktestConfigLoader
 
 Контрольные прогоны сервисного сбора S03 используют SOLUSDT 012–014 в режиме Full Candle и XRPUSDT #2011654460 в режиме Candle. Для сверки нужны те же локальные архивы, включая прогрев XRP. Порядок подготовки входов и допуски описаны в [Issue #85](https://github.com/vbondarev/crypto-trading-agent/issues/85).
 
-Для [сверки 56 сценариев S03](https://github.com/vbondarev/crypto-trading-agent/issues/89) нужен закреплённый локальный реестр и исходные архивы. Запусти штатный Python-конфиг на указанном в Issue SHA, затем проверь на нём подготовленную для миграции копию. Сконвертируй копию, запусти C# через `BacktestConfigLoader` и `BacktestService` в отдельном окружении и сравни сигналы, исполнения, отсечку и денежные поля по допускам Issue. Для LINKUSDT LONG повтори контроль со списком тиков и без него на одной истории.
-
-Перед выводом Python-формата из эксплуатации проверяются все переносимые конфиги. Удаление конвертера и Python-симулятора относится к отдельной поставке.
+В [сверке 56 сценариев S03](https://github.com/vbondarev/crypto-trading-agent/issues/89) закреплены локальный реестр, архивы и сравнения с Python. Для повторной сверки запусти сохранённый C#-конфиг через `BacktestConfigLoader` и `BacktestService` и сравни сигналы, исполнения, отсечку и денежные поля с готовым эталоном. Для LINKUSDT LONG повтори контроль со списком тиков и без него на одной истории.
 
 ### Загрузка истории Bybit и сохранение отчёта в C#
 
@@ -518,6 +512,44 @@ var matrix = exits.RunMatrix(inputs, plan, matrixReportDirectory);
 ```powershell
 dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.Tests.VelesBacktestServiceTests Simulator.Core.Tests.ExitResearchServiceTests
 ```
+
+### Архивная приёмка C# 23/23
+
+Используй частный реестр [Issue #97](https://github.com/vbondarev/crypto-trading-agent/issues/97), связанный с сохранёнными входами и эталонами. В него входят 20 архивных проверок S02 и Landing, два прикладных XRP-прогона и годовая матрица SOLUSDT из #95. До запуска проверь SHA-256 из реестра и исходных манифестов. Отсутствующий файл означает `NEEDS_DATA`, неверный хеш или неподтверждённый источник — `UNVERIFIED`. Оба статуса блокируют приёмку сценария.
+
+Локальный `archives.json` сопоставляет имена переменных окружения с каталогами сохранённых данных. Для исторических наборов используются `SIMULATOR_*_ARCHIVE`, для Landing — `SIMULATOR_LANDING_ANNUAL` и `SIMULATOR_LANDING_MARKET`, для #95 дополнительно — `SIMULATOR_VELES_WORKFLOWS` и `SIMULATOR_EXIT_RESEARCH_SOURCE`. При переносе архива укажи актуальные каталоги. Пути внутри исходных манифестов разрешаются относительно их каталога, а абсолютные ссылки в локальных XRP-входах должны вести к тем же проверенным файлам.
+
+```powershell
+$archives = Get-Content -Raw (Join-Path $archiveProfile "archives.json") | ConvertFrom-Json -AsHashtable
+foreach ($entry in $archives.GetEnumerator()) {
+    Set-Item "Env:$($entry.Key)" $entry.Value
+}
+$env:SIMULATOR_LANDING_REQUIRED = '1'
+dotnet test --solution Simulator.slnx -c Release --report-xunit-xml --results-directory $results --report-xunit-xml-filename archive-results.xml
+```
+
+Сверь XML с реестром по классу, методу и варианту. Для каждого из 23 идентификаторов должен быть ровно один результат Pass. Архивная проверка использует сохранённые ожидания в окружении без Python в PATH и без сетевых вызовов. Публичный тест Bybit запускается отдельно. Исходные архивы, подробные отчёты и реестр хранятся частно.
+
+### Исторический запуск Python
+
+Движок и конвертер доступны в истории Git. Для воспроизведения выбирай SHA из реестра сценария. Общий эталон паритета — `0025a5d81e891234b09cf956e1665345ade254c2`. Версия перед выводом симулятора, включая `tools/migrate_backtest_config.py` и зависимые тесты, закреплена на [`20cd57d`](https://github.com/vbondarev/crypto-trading-agent/tree/20cd57d3eb792a1b44ea2886829825a0544ee4c9).
+
+Для контрольного прогона ADAUSDT задай новый каталог `$legacy`, путь `$config` к сохранённому `ada.python.json` и новый каталог `$report`. Конфиг должен видеть исходные файлы Landing по указанным путям. Выполни команды из корня checkout с установленным Python 3.12.
+
+```powershell
+New-Item -ItemType Directory -Path $legacy
+$bundle = Join-Path $legacy "simulator.zip"
+git archive --format=zip --output=$bundle 0025a5d81e891234b09cf956e1665345ade254c2 -- simulator
+Expand-Archive -LiteralPath $bundle -DestinationPath $legacy
+Push-Location $legacy
+try {
+    python -B -m simulator.run --config $config --out $report
+} finally {
+    Pop-Location
+}
+```
+
+Сверь сделки, сигналы, капитал и ключевые поля `results.json` с сохранённым Python-отчётом. Для разовой повторной миграции используй отдельный checkout предудалительного коммита и его инструкцию. Генераторы эталонов .NET извлекают нужный Python-снимок из Git.
 
 ### Python-проверки
 
