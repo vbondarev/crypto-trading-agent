@@ -39,7 +39,11 @@ public static class ReplayEngine
 
     public static ReplayReport RunReport(PreparedReplay input, ReplayReportOptions? options = null,
         Action<MinuteState>? onMinute = null)
-        => RunReport(input, options ?? new(), onMinute, null);
+        => RunReport(input, options ?? new(), onMinute, values: null);
+
+    public static ReplayReport RunReport(PreparedReplay input, ReplayReportOptions? options,
+        Action<MinuteState>? onMinute, Action<GridEvent>? observe)
+        => RunReport(input, options ?? new(), onMinute, null, observe: observe);
 
     internal static ReplayReport RunResearch(PreparedReplay input, ReplayTradeValues values) =>
         RunReport(input, new(), null, values);
@@ -52,12 +56,13 @@ public static class ReplayEngine
         RunSeries(input, null, null, null, values);
 
     private static ReplayReport RunReport(PreparedReplay input, ReplayReportOptions options, Action<MinuteState>? onMinute,
-        ReplayTradeValues? values, Action<MinuteCloseMpuBasis>? observeClosedMinuteMpu = null)
+        ReplayTradeValues? values, Action<MinuteCloseMpuBasis>? observeClosedMinuteMpu = null,
+        Action<GridEvent>? observe = null)
     {
         var side = input.Options.Side == "LONG" ? 1 : -1;
         var statistics = new ReplayStatisticsCollector(input.Instrument, input.Options.Slippage, side, options.TrackReferenceMpu,
             observeClosedMinuteMpu);
-        return statistics.Complete(input, RunSeries(input, null, statistics, onMinute, values), options);
+        return statistics.Complete(input, RunSeries(input, observe, statistics, onMinute, values), options);
     }
 
     private static SeriesResult RunSeries(PreparedReplay input, Action<GridEvent>? observe,
