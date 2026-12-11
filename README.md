@@ -53,20 +53,32 @@
 
 ### Офлайн-симулятор S01 на .NET 11
 
-Установи SDK, закреплённый в [global.json](global.json), и Python 3.12. Из корня репозитория собери решение в Release и запусти тесты.
+Установи SDK, закреплённый в [global.json](global.json). Из корня репозитория собери решение в Release и запусти тесты.
 
 ```powershell
 dotnet build Simulator.slnx --configuration Release
 dotnet test --solution Simulator.slnx --configuration Release --no-build --no-restore
 ```
 
-Обычные тесты используют сохранённые данные из [Fixtures/S01](tests/Simulator.Core.Tests/Fixtures/S01/manifest.json) без сети. Манифест фиксирует Python SHA, происхождение данных SOL-014, SHA-256 и правила восстановления стартового бюджета. Опциональный тест времени запускается отдельно. После Release-сборки выполни следующую команду.
+Обычные тесты используют сохранённые данные из [Fixtures/S01](tests/Simulator.Core.Tests/Fixtures/S01/manifest.json) без сети. Манифест фиксирует Python SHA, происхождение данных SOL-014, SHA-256 и правила восстановления стартового бюджета. Замеры запускаются [по запросу](#замеры-производительности-net).
+
+### Замеры производительности .NET
+
+Собери Release. Полный каталог из 11 методов использует сохранённые входы. Для него загрузи пути из [архивного профиля](#архивная-приёмка-c). Встроенные SOL-014 и S02.01 доступны после сборки без внешних архивов.
 
 ```powershell
-python tests/Simulator.Core.Tests/tools/s01_benchmark.py --assembly tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll --out s01-benchmark.json
+dotnet build Simulator.slnx -c Release
+$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
+$archives = Get-Content -Raw (Join-Path $archiveProfile "archives.json") | ConvertFrom-Json -AsHashtable
+foreach ($entry in $archives.GetEnumerator()) {
+    Set-Item "Env:$($entry.Key)" $entry.Value
+}
+dotnet $assembly --simulator-benchmarks --list
+dotnet $assembly --simulator-benchmarks --out simulator-benchmarks.json
+dotnet $assembly --simulator-benchmarks --filter SOL-014 --out sol-014-benchmark.json
 ```
 
-В JSON сохраняются сырые замеры в мс, медиана, минимум, максимум и отношение `Python / C#`. У прогретого режима есть отдельные замеры подготовки входа, прогона и полного прохода. Холодный режим также фиксирует время запуска процесса до результата, включая накладные расходы раннера. Сравнение относится к SOL-014: штатный Python дополнительно считает метрики риска.
+Фильтр выбирает сценарии по части идентификатора. Каждый случай запускается в отдельном процессе. Отчёт содержит время до первого ответа и статистику прогретых операций в миллисекундах на операцию. Для SOL-014 и S02.01 записываются также холодные фазы подготовки, исполнения и полного прохода. Сверка ожиданий и SHA-256 выполняется вне таймера операций. Кэш памяти и попадание в дисковый кэш измеряются отдельно. Обычный запуск тестов пропускает замеры.
 
 ### S02.01. Последовательные сделки LONG и SHORT
 
@@ -74,16 +86,9 @@ python tests/Simulator.Core.Tests/tools/s01_benchmark.py --assembly tests/Simula
 
 При занятой позиции сигнал пропускается. После полного тейка разрешён повтор на следующем открытии внутри окна. На правой границе после тейка последней минуты повтор блокируется, а при свободной позиции без такого выхода вход откладывается. Минутный объём SHORT отрицателен, в сделках и остатке указан модуль. Оценка открытого Net включает ожидаемую комиссию выхода.
 
-[Фикстуры S02.01](tests/Simulator.Core.Tests/Fixtures/S02.01/manifest.json) используются напрямую в .NET-тестах. Для воспроизведения нужен Git с объектом `0025a5d81e891234b09cf956e1665345ade254c2` и Python 3.12. Сгенерируй копию в отдельный каталог и сравни SHA-256 с манифестом. После сборки Release выполни замеры из корня проекта.
+[Фикстуры S02.01](tests/Simulator.Core.Tests/Fixtures/S02.01/manifest.json) используются напрямую в .NET-тестах. Регенерация доступна через [исторический снимок](#исторический-запуск-python).
 
-```powershell
-python tests/Simulator.Core.Tests/tools/s02_replay.py --out "$env:TEMP/S02.01-check"
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python tests/Simulator.Core.Tests/tools/s01_benchmark.py --assembly $assembly --side LONG --out "$env:TEMP/s02-long.json"
-python tests/Simulator.Core.Tests/tools/s01_benchmark.py --assembly $assembly --side SHORT --out "$env:TEMP/s02-short.json"
-```
-
-В каждом шестиминутном примере четыре сигнала, две закрытые сделки и открытая позиция. Проверка результатов выполняется за пределами измеряемых фаз. Для каждого направления и фазы общий пакет стартует со 100 повторов и удваивается до 10 мс у обоих движков. После 5 прогревочных пакетов измеряются 20 пакетов и отдельно 5 холодных процессов на движок. Сравнение ограничено этой нагрузкой. Python дополнительно вычисляет показатели риска, а время процесса включает запуск раннера и передачу результата.
+В каждом шестиминутном примере четыре сигнала, две закрытые сделки и открытая позиция.
 
 ### S02.02. Минутная история Bybit
 
@@ -91,23 +96,11 @@ python tests/Simulator.Core.Tests/tools/s01_benchmark.py --assembly $assembly --
 
 Ядро сортирует Trade и Mark, сворачивает одинаковые дубли и проверяет непрерывность до среза. Время задаётся в миллисекундах UTC. Перед `start_ms` нужна хотя бы одна минута. Необязательный `minute_start_ms` ограничивает историю слева. Данные после окна сохраняются. В RunSeries передаются только свечи из `[start_ms,end_ms)`. Прогрев warm содержит полные UTC-интервалы. Ставки сохраняются без начисления. COMPLETE означает точное совпадение с расписанием, INCOMPLETE показывает число пропусков и лишних меток, UNVERIFIED означает неизвестный или неположительный интервал.
 
-Обычный `dotnet test --solution Simulator.slnx -c Release` использует малый набор без Python и сети после восстановления пакетов. Для повторной генерации нужен Python 3.12 и объект Git `0025a5d81e891234b09cf956e1665345ade254c2`. Задай `BYBIT_ARCHIVES` как корень локальных архивов A–C из [Issue #35](https://github.com/vbondarev/crypto-trading-agent/issues/35). Генератор ищет manifest.json по трём SHA-256. При отсутствии архива результат NEEDS_DATA, при непроверяемом происхождении UNVERIFIED. Без архивного прогона и замеров приёмка остаётся открытой.
-
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-python -B "$tools/history_fixture.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.02 "$work/small"
-$env:SIMULATOR_HISTORY_ARCHIVE = "$work/archive"
-python -B "$tools/history_fixture.py" --archives "$env:BYBIT_ARCHIVES" --out "$work/archive"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/history_benchmark.py" --archive "$work/archive" --assembly $assembly --out "$work/times.json"
-```
+Обычный `dotnet test --solution Simulator.slnx -c Release` использует малый набор без Python и сети после восстановления пакетов. Для повторной генерации из архивов A–C используй [исторический снимок](#исторический-запуск-python). При отсутствии архива результат NEEDS_DATA, при непроверяемом происхождении UNVERIFIED. Без архивного прогона и замеров приёмка остаётся открытой.
 
 Проверяются 3 943 и 2 143 строки каждого ряда, 3 942 и 861 минута исполнения, покрытие 9/9 и 2/2. При расхождении тест показывает путь к полю, индекс и оба значения. Числа сверяются точно после преобразования в binary64. Для сумм warm допуск равен `max(1e-12, 1e-12 × abs(expected))`.
 
-Замеры на 14 файлах (486 510 байт) выполняются без двоичного кеша. Отдельно измеряются чтение с SHA-256, разбор байтов в памяти, срез с покрытием, полный путь от манифеста и запуск нового процесса до ответа с числом минут. Сверка вынесена за таймер. Размер общего пакета удваивается со 100 до достижения 10 мс у обоих движков. После 5 прогревов записываются 20 времён на операцию и отдельно 5 холодных запусков. Отношение медиан Python / C# больше единицы означает преимущество C#.
+Замеры на 14 файлах (486 510 байт) выполняются без двоичного кеша.
 
 ### S02.03. Комиссии, Mark, funding и реинвестирование
 
@@ -115,22 +108,9 @@ python -B "$tools/history_benchmark.py" --archive "$work/archive" --assembly $as
 
 В начале минуты движок начисляет `−side × количество × Mark.Open × ставка` позиции, открытой до этой минуты. Вход ровно на метке ставки её пропускает. Правая граница окна исключена. Покрытие хранится в HistoryWindow. Открытая позиция оценивается по Mark Close, а после входа на следующем открытии в точку ряда записывается Mark Open этого входа. Открытый Net учитывает оценочную комиссию taker за выход, фактические комиссии содержат только исполнения. После закрытия бюджет увеличивается на положительную часть ценового PnL за вычетом фактических комиссий, умноженную на долю реинвестирования. Следующий вход использует обновлённый бюджет. Funding участвует в Net и исключён из базы реинвестирования.
 
-Малый набор в `Fixtures/S02.03` применяется обычным тестовым запуском без сети и Python после восстановления пакетов. Для архивной сверки подготовь S02.02 в каталоге из `SIMULATOR_HISTORY_ARCHIVE` по инструкции выше. Затем из корня проверь обе стороны и окно через полночь.
+Малый набор в `Fixtures/S02.03` применяется обычным тестовым запуском без сети и Python после восстановления пакетов. Архивные входы подключаются по [инструкции приёмки](#архивная-приёмка-c). Проверяются обе стороны и окно через полночь.
 
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-python -B "$tools/money_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.03 "$work/small"
-$env:SIMULATOR_MONEY_ARCHIVE = "$work/archive"
-python -B "$tools/money_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/archive"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/money_benchmark.py" --legacy-only --assembly $assembly
-python -B "$tools/money_benchmark.py" --archive "$work/archive" --assembly $assembly --out "$work/times.json"
-```
-
-Замеры охватывают подготовку из нормализованных данных в памяти, прогон с поминутным результатом, оба шага вместе и холодный запуск с чтением одного нормализованного файла. Для каждой стороны измеряются 20 пакетов после 5 прогревов и 5 новых процессов. Опубликуй состав фаз и времена по протоколу S01. При отсутствии архива результат NEEDS_DATA, при неподтверждённых хешах UNVERIFIED.
+Замеры охватывают подготовку из нормализованных данных в памяти, прогон с поминутным результатом, оба шага вместе и холодный запуск с чтением одного нормализованного файла.
 
 ### S02.04. Первый лимит и сетка
 
@@ -138,20 +118,7 @@ python -B "$tools/money_benchmark.py" --archive "$work/archive" --assembly $asse
 
 В Full Candle касание ожидающего лимита обрабатывается до проверки подтяжки по Close. В Candle сначала учитывается Open, а при двух касаниях внутри минуты решение задаёт приоритет. Активные доборы проходят по порядку. Новые слоты начинают участвовать со следующей минуты. Тейк после добора также начинается со следующей минуты. В Full Candle достигнутый активный добор может отложить тейк, достигнутый на открытии. Funding обрабатывается до этих исполнений по уже открытому количеству. Время лимитного входа в журнале соответствует закрытию свечи, тогда как для funding учитывается его исполнение внутри этой свечи.
 
-Малые фикстуры работают без Python после восстановления пакетов. Для исторической сверки подготовь архив S02.02 по инструкции выше в `SIMULATOR_HISTORY_ARCHIVE`. При полном прогоне регрессий также подготовь `SIMULATOR_MONEY_ARCHIVE` по S02.03. Затем из корня проекта выполни команды.
-
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-python -B "$tools/grid_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.04 "$work/small"
-$env:SIMULATOR_GRID_ARCHIVE = "$work/history"
-python -B "$tools/grid_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/history"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/grid_benchmark.py" --assembly $assembly --previous-protocols "$env:SIMULATOR_MONEY_ARCHIVE"
-python -B "$tools/grid_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
-```
+Малые фикстуры работают без Python после восстановления пакетов. Полный набор регрессий использует сохранённые архивы S02.02 и S02.03 из [профиля приёмки](#архивная-приёмка-c).
 
 Сверяются постановка и каждый исполненный уровень, неопределённые касания, исходы сигналов, сделки и поминутные денежные результаты. Ожидания получают из закреплённого Python, а диагностический сбор исключён из бенчмарка. Измеряются четыре варианта на 3 942 минутах. В прогретых фазах подготовка и прогон работают с нормализованными данными в памяти. Холодная фаза включает раннер и чтение общего файла. NEEDS_DATA означает отсутствующий файл, UNVERIFIED означает неподтверждённое происхождение или нарушенный хеш.
 
@@ -163,20 +130,7 @@ python -B "$tools/grid_benchmark.py" --assembly $assembly --archive "$work/histo
 
 Выходы проверяются до сигнального добора. Обычный стоп может сработать в минуту последнего лимитного добора. Сигнальный добор по закрытию не меняет уже проверенный стоп. Перед рыночным выходом или добором на следующем открытии funding начисляется на прежний объём, один раз. При недоступном Open записывается тип отложенного действия, а доступный фиксированный тейк сохраняет приоритет.
 
-Для архивной сверки подготовь S02.02, S02.03 и S02.04 по инструкциям выше. Малые тесты запускаются офлайн без Python после восстановления пакетов. Используй Python 3.12 для регенерации и замеров.
-
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-python -B "$tools/signal_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.05 "$work/small"
-$env:SIMULATOR_SIGNAL_ARCHIVE = "$work/history"
-python -B "$tools/signal_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/history"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/grid_benchmark.py" --assembly $assembly --grid-protocols "$env:SIMULATOR_GRID_ARCHIVE"
-python -B "$tools/grid_benchmark.py" --signal-actions --assembly $assembly --archive "$work/history" --out "$work/times.json"
-```
+Архивная сверка использует сохранённые входы из [профиля приёмки](#архивная-приёмка-c). Малые тесты и замеры .NET выполняются офлайн. Для регенерации используй [исторический снимок](#исторический-запуск-python).
 
 Исторический набор охватывает три пары LONG и SHORT на 3 942 минутах. Измеряются две версии Full Candle с сигнальным выходом и защитой. Подготовка и прогон в памяти измеряются раздельно и вместе. Холодная фаза включает раннер и чтение одинакового подготовленного файла. Диагностический сбор, генерация ожиданий и их сверка выполняются за пределами таймера.
 
@@ -186,21 +140,9 @@ python -B "$tools/grid_benchmark.py" --signal-actions --assembly $assembly --arc
 
 Для двух и более тейков можно задать `BreakEvenOptions` с базой `average` или `take_profit` и знаковым смещением. `take_profit` использует предыдущий исполненный уровень, а при первом частичном выходе опирается на среднюю цену. Установка защиты отменяет оставшиеся доборы. В `Trades` и `Position` доступны `ExitLegs` с отдельными комиссиями и funding. Частичный результат реализуется в момент исполнения. Бюджет меняется после закрытия всего остатка на долю положительного PnL после комиссий без учёта funding.
 
-Для архивной сверки подготовь S02.02 по инструкции выше. Шесть сценариев используют по 3 942 минуты Trade и Mark и по 9 исходных ставок funding. При сверке сравниваются ноги, остаток, события в порядке исполнения и поминутная оценка. Малые сценарии идут в составе обычного `dotnet test`. Архивные сценарии выполняются при наличии `SIMULATOR_PARTIAL_ARCHIVE`.
+Подключи сохранённые входы по [инструкции приёмки](#архивная-приёмка-c). Шесть сценариев используют по 3 942 минуты Trade и Mark и по 9 исходных ставок funding. При сверке сравниваются ноги, остаток, события в порядке исполнения и поминутная оценка. Малые сценарии идут в составе обычного `dotnet test`. Архивные сценарии выполняются при наличии `SIMULATOR_PARTIAL_ARCHIVE`.
 
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-python -B "$tools/partial_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.06 "$work/small"
-$env:SIMULATOR_PARTIAL_ARCHIVE = "$work/history"
-python -B "$tools/partial_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/history"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/grid_benchmark.py" --partial --assembly $assembly --archive "$work/history" --out "$work/times.json"
-```
-
-Бенчмарк выполняет Full Candle LONG и SHORT с безубытком. Подготовка из памяти, прогон, оба шага вместе и холодный запуск измеряются отдельно. Холодный ответ включает только сводку. Оба раннера отдельно проверяют открытый остаток с исполненной ногой и активным безубытком на Candle LONG. Трасса, генерация и сверка эталонов находятся за пределами таймера. Штатный Python дополнительно рассчитывает MPU и метрики сделок, поэтому замеры характеризуют текущие реализации на выбранных сценариях.
+Бенчмарк выполняет Full Candle LONG и SHORT с безубытком. Подготовка из памяти, прогон, оба шага вместе и холодный запуск измеряются отдельно. Холодный ответ включает только сводку. Отдельная проверка воспроизводит открытый остаток с исполненной ногой и активным безубытком на Candle LONG. Трасса, генерация и сверка эталонов находятся за пределами таймера.
 
 ### S02.07. Приоритет тейка и стопа по публичным сделкам
 
@@ -210,19 +152,6 @@ python -B "$tools/grid_benchmark.py" --partial --assembly $assembly --archive "$
 
 Полный архивный контроль состоит из четырёх случаев на SOLUSDT, по одному с тиками и без для минут 15:16 и 15:20 UTC от 2026-12-01. Используй архив A–C из S02.02 и официальный gzip Bybit. Генератор сверяет SHA-256 исходных байтов. Малые тесты включены в обычный запуск .NET.
 
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-python -B "$tools/tick_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.07 "$work/small"
-$tradeCsv = "<полный путь к SOLUSDT2026-12-01.csv.gz>"
-$env:SIMULATOR_TICK_ARCHIVE = "$work/history"
-python -B "$tools/tick_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --trades $tradeCsv --out "$work/history"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/grid_benchmark.py" --trade-ticks --assembly $assembly --archive "$work/history" --out "$work/times.json"
-```
-
 Бенчмарк выполняет оба архивных сценария с тиками. Он раздельно измеряет подготовку из памяти, свечной прогон, оба шага вместе и холодный запуск с чтением одинакового нормализованного файла. Оба раннера сверяют решение о приоритете за пределами таймера. [Архив сделок SOLUSDT от Bybit](https://public.bybit.com/trading/SOLUSDT/SOLUSDT2026-12-01.csv.gz)
 
 ### S02.08. Закрытые свечи и базовые ряды
@@ -231,21 +160,9 @@ python -B "$tools/grid_benchmark.py" --trade-ticks --assembly $assembly --archiv
 
 Поддерживаются Constant, Open/High/Low/Close/Volume/Turnover свечи, EMA, RSI, MFI, MACD (Trend) и Parabolic SAR. У ряда есть метки конца свечей и пустые значения периода вычисления. `ValueAt` берёт последнее закрытие в момент запроса или раньше и применяет целочисленный неотрицательный сдвиг. Constant доступен без свечей. Сверка сравнивает время и маску пустых значений точно, расчётные числа с абсолютным допуском 1e−9. Для объёма и оборота допуск равен максимуму из 1e−12 и 1e−12 от абсолютного эталонного значения.
 
-Малые сценарии идут в обычном наборе .NET. Для архива подготовь S02.02 и выполни команды ниже. Сверка использует непрерывную историю и историю с прогревом, включая совпадающее пересечение, на 1, 5, 15 и 60 минутах.
+Малые сценарии идут в обычном наборе .NET. Подключи архив S02.02 по [инструкции приёмки](#архивная-приёмка-c). Сверка использует непрерывную историю и историю с прогревом, включая совпадающее пересечение, на 1, 5, 15 и 60 минутах.
 
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-python -B "$tools/series_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.08 "$work/small"
-$env:SIMULATOR_SERIES_ARCHIVE = "$work/history"
-python -B "$tools/series_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/history"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/series_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
-```
-
-Замеры разделяют копирование нормализованного входа из памяти, построение свечей и рядов с точечным чтением, оба шага вместе и холодный запуск с чтением и преобразованием общего файла. Оба раннера декодируют структуры до начала прогретых фаз. Каждое построение создаёт источник с пустым кэшем. Сверка полных рядов выполняется вне таймера.
+Замеры разделяют копирование нормализованного входа из памяти, построение свечей и рядов с точечным чтением, оба шага вместе и холодный запуск с чтением и преобразованием общего файла. Раннер декодирует структуры до начала прогретых фаз. Каждое построение создаёт источник с пустым кэшем. Сверка полных рядов выполняется вне таймера.
 
 ### S02.09. Группы, расписания и сигналы
 
@@ -257,18 +174,6 @@ python -B "$tools/series_benchmark.py" --assembly $assembly --archive "$work/his
 
 Для прогонов SOLUSDT подготовь архив A–C из S02.02. Сверка проверяет множества сигналов и покрытие прежде журнала и денежных результатов. Синтетика входит в обычные тесты .NET.
 
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
-python -B "$tools/schedule_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.09 "$work/small"
-$env:SIMULATOR_SCHEDULE_ARCHIVE = "$work/history"
-python -B "$tools/schedule_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/history"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/schedule_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
-```
-
 Бенчмарк измеряет подготовку источника, расчёт сигналов на уже рассчитанных рядах, оба шага вместе и холодный запуск с чтением одинакового файла. Готовые события рассчитываются заново в каждой итерации. Исполнение сделок, сравнение полных результатов и сериализация журналов находятся за пределами таймера.
 
 ### S02.10. Расширенные индикаторы
@@ -277,19 +182,7 @@ python -B "$tools/schedule_benchmark.py" --assembly $assembly --archive "$work/h
 
 Синтетика входит в обычные .NET-тесты. Для архивного контроля подготовь S02.02 и запусти команды из корня репозитория после Release-сборки.
 
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = "$env:TEMP/S02.10-check"
-python -B "$tools/research_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.10 "$work/small"
-python -B "$tools/research_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/history"
-$env:SIMULATOR_RESEARCH_ARCHIVE = "$work/history"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/research_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
-```
-
-Для SOLUSDT проверяются непрерывный ряд 5 минут и ряд 15 минут с архивным прогревом. Замеры разделяют построение 60 рядов, вычисление шести потоков сигналов на кэшированных рядах, обе операции вместе и запуск отдельного процесса. Сверка каталога показывает паритет C# и Python. Сопоставление отдельных моделей с Veles имеет собственное покрытие в Python-тестах.
+Для SOLUSDT проверяются непрерывный ряд 5 минут и ряд 15 минут с архивным прогревом. Замеры разделяют построение 60 рядов, вычисление шести потоков сигналов на кэшированных рядах, обе операции вместе и запуск отдельного процесса. Сверка каталога показывает паритет C# и Python. Историческое покрытие сверки отдельных моделей с Veles описано в карте миграции.
 
 ### S02.11. Статистика и экспорт
 
@@ -297,19 +190,7 @@ python -B "$tools/research_benchmark.py" --assembly $assembly --archive "$work/h
 
 `ReplayArtifactWriter.Encode(evidence, runs)` возвращает готовые UTF-8 артефакты. Метод `Write` записывает их на диск. Передай проверенные конфигурацию, SHA исходников и входов, покрытие сигналов и funding. Имена прогонов `configured`, `legacy-control` и `synchronized` соответствуют Python. Экспорт включает сводку без сравнения с платформой, журнал сделок, отсортированные сигналы входа и кривую на границах суток и в конце окна.
 
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = "$env:TEMP/S02.11-check"
-python -B "$tools/statistics_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.11 "$work/small"
-python -B "$tools/statistics_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/history"
-$env:SIMULATOR_STATISTICS_ARCHIVE = "$work/history"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/statistics_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
-```
-
-Для архива подготовь S02.02. В замерах на двух вариантах SOLUSDT каждый движок пересчитывает сигналы на прогретых рядах. Таймеры разделяют расчёт сигналов и прогона со статистикой, сериализацию результатов в память и обе операции вместе.
+Для архива подготовь S02.02. В замерах на двух вариантах SOLUSDT C# пересчитывает сигналы на прогретых рядах. Таймеры разделяют расчёт сигналов и прогона со статистикой, сериализацию результатов в память и обе операции вместе.
 
 ### S02.12. Сопоставление с Veles
 
@@ -319,18 +200,6 @@ python -B "$tools/statistics_benchmark.py" --assembly $assembly --archive "$work
 
 Два архива XRPUSDT (#2011690538 и #2011667297) проверяют C# и Python при одном и том же замороженном локальном результате. Совпадение или различие с Veles оценивается по имеющимся полям. Актуальный двигатель и его трасса отдельно проверяются на синтетике.
 
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = "$env:TEMP/S02.12-check"
-python -B "$tools/veles_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.12 "$work/small"
-python -B "$tools/veles_replay.py" --archive "$archive" --out "$work/history"
-$env:SIMULATOR_VELES_ARCHIVE = "$work/history"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/veles_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
-```
-
 `$archive` указывает на локальную папку `xrp-short-20261126` с сохранёнными сводками и журналами. Замеры разделяют чтение с проверкой SHA, сравнение в памяти и обе операции вместе.
 
 ### S02.13. Исследование выходов
@@ -338,18 +207,6 @@ python -B "$tools/veles_benchmark.py" --assembly $assembly --archive "$work/hist
 `ExitResearchData.ReadEntrySignals` связывает каждую строку CSV с закрытой Trade-свечой и проверяет количество сохранённых сигналов. `ExitResearch.CompareFixed` сравнивает два фиксированных тейка с общим путём без тейка. Путь сохраняет обычный стоп, отдельно фиксирует неполное наблюдение на границе окна и использует фактическую цену выхода. Эти исследования используют Candle, фиксированный бюджет и статические SIMPLE/CUSTOM.
 
 `ExitResearch.PrepareFilters` вычисляет события и покрытие фильтров. `RunMatrix` возвращает отчёты по парам, строки матрицы и журнал сделок. В train проверяются все варианты, в validation и year только выбранный. Отсутствие кандидата даёт `NOT_CHECKED/no_training_selection`, отсутствие сигналов в validation для выбранного варианта — `UNVERIFIED/no_entry_signals`. Подтверждённое нарушение риска сохраняется как `REJECTED` с конкретными причинами.
-
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = "$env:TEMP/S02.13-check"
-python -B "$tools/exit_research_replay.py" --out "$work/small"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.13 "$work/small"
-python -B "$tools/exit_research_replay.py" --archive "$archive" --out "$work/history"
-$env:SIMULATOR_EXIT_RESEARCH_ARCHIVE = "$work/history"
-dotnet test --solution Simulator.slnx -c Release
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/exit_research_benchmark.py" --assembly $assembly --archive "$work/history" --out "$work/times.json"
-```
 
 `$archive` указывает на `solusdt-entry-20261201T152255Z`. Сверка использует годовой Bybit SOLUSDT, сохранённый Donchian-вход и закреплённый план одной пары. Двух- и семидневный срезы используются для замеров подготовки фильтров и выполнения матрицы. На этих срезах годовой порог числа наблюдений сохраняется.
 
@@ -368,22 +225,7 @@ var signalCache = dataset.SignalCache;
 
 `ReplayBatchRequest` задаёт ID, окно, настройки исполнения, группы фильтров и необязательный режим входа. Итоги возвращаются в порядке запросов. Набор владеет проверенными рядами, ставками funding и предысторией, а каждый прогон хранит своё состояние. При оценке фильтров видны значения свечей, закрывшихся к моменту проверки. Кеш на восемь запросов стадий учитывает группы, фильтры, окно и применяемые часы. Попадания, промахи и вытеснения видны в `SignalCache`.
 
-Для архивной сверки подготовь каталоги S02.02 и S02.09 по инструкциям выше. Перед экспортом C#-бинарника задай пустой каталог для межъязыковой проверки.
-
-```powershell
-$work = "$env:TEMP/S02.14-check"
-New-Item -ItemType Directory -Force "$work/wire" | Out-Null
-$env:SIMULATOR_REUSE_WIRE_EXPORT = "$work/wire"
-dotnet build Simulator.slnx -c Release
-dotnet test --solution Simulator.slnx -c Release --no-build --no-restore
-$tools = "tests/Simulator.Core.Tests/tools"
-python -B "$tools/reuse_fixture.py" --out "$work/small" --verify-csharp-wire "$work/wire"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.14 "$work/small"
-Remove-Item Env:SIMULATOR_REUSE_WIRE_EXPORT
-$assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests.dll"
-python -B "$tools/s01_benchmark.py" --assembly $assembly --out "$work/short.json"
-python -B "$tools/reuse_benchmark.py" --assembly $assembly --history "$env:SIMULATOR_HISTORY_ARCHIVE" --schedules "$env:SIMULATOR_SCHEDULE_ARCHIVE" --out "$work/reuse.json"
-```
+Для архивной сверки используются сохранённые входы S02.02 и S02.09. Историческая проверка формата SIMBARS2 описана в [закреплённом снимке](#исторический-запуск-python).
 
 [Итоговая карта переноса и проверок](docs/development/simulator-migration-parity.md).
 
@@ -393,17 +235,7 @@ python -B "$tools/reuse_benchmark.py" --assembly $assembly --history "$env:SIMUL
 
 Синтетические отчёты S02.11 ссылаются по ID на десять входов из S02.05 и S02.06. Ожидания отчёта сохраняются в S02.11. При чтении ссылки проверяется манифест набора, которому принадлежит вход. Исторический генератор расписаний S02.09 сохраняет один `history.json` для `union`, `per-group` и `legacy`. Манифест включает общий файл, настройки расписаний и ожидаемые результаты. Поддержано чтение прежних архивов с тремя автономными JSON.
 
-Для обычного профиля архивные переменные оставляют незаданными. Для полного профиля подготовь все архивы по разделам S02.02–S02.13. Раннер помечает отсутствующий архив `NEEDS_DATA`. Измерительные тесты запускаются отдельно соответствующими скриптами.
-
-```powershell
-$tools = "tests/Simulator.Core.Tests/tools"
-$work = "$env:TEMP/simulator-quality-check"
-python -B "$tools/execution_regressions.py" --out "$work/execution"
-git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/ExecutionRegressions "$work/execution"
-python -B "$tools/schedule_replay.py" --archive "$env:SIMULATOR_HISTORY_ARCHIVE" --out "$work/schedule"
-$env:SIMULATOR_SCHEDULE_ARCHIVE = "$work/schedule"
-dotnet test --solution Simulator.slnx -c Release
-```
+Для обычного профиля архивные переменные оставляют незаданными. Для полного профиля подключи сохранённые архивы по [инструкции приёмки](#архивная-приёмка-c). Раннер помечает отсутствующий архив `NEEDS_DATA`. Замеры запускаются [по запросу](#замеры-производительности-net).
 
 [Критерии и результаты проверки](https://github.com/vbondarev/crypto-trading-agent/issues/61)
 
@@ -422,12 +254,7 @@ $env:SIMULATOR_LANDING_REQUIRED = '1'
 dotnet test --solution Simulator.slnx -c Release
 ```
 
-`$landing` — корень исходных архивов из «Реализация Landing», доступных у владельца проекта. В нём нужны каталоги `annual-new-pairs-35bacf7` и `mpu-average-precision-control`. Для архивного теста укажи каталог зафиксированных ожиданий в `$frozenLandingAnnual`. Если готовой копии ещё нет, её можно воспроизводимо получить из исходного архива с Python 3.12. Генератор извлекает закреплённый эталон из Git.
-
-```powershell
-python -B tests/Simulator.Core.Tests/tools/landing_replay.py --landing $landing --out $frozenLandingAnnual --annual
-python -B tests/Simulator.Core.Tests/tools/landing_replay.py --landing $landing --out "$env:TEMP/landing-short"
-```
+`$landing` — корень исходных архивов из «Реализация Landing», доступных у владельца проекта. В нём нужны каталоги `annual-new-pairs-35bacf7` и `mpu-average-precision-control`. Для архивного теста укажи каталог зафиксированных ожиданий в `$frozenLandingAnnual`. Если готовой копии ещё нет, используй генератор Landing из [исторического снимка](#исторический-запуск-python).
 
 SHA-256 годового `manifest.json` — `bd90e951a4d94ab0101412d8cdb78ac4481115a383eb91cbce67eefd5b793f11`. Короткий манифест лежит рядом с [фикстурой](tests/Simulator.Core.Tests/Fixtures/Landing/manifest.json). Архивный профиль завершается ошибкой при отсутствии обязательного файла или несовпадении SHA. [Покрытие и исключения](docs/development/simulator-migration-parity.md#сквозные-контрольные-прогоны-full-candle)
 
@@ -554,6 +381,13 @@ if ($LASTEXITCODE) { throw "Archive report verification failed" }
 
 ### Исторический запуск Python
 
+Генераторы фикстур и команды сравнения производительности с прежним движком сохранены в [README снимка до очистки](https://github.com/vbondarev/crypto-trading-agent/blob/6dd517ea23d46bbf3558fca878c16b27d4b2c9d7/README.md). Используй отдельный checkout этого SHA с доступной историей Git. Для контрольной регенерации S02.01 из корня этого checkout выполни:
+
+```powershell
+python -B tests/Simulator.Core.Tests/tools/s02_replay.py --out "$env:TEMP/S02.01-check"
+git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.01 "$env:TEMP/S02.01-check"
+```
+
 Движок и конвертер доступны в истории Git. Для воспроизведения выбирай SHA из реестра сценария. Общий эталон паритета — `0025a5d81e891234b09cf956e1665345ade254c2`. Версия перед выводом симулятора, включая `tools/migrate_backtest_config.py` и зависимые тесты, закреплена на [`20cd57d`](https://github.com/vbondarev/crypto-trading-agent/tree/20cd57d3eb792a1b44ea2886829825a0544ee4c9).
 
 Для контрольного прогона ADAUSDT задай новый каталог `$legacy`, путь `$config` к сохранённому `ada.python.json` и новый каталог `$report`. Конфиг должен видеть исходные файлы Landing по указанным путям. Выполни команды из корня checkout с установленным Python 3.12.
@@ -571,7 +405,7 @@ try {
 }
 ```
 
-Сверь сделки, сигналы, капитал и ключевые поля `results.json` с сохранённым Python-отчётом. Для разовой повторной миграции используй отдельный checkout предудалительного коммита и его инструкцию. Генераторы эталонов .NET извлекают нужный Python-снимок из Git.
+Сверь сделки, сигналы, капитал и ключевые поля `results.json` с сохранённым Python-отчётом. Для разовой повторной миграции используй отдельный checkout предудалительного коммита и его инструкцию. Генераторы из исторического checkout извлекают нужный снимок движка из Git.
 
 ### Python-проверки
 

@@ -11,7 +11,7 @@ public sealed class VelesTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_VELES_TIMING") == "1";
 
-    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается через veles_benchmark.py")]
+    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается по запросу через --simulator-benchmarks.")]
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(VelesComparison).Assembly, GetType().Assembly })

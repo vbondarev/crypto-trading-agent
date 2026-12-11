@@ -11,7 +11,7 @@ public sealed class GridTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_GRID_TIMING") == "1";
 
-    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается через grid_benchmark.py")]
+    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается по запросу через --simulator-benchmarks.")]
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(ReplayEngine).Assembly, GetType().Assembly })

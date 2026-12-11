@@ -11,7 +11,7 @@ public sealed class ExitResearchTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_EXIT_RESEARCH_TIMING") == "1";
 
-    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается через exit_research_benchmark.py")]
+    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается по запросу через --simulator-benchmarks.")]
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(ExitResearch).Assembly, GetType().Assembly })

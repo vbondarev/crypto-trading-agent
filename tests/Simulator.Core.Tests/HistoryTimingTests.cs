@@ -10,7 +10,7 @@ public sealed class HistoryTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_HISTORY_TIMING") == "1";
 
-    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается через history_benchmark.py")]
+    [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается по запросу через --simulator-benchmarks.")]
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(HistoricalData).Assembly, GetType().Assembly })
