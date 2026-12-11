@@ -38,6 +38,8 @@ public static class ReplayArtifactWriter
             files.Add(run.Name + "-trades.csv", Csv(TradeRows(report)));
             files.Add(run.Name + "-signals.json", JsonSerializer.SerializeToUtf8Bytes(report.EntrySignals));
             files.Add(run.Name + "-equity.csv", Csv(EquityRows(report)));
+            if (report.TickTrace is { } tickTrace)
+                files.Add(run.Name + "-tick-events.json", JsonSerializer.SerializeToUtf8Bytes(tickTrace, Json));
             results.Add(Summary(run, comparison?.BalanceRounding));
         }
 
@@ -149,6 +151,8 @@ public static class ReplayArtifactWriter
         };
         if (stat.MinuteCloseBasis is { } basis)
             fields["minute_close_mpu_basis"] = basis;
+        if (stat.VelesOpenMpu is { } velesOpenMpu)
+            fields["veles_tick_open_mpu"] = velesOpenMpu;
 
         var rejectionReasons = new List<string>();
         if (replay.RejectedOrders.Count != 0) rejectionReasons.Add("entry_grid_order_rejected");
@@ -256,12 +260,18 @@ public static class ReplayArtifactWriter
         return row;
     }
 
-    private static Dictionary<string, object?> Leg(ExitLeg leg) => new()
+    private static Dictionary<string, object?> Leg(ExitLeg leg)
     {
-        ["utc"] = Iso(leg.TimeMs), ["reason"] = leg.Reason, ["price"] = leg.Price,
-        ["quantity"] = leg.Quantity, ["notional"] = leg.Cost, ["price_pnl"] = leg.PricePnl,
-        ["fees"] = leg.EntryFee + leg.ExitFee, ["funding"] = leg.Funding, ["net"] = leg.Net,
-    };
+        var row = new Dictionary<string, object?>
+        {
+            ["utc"] = Iso(leg.TimeMs), ["reason"] = leg.Reason, ["price"] = leg.Price,
+            ["quantity"] = leg.Quantity, ["notional"] = leg.Cost, ["price_pnl"] = leg.PricePnl,
+            ["fees"] = leg.EntryFee + leg.ExitFee, ["funding"] = leg.Funding, ["net"] = leg.Net,
+        };
+        if (leg.TradeTickTimeSeconds is { } tickTime)
+            row["trade_tick_time_seconds"] = tickTime;
+        return row;
+    }
 
     private static string Iso(long time) => DateTimeOffset.FromUnixTimeMilliseconds(time)
         .ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);

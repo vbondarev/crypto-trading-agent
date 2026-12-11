@@ -230,7 +230,8 @@ public sealed class HistoricalReplayManifest
             ? decimal.Parse(value.GetString()!, NumberStyles.Float, CultureInfo.InvariantCulture)
             : value.GetDecimal();
 
-    private LoadedReplayHistory LoadVerified(Dictionary<string, byte[]> files, ValidatedCandleRows? cached = null)
+    private LoadedReplayHistory LoadVerified(Dictionary<string, byte[]> files, ValidatedCandleRows? cached = null,
+        bool includeCandleOpen = false)
     {
         var (history, instrument) = ParseSources(files, cached);
         var window = Slice(history);
@@ -241,11 +242,13 @@ public sealed class HistoricalReplayManifest
         var batches = tradeTicks.Select(spec => ReadTradeTicks(spec, files)).ToArray();
         var offset = (int)((Start - window.Trade[0].Prices.StartMs) / PreparedReplay.MinuteMs);
         var tradeWindow = new ArraySegment<HistoryBar>(window.Trade, offset, window.ExecutionTrade.Length);
-        PreparedReplay.ValidateTickMinutes(tradeWindow, window.ExecutionTrade, Start, End, symbol, batches);
+        PreparedReplay.ValidateTickMinutes(tradeWindow, window.ExecutionTrade, Start, End, symbol, batches, includeCandleOpen);
         return result with { TradeTicks = Array.AsReadOnly(batches) };
     }
 
-    public LoadedReplayHistory Load() => LoadVerified(ReadSources());
+    public LoadedReplayHistory Load() => Load(includeCandleOpen: false);
+
+    public LoadedReplayHistory Load(bool includeCandleOpen) => LoadVerified(ReadSources(), includeCandleOpen: includeCandleOpen);
 
     public LoadedReplayHistory LoadCached(string? cacheDirectory = null)
     {

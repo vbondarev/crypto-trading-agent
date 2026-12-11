@@ -513,6 +513,20 @@ var matrix = exits.RunMatrix(inputs, plan, matrixReportDirectory);
 dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.Tests.VelesBacktestServiceTests Simulator.Core.Tests.ExitResearchServiceTests
 ```
 
+### Тиковая сверка частичного тейка с Veles
+
+Режим `Tick Data` офлайн поддерживает LONG с рыночным входом, сеткой CUSTOM и последовательными частичными тейками без стопов и сигнальных выходов. Для минуты исполнения обязательна проверенная лента сделок. Архивный Open учитывается при проверке High/Low, но не используется как сделка. При равном времени сохраняется порядок исходных записей. При сохранении отчёта файл `configured-tick-events.json` содержит входы, доборы, активации и исполнения с точными отметками биржевых сделок. Для лимитного ордера модель засчитывает весь объём заявки при первом подходящем касании по цене лимита. Объём публичного принта не определяет объём исполнения модели.
+
+Контроль [Veles #2012654587](https://veles.finance/cabinet/backtests/2012654587) использует окно 24.11.2026 04:29–26.11.2026 04:29 UTC. Укажи каталог частного набора в `SIMULATOR_VELES_TICK_DATA_ARCHIVE`. В корне набора нужны выписки `2012654587.veles.json`, `veles-2012654587-ac04-ac05-control.json` с подтверждённым фильтром и `veles-2014222720-mpu-control-result.json` с результатом контроля; в `bybit-raw/` — три дневных CSV.GZ SOLUSDT из [каталога Bybit](https://public.bybit.com/trading/SOLUSDT/), в `market/` — `instrument.json`, `funding.json`, `trade-warm104.json` и `mark-warm104.json`. Свечи Trade и Mark включают 104 минуты прогрева с 02:45 UTC. Тест проверяет закреплённые хеши, готовит манифест и выполняет сверку без сети и Python.
+
+```powershell
+dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.Tests.TickDataPartialTests Simulator.Core.Tests.TickDataVelesArchiveTests
+```
+
+Архивная проверка пересчитывает подтверждённое условие `Candle CLOSE < Bollinger Bands (Lower)` (5m, по закрытию, сдвиг 0, 20/2), сверяет наблюдаемые исполнения, комиссию входа и открытый остаток на [исходном отчёте 50/50](https://veles.finance/cabinet/backtests/2012654587) и [контроле 20/80](https://veles.finance/cabinet/backtests/2014222720).
+
+Поле `veles_tick_open_mpu` использует исходный объём входа и минимальный Trade Close. Оно доступно в Tick Data для открытого LONG с одним исполненным входным ордером, ровно одним исполненным частичным тейком и нулевым проскальзыванием. Оба отчёта отображают −3,33 USDT и −7,78% при исходных 0,6 SOL, хотя остатки различаются. Показатели риска по текущему остатку сохранены отдельно. На другие сценарии это правило сравнения не распространяется.
+
 ### Архивная приёмка C# 23/23
 
 Используй частный реестр [Issue #97](https://github.com/vbondarev/crypto-trading-agent/issues/97), связанный с сохранёнными входами и эталонами. В него входят 20 архивных проверок S02 и Landing, два прикладных XRP-прогона и годовая матрица SOLUSDT из #95. До запуска проверь SHA-256 из реестра и исходных манифестов. Отсутствующий файл означает `NEEDS_DATA`, неверный хеш или неподтверждённый источник — `UNVERIFIED`. Оба статуса блокируют приёмку сценария.

@@ -52,7 +52,7 @@ public static class StrategySignalScheduler
 
         var actionMode = perGroup ? SignalScheduleMode.PerGroup : SignalScheduleMode.UnionCloses;
         var actionStart = startMs + 1;
-        var entryStart = options is { Calculation: "Full Candle", NextOpen: true, FirstOrderOffset: 0 }
+        var entryStart = options is { Calculation: "Full Candle" or "Tick Data", NextOpen: true, FirstOrderOffset: 0 }
             ? startMs : actionStart;
         var scheduleEnd = options.NextOpen ? checked(endMs + 1) : endMs;
         var result = new Dictionary<ReplaySignalStage, ScheduledSignalStage>();

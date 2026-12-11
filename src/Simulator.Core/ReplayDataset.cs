@@ -18,6 +18,12 @@ public sealed class ReplayDataset
 
     public ReplayDataset(HistoricalData history, long startMs, long endMs, long? minuteStart = null,
         string? symbol = null, IReadOnlyList<TradeTickBatch>? tickBatches = null)
+        : this(history, startMs, endMs, minuteStart, symbol, tickBatches, includeCandleOpen: false)
+    {
+    }
+
+    public ReplayDataset(HistoricalData history, long startMs, long endMs, long? minuteStart, string? symbol,
+        IReadOnlyList<TradeTickBatch>? tickBatches, bool includeCandleOpen)
     {
         var window = history.Window(startMs, endMs, minuteStart);
         StartMs = startMs;
@@ -31,7 +37,7 @@ public sealed class ReplayDataset
         {
             var offset = (int)((startMs - window.Trade[0].Prices.StartMs) / PreparedReplay.MinuteMs);
             ticks = PreparedReplay.ValidateTickMinutes(new ArraySegment<HistoryBar>(window.Trade, offset, trade.Length), trade,
-                startMs, endMs, symbol ?? "", tickBatches);
+                startMs, endMs, symbol ?? "", tickBatches, includeCandleOpen);
         }
     }
 
