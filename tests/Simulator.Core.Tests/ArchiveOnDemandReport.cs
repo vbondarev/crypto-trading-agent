@@ -8,14 +8,14 @@ internal static class ArchiveOnDemandReport
 {
     private const string BybitTest = "Simulator.Core.Tests.BybitBacktestTests.PublicBybitBacktest";
 
-    public static object Read(string? benchmarkJson, string? bybitXml, string assemblyHash)
+    public static object Read(string? benchmarkJson, string? bybitXml, string assemblyHash, string assembly)
     {
         var catalog = BenchmarkCatalog.All().ToDictionary(item => item.Id, StringComparer.Ordinal);
         var methods = catalog.Values.Select(item => item.Method).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         return new
         {
             Benchmarks = ReadSource(benchmarkJson, methods, path => ReadBenchmarks(path, catalog, assemblyHash)),
-            BybitNetwork = ReadSource(bybitXml, [BybitTest], ReadBybit),
+            BybitNetwork = ReadSource(bybitXml, [BybitTest], path => ReadBybit(path, assembly)),
         };
     }
 
@@ -43,7 +43,7 @@ internal static class ArchiveOnDemandReport
                 observed.GetValueOrDefault(method, "NotRun"))), source);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or
-                                       XmlException or KeyNotFoundException or InvalidOperationException or ArgumentException)
+                                       XmlException or KeyNotFoundException or InvalidOperationException or ArgumentException or FormatException)
         {
             return new { source, status = "UNVERIFIED", reason = error.Message };
         }
@@ -53,9 +53,10 @@ internal static class ArchiveOnDemandReport
         string assemblyHash)
     {
         var report = BenchmarkInput.ReadJson(path);
-        if (!assemblyHash.Equals(report.GetProperty("assemblySha256").GetString(), StringComparison.OrdinalIgnoreCase))
+        if (!assemblyHash.Equals(report.GetProperty("assemblySha256").GetString(), StringComparison.OrdinalIgnoreCase) ||
+            report.GetProperty("unit").GetString() != "ms" || report.GetProperty("configuration").GetString() != "Release")
         {
-            throw new InvalidDataException("Отчёт замеров относится к другой сборке.");
+            throw new InvalidDataException("Отчёт замеров не подтверждает миллисекунды для ожидаемой Release-сборки.");
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -70,13 +71,14 @@ internal static class ArchiveOnDemandReport
                 throw new InvalidDataException($"Не подтверждена запись замеров {id}.");
             }
 
-            var phases = row.GetProperty("timings").EnumerateArray().Select(timing => timing.GetProperty("phase").GetString()).ToArray();
-            if (!phases.SequenceEqual(scenario.Phases))
+            var timings = row.GetProperty("timings").EnumerateArray().ToArray();
+            if (!timings.Select(timing => timing.GetProperty("phase").GetString()).SequenceEqual(scenario.Phases) ||
+                timings.Any(timing => !HasValidMeasurements(timing)))
             {
                 throw new InvalidDataException($"Неполный отчёт о фазах замеров {id}.");
             }
 
-            if (phases.Length > 0)
+            if (timings.Length > 0)
             {
                 results[scenario.Method] = "Pass";
             }
@@ -85,16 +87,26 @@ internal static class ArchiveOnDemandReport
         return results;
     }
 
-    private static Dictionary<string, string> ReadBybit(string path)
+    private static bool HasValidMeasurements(JsonElement timing)
     {
-        var rows = XDocument.Load(path).Descendants("test").Where(row => ArchiveRunReport.Method(row) == BybitTest).ToArray();
+        var min = timing.GetProperty("minMs").GetDouble();
+        var median = timing.GetProperty("medianMs").GetDouble();
+        var max = timing.GetProperty("maxMs").GetDouble();
+        return timing.GetProperty("samples").GetInt32() > 0 && timing.GetProperty("iterationsPerBatch").GetInt32() > 0 &&
+            double.IsFinite(max) && min > 0 && min <= median && median <= max;
+    }
+
+    private static Dictionary<string, string> ReadBybit(string path, string assembly)
+    {
+        var module = ArchiveRunReport.ReadAssembly(XDocument.Load(path), assembly);
+        var rows = module.Descendants("test").Where(row => ArchiveRunReport.Method(row) == BybitTest).ToArray();
         if (rows.Length == 0)
         {
             return [];
         }
 
         var result = (string?)rows[0].Attribute("result");
-        if (rows.Length != 1 || result is not ("Pass" or "Fail" or "Skip" or "NotRun"))
+        if (rows.Length != 1 || (string?)rows[0].Attribute("name") != BybitTest || result is not ("Pass" or "Fail" or "Skip" or "NotRun"))
         {
             throw new InvalidDataException("Неоднозначный результат сетевой проверки Bybit.");
         }

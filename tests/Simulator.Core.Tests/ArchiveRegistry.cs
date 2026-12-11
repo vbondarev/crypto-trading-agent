@@ -30,13 +30,13 @@ internal sealed class ArchiveRegistry
 
         var declaredGroups = registry.GetProperty("groups").EnumerateObject()
             .ToDictionary(group => group.Name, group => group.Value, StringComparer.Ordinal);
-        var cases = new HashSet<ArchiveCaseId>();
+        var cases = new Dictionary<ArchiveCaseId, string[]>();
         var usedGroups = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in registry.GetProperty("cases").EnumerateArray())
         {
             var id = new ArchiveCaseId(item.GetProperty("test").GetString()!, item.GetProperty("variant").GetString());
             var groupNames = item.GetProperty("archive_groups").EnumerateArray().Select(group => group.GetString()!).ToArray();
-            if (!cases.Add(id) || groupNames.Length == 0 || groupNames.Distinct(StringComparer.Ordinal).Count() != groupNames.Length ||
+            if (!cases.TryAdd(id, groupNames) || groupNames.Length == 0 || groupNames.Distinct(StringComparer.Ordinal).Count() != groupNames.Length ||
                 !ArchiveProfileCases.HasApprovedVelesMetadata(id, item, groupNames))
             {
                 throw new InvalidDataException($"Некорректные данные реестра для {id}.");
@@ -45,7 +45,7 @@ internal sealed class ArchiveRegistry
             usedGroups.UnionWith(groupNames);
         }
 
-        if (!cases.SetEquals(ArchiveProfileCases.All) || !usedGroups.SetEquals(declaredGroups.Keys))
+        if (!cases.Keys.ToHashSet().SetEquals(ArchiveProfileCases.All) || !usedGroups.SetEquals(declaredGroups.Keys))
         {
             throw new InvalidDataException("Состав архивных случаев или групп отличается от утверждённого профиля.");
         }
@@ -54,6 +54,7 @@ internal sealed class ArchiveRegistry
             .ToDictionary(file => Path.GetFullPath(file.Name, profile), file => file.Value, paths);
         var groupedFiles = new HashSet<string>(paths);
         var variables = new HashSet<string>(StringComparer.Ordinal);
+        var groupFiles = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var group in declaredGroups)
         {
             var segments = group.Key.Split('/');
@@ -77,6 +78,7 @@ internal sealed class ArchiveRegistry
             }
 
             groupedFiles.UnionWith(names);
+            groupFiles.Add(group.Key, names);
         }
 
         if (!variables.SetEquals(configuredEnvironment.Keys) || !groupedFiles.SetEquals(files.Keys))
@@ -101,10 +103,11 @@ internal sealed class ArchiveRegistry
             }
         }
 
+        ArchiveInventory.Verify(cases, groupFiles, files, configuredEnvironment);
         return new(configuredEnvironment, files.Count);
     }
 
-    private static bool IsInside(string directory, string path)
+    internal static bool IsInside(string directory, string path)
     {
         var relative = Path.GetRelativePath(directory, path);
         return !Path.IsPathRooted(relative) && relative != "." && relative != ".." &&

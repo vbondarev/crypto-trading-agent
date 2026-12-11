@@ -79,6 +79,53 @@ public sealed class ArchiveRunReportTests
             File.WriteAllText(benchmarks, JsonSerializer.Serialize(new
             {
                 assemblySha256 = hash,
+                unit = "ms",
+                configuration = "Release",
+                results = new[]
+                {
+                    new
+                    {
+                        id = scenario.Id,
+                        method = scenario.Method,
+                        verified = true,
+                        timings = scenario.Phases.Select(phase => new { phase, samples = 5, iterationsPerBatch = 4, minMs = 1, medianMs = 2, maxMs = 3 }),
+                    },
+                },
+            }));
+            var bybit = Path.Combine(directory.FullName, "bybit.xml");
+            XElement[] bybitRows = status == "NotRun" ? [] : [Row(new("Simulator.Core.Tests.BybitBacktestTests.PublicBybitBacktest", null), status)];
+            Document(bybitRows).Save(bybit);
+
+            var archive = ArchiveRunReport.VerifyStrict(FullReport(), 0, assembly, ArchiveProfileCases.All);
+            var onDemand = JsonSerializer.SerializeToElement(ArchiveOnDemandReport.Read(benchmarks, bybit, hash, assembly));
+
+            Assert.Equal(30, archive.Count);
+            var benchmarkSummary = onDemand.GetProperty("Benchmarks");
+            Assert.Equal(1, benchmarkSummary.GetProperty("passed").GetInt32());
+            Assert.Equal(10, benchmarkSummary.GetProperty("not_run").GetInt32());
+            var bybitSummary = onDemand.GetProperty("BybitNetwork");
+            Assert.Equal(status, bybitSummary.GetProperty("results")[0].GetProperty("Result").GetString());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void IncompleteMeasurementsAndForeignXmlAreUnverified()
+    {
+        var directory = Directory.CreateTempSubdirectory("archive-invalid-evidence-");
+        try
+        {
+            const string hash = "test-assembly-hash";
+            var scenario = BenchmarkCatalog.All().First();
+            var benchmarks = Path.Combine(directory.FullName, "benchmarks.json");
+            File.WriteAllText(benchmarks, JsonSerializer.Serialize(new
+            {
+                assemblySha256 = hash,
+                unit = "ms",
+                configuration = "Release",
                 results = new[]
                 {
                     new
@@ -91,18 +138,12 @@ public sealed class ArchiveRunReportTests
                 },
             }));
             var bybit = Path.Combine(directory.FullName, "bybit.xml");
-            XElement[] bybitRows = status == "NotRun" ? [] : [Row(new("Simulator.Core.Tests.BybitBacktestTests.PublicBybitBacktest", null), status)];
-            Document(bybitRows).Save(bybit);
+            new XElement("unexpected", Row(new("Simulator.Core.Tests.BybitBacktestTests.PublicBybitBacktest", null))).Save(bybit);
 
-            var archive = ArchiveRunReport.VerifyStrict(FullReport(), 0, assembly, ArchiveProfileCases.All);
-            var onDemand = JsonSerializer.SerializeToElement(ArchiveOnDemandReport.Read(benchmarks, bybit, hash));
+            var report = JsonSerializer.SerializeToElement(ArchiveOnDemandReport.Read(benchmarks, bybit, hash, assembly));
 
-            Assert.Equal(30, archive.Count);
-            var benchmarkSummary = onDemand.GetProperty("Benchmarks");
-            Assert.Equal(1, benchmarkSummary.GetProperty("passed").GetInt32());
-            Assert.Equal(10, benchmarkSummary.GetProperty("not_run").GetInt32());
-            var bybitSummary = onDemand.GetProperty("BybitNetwork");
-            Assert.Equal(status, bybitSummary.GetProperty("results")[0].GetProperty("Result").GetString());
+            Assert.Equal("UNVERIFIED", report.GetProperty("Benchmarks").GetProperty("status").GetString());
+            Assert.Equal("UNVERIFIED", report.GetProperty("BybitNetwork").GetProperty("status").GetString());
         }
         finally
         {

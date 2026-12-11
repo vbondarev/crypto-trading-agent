@@ -14,17 +14,11 @@ internal static partial class ArchiveRunReport
             throw new InvalidDataException($"Строгий запуск xUnit/MTP завершился с кодом {exitCode}.");
         }
 
-        var assemblies = xml.Root?.Name == "assemblies" ? xml.Root.Elements("assembly").ToArray() : [];
-        var name = assemblies.Length == 1 ? (string?)assemblies[0].Attribute("name") : null;
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (name is null || !Path.IsPathFullyQualified(name) || !Path.GetFullPath(name).Equals(assembly, comparison))
-        {
-            throw new InvalidDataException("XML не относится к проверяемой сборке Simulator.Core.Tests.");
-        }
+        var module = ReadAssembly(xml, assembly);
 
         var results = new Dictionary<ArchiveCaseId, ArchiveTestResult>();
         var approved = expected.ToHashSet();
-        foreach (var item in assemblies[0].Descendants("test"))
+        foreach (var item in module.Descendants("test"))
         {
             var id = Identity(item);
             var result = (string?)item.Attribute("result");
@@ -41,6 +35,19 @@ internal static partial class ArchiveRunReport
         }
 
         return expected.Select(id => results[id]).ToArray();
+    }
+
+    public static XElement ReadAssembly(XDocument xml, string assembly)
+    {
+        var assemblies = xml.Root?.Name == "assemblies" ? xml.Root.Elements("assembly").ToArray() : [];
+        var name = assemblies.Length == 1 ? (string?)assemblies[0].Attribute("name") : null;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (name is null || !Path.IsPathFullyQualified(name) || !Path.GetFullPath(name).Equals(assembly, comparison))
+        {
+            throw new InvalidDataException("XML не относится к проверяемой сборке Simulator.Core.Tests.");
+        }
+
+        return assemblies[0];
     }
 
     public static string Method(XElement item) => $"{(string?)item.Attribute("type")}.{(string?)item.Attribute("method")}";

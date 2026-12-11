@@ -62,7 +62,7 @@ internal static class SimulatorArchive
                 Report = xmlPath,
                 AssemblySha256 = hash,
                 ArchiveProfile = ArchiveOnDemandReport.Summary(results),
-                OnDemand = ArchiveOnDemandReport.Read(options.Benchmarks, options.Bybit, hash),
+                OnDemand = ArchiveOnDemandReport.Read(options.Benchmarks, options.Bybit, hash, assembly),
                 Results = results,
             };
             var receipt = Path.Combine(run, "archive-acceptance.json");
