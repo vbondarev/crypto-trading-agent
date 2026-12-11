@@ -1,0 +1,132 @@
+{
+  "format": "simulator-dotnet-backtest",
+  "schema_version": 1,
+  "market": {
+    "symbol": "ADAUSDT",
+    "contractType": "LinearPerpetual",
+    "settleCoin": "USDT"
+  },
+  "period": {
+    "start_ms": 1780538160000,
+    "end_ms": 1780539300000
+  },
+  "data": {
+    "instrument": {
+      "path": "../../Landing/instrument.json",
+      "sha256": "0ca4ba11e4d3d42eacf6b8b111bd68ba1df2347645b39ef598d4b36dab985413"
+    },
+    "source_interval_minutes": 1,
+    "trade": [
+      {
+        "path": "../../Landing/trade.json",
+        "sha256": "107c071beae3f9a09a88bb8a5a298b222375e2c52a93eba2573d9d4da7adf7f7"
+      }
+    ],
+    "mark": [
+      {
+        "path": "../../Landing/mark.json",
+        "sha256": "4a028020336220ddce3c5ca658f2af029b58d4933a2f63f5bbde9feb5913f0fa"
+      }
+    ],
+    "funding": [
+      {
+        "path": "../../Landing/funding.json",
+        "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+      }
+    ],
+    "warm": {}
+  },
+  "options": {
+    "budget": 184,
+    "leverage": 1,
+    "maker_fee": 0.0002,
+    "taker_fee": 0.00055,
+    "take_profit": 0,
+    "calculation": "Full Candle",
+    "side": "LONG",
+    "exit": "signal",
+    "next_open": true,
+    "first_order_offset": 0,
+    "stop": 0.018,
+    "reinvest": 0,
+    "slippage": 0,
+    "stop_basis": "last_fill_percent",
+    "stop_close": false,
+    "signal_take_threshold": null,
+    "signal_stop": null,
+    "grid": {
+      "offsets": [
+        0,
+        0.0075
+      ],
+      "weights": [
+        0.5,
+        0.5
+      ],
+      "mode": "CUSTOM",
+      "one_fill": false,
+      "max_resting_limits": 2,
+      "pull_up": null,
+      "limit_entry_priority": "pull_up",
+      "limit_rounding": null,
+      "allow_entry_on_exit_bar": false
+    }
+  },
+  "strategy": {
+    "mode": "UnionCloses",
+    "entry": {
+      "groups": [
+        [
+          {
+            "operator": "LessThan",
+            "left": {
+              "spec": {
+                "interval_minutes": 15,
+                "kind": "Candle",
+                "field": "Close"
+              },
+              "shift": 0
+            },
+            "right": {
+              "spec": {
+                "interval_minutes": 15,
+                "kind": "Research",
+                "research_model": {
+                  "name": "Bollinger Bands (Lower)",
+                  "parameters": {
+                    "period": 20,
+                    "k": 2
+                  }
+                }
+              },
+              "shift": 0
+            }
+          }
+        ]
+      ]
+    },
+    "exit": {
+      "groups": [
+        [
+          {
+            "operator": "LessThan",
+            "left": {
+              "spec": {
+                "interval_minutes": 15,
+                "kind": "Candle",
+                "field": "Close"
+              },
+              "shift": 0
+            },
+            "right": {
+              "spec": {
+                "kind": "Constant",
+                "constant": 0
+              }
+            }
+          }
+        ]
+      ]
+    }
+  }
+}
