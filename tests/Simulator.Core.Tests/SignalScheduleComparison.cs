@@ -109,7 +109,7 @@ internal static class SignalScheduleComparison
 
     private static ReplayComparison.Mismatch Error<T>(Point site, string field, T left, T right) =>
         new(site.Time, FormattableString.Invariant(
-            $"{DateTimeOffset.FromUnixTimeMilliseconds(site.Time):O} | {site.Name} | {field} | Python: {(object?)left ?? "нет"} | C#: {(object?)right ?? "нет"}"));
+            $"{DateTimeOffset.FromUnixTimeMilliseconds(site.Time):O} | {site.Name} | {field} | Эталон: {(object?)left ?? "нет"} | C#: {(object?)right ?? "нет"}"));
 
     private readonly record struct Point(long Time, string Name);
 }

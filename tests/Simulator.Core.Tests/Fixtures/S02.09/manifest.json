@@ -1,5 +1,5 @@
 {
-  "pythonCommit": "0025a5d81e891234b09cf956e1665345ade254c2",
+  "referenceCommit": "0025a5d81e891234b09cf956e1665345ade254c2",
   "fixtureSha256": {
     "small.json": "130bfb1fc14e5ce4122fa1b5a12918334c8dd4ce3aac361d7117263ed49ddbeb"
   },

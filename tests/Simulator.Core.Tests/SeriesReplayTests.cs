@@ -22,7 +22,7 @@ public sealed class SeriesReplayTests
     [Theory]
     [InlineData("LONG", 102, 1.849, 3.698, 3.498, 0.402, 1)]
     [InlineData("SHORT", 98, 1.851, 3.702, 3.502, 0.398, -1)]
-    public void SeriesMatchesPythonAndManualLedger(string side, double price, double net, double realized,
+    public void SeriesMatchesReferenceAndManualLedger(string side, double price, double net, double realized,
         double total, double fees, int sign)
     {
         using var file = JsonDocument.Parse(File.ReadAllBytes(PathFor("input.json")));
@@ -65,7 +65,7 @@ public sealed class SeriesReplayTests
 
     [Theory]
     [MemberData(nameof(Boundaries))]
-    public void EdgeMatchesPython(string name, string side)
+    public void EdgeMatchesReference(string name, string side)
     {
         using var file = JsonDocument.Parse(File.ReadAllBytes(PathFor("edges.json")));
         var row = file.RootElement.EnumerateArray().Single(r => r.GetProperty("name").GetString() == name);
@@ -118,10 +118,10 @@ public sealed class SeriesReplayTests
         var error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => ReplayComparison.Verify(expected, changed, instrument));
         Assert.Contains("00:04:00", error.Message);
         Assert.Contains("выход #2 цена", error.Message);
-        Assert.Contains("Python: 102 | C#: 103", error.Message);
+        Assert.Contains("Эталон: 102 | C#: 103", error.Message);
         var missing = expected with { Trades = [first] };
         error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => ReplayComparison.Verify(expected, missing, instrument));
         Assert.Contains("00:02:00", error.Message);
-        Assert.Contains("Python: вход | C#: нет", error.Message);
+        Assert.Contains("Эталон: вход | C#: нет", error.Message);
     }
 }

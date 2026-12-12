@@ -31,7 +31,7 @@ public sealed class ResearchIndicatorTests
 
     [Theory]
     [MemberData(nameof(IndicatorCases))]
-    public void SyntheticIndicatorMatchesPinnedPython(string name, int index, string indicator)
+    public void SyntheticIndicatorMatchesPinnedReference(string name, int index, string indicator)
     {
         var input = TestFixtures.Case(Directory, name);
         var comparison = ResearchFixture.ReadComparison(input.GetProperty("series")[index]);
@@ -43,7 +43,7 @@ public sealed class ResearchIndicatorTests
 
     [Theory]
     [MemberData(nameof(SyntheticCases))]
-    public void SyntheticCatalogMatchesPinnedPython(string name)
+    public void SyntheticCatalogMatchesPinnedReference(string name)
     {
         var fixture = ResearchFixture.Read(TestFixtures.Case(Directory, name));
         fixture.VerifyCatalog();
@@ -72,7 +72,7 @@ public sealed class ResearchIndicatorTests
 
     [Theory]
     [MemberData(nameof(InvalidCases))]
-    public void InvalidParametersMatchPython(int index, string indicator, string parameters)
+    public void InvalidParametersMatchReference(int index, string indicator, string parameters)
     {
         var item = TestFixtures.Read(Directory, "invalid.json")[index];
         var argument = item.GetProperty("argument");
@@ -126,7 +126,7 @@ public sealed class ResearchIndicatorTests
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_RESEARCH_ARCHIVE")]
     [Trait("Profile", "Archive")]
-    public void HistoricalCatalogAndSignalsMatchPinnedPython()
+    public void HistoricalCatalogAndSignalsMatchPinnedReference()
     {
         const long split = 1796180400000;
         string PathFor(string file) => Path.Combine(Archive!, file);
@@ -154,7 +154,7 @@ public sealed class ResearchIndicatorTests
     private static void VerifyManifest(Func<string, string> path, string[] files)
     {
         using var document = JsonDocument.Parse(File.ReadAllBytes(path("manifest.json")));
-        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", document.RootElement.GetProperty("pythonCommit").GetString());
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", document.RootElement.GetProperty("referenceCommit").GetString());
         var hashes = document.RootElement.GetProperty("fixtureSha256");
         foreach (var file in files)
             Assert.Equal(hashes.GetProperty(file).GetString(), Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path(file)))));

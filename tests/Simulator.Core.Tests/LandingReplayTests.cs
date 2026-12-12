@@ -8,7 +8,7 @@ namespace Simulator.Core.Tests;
 public sealed partial class LandingReplayTests
 {
     private const string ShortName = "ADAUSDT-19M";
-    private const string AnnualManifestSha256 = "bd90e951a4d94ab0101412d8cdb78ac4481115a383eb91cbce67eefd5b793f11";
+    private const string AnnualManifestSha256 = "e5c15863319c46534f0958bfdd4e9a7853c0bab9762d701b6b77aa5964b83dce";
     private const decimal MoneyTolerance = 0.000000001m;
     private static string? Annual => Environment.GetEnvironmentVariable("SIMULATOR_LANDING_ANNUAL");
     private static string? Market => Environment.GetEnvironmentVariable("SIMULATOR_LANDING_MARKET");

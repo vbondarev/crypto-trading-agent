@@ -77,7 +77,7 @@ public sealed class VelesBacktestServiceTests : IDisposable
         "ebb520e7a04a55098f4ab6a2db977597439f00ae4f46cf0aa1d2bebad6117c35",
         "fccefc98da30a64ed8cbbcdd8079f3f4b51c4a362a948fbaf1edaa305aee7dbc", "synchronized", VelesRounding.Auto, 80)]
     [Trait("Profile", "Archive")]
-    public void OriginalXrpReportsMatchPinnedPython(string id, string configSha, string summarySha, string journalSha,
+    public void OriginalXrpReportsMatchPinnedReference(string id, string configSha, string summarySha, string journalSha,
         string run, VelesRounding mpuRounding, int pairs)
     {
         var archive = Path.Combine(Archive!, id);
@@ -88,17 +88,17 @@ public sealed class VelesBacktestServiceTests : IDisposable
         var journal = new VerifiedResearchFile(Path.GetFullPath(files["journal"]!["path"]!.GetValue<string>(), archive), journalSha);
         var saveTo = Environment.GetEnvironmentVariable("SIMULATOR_VELES_WORKFLOWS_REPORTS") ?? scratch.FullName;
         var output = Path.Combine(saveTo, id);
-        var python = Path.Combine(archive, "python");
+        var reference = Path.Combine(archive, "reference");
         var result = new VelesBacktestService().Run(config, summary, journal, output, mpuRounding: mpuRounding);
         Assert.Equal("XRPUSDT", result.Backtest.Symbol);
         Assert.Equal(files["window"]!["start_ms"]!.GetValue<long>(), result.Backtest.Report.StartMs);
         Assert.Equal(files["window"]!["end_ms"]!.GetValue<long>(), result.Backtest.Report.EndMs);
         Assert.Equal(files["calculation"]!.GetValue<string>(), result.Backtest.Report.Options.Calculation);
-        MatchCsv(Path.Combine(python, run + "-trades.csv"), Path.Combine(output, "configured-trades.csv"));
-        MatchCsv(Path.Combine(python, run + "-equity.csv"), Path.Combine(output, "configured-equity.csv"));
-        using var expected = ReadJson(python, "results.json");
+        MatchCsv(Path.Combine(reference, run + "-trades.csv"), Path.Combine(output, "configured-trades.csv"));
+        MatchCsv(Path.Combine(reference, run + "-equity.csv"), Path.Combine(output, "configured-equity.csv"));
+        using var expected = ReadJson(reference, "results.json");
         using var actual = ReadJson(output, "results.json");
-        using var expectedSignals = ReadJson(python, run + "-signals.json");
+        using var expectedSignals = ReadJson(reference, run + "-signals.json");
         using var actualSignals = ReadJson(output, "configured-signals.json");
         VelesFixture.Match(expectedSignals.RootElement, actualSignals.RootElement, id + ".entry_signals");
         Assert.Equal(configSha, actual.RootElement.GetProperty("config_sha256").GetString());

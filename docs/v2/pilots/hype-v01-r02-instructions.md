@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-r02-instructions.md) сохраняет точные формулировки и результаты.
+
 # HYPE-V01-R02 — typed-contract corrective rerun (ISOLATED, SYNTHETIC ONLY)
 
 **Preparation date:** 2026-11-11 (Europe/Moscow).
@@ -52,7 +54,7 @@ Relevant risk/P01 documentation from the same pinned SHA: `docs/risk-management.
 3. Send the entire **COPY PROMPT** below together with the ZIP.
 4. Save the **first complete answer verbatim** as `HYPE-V01-R02-first-answer.txt`; do not ask the test model to repair it before preserving.
 5. Save the fenced standalone JSON object verbatim as `HYPE-V01-R02-objects.json`, without changing property names, statuses, or any values. The user can upload both files here for reviewer evaluation.
-6. If desired, run the offline validator in `tests/v2/pilots/validate_hype_v01_r02.py` with the two pinned JSON schemas downloaded as raw bytes. Full schema and semantic results must be reported separately.
+6. If desired, run the offline validator in [↗](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-r02-instructions.md) with the two pinned JSON schemas downloaded as raw bytes. Full schema and semantic results must be reported separately.
 7. Do not create/edit a bot, change Github files, start Stage 06 or activate v2.
 
 ### COPY PROMPT START
@@ -88,12 +90,9 @@ Repository `vbondarev/crypto-trading-agent`, normative pinned SHA `b7123d9cf1950
 
 ## 4. Offline validation
 
-The offline script `tests/v2/pilots/validate_hype_v01_r02.py` accepts one pure JSON file and two actual local JSON Schema files (exact pinned Git blob hashes are verified by script). Usage from a cloned repository with Python + `jsonschema`:
+The offline script [↗](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-r02-instructions.md) accepts one pure JSON file and two actual local JSON Schema files (exact pinned Git blob hashes are verified by script). Usage from a cloned repository with ПО + `валидатор схем`:
 
-```powershell
-py -3 -m pip install jsonschema
-py -3 .\tests\v2\pilots\validate_hype_v01_r02.py .\HYPE-V01-R02-objects.json --schema-dir .\docs\v2\contracts
-```
+[Команды исторического прогона и их аргументы](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-r02-instructions.md)
 
 The script validates actual Draft 2020-12 schema and explicit non-schema invariants: pinned evidence identities, A/B case split, H04 veto, reference integrity, no P02 falsification, no READY, no synthetic risk PASS. Use `--self-test` for validator smoke tests. **A file merely named `objects.json` is not itself proof of the model having validated it**.
 

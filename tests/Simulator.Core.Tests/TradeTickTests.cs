@@ -19,7 +19,7 @@ public sealed class TradeTickTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void SyntheticCasesMatchPython(string name)
+    public void SyntheticCasesMatchReference(string name)
     {
         var (fixture, expected) = Case(name);
         Compare(fixture.Prepare(), expected, fixture.Options);
@@ -113,7 +113,7 @@ public sealed class TradeTickTests
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_TICK_ARCHIVE")]
     [Trait("Profile", "Archive")]
-    public void HistoricalMinutesMatchPythonWithAndWithoutTrades()
+    public void HistoricalMinutesMatchReferenceWithAndWithoutTrades()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);
         string[] labels = ["take-first", "stop-first", "take-first-candle", "stop-first-candle"];
@@ -160,6 +160,6 @@ public sealed class TradeTickTests
     {
         S01Fixture.VerifyHashes(path, names);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(path("manifest.json")));
-        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", doc.RootElement.GetProperty("pythonCommit").GetString());
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", doc.RootElement.GetProperty("referenceCommit").GetString());
     }
 }

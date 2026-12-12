@@ -1,6 +1,8 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2-stage-04-self-review.md) сохраняет точные формулировки и результаты.
+
 # Crypto Trading Agent v2 — Stage 04 adversarial self-review
 
-> The Node.js commands below apply to the [archived snapshot `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Current v2 checks use Python.
+> The Node.js commands below apply to the [archived snapshot `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Current v2 checks use ПО.
 
 **Date:** 2026-11-10. **Finding:** `SELF_REVIEW_PASS_WITH_RUNTIME_AND_LIVE_DATA_LIMITATIONS / USER_ACCEPTANCE_PENDING / NOT_ACTIVATED`.
 

@@ -18,7 +18,7 @@ public sealed class SignalScheduleTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void SyntheticSignalsAndExecutionMatchPython(string name)
+    public void SyntheticSignalsAndExecutionMatchReference(string name)
     {
         var (fixture, expected) = Case(name);
         Compare(fixture, expected, fixture.Schedule());
@@ -183,7 +183,7 @@ public sealed class SignalScheduleTests
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_SCHEDULE_ARCHIVE")]
     [Trait("Profile", "Archive")]
-    public void HistoricalSignalsAndExecutionsMatchPython()
+    public void HistoricalSignalsAndExecutionsMatchReference()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);
         string[] labels = ["union", "per-group", "legacy"];
@@ -230,6 +230,6 @@ public sealed class SignalScheduleTests
     {
         S01Fixture.VerifyHashes(path, names);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(path("manifest.json")));
-        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", doc.RootElement.GetProperty("pythonCommit").GetString());
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", doc.RootElement.GetProperty("referenceCommit").GetString());
     }
 }

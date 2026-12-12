@@ -14,7 +14,7 @@
 
 Координатор фиксирует ссылки и SHA-256 материалов в [манифесте](examples/shared-context.json). Пути считаются относительно манифеста. Для отдельного архива можно зафиксировать манифесты файлов в поле `archive`. Перед запуском координатор проверяет материалы и передаёт агентам путь и SHA-256 манифеста. Каждый агент указывает их в трассировке.
 
-    python -B tools/parallel_research/verify_context.py /path/to/shared-context.json
+    dotnet run --project src/Analytics -c Release -- verify-context /path/to/shared-context.json
 
 Проверка сверяет файлы с манифестом. Запускай расчёт на указанной ревизии симулятора и используй только сведения, доступные на дату исторического решения. Общие этапы выполняются без брони. Независимый подбор начинается с этапа 4.
 
@@ -22,8 +22,8 @@
 
 Координатор кладёт в каталог исследования `registry.json` и `shared-controls.json` и готовит пакет до старта агентов. Без `--root` команды используют текущий каталог.
 
-    python -B tools/parallel_research/reserve.py --root /path/to/research start-batch --batch batch-001
-    python -B tools/parallel_research/reserve.py --root /path/to/research controls --batch batch-001
+    dotnet run --project src/Analytics -c Release -- reserve --root /path/to/research start-batch --batch batch-001
+    dotnet run --project src/Analytics -c Release -- reserve --root /path/to/research controls --batch batch-001
 
 | Вариант | Действие до прогона |
 | --- | --- |
@@ -35,9 +35,9 @@
 
 Передавай только параметры этапа. Названия кандидатов, показатели, номер итерации и параметры других этапов храни отдельно. Доли приводятся к одному формату. Условия внутри группы И и альтернативные группы ИЛИ сортируются, сохраняя привязку расписания к группе. У фиксированных и частичных тейков `profit_fraction` приводится к `offset_fraction`, база по умолчанию — средняя цена позиции. Порядок ордеров, сдвиги свечей, база стопа и отличие выключенного минимума P&L от нуля сохраняются.
 
-    python -B tools/parallel_research/reserve.py --root /path/to/research check --stage grid --parameters /path/to/grid.json
-    python -B tools/parallel_research/reserve.py --root /path/to/research reserve --batch batch-001 --iteration 1 --stage exit --parameters /path/to/exit.json
-    python -B tools/parallel_research/reserve.py --root /path/to/research reserve --batch batch-001 --iteration 1 --stage grid --parameters /path/to/control.json --control
+    dotnet run --project src/Analytics -c Release -- reserve --root /path/to/research check --stage grid --parameters /path/to/grid.json
+    dotnet run --project src/Analytics -c Release -- reserve --root /path/to/research reserve --batch batch-001 --iteration 1 --stage exit --parameters /path/to/exit.json
+    dotnet run --project src/Analytics -c Release -- reserve --root /path/to/research reserve --batch batch-001 --iteration 1 --stage grid --parameters /path/to/control.json --control
 
 - `AVAILABLE` подтверждает проверку постоянного реестра без создания файла.
 - `RESERVED` даёт итерации право тестировать сочетание. Готовый JSON публикуется атомарно без перезаписи уже занятого имени. В Windows используется переименование в том же каталоге, в POSIX требуется поддержка жёстких ссылок. Для внутренних сравнений по другим входам используй уже полученную бронь.
@@ -47,6 +47,6 @@
 
 После завершения всех агентов координатор вносит в реестр новые сочетания из согласованного числа лучших результатов каждой итерации. Общие контроли в список новых исключений не добавляются. Затем координатор закрывает пакет. Архивные брони доступны для проверки, следующий пакет получает новый ID.
 
-    python -B tools/parallel_research/reserve.py --root /path/to/research close-batch --batch batch-001
+    dotnet run --project src/Analytics -c Release -- reserve --root /path/to/research close-batch --batch batch-001
 
 Эксклюзивное создание рассчитано на процессы в одной файловой системе. Общая папка синхронизации на разных компьютерах сама по себе не служит блокировкой.

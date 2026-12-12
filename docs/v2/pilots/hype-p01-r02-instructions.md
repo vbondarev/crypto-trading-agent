@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-p01-r02-instructions.md) сохраняет точные формулировки и результаты.
+
 # HYPE-P01-R02 — verified-OHLCV and conditional Veles pilot (PREPARED, NOT RUN)
 
 **Date:** 2026-11-10.
@@ -17,8 +19,8 @@
 
 Official API reference: https://bybit-exchange.github.io/docs/v5/market/kline
 
-1. Run the read-only public collector `tests/v2/pilots/collect_hype_r02_ohlcv.py` on a user-controlled computer with permitted HTTPS access.
-2. Command: `python collect_hype_r02_ohlcv.py --out HYPE-P01-R02-data` (Windows may use `py -3`).
+1. Run the read-only public collector [↗](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-p01-r02-instructions.md) on a user-controlled computer with permitted HTTPS access.
+2. Use the command from the [original instructions](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-p01-r02-instructions.md).
 3. Script queries `/v5/market/time`, `/v5/market/instruments-info` and `/v5/market/kline` for 15m, 1h, 4h and 1d; outputs `HYPE-P01-R02-data.zip`.
 4. **Do not mark data verified solely from the script's success string.** Inspect the bundle `manifest.json`, all `raw/*.json`, `candles/*.csv`, SHA-256, category/symbol, no duplicate/gap, closed bars and retrieved timestamps. Verify manifest against raw original Bybit replies independently in the review session.
 5. 250 minimum fully closed **continuous** candles per timeframe; collector attempts newest 300. Confirm all relevant EMA200 calculations have warm-up; from 250 bars EMA200 may depend on seed, report methodology, do not present as authoritative beyond its data.

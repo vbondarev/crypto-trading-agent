@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/implementation-notes.md) сохраняет точные формулировки и результаты.
+
 # v2 Stage 03 — implementation notes (candidate branch only)
 
 **Stage 03 scope:** create four new **inactive** Skills with `-v2` suffix, seven JSON Schema contracts, two platform reference adapters, one Coin Profile report template, one synthetic deterministic sample and contract regression scripts. User-facing runtime routing **not activated**.
@@ -14,20 +16,16 @@
 
 ## Language policy for new development
 
-**User decision, 2026-11-19:** Python is the sole implementation language for future project code, including data collectors, validation and audit utilities, workflow guards, and automated tests. Implement new tools and functional changes in Python. Migrate any existing JavaScript utility or test that future work needs to extend to Python before extending it, and verify equivalent behavior before switching the documented run path.
+**User decision, 2026-11-19:** The original runtime is the sole implementation language for future project code, including data collectors, validation and audit utilities, workflow guards, and automated tests. Implement new tools and functional changes in ПО. Migrate any existing JavaScript utility or test that future work needs to extend to ПО before extending it, and verify equivalent behavior before switching the documented run path.
 
-The earlier Node.js scripts and test records are available for historical reproducibility in the [archived snapshot `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). The next AN-02 implementation change should extend the existing Python Bybit collector and verify parity with the current AN-02 checks before changing the pilot runbook.
+The earlier Node.js scripts and test records are available for historical reproducibility in the [archived snapshot `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). The next AN-02 implementation change should extend the existing ПО Bybit collector and verify parity with the current AN-02 checks before changing the pilot runbook.
 
-The agent itself continues to run in ChatGPT using GitHub-hosted instructions. Python is required only when running the supporting tools or tests. Markdown instructions and JSON contracts remain part of the project.
+The agent itself continues to run in ChatGPT using GitHub-hosted instructions. The original runtime is required only when running the supporting tools or tests. Markdown instructions and JSON contracts remain part of the project.
 
 ## Reproducing the Stage 06 handoff checks
 
-From the repository root, install the test dependency in the Python environment and run:
+From the repository root, install the test dependency in the ПО environment and run:
 
-```text
-python -m pip install -r tests/v2/requirements.txt
-python tests/v2/workflow_smoke.py
-python docs/v2/workflow_guard.py tests/v2/fixtures/conditional-long-draft.v1.json
-```
+[Команды исторического прогона и их аргументы](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/implementation-notes.md)
 
-The Python regression suite validates both existing fixtures against the seven Draft 2020-12 schemas and exercises the original handoff cases. New cases reject a numeric grid on WAIT, an unsupported readiness claim and a mismatched strategy reference. The standalone validator accepts a JSON handoff bundle in the same format as the fixtures. Exit code 0 means the schemas and handoff checks accepted the bundle. Exit code 1 signals schema or handoff violations, and 2 signals invalid input or usage. A valid draft can still report evidence gaps. All checks use supplied data and execution is disabled.
+The ПО regression suite validates both existing fixtures against the seven Draft 2020-12 schemas and exercises the original handoff cases. New cases reject a numeric grid on WAIT, an unsupported readiness claim and a mismatched strategy reference. The standalone validator accepts a JSON handoff bundle in the same format as the fixtures. Exit code 0 means the schemas and handoff checks accepted the bundle. Exit code 1 signals schema or handoff violations, and 2 signals invalid input or usage. A valid draft can still report evidence gaps. All checks use supplied data and execution is disabled.

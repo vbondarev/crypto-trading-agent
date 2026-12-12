@@ -239,5 +239,5 @@ internal static class GridComparison
 
     private static ReplayComparison.Mismatch Mismatch<T>(Site site, string field, T left, T right) =>
         new(site.Time, FormattableString.Invariant(
-            $"{DateTimeOffset.FromUnixTimeMilliseconds(site.Time):O}{site.Label} | {field} | Python: {(object?)left ?? "нет"} | C#: {(object?)right ?? "нет"}"));
+            $"{DateTimeOffset.FromUnixTimeMilliseconds(site.Time):O}{site.Label} | {field} | Эталон: {(object?)left ?? "нет"} | C#: {(object?)right ?? "нет"}"));
 }

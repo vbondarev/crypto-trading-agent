@@ -17,7 +17,7 @@ public sealed class ExitResearchTests
 
     [Theory]
     [MemberData(nameof(SyntheticCases))]
-    public void SyntheticStudiesMatchPinnedPython(string label)
+    public void SyntheticStudiesMatchPinnedReference(string label)
     {
         var scenario = TestFixtures.Case(Directory, label, id: "label", nested: true);
         var fixture = ExitResearchFixture.Read(scenario.GetProperty("input"));
@@ -69,7 +69,7 @@ public sealed class ExitResearchTests
     [InlineData("two-days")]
     [InlineData("seven-days")]
     [Trait("Profile", "Archive")]
-    public void AnnualAndShortenedSolUsdtStudiesMatchPinnedPython(string label)
+    public void AnnualAndShortenedSolUsdtStudiesMatchPinnedReference(string label)
     {
         var fixture = ExitResearchFixture.Read(TestFixtures.ReadVerified(Archive!, label + ".json"));
         var result = fixture.Verify(TestFixtures.ReadVerified(Archive!, label + "-expected.json"));

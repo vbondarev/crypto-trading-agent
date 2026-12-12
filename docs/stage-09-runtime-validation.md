@@ -1,6 +1,8 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/stage-09-runtime-validation.md) сохраняет точные формулировки и результаты.
+
 # Шаг 09.3 — проверка тестовой среды, GitHub-источников и загрузки Skills
 
-> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки Python.
+> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки ПО.
 
 > **Последующее решение 20.10.2026:** пользователь отдельно принял **09.3 `COMPLETED / APPROVED`** ([акт](stage-09-03-validation.md#5-формальная-приёмка-093-и-разрешение-094--20102026)) **в ограниченных source/runtime/documentary границах**. [09.4](stage-09-04-results.md) подготовлен, но **LLM_BLIND 0/12, PENDING INDEPENDENT EVIDENCE**. Auto Skill loader `NOT_VERIFIED`; 09.5–09.9 NOT STARTED. Предыдущая строка о pending 09.3 — история.
 

@@ -1,6 +1,8 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2-stage-03-implementation.md) сохраняет точные формулировки и результаты.
+
 # Crypto Trading Agent v2 — Stage 03 implementation report
 
-> The Node.js commands below apply to the [archived snapshot `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Current v2 checks use Python.
+> The Node.js commands below apply to the [archived snapshot `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Current v2 checks use ПО.
 
 **Date:** 2026-11-10. **Decision:** `IMPLEMENTED_IN_ISOLATED_BRANCH / STRUCTURAL_SMOKE_PASS / SELF_REVIEW_PENDING / USER_ACCEPTANCE_PENDING / NOT_ACTIVATED`.
 

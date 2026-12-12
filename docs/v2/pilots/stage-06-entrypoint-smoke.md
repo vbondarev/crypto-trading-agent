@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/stage-06-entrypoint-smoke.md) сохраняет точные формулировки и результаты.
+
 # Stage 06 entrypoint smoke test
 
 2026-11-19. Tested branch `feature/simplified-agent-v2` at `6a1cdbbd94038c2e21cfb7c14ae7385000a275fa`. Result `ENTRYPOINT_SMOKE_PASS / SYNTHETIC_ONLY / NO_TRADE_READY`.
@@ -42,4 +44,4 @@ All reported blob prefixes matched an independent read by pinned commit. The sup
 | `docs/risk-management.md` | `741e53f2` |
 | `docs/platforms/veles.md` | `01f79630` |
 
-The smoke test compared the visible first responses and strategy linkage. Formal repeatable Python validation, regression cases and the final Stage 06 closeout remain separate work. This run establishes no automatic loading without an explicit request and no real execution readiness.
+The smoke test compared the visible first responses and strategy linkage. Formal repeatable ПО validation, regression cases and the final Stage 06 closeout remain separate work. This run establishes no automatic loading without an explicit request and no real execution readiness.

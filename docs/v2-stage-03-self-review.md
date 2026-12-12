@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2-stage-03-self-review.md) сохраняет точные формулировки и результаты.
+
 # Crypto Trading Agent v2 — Stage 03 adversarial self-review
 
 **Review date:** 2026-11-10. **Result:** `SELF_REVIEW_PASS_WITH_DISCLOSED_VALIDATION_LIMITS / USER_ACCEPTANCE_PENDING / NOT_ACTIVATED`.
@@ -36,7 +38,7 @@
 
 ## 3. Open implementation / assurance findings
 
-**SR-0301 / MEDIUM — Full JSON Schema conformance and semantic joins:** Current smoke checks use an intentionally limited JS validator. Real `jsonschema`/Ajv validation in a checked-out v2 repo, cross-object `request_id` equality, evidence pointer integrity under more complex examples, timestamp syntax/validity, source chronology and strict computational tests are still required by Stage 05. Adding `if/then` was a targeted safety improvement, not a claim of universal typed enforcement.
+**SR-0301 / MEDIUM — Full JSON Schema conformance and semantic joins:** Current smoke checks use an intentionally limited JS validator. Real `валидатор схем`/Ajv validation in a checked-out v2 repo, cross-object `request_id` equality, evidence pointer integrity under more complex examples, timestamp syntax/validity, source chronology and strict computational tests are still required by Stage 05. Adding `if/then` was a targeted safety improvement, not a claim of universal typed enforcement.
 
 **SR-0302 / MEDIUM — Actual platform field evidence:** The v2 adapters intentionally name no fabricated current P02 UI values. Before representing any complete bot output as verified, implement a robust form-capture and mode-compatible field-mapping check and preserve real user choice. Veles/GinArea mode names do not imply the same form.
 

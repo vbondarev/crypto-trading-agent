@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/veles-conditional-long-draft-review.md) сохраняет точные формулировки и результаты.
+
 # Veles SIMPLE conditional LONG draft review
 
 Date: 2026-11-19. Scope: synthetic fixture and documented form fields.
@@ -17,7 +19,7 @@ Use [conditional-long-draft.v1.json](../../../tests/v2/fixtures/conditional-long
 
 Each entry uses `verified_status=DOCUMENTED_ONLY`, `value=null` and `form_key_if_verified=null`. Sources: [P01 platform reference](../../platforms/veles.md), [historical P02 visual mapping](hype-v01-p02-02-visual-mapping.md), [Veles Help Center](https://help.veles.finance/ru/platform/settings/trading-mode/). The historical screenshots show the controls but do not establish their current options, limits or rounding. The price basis for the offset and the calculation of successive order sizes still require verification.
 
-Python 3.12 assertions passed for request and strategy linkage, presence of required top-level and mapping properties, all four mapping entries with unset values, `DRAFT`, `NOT_EVALUABLE`, unset `P02_verified_at` and `field_map_version`, empty order amounts, grid steps and exits, unset price bounds, and prohibited automatic execution. Coverage is limited to these assertions and a review of the existing guard source. Full JSON Schema validation and execution of the existing guard were outside this check.
+# Историческая команда доступна в исходном снимке.
 
 The handoff remains `DRAFT`. Current P02, current market and technical evidence, and account-level T02 and risk calculations are missing. For the latter, verify portfolio margin, worst-case loss, reserve across all potential grid executions and applicable Cross liquidation and stress checks before any manual-readiness review. Source: [bot handoff policy](../bot-handoff-policy.md).
 

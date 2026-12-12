@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-first-answer-unaltered.txt) сохраняет точные формулировки и результаты.
+
 # PILOT HYPE-V01 — итоговый отчёт синтетического пилота
 
 SOURCE LOAD 9/9
@@ -85,7 +87,7 @@ Manifest SHA вычислен самостоятельно. Отдельного
 
 Все размеры файлов и полные SHA-256 совпали с записями manifest.
 
-Manifest указывает генератор `build_hype_v01_fixture.py`, seed `20261137`, отсутствие сетевых обращений и статус `SYNTHETIC_ONLY`. Это сведения самого manifest, а не независимое доказательство исполнения генератора.
+Manifest указывает генератор [↗](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-first-answer-unaltered.txt), seed `20261137`, отсутствие сетевых обращений и статус `SYNTHETIC_ONLY`. Это сведения самого manifest, а не независимое доказательство исполнения генератора.
 
 ### Проверка OHLCV
 

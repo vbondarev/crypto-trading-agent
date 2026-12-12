@@ -78,7 +78,7 @@ internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullU
     }
 }
 
-// Python 3.12 sum compensates for contributions lost to rounding, including mixed signs.
+// The reference sum compensates for contributions lost to rounding, including mixed signs.
 internal struct CompensatedSum
 {
     private double sum;

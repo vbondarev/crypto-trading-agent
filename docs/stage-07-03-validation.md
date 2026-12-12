@@ -1,6 +1,8 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/stage-07-03-validation.md) сохраняет точные формулировки и результаты.
+
 # Этап 07.3 — Market Analysis Skill: приёмочный протокол
 
-> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки Python.
+> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки ПО.
 
 > **Статус `COMPLETED / APPROVED` (приёмка 19.10.2026).** Пользователь «Принимаю. Дальше.» [принял 07.2](stage-07-02-validation.md#6-формальная-приёмка-072-и-разрешение-073--19102026) и отдельно разрешил 07.3. Создан **второй настоящий Skill** [`.agents/skills/market-analysis/SKILL.md`](https://github.com/vbondarev/crypto-trading-agent/blob/0333a6a34f2c9d0537ed080ebaf91af4261fc63c/.agents/skills/market-analysis/SKILL.md) и [воспроизводимый синтетический тестовый файл](https://github.com/vbondarev/crypto-trading-agent/blob/b554dd967a6a83ba85f0c1c95484e2c4f48c9670/tests/stage-07-03-market-analysis-synthetic.mjs). **61/61 локальных синтетических проверок MA01–MA61 — PASS (0 FAIL)**. **07.4 разрешён к реализации отдельным решением пользователя от 19.10.2026**; его результат ожидает самостоятельной приёмки.
 

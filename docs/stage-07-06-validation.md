@@ -1,6 +1,8 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/stage-07-06-validation.md) сохраняет точные формулировки и результаты.
+
 # Этап 07.6 — Strategy Planning Skill: протокол проверки
 
-> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки Python.
+> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки ПО.
 
 > **Статус `COMPLETED / APPROVED` (приёмка пользователя 19.10.2026).** Пользователь «Принимаю. Дальше.» формально [принял 07.5](stage-07-05-validation.md#7-формальная-приёмка-075-и-разрешение-076--19102026) и отдельно разрешил 07.6. Созданы **пятый настоящий Skill** [`.agents/skills/strategy-planning/SKILL.md`](https://github.com/vbondarev/crypto-trading-agent/blob/0333a6a34f2c9d0537ed080ebaf91af4261fc63c/.agents/skills/strategy-planning/SKILL.md) и [локальные синтетические проверки](https://github.com/vbondarev/crypto-trading-agent/blob/b554dd967a6a83ba85f0c1c95484e2c4f48c9670/tests/stage-07-06-strategy-planning-synthetic.mjs): **99/99 фактически выполненных локальных JavaScript-проверок SP01–SP99, 0 FAIL**. Дополнительно сформулированы **36 нормативных документальных сценариев ST01–ST36**, не являющихся независимыми ответами ChatGPT. **07.6 впоследствии принят пользователем 19.10.2026; 07.7 отдельно разрешён к реализации.** [PR #1](https://github.com/vbondarev/crypto-trading-agent/pull/1) остаётся Open/Draft, не сливать.
 

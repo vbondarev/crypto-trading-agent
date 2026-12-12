@@ -192,7 +192,7 @@ internal static class ReplayComparison
     {
         if (!matches)
             throw new Mismatch(minute, FormattableString.Invariant(
-                $"{DateTimeOffset.FromUnixTimeMilliseconds(minute):O} | {field} | Python: {(object?)expected ?? "нет"} | C#: {(object?)actual ?? "нет"}"));
+                $"{DateTimeOffset.FromUnixTimeMilliseconds(minute):O} | {field} | Эталон: {(object?)expected ?? "нет"} | C#: {(object?)actual ?? "нет"}"));
     }
 
     internal sealed class Mismatch(long time, string message) : Xunit.Sdk.XunitException(message)
