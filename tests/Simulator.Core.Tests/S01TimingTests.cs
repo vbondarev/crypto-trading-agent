@@ -12,7 +12,7 @@ public sealed class S01TimingTests
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_S01_BENCHMARK") == "1";
 
     [Fact(SkipUnless = nameof(Enabled), Skip = "Запускается по запросу через --simulator-benchmarks.")]
-    public void MeasureSol014()
+    public void MeasureSeries()
     {
         var configuration = typeof(ReplayEngine).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
         var testConfiguration = typeof(S01TimingTests).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
@@ -86,7 +86,7 @@ public sealed class S01TimingTests
     }
 
     // S01 and S02.01 compare the complete JSON shape with their frozen fixtures.
-    private static object LegacyResult(object result) => result switch
+    internal static object LegacyResult(object result) => result switch
     {
         SeriesResult x => new
         {

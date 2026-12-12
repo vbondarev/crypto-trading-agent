@@ -8,7 +8,7 @@ namespace Simulator.Core.Tests;
 public sealed partial class LandingReplayTests
 {
     [Fact]
-    public void BacktestServiceReproducesShortAdaFromSavedPython()
+    public void BacktestServiceReproducesShortAdaFromSyntheticFixture()
     {
         var directory = TestFixtures.DirectoryFor("Landing");
         var fixture = ReadFixture(directory, ShortName + ".json");
@@ -41,7 +41,7 @@ public sealed partial class LandingReplayTests
         var report = result.Report;
         SameSeries(expected.GetProperty("signals").EnumerateArray().Select(value => value.GetInt64()).ToArray(),
             report.EntrySignals, ShortName + " entry signals");
-        VerifyPython(ShortName, expected, report, events, basis: null, instrument: report.Instrument);
+        VerifyExpected(ShortName, expected, report, events, basis: null, instrument: report.Instrument);
     }
 
     [Fact]

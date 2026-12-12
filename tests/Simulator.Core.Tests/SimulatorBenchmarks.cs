@@ -80,9 +80,23 @@ internal static class SimulatorBenchmarks
         }
     }
 
+    internal static void VerifySyntheticSeries(string input, JsonElement expected)
+    {
+        var replay = S01Fixture.Prepare(input);
+        var actual = S01TimingTests.LegacyResult(ReplayEngine.Run(replay));
+        VerifyExpected(expected, JsonSerializer.SerializeToElement(actual, S01Fixture.Json), "result");
+    }
+
     private static async Task<object> MeasureAsync(BenchmarkScenario scenario)
     {
         scenario.Input.Verify();
+        // Keep the measured child cold and fail before starting its timer.
+        if (scenario.Input.Directory == TestFixtures.DirectoryFor("S01"))
+        {
+            VerifySyntheticSeries(scenario.Environment["SIMULATOR_S01_FIXTURE"],
+                BenchmarkInput.ReadJson(Path.Combine(scenario.Input.Directory, scenario.ColdExpectation!)));
+        }
+
         if (scenario.Method == typeof(ReplayReuseTimingTests).FullName + ".Measure" && scenario.Name == "disk")
         {
             _ = new Simulator.Core.HistoricalReplayManifest(Path.Combine(scenario.Input.Directory, "full.json")).Load();

@@ -4,8 +4,8 @@ namespace Simulator.Core.Tests;
 
 internal static class ReferenceCommands
 {
-    internal const string Version = "v1-rc1";
-    internal const string Sha256 = "fc3c83add7f760d6c2de4f17d2ce06860e08306fa90e18ebc30b567b4cd09e6d";
+    internal const string Version = "v1-rc2";
+    internal const string Sha256 = "6cfbc21efe23a28f6e793cac675751e132382bcda6ec73aa6db5c50cec8f585d";
 
     public static async Task<int> RunAsync(string[] args)
     {

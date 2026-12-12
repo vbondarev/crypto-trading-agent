@@ -16,7 +16,14 @@ public sealed partial class LandingReplayTests
         || Environment.GetEnvironmentVariable("SIMULATOR_LANDING_REQUIRED") == "1";
 
     [Fact]
-    public void ShortAda() => Run(TestFixtures.DirectoryFor("Landing"), ShortName);
+    public void SyntheticGridWindow() => Run(TestFixtures.DirectoryFor("Landing"), ShortName, synthetic: true);
+
+    private static string? AdaWindow => Environment.GetEnvironmentVariable("SIMULATOR_ADA_WINDOW");
+    public static bool HasAdaWindow => !string.IsNullOrWhiteSpace(AdaWindow);
+
+    [Fact(SkipUnless = nameof(HasAdaWindow), Skip = "NEEDS_DATA: SIMULATOR_ADA_WINDOW")]
+    [Trait("Profile", "Archive")]
+    public void ArchivedAdaWindow() => Run(AdaWindow!, ShortName);
 
     [Theory(SkipUnless = nameof(RunAnnual), Skip = "NEEDS_DATA: SIMULATOR_LANDING_ANNUAL")]
     [InlineData("ADAUSDT-LONG")]
@@ -32,7 +39,7 @@ public sealed partial class LandingReplayTests
         Run(Annual!, name);
     }
 
-    private static void Run(string directory, string name)
+    private static void Run(string directory, string name, bool synthetic = false)
     {
         bool shortCase = name == ShortName;
         var fixture = ReadFixture(directory, name + ".json");
@@ -71,8 +78,9 @@ public sealed partial class LandingReplayTests
         Assert.Equivalent(report.Replay.Position, trace.Position, strict: true);
         Assert.Equal(report.Replay.Pending, trace.Pending);
         Assert.Equal(report.Replay.DeferredActions, trace.DeferredActions);
-        VerifyPython(name, expected, report, events, minuteMpu, history.Data.Instrument);
-        VerifyVeles(name, fixture, report, events, minuteMpu);
+        VerifyExpected(name, expected, report, events, minuteMpu, history.Data.Instrument);
+        if (!synthetic)
+            VerifyVeles(name, fixture, report, events, minuteMpu);
     }
 
     private static void VerifyManifest(string path, string sha256)
@@ -152,7 +160,7 @@ public sealed partial class LandingReplayTests
         return (options, strategy);
     }
 
-    private static void VerifyPython(string name, JsonElement expected, ReplayReport report, List<GridEvent> events,
+    private static void VerifyExpected(string name, JsonElement expected, ReplayReport report, List<GridEvent> events,
         IReadOnlyList<MinuteCloseMpuBasis>? basis, InstrumentRules instrument)
     {
         var trades = expected.GetProperty("trades").EnumerateArray().ToArray();
@@ -171,7 +179,7 @@ public sealed partial class LandingReplayTests
             var closing = Epoch(oracle, "exit_utc");
             var key = $"{name}, signal {Utc(signal):O}, deal {i + 1}";
             Same(entry, trade.EntryMs, $"{key}; {PreviousState(report, Math.Min(entry, trade.EntryMs))}", "entry");
-            var at = $"{key}, close Python {Utc(closing):O}, C# {Utc(trade.ExitMs):O}; " +
+            var at = $"{key}, close expected {Utc(closing):O}, C# {Utc(trade.ExitMs):O}; " +
                 PreviousState(report, Math.Min(closing, trade.ExitMs));
             Same(closing, trade.ExitMs, at, "exit");
             Same(report.Options.Side, trade.Side, at, "side");
@@ -241,7 +249,7 @@ public sealed partial class LandingReplayTests
             var time = oracle.GetProperty("time").GetInt64();
             var kind = observed.Kind == "take" ? "TP" : observed.Decision!;
             var phase = observed.Kind switch { "take" => observed.Decision, "exit" => "range", _ => null };
-            var at = $"{name}, execution {i + 1}, Python {Utc(time):O}, C# {Utc(observed.TimeMs):O}; " +
+            var at = $"{name}, execution {i + 1}, expected {Utc(time):O}, C# {Utc(observed.TimeMs):O}; " +
                 PreviousState(report, Math.Min(time, observed.TimeMs));
             Same(Text(oracle, "kind"), kind, at, "execution order and type");
             Same(time, observed.TimeMs, at, "execution time");
@@ -251,7 +259,7 @@ public sealed partial class LandingReplayTests
             if (kind == "pull_up")
                 continue;
             Price(Number(oracle, "price"), observed.Price!.Value, instrument.PriceTick, at, "execution price");
-            Same(Lots(Number(oracle, "quantity"), instrument.QuantityStep, at, "Python"),
+            Same(Lots(Number(oracle, "quantity"), instrument.QuantityStep, at, "expected"),
                 Lots(observed.Quantity!.Value, instrument.QuantityStep, at, "C#"), at, "execution quantity");
         }
         if (expected.Length != actual.Count)
@@ -292,11 +300,11 @@ public sealed partial class LandingReplayTests
 
     private static void Same<T>(T expected, T actual, string where, string field) =>
         Assert.True(EqualityComparer<T>.Default.Equals(expected, actual),
-            $"{where}: {field}, Python/expected {expected}, C#/actual {actual}");
+            $"{where}: {field}, expected {expected}, C#/actual {actual}");
 
     private static void Near(double expected, double actual, string where, string field, double tolerance = (double)MoneyTolerance) =>
         Assert.True(Math.Abs(expected - actual) <= tolerance,
-            $"{where}: {field}, Python/expected {expected:R}, C#/actual {actual:R} (absolute tolerance {tolerance:R})");
+            $"{where}: {field}, expected {expected:R}, C#/actual {actual:R} (absolute tolerance {tolerance:R})");
 
     private static void Price(double expected, double actual, decimal tick, string where, string field)
     {

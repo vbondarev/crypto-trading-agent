@@ -60,11 +60,11 @@ dotnet build Simulator.slnx --configuration Release
 dotnet test --solution Simulator.slnx --configuration Release --no-build --no-restore
 ```
 
-Обычные тесты используют сохранённые данные из [Fixtures/S01](tests/Simulator.Core.Tests/Fixtures/S01/manifest.json) без сети. Манифест фиксирует Python SHA, происхождение данных SOL-014, SHA-256 и правила восстановления стартового бюджета. Замеры запускаются [по запросу](#замеры-производительности-net).
+Обычные тесты используют [синтетическую серию S01](tests/Simulator.Core.Tests/Fixtures/S01/manifest.json) из 67 минут. При входе по 100 и выходе по 102 ожидаемый результат одной единицы после комиссий равен 1,849. Исторический SOL-014 проверяется в приватном профиле. До старта таймера родительский процесс сверяет синтетический прогон с ожиданиями. Измеряемый дочерний процесс стартует без прогрева. У нового замера собственная база сравнения. Замеры запускаются [по запросу](#замеры-производительности-net).
 
 ### Замеры производительности .NET
 
-Собери Release. Полный каталог из 11 методов использует сохранённые входы. Для него загрузи пути из [архивного профиля](#архивная-приёмка-c). Встроенные SOL-014 и S02.01 доступны после сборки без внешних архивов.
+Собери Release. Полный каталог из 11 методов использует сохранённые входы. Для него загрузи пути из [архивного профиля](#архивная-приёмка-c). Встроенные S01-Synthetic и S02.01 доступны после сборки без внешних архивов.
 
 ```powershell
 dotnet build Simulator.slnx -c Release
@@ -75,10 +75,10 @@ foreach ($entry in $archives.GetEnumerator()) {
 }
 dotnet $assembly --simulator-benchmarks --list
 dotnet $assembly --simulator-benchmarks --out simulator-benchmarks.json
-dotnet $assembly --simulator-benchmarks --filter SOL-014 --out sol-014-benchmark.json
+dotnet $assembly --simulator-benchmarks --filter S01-Synthetic --out synthetic-benchmark.json
 ```
 
-Фильтр выбирает сценарии по части идентификатора. Каждый случай запускается в отдельном процессе. Отчёт содержит время до первого ответа и статистику прогретых операций в миллисекундах на операцию. Для SOL-014 и S02.01 записываются также холодные фазы подготовки, исполнения и полного прохода. Сверка ожиданий и SHA-256 выполняется вне таймера операций. Кэш памяти и попадание в дисковый кэш измеряются отдельно. Обычный запуск тестов пропускает замеры.
+Фильтр выбирает сценарии по части идентификатора. Каждый случай запускается в отдельном процессе. Отчёт содержит время до первого ответа и статистику прогретых операций в миллисекундах на операцию. Для S01-Synthetic и S02.01 записываются также холодные фазы подготовки, исполнения и полного прохода. Сверка ожиданий и SHA-256 выполняется вне таймера операций. Кэш памяти и попадание в дисковый кэш измеряются отдельно. Обычный запуск тестов пропускает замеры.
 
 ### S02.01. Последовательные сделки LONG и SHORT
 
@@ -241,7 +241,7 @@ var signalCache = dataset.SignalCache;
 
 ### Контрольные прогоны Full Candle после S02
 
-`LandingReplayTests` включает короткий ADAUSDT LONG в обычный Release-профиль. Строгий архивный профиль дополнительно требует четыре годовых прогона ADAUSDT/SUIUSDT LONG и SHORT. После восстановления пакетов оба профиля работают без Python и сети.
+`LandingReplayTests` включает синтетический ADAUSDT LONG в обычный Release-профиль. Строгий архивный профиль дополнительно требует исторический короткий ADAUSDT LONG и четыре годовых прогона ADAUSDT/SUIUSDT LONG и SHORT. После восстановления пакетов оба профиля работают без Python и сети.
 
 ```powershell
 # Обычный профиль, включая короткий контроль.
@@ -256,13 +256,13 @@ dotnet test --solution Simulator.slnx -c Release
 
 `$landing` — корень исходных архивов из «Реализация Landing», доступных у владельца проекта. В нём нужны каталоги `annual-new-pairs-35bacf7` и `mpu-average-precision-control`. Для архивного теста укажи каталог зафиксированных ожиданий в `$frozenLandingAnnual`. Если готовой копии ещё нет, используй генератор Landing из [исторического снимка](#исторический-запуск-python).
 
-SHA-256 годового `manifest.json` — `bd90e951a4d94ab0101412d8cdb78ac4481115a383eb91cbce67eefd5b793f11`. Короткий манифест лежит рядом с [фикстурой](tests/Simulator.Core.Tests/Fixtures/Landing/manifest.json). Архивный профиль завершается ошибкой при отсутствии обязательного файла или несовпадении SHA. [Покрытие и исключения](docs/development/simulator-migration-parity.md#сквозные-контрольные-прогоны-full-candle)
+SHA-256 годового `manifest.json` — `bd90e951a4d94ab0101412d8cdb78ac4481115a383eb91cbce67eefd5b793f11`. Синтетический манифест лежит рядом с [фикстурой](tests/Simulator.Core.Tests/Fixtures/Landing/manifest.json). Архивный профиль завершается ошибкой при отсутствии обязательного файла или несовпадении SHA. [Покрытие и исключения](docs/development/simulator-migration-parity.md#сквозные-контрольные-прогоны-full-candle)
 
 ### Прикладной запуск бэктеста S03
 
 `BacktestService` из `Simulator.WebApi` принимает `BacktestRequest` с путём к описанию локального рыночного архива, символом, границами окна и типизированными настройками исполнения и стратегии. Результат содержит отчёт, фактическое окно в UTC, применённые настройки и SHA-256 рыночных файлов.
 
-Сквозной тест вызывает сервис напрямую. В короткой фикстуре `Fixtures/Landing` сервис читает `history.json` и указанные в нём файлы Trade, Mark, funding и инструмента. Тест использует `manifest.json` для проверки хешей фикстуры и SHA Python-эталона, а `ADAUSDT-19M.json` содержит стратегию и сохранённые ожидания.
+Сквозной тест вызывает сервис напрямую. В короткой фикстуре `Fixtures/Landing` сервис читает `history.json` и указанные в нём файлы Trade, Mark, funding и инструмента. Тест использует `manifest.json` для проверки хешей и происхождения синтетической фикстуры, а `ADAUSDT-19M.json` содержит стратегию и расчётные ожидания. После прогрева по 105 закрытие по 100 даёт сигнал Bollinger. Вход по 100 и добор по 99 дают среднюю 99,50. При закрытии двух единиц по 101,49 валовая прибыль равна 3,98, комиссии составляют 0,115396. Закрытие минуты по 98 даёт МПУ 3 на объёме 199.
 
 ```powershell
 dotnet test --solution Simulator.slnx -c Release --filter-method "*BacktestService*"
@@ -362,7 +362,7 @@ dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.T
 
 Используй частный реестр [Issue #97](https://github.com/vbondarev/crypto-trading-agent/issues/97), связанный с сохранёнными входами и эталонами. В него входят майская пара [#2013681691](https://veles.finance/cabinet/backtests/2013681691) и [#2013681860](https://veles.finance/cabinet/backtests/2013681860), совместный тиковый контроль обоих отчётов [#101](https://github.com/vbondarev/crypto-trading-agent/issues/101) и проверки частичных выходов Full Candle [#2013674506](https://veles.finance/cabinet/backtests/2013674506) и [#2013947762](https://veles.finance/cabinet/backtests/2013947762). До запуска проверь SHA-256 из реестра и исходных манифестов. Отсутствующий файл означает `NEEDS_DATA`, неверный хеш или неподтверждённый источник — `UNVERIFIED`. Оба статуса блокируют приёмку сценария.
 
-Локальный `archives.json` сопоставляет имена переменных окружения с каталогами сохранённых данных. Для исторических наборов используются `SIMULATOR_*_ARCHIVE`, для Landing — `SIMULATOR_LANDING_ANNUAL` и `SIMULATOR_LANDING_MARKET`, для #95 дополнительно — `SIMULATOR_VELES_WORKFLOWS` и `SIMULATOR_EXIT_RESEARCH_SOURCE`. `SIMULATOR_VELES_MAY_ARCHIVE` указывает на каталог `may` с конфигами, выписками Veles и общей папкой `market`. `SIMULATOR_VELES_TICK_DATA_ARCHIVE` указывает на `tp1` с общей лентой для #101. `SIMULATOR_VELES_FULL_CANDLE_PARTIAL_ARCHIVE` указывает на каталог #89 с `config.dotnet.json` и `provenance.json` для #2013674506. `SIMULATOR_VELES_LINK_SHORT_ARCHIVE` указывает на `link-short` с `config.dotnet.json` и `inputs.json` для #2013947762. `SIMULATOR_VELES_OPENING_TAKE_ARCHIVE` указывает на каталог #89 с `config.dotnet.json` и `provenance.json` для [#2013686512](https://veles.finance/cabinet/backtests/2013686512). Тест проверяет МПУ Full Candle после двух исполнений набора и тейка на открытии свечи. При переносе архива укажи актуальные каталоги. Пути внутри исходных манифестов разрешаются относительно их каталога, а абсолютные ссылки должны вести к тем же проверенным файлам.
+Локальный `archives.json` сопоставляет имена переменных окружения с каталогами сохранённых данных. Для исторических наборов используются `SIMULATOR_*_ARCHIVE`, для коротких окон — `SIMULATOR_ADA_WINDOW` и `SIMULATOR_SOL_WINDOW`, для годовых Landing — `SIMULATOR_LANDING_ANNUAL` и `SIMULATOR_LANDING_MARKET`, для #95 дополнительно — `SIMULATOR_VELES_WORKFLOWS` и `SIMULATOR_EXIT_RESEARCH_SOURCE`. `SIMULATOR_VELES_MAY_ARCHIVE` указывает на каталог `may` с конфигами, выписками Veles и общей папкой `market`. `SIMULATOR_VELES_TICK_DATA_ARCHIVE` указывает на `tp1` с общей лентой для #101. `SIMULATOR_VELES_FULL_CANDLE_PARTIAL_ARCHIVE` указывает на каталог #89 с `config.dotnet.json` и `provenance.json` для #2013674506. `SIMULATOR_VELES_LINK_SHORT_ARCHIVE` указывает на `link-short` с `config.dotnet.json` и `inputs.json` для #2013947762. `SIMULATOR_VELES_OPENING_TAKE_ARCHIVE` указывает на каталог #89 с `config.dotnet.json` и `provenance.json` для [#2013686512](https://veles.finance/cabinet/backtests/2013686512). Тест проверяет МПУ Full Candle после двух исполнений набора и тейка на открытии свечи. При переносе архива укажи актуальные каталоги. Пути внутри исходных манифестов разрешаются относительно их каталога, а абсолютные ссылки должны вести к тем же проверенным файлам.
 
 Из корня репозитория собери тесты в Release. Укажи локальный каталог со связанными `registry.json` и `archives.json`, а также каталог результатов.
 
@@ -372,7 +372,7 @@ $assembly = "tests/Simulator.Core.Tests/bin/Release/net11.0/Simulator.Core.Tests
 dotnet $assembly --simulator-archive --profile $archiveProfile --out $results
 ```
 
-Команда C# сверяет реестр, метаданные, пути архивов и SHA-256. Затем она запускает xUnit/MTP с фильтром архивного профиля, порогом 30 и ошибкой на пропуске. В отдельном подкаталоге запуска сохраняются `archive-results.xml` и квитанция `archive-acceptance.json` при успехе. Для каждого из 30 утверждённых идентификаторов нужен ровно один Pass. Ненулевой код строгого запуска, лишний или отсутствующий случай либо повтор результата блокируют приёмку. Для прогона по сохранённым архивам достаточно .NET и восстановленных пакетов.
+Команда C# сверяет реестр, метаданные, пути архивов и SHA-256. Затем она запускает xUnit/MTP с фильтром архивного профиля, порогом 32 и ошибкой на пропуске. В отдельном подкаталоге запуска сохраняются `archive-results.xml` и квитанция `archive-acceptance.json` при успехе. Для каждого из 32 утверждённых идентификаторов нужен ровно один Pass. Ненулевой код строгого запуска, лишний или отсутствующий случай либо повтор результата блокируют приёмку. Для прогона по сохранённым архивам достаточно .NET и восстановленных пакетов.
 
 Для отдельной сетевой проверки при необходимости укажи новый каталог результатов Bybit и включи отчёт xUnit.
 
@@ -397,9 +397,10 @@ git diff --no-index --exit-code tests/Simulator.Core.Tests/Fixtures/S02.01 "$env
 
 Движок и конвертер доступны в истории Git. Для воспроизведения выбирай SHA из реестра сценария. Общий эталон паритета — `0025a5d81e891234b09cf956e1665345ade254c2`. Версия перед выводом симулятора, включая `tools/migrate_backtest_config.py` и зависимые тесты, закреплена на [`20cd57d`](https://github.com/vbondarev/crypto-trading-agent/tree/20cd57d3eb792a1b44ea2886829825a0544ee4c9).
 
-Для контрольного прогона ADAUSDT задай новый каталог `$legacy`, путь `$config` к сохранённому `ada.python.json` и новый каталог `$report`. Конфиг должен видеть исходные файлы Landing по указанным путям. Выполни команды из корня checkout с установленным Python 3.12.
+Для контрольного прогона ADAUSDT используй [ada.python.json из снимка `6dd517e`](https://github.com/vbondarev/crypto-trading-agent/blob/6dd517ea23d46bbf3558fca878c16b27d4b2c9d7/tests/Simulator.Core.Tests/Fixtures/ConfigMigration/ada.python.json). Сохрани расположение соседнего каталога `../Landing` с исходными данными. Задай абсолютные пути к новым каталогам `$legacy` и `$report`. Выполни команды из корня того же исторического checkout с установленным Python 3.12.
 
 ```powershell
+$config = (Resolve-Path -LiteralPath 'tests/Simulator.Core.Tests/Fixtures/ConfigMigration/ada.python.json').Path
 New-Item -ItemType Directory -Path $legacy
 $bundle = Join-Path $legacy "simulator.zip"
 git archive --format=zip --output=$bundle 0025a5d81e891234b09cf956e1665345ade254c2 -- simulator

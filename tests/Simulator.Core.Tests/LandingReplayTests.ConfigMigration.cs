@@ -7,7 +7,7 @@ namespace Simulator.Core.Tests;
 public sealed partial class LandingReplayTests
 {
     [Fact]
-    public void MigratedAdaConfigMatchesSavedPython()
+    public void MigratedAdaConfigMatchesSyntheticFixture()
     {
         var request = BacktestConfigLoader.Load(MigratedConfigPath("ada"));
         var directory = TestFixtures.DirectoryFor("Landing");
@@ -38,7 +38,7 @@ public sealed partial class LandingReplayTests
         var report = result.Report;
         SameSeries(expected.GetProperty("signals").EnumerateArray().Select(value => value.GetInt64()).ToArray(),
             report.EntrySignals, ShortName + " migrated entry signals");
-        VerifyPython(ShortName, expected, report, events, basis: null, instrument: report.Instrument);
+        VerifyExpected(ShortName, expected, report, events, basis: null, instrument: report.Instrument);
     }
 
     [Theory]
