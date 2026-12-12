@@ -34,7 +34,9 @@ internal static class S01Fixture
             var actual = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(pathFor(filename))));
             var expected = hashes.GetProperty(filename).GetString();
             if (actual != expected)
+            {
                 throw new InvalidDataException($"Контрольная сумма {filename}: ожидалось {expected}, получено {actual}.");
+            }
         }
     }
 
@@ -51,9 +53,12 @@ internal static class S01Fixture
         var options = root.GetProperty("options").Deserialize<ReplayOptions>(Json)
             ?? throw new InvalidDataException("Отсутствуют настройки исполнения.");
         if (side is not null)
+        {
             return new PreparedReplay(ReadBars(root.GetProperty("trade")), ReadBars(root.GetProperty("mark")),
                 root.GetProperty("startMs").GetInt64(), root.GetProperty("endMs").GetInt64(),
                 root.GetProperty("signals").Deserialize<long[]>(Json)!, instrument, options with { Side = side });
+        }
+
         return new PreparedReplay(ReadBars(root.GetProperty("trade")), ReadBars(root.GetProperty("mark")),
             root.GetProperty("startMs").GetInt64(), root.GetProperty("endMs").GetInt64(),
             root.GetProperty("signalMs").GetInt64(), instrument, options);
@@ -62,7 +67,10 @@ internal static class S01Fixture
     internal static Candle[] ReadBars(JsonElement rows) => rows.EnumerateArray().Select(row =>
     {
         if (row.GetArrayLength() != 5)
+        {
             throw new InvalidDataException("Свеча должна содержать метку времени и четыре цены.");
+        }
+
         return new Candle(row[0].GetInt64(), row[1].GetDouble(), row[2].GetDouble(),
             row[3].GetDouble(), row[4].GetDouble());
     }).ToArray();

@@ -18,9 +18,13 @@ public sealed class ScheduledSignalStage
             {
                 var state = group.StateAt(time);
                 if (state is true)
+                {
                     events.Add(time);
+                }
                 else if (state is null)
+                {
                     undefined++;
+                }
             }
             coverage[i] = new(group.Times.Length, undefined);
         }
@@ -47,7 +51,10 @@ internal sealed record BoundSignalGroup(int[] Intervals, long[] Times, BoundSign
         {
             var state = condition.StateAt(timeMs);
             if (state is false)
+            {
                 return false;
+            }
+
             unresolved |= state is null;
         }
         return unresolved ? null : true;
@@ -57,7 +64,10 @@ internal sealed record BoundSignalGroup(int[] Intervals, long[] Times, BoundSign
     {
         var index = Array.BinarySearch(Times, timeMs);
         if (index < 0)
+        {
             index = ~index - 1;
+        }
+
         long? checkedAt = index < 0 ? null : Times[index];
         var filters = Conditions.Select(condition => condition.Describe(checkedAt)).ToArray();
         bool? matched = filters.Any(filter => filter.Matched is false) ? false
@@ -75,7 +85,10 @@ internal readonly record struct BoundSignalOperand(SignalOperand Argument, Close
     internal SignalOperandSnapshot Describe(long? timeMs)
     {
         if (Series is null)
+        {
             return new(Argument, Finite(Argument.Spec.Constant), null);
+        }
+
         var index = timeMs is { } stamp ? Series.IndexAt(stamp, Argument.Shift) : -1;
         return index >= 0
             ? new(Argument, Finite(Series.Values[index]), Series.CloseTimes[index])
@@ -103,9 +116,14 @@ internal readonly record struct BoundSignalCondition(BoundSignalOperand Left, Si
         var left = Left.Describe(timeMs);
         var right = Right.Describe(timeMs);
         if (timeMs is not { } stamp)
+        {
             return new(left, Operator, right, null);
+        }
+
         if (!IsCross)
+        {
             return new(left, Operator, right, Compare(left.Value, right.Value));
+        }
 
         var previousLeft = Left.Describe(stamp - 1);
         var previousRight = Right.Describe(stamp - 1);
@@ -116,7 +134,10 @@ internal readonly record struct BoundSignalCondition(BoundSignalOperand Left, Si
     private bool? Compare(double? left, double? right, double? previousLeft = null, double? previousRight = null)
     {
         if (!IsFinite(left) || !IsFinite(right))
+        {
             return null;
+        }
+
         return Operator switch
         {
             SignalOperator.LessThan => left < right,

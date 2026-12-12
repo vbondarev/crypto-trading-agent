@@ -203,7 +203,10 @@ public sealed class SignalScheduleTests
             Assert.Equal(history.Data.Funding.OrderBy(pair => pair.Key), fixture.Replay.Funding.OrderBy(pair => pair.Key));
             Assert.Equal(history.Data.Warm.Keys.Order(), fixture.Warm.Keys.Order());
             foreach (var (interval, warm) in history.Data.Warm)
+            {
                 Assert.Equal(warm, fixture.Warm[interval]);
+            }
+
             var actual = fixture.Schedule();
             Compare(fixture, expected, actual);
         }

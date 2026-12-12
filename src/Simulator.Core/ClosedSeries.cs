@@ -96,7 +96,7 @@ public sealed class ClosedSeries
         // Unix epoch was Thursday. The first Monday was four days later.
         var width = intervalMinutes * MinuteMs;
         var remainder = startMs % width;
-        long origin = intervalMinutes == WeekMinutes ? 4 * TimeSpan.MillisecondsPerDay : 0;
+        var origin = intervalMinutes == WeekMinutes ? 4 * TimeSpan.MillisecondsPerDay : 0;
         return (remainder < 0 ? remainder + width : remainder) == origin;
     }
 
@@ -112,7 +112,9 @@ public sealed class ClosedSeries
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sourceMinutes);
         if (intervalMinutes <= 0 || intervalMinutes % sourceMinutes != 0)
+        {
             throw new ArgumentOutOfRangeException(nameof(intervalMinutes), "Target interval must be a positive multiple of source interval.");
+        }
 
         var width = intervalMinutes * MinuteMs;
         var sourceWidth = sourceMinutes * MinuteMs;
@@ -127,19 +129,28 @@ public sealed class ClosedSeries
             var time = row.Prices.StartMs;
             ValidateWeeklyStart(time, sourceMinutes);
             if (previous is { } last && time <= last)
+            {
                 throw new InvalidDataException($"Rows must be strictly chronological at {time}.");
+            }
 
             if (bucket.Count > 0 && time < bucketEnd)
             {
                 if (time - previous == sourceWidth)
+                {
                     bucket.Add(row);
+                }
                 else
+                {
                     bucket.Clear();
+                }
             }
             else
             {
                 if (bucket.Count == expectedCount)
+                {
                     result.Add(Summarize(bucket));
+                }
+
                 bucket.Clear();
                 if (IsCandleStart(time, intervalMinutes))
                 {
@@ -152,7 +163,10 @@ public sealed class ClosedSeries
         }
 
         if (bucket.Count == expectedCount)
+        {
             result.Add(Summarize(bucket));
+        }
+
         return result.ToArray();
     }
 
@@ -165,14 +179,20 @@ public sealed class ClosedSeries
     public ClosedIndicatorSeries GetSeries(ClosedIndicatorSpec spec)
     {
         if (spec.Kind == ClosedValueKind.Constant)
+        {
             throw new ArgumentException("Constant is available through ValueAt.", nameof(spec));
+        }
+
         return series.GetOrAdd(spec, static (indicator, source) => source.BuildSeries(indicator), this);
     }
 
     public double? ValueAt(ClosedIndicatorSpec spec, long timeMs, int shift = 0)
     {
         if (spec.Kind == ClosedValueKind.Constant)
+        {
             return spec.Constant;
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegative(shift);
         return GetSeries(spec).ValueAt(timeMs, shift);
     }
@@ -181,7 +201,9 @@ public sealed class ClosedSeries
     {
         var current = Aggregate(rows, intervalMinutes);
         if (current.Length == 0)
+        {
             throw new InvalidDataException($"No complete candles at interval {intervalMinutes}.");
+        }
 
         if (warm.TryGetValue(intervalMinutes, out var history) && history.Length > 0)
         {
@@ -193,9 +215,14 @@ public sealed class ClosedSeries
                 var time = bar.Prices.StartMs;
                 ValidateWeeklyStart(time, intervalMinutes);
                 if (lookup.TryGetValue(time, out var overlap) && bar != overlap)
+                {
                     throw new InvalidDataException($"Warm-up overlaps a different OHLCV candle at {time}.");
+                }
+
                 if (time < first)
+                {
                     prefix.Add(bar);
+                }
             }
 
             current = [.. prefix, .. current];
@@ -203,8 +230,13 @@ public sealed class ClosedSeries
 
         var width = intervalMinutes * MinuteMs;
         for (var i = 1; i < current.Length; i++)
+        {
             if (current[i].Prices.StartMs - current[i - 1].Prices.StartMs != width)
+            {
                 throw new InvalidDataException($"Gap in indicator warm-up at {current[i].Prices.StartMs}.");
+            }
+        }
+
         return Array.AsReadOnly(current);
     }
 
@@ -212,7 +244,10 @@ public sealed class ClosedSeries
     {
         if (spec.Kind is ClosedValueKind.ExponentialMovingAverage or ClosedValueKind.RelativeStrengthIndex
             or ClosedValueKind.MoneyFlowIndex or ClosedValueKind.MacdTrend)
+        {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(spec.Period);
+        }
+
         if (spec.Kind == ClosedValueKind.MacdTrend)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(spec.Fast);

@@ -78,7 +78,10 @@ public sealed partial class LandingReplayTests
         var inputs = new[] { data["instrument"]! }.Concat(
             new[] { "trade", "mark", "funding" }.SelectMany(kind => data[kind]!.AsArray().Select(file => file!)));
         foreach (var file in inputs)
+        {
             file["path"] = Path.GetFullPath(file["path"]!.GetValue<string>(), Path.GetDirectoryName(source)!);
+        }
+
         document["service_fee_model"] = JsonNode.Parse(model);
 
         var directory = Directory.CreateTempSubdirectory("simulator-fee-");

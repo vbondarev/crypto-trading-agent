@@ -43,7 +43,10 @@ public sealed class ReplayReuseTests
         var candle = new ClosedIndicatorSpec(ClosedValueKind.Candle, 1);
         Assert.Same(dataset.GetSeries(candle), dataset.GetSeries(candle with { }));
         foreach (var job in jobs.Concat(jobs.Reverse()).Concat(jobs))
+        {
             dataset.Schedule(job);
+        }
+
         Assert.Equal(new SignalCacheStatistics(5, 13, 5, 0), dataset.SignalCache);
 
         var filter = jobs[0].Strategy.Entry.Groups[0][0];
@@ -271,7 +274,9 @@ public sealed class ReplayReuseTests
                     var item = cases.Single(item => item.Label == actual.Id);
                     VerifyResult(item.Fixture, item.Expected, actual);
                     if (traced.Add(item.Label))
+                    {
                         VerifyTrace(dataset, item.Fixture, item.Expected, actual.Schedule);
+                    }
                 }
             }
             var single = FromHistory(manifest, cold);
@@ -328,6 +333,9 @@ public sealed class ReplayReuseTests
         Assert.Equal(expected.Data.Instrument, actual.Data.Instrument);
         Assert.Equal(expected.Data.Funding, actual.Data.Funding);
         Assert.Equal(expected.Data.Warm.Keys, actual.Data.Warm.Keys);
-        foreach (var (interval, bars) in expected.Data.Warm) Assert.Equal(bars, actual.Data.Warm[interval]);
+        foreach (var (interval, bars) in expected.Data.Warm)
+        {
+            Assert.Equal(bars, actual.Data.Warm[interval]);
+        }
     }
 }

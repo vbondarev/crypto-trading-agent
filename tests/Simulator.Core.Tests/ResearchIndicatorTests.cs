@@ -24,7 +24,9 @@ public sealed class ResearchIndicatorTests
             var name = input.GetProperty("name").GetString()!;
             var index = 0;
             foreach (var indicator in input.GetProperty("series").EnumerateArray())
+            {
                 cases.Add(name, index++, ResearchFixture.Describe(indicator.GetProperty("argument")));
+            }
         }
         return cases;
     }
@@ -139,10 +141,15 @@ public sealed class ResearchIndicatorTests
             var fixture = ResearchFixture.Read(PathFor(name + ".json"));
             Assert.Equal(interval == 5 ? history : history.Where(bar => bar.Prices.StartMs >= split).ToArray(), fixture.Rows);
             if (interval == 15)
+            {
                 Assert.Equal(HistoricalData.AggregateWarm(history.Where(bar => bar.Prices.StartMs < split + interval * PreparedReplay.MinuteMs),
                     1, interval), fixture.Warm[interval]);
+            }
             else
+            {
                 Assert.Empty(fixture.Warm);
+            }
+
             Assert.Equal(count, fixture.CloseTimes.Length);
             Assert.All(fixture.Series, comparison => Assert.Contains(comparison.Values, value => value.HasValue));
             fixture.VerifyCatalog();
@@ -157,7 +164,9 @@ public sealed class ResearchIndicatorTests
         Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", document.RootElement.GetProperty("referenceCommit").GetString());
         var hashes = document.RootElement.GetProperty("fixtureSha256");
         foreach (var file in files)
+        {
             Assert.Equal(hashes.GetProperty(file).GetString(), Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path(file)))));
+        }
     }
 }
 
@@ -206,7 +215,10 @@ internal sealed record ResearchFixture(string Name, long Start, long End, Histor
     {
         var name = value.GetProperty("name").GetString()!;
         if (name == "Constant")
+        {
             return new(ClosedValueKind.Constant) { Constant = value.GetProperty("value").GetDouble() };
+        }
+
         var parameters = value.EnumerateObject().Where(property => property.Name is not ("name" or "tf" or "method" or "shift"))
             .ToDictionary(property => property.Name, property => ReadParameter(property.Value));
         return ClosedIndicatorSpec.ForResearch(name, value.GetProperty("tf").GetInt32(), parameters);
@@ -235,7 +247,10 @@ internal sealed record ResearchFixture(string Name, long Start, long End, Histor
     {
         var source = new ClosedSeries(Rows, Warm);
         foreach (var comparison in Series)
+        {
             source.GetSeries(comparison.Spec);
+        }
+
         return source;
     }
 
@@ -251,7 +266,10 @@ internal sealed record ResearchFixture(string Name, long Start, long End, Histor
     internal void Verify(ClosedSeries source)
     {
         foreach (var comparison in Series)
+        {
             VerifySeries(Name, source, CloseTimes, comparison);
+        }
+
         VerifySignals(Schedule(source));
     }
 
@@ -261,10 +279,15 @@ internal sealed record ResearchFixture(string Name, long Start, long End, Histor
         Assert.Equal(closeTimes, series.CloseTimes);
         Assert.Equal(comparison.Values.Length, series.Values.Count);
         for (var i = 0; i < series.Values.Count; i++)
+        {
             Compare(name, comparison, comparison.Values[i], series.Values[i], closeTimes[i], 0);
+        }
+
         foreach (var sample in comparison.Samples)
+        {
             Compare(name, comparison, sample.Value, source.ValueAt(comparison.Spec, sample.TimeMs, sample.Shift),
                 sample.TimeMs, sample.Shift);
+        }
     }
 
     internal void VerifySignals(Dictionary<string, ScheduledSignalStage> schedule)
@@ -284,7 +307,10 @@ internal sealed record ResearchFixture(string Name, long Start, long End, Histor
     {
         var prefix = Rows[..(Rows.Length * 4 / 5)];
         if (prefix.Length == 0)
+        {
             return;
+        }
+
         var source = new ClosedSeries(prefix, Warm);
         var cutoff = prefix[^1].Prices.StartMs + PreparedReplay.MinuteMs;
         var length = CloseTimes.TakeWhile(time => time <= cutoff).Count();
@@ -294,7 +320,9 @@ internal sealed record ResearchFixture(string Name, long Start, long End, Histor
             Assert.Equal(CloseTimes.Take(length), series.CloseTimes);
             Assert.Equal(length, series.Values.Count);
             for (var i = 0; i < length; i++)
+            {
                 Compare(Name, comparison, comparison.Values[i], series.Values[i], CloseTimes[i], 0);
+            }
         }
     }
 

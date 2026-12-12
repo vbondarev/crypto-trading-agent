@@ -36,7 +36,9 @@ internal sealed record MoneyFixture(Candle[] Trade, Candle[] Mark, long Start, l
     {
         var options = side is null ? Options : Options with { Side = side };
         if (TickMinutes is null)
+        {
             return new(Trade, Mark, Start, End, Signals, Instrument, options, Funding, Actions);
+        }
 
         var volumes = TickMinutes.ToDictionary(minute => minute.StartMs, minute => minute.Volume);
         var candles = Trade.Select(bar => new HistoryBar(bar, volumes.GetValueOrDefault(bar.StartMs))).ToArray();

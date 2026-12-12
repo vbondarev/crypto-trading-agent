@@ -15,7 +15,10 @@ public sealed class ReplayStatisticsTimingTests
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(ReplayEngine).Assembly, GetType().Assembly })
+        {
             Assert.Equal("Release", assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration);
+        }
+
         var directory = Environment.GetEnvironmentVariable("SIMULATOR_STATISTICS_ARCHIVE")!;
         var scenario = Environment.GetEnvironmentVariable("SIMULATOR_STATISTICS_SCENARIO")!;
         var path = Path.Combine(directory, scenario + ".json");
@@ -68,7 +71,10 @@ public sealed class ReplayStatisticsTimingTests
             object? last = null;
             var start = Stopwatch.GetTimestamp();
             for (var i = 0; i < request.Iterations; i++)
+            {
                 last = operation();
+            }
+
             var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             GC.KeepAlive(last);
             Send(new { elapsedMs = elapsed });

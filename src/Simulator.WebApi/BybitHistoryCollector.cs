@@ -69,7 +69,10 @@ internal sealed class BybitHistoryCollector(HttpClient client, int candleLimit, 
             }
 
             if (times.Count != (next - first) / Minute)
+            {
                 throw Failure(endpoint, symbol, first, next, "incomplete candles");
+            }
+
             var name = FormattableString.Invariant($"{endpoint}-{first}.json");
             pages.Add(await SaveAsync(directory, name, page.Bytes, cancellation));
             first = next;
@@ -102,7 +105,10 @@ internal sealed class BybitHistoryCollector(HttpClient client, int candleLimit, 
             var name = FormattableString.Invariant($"funding-{exclusive - 1}.json");
             pages.Add(await SaveAsync(directory, name, page.Bytes, cancellation));
             if (times.Count < fundingLimit)
+            {
                 break;
+            }
+
             exclusive = times.Min();
         }
 
@@ -122,7 +128,10 @@ internal sealed class BybitHistoryCollector(HttpClient client, int candleLimit, 
             var root = document.RootElement;
             var code = root.GetProperty("retCode").GetInt32();
             if (code != 0)
+            {
                 throw Failure(endpoint, symbol, start, end, $"retCode {code}");
+            }
+
             var result = root.GetProperty("result");
             if ((result.TryGetProperty("category", out var category) && category.GetString() != "linear")
                 || (result.TryGetProperty("symbol", out var market) && market.GetString() != symbol))
@@ -132,7 +141,10 @@ internal sealed class BybitHistoryCollector(HttpClient client, int candleLimit, 
 
             var rows = result.GetProperty("list");
             if (rows.ValueKind != JsonValueKind.Array)
+            {
                 throw Failure(endpoint, symbol, start, end, "expected an array");
+            }
+
             return (bytes, rows.Clone());
         }
         catch (Exception error) when (error is HttpRequestException or IOException

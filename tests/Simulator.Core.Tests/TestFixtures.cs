@@ -21,9 +21,14 @@ internal static class TestFixtures
     {
         using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "manifest.json")));
         if (directory == DirectoryFor("Landing"))
+        {
             Assert.Equal("synthetic-grid-v1", manifest.RootElement.GetProperty("scenario").GetString());
+        }
         else
+        {
             Assert.Equal(ReferenceCommit, manifest.RootElement.GetProperty("referenceCommit").GetString());
+        }
+
         var expected = manifest.RootElement.GetProperty("fixtureSha256").GetProperty(file).GetString();
         var bytes = File.ReadAllBytes(Path.Combine(directory, file));
         Assert.True(expected == Convert.ToHexStringLower(SHA256.HashData(bytes)), $"{file}: SHA-256 mismatch");
@@ -37,7 +42,10 @@ internal static class TestFixtures
         using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, file)));
         var names = new TheoryData<string>();
         foreach (var row in doc.RootElement.EnumerateArray())
+        {
             names.Add(Name(row, id, nested));
+        }
+
         return names;
     }
 

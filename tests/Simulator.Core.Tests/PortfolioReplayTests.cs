@@ -9,13 +9,25 @@ public sealed class PortfolioReplayTests
     private static (string Status, string? Gap) Gate(string[]? scope = null, int age = 60, int mark = 30, int ttl = 120, int? fillAge = null)
     {
         if (Coverage.Except(scope ?? Coverage).Any())
+        {
             return ("NEEDS_DATA", "INCOMPLETE_ACCOUNT_SCOPE");
+        }
+
         if (age is < 0 or > 300)
+        {
             return ("RECHECK", "observed_at");
+        }
+
         if (mark < 0 || mark > ttl)
+        {
             return ("RECHECK", "mark_at");
+        }
+
         if (fillAge >= 0 && fillAge < age)
+        {
             return ("RECHECK", "ACCOUNT_CHANGED");
+        }
+
         return ("PASS", null);
     }
 
@@ -53,7 +65,7 @@ public sealed class PortfolioReplayTests
     private (int Current, int Future, string[] Unresolved) Reconcile(int[] positions, int[] planned, Dictionary<string, string> links)
     {
         var unresolved = links.Where(x => !orders.TryGetValue(x.Key, out var item) || item.Owner != x.Value);
-        int leaves = orders.Values.Where(x => x.State is "OPEN" or "CONDITIONAL").Sum(x => x.Remaining);
+        var leaves = orders.Values.Where(x => x.State is "OPEN" or "CONDITIONAL").Sum(x => x.Remaining);
         return (positions.Sum(), leaves + planned.Sum(), unresolved.Select(x => x.Key).ToArray());
     }
 
@@ -131,7 +143,10 @@ public sealed class PortfolioReplayTests
         static double? Shock(double[] values, double? gap)
         {
             if (values.Length < 30 || gap is null)
+            {
                 return null;
+            }
+
             var mean = values.Average();
             var sigma = Math.Sqrt(values.Sum(x => (x - mean) * (x - mean)) / (values.Length - 1));
             return Math.Max(0.05, Math.Max(3 * sigma, gap.Value));
@@ -155,9 +170,9 @@ public sealed class PortfolioReplayTests
     [Fact]
     public void ReverseStressOnOneDeclaredPath()
     {
-        foreach (int d in new[] { -7, 0, 7 })
+        foreach (var d in new[] { -7, 0, 7 })
         {
-            int numerator = 5700 + d;
+            var numerator = 5700 + d;
             Assert.Equal(Math.Sign(d), Loss(700000 - (10 * numerator), 350000 + (10 * numerator), 7000).CompareTo(50m));
         }
     }

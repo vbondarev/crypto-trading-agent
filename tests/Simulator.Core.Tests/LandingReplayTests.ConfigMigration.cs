@@ -18,7 +18,9 @@ public sealed partial class LandingReplayTests
         var result = new BacktestService().Run(request, gridEvent =>
         {
             if (gridEvent.Kind is "fill" or "exit" or "take" || gridEvent is { Kind: "limit", Decision: "pull_up" })
+            {
                 events.Add(gridEvent);
+            }
         });
 
         Assert.Equal(original.Symbol, result.Symbol);

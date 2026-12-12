@@ -41,9 +41,14 @@ internal static class GridComparison
             Check(label, "неоднозначность", left.Ambiguous, right.Ambiguous);
             Check(label, "касание стопа", left.StopHit, right.StopHit);
             if (left.Kind == "trade_tick_order")
+            {
                 Steps(label, "цена стопа", left.Reference, right.Reference, (double)instrument.PriceTick);
+            }
             else
+            {
                 Approx(label, "опорная цена", left.Reference, right.Reference);
+            }
+
             Approx(label, "цена до округления", left.RawPrice, right.RawPrice);
             Steps(label, "порог подтяжки", left.PullUpPrice, right.PullUpPrice, pullUpStep);
             Approx(label, "funding", left.FundingPayment, right.FundingPayment);
@@ -51,9 +56,14 @@ internal static class GridComparison
             Steps(label, "количество", left.Quantity, right.Quantity, instrument.QuantityStep);
             if (left.Kind is "placed" or "take" or "stop_level" or "break_even_armed" or "trade_tick_order" || left is { Kind: "fill", Decision: "limit" or "add" }
                 || left is { Kind: "plan", Price: not null } && left.Price != left.RawPrice)
+            {
                 Steps(label, "цена по шагам", left.Price, right.Price, (double)instrument.PriceTick);
+            }
             else
+            {
                 Approx(label, "цена", left.Price, right.Price);
+            }
+
             VerifyLeg(label, left.Leg, right.Leg, instrument);
         }
 
@@ -70,7 +80,10 @@ internal static class GridComparison
         for (var i = 0; i < Math.Min(series.Minutes.Count, actual.Minutes.Count); i++)
         {
             if (series.Minutes[i].TimeMs != actual.Minutes[i].TimeMs)
+            {
                 break;
+            }
+
             var time = new Site(series.Minutes[i].TimeMs);
             Check(time, "исполнено уровней", series.Minutes[i].FilledOrders, actual.Minutes[i].FilledOrders);
             Check(time, "активных уровней", series.Minutes[i].ActiveOrders, actual.Minutes[i].ActiveOrders);
@@ -89,8 +102,11 @@ internal static class GridComparison
             Check(end, "отклонённые уровни тейка", series.RejectedTakeLevels, actual.RejectedTakeLevels);
             Check(end, "выходы по безубытку", series.BreakEvenExits, actual.BreakEvenExits);
             for (var i = 0; i < Math.Min(series.Trades.Count, actual.Trades.Count); i++)
+            {
                 CompareRecords(series.Trades[i].ExitLegs, actual.Trades[i].ExitLegs, leg => leg.TimeMs,
                     (site, a, b) => VerifyLeg(site, a, b, instrument));
+            }
+
             if (series.Position is { } a && actual.Position is { } b)
             {
                 Approx(end, "стоимость остатка", a.RemainingCost, b.RemainingCost);
@@ -129,13 +145,21 @@ internal static class GridComparison
     {
         Check(site, "наличие ноги выхода", expected is not null, actual is not null);
         if (expected is null || actual is null)
+        {
             return;
+        }
+
         Check(site, "время ноги", expected.TimeMs, actual.TimeMs);
         Check(site, "причина ноги", expected.Reason, actual.Reason);
         if (expected.Reason == "TP")
+        {
             Steps(site, "цена ноги", expected.Price, actual.Price, (double)instrument.PriceTick);
+        }
         else
+        {
             Approx(site, "цена ноги", expected.Price, actual.Price);
+        }
+
         Steps(site, "количество ноги", expected.Quantity, actual.Quantity, instrument.QuantityStep);
         Approx(site, "стоимость входа ноги", expected.Cost, actual.Cost);
         Approx(site, "ценовой PnL ноги", expected.PricePnl, actual.PricePnl);
@@ -177,7 +201,10 @@ internal static class GridComparison
             var b = i < actual.Count ? actual[i] : null;
             var site = new Site(Math.Min(a is null ? long.MaxValue : time(a), b is null ? long.MaxValue : time(b)));
             if (a is null || b is null)
+            {
                 throw Mismatch(site, "наличие события", a, b);
+            }
+
             Check(site, "метка события", time(a), time(b));
             compare(site, a, b);
         }
@@ -201,10 +228,17 @@ internal static class GridComparison
     {
         ReplayComparison.Mismatch? first = null;
         foreach (var error in errors)
+        {
             if (error is not null && (first is null || error.Time < first.Time))
+            {
                 first = error;
+            }
+        }
+
         if (first is not null)
+        {
             throw first;
+        }
     }
 
     private readonly record struct Site(long Time, string Label = "");
@@ -220,21 +254,29 @@ internal static class GridComparison
         var b = right.Value / step;
         if (Math.Abs(a - Math.Round(a)) > 1e-8 || Math.Abs(b - Math.Round(b)) > 1e-8
             || Math.Round(a) != Math.Round(b) || !double.IsFinite(a) || !double.IsFinite(b))
+        {
             throw Mismatch(time, field, left, right);
+        }
     }
 
     private static void Approx(Site time, string field, double? left, double? right)
     {
         if (left is null || right is null)
+        {
             Check(time, field, left, right);
+        }
         else if (!(Math.Abs(left.Value - right.Value) <= S01Fixture.MoneyTolerance))
+        {
             throw Mismatch(time, field, left, right);
+        }
     }
 
     private static void Check<T>(Site time, string field, T left, T right)
     {
         if (!EqualityComparer<T>.Default.Equals(left, right))
+        {
             throw Mismatch(time, field, left, right);
+        }
     }
 
     private static ReplayComparison.Mismatch Mismatch<T>(Site site, string field, T left, T right) =>

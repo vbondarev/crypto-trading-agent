@@ -15,7 +15,10 @@ public sealed class ClosedSeriesTimingTests
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(ClosedSeries).Assembly, GetType().Assembly })
+        {
             Assert.Equal("Release", assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration);
+        }
+
         var root = Environment.GetEnvironmentVariable("SIMULATOR_SERIES_ARCHIVE")!;
         var scenario = Environment.GetEnvironmentVariable("SIMULATOR_SERIES_SCENARIO")!;
         var path = Path.Combine(root, scenario + ".json");
@@ -59,7 +62,10 @@ public sealed class ClosedSeriesTimingTests
             object? last = null;
             var start = Stopwatch.GetTimestamp();
             for (var i = 0; i < request.Iterations; i++)
+            {
                 last = operation();
+            }
+
             var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             GC.KeepAlive(last);
             Send(new { elapsedMs = elapsed });

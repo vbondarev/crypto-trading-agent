@@ -38,7 +38,9 @@ public static partial class ExitResearch
         ValidateSignals(data, signals);
         ValidateReference(referenceHorizonMinutes, strongThreshold);
         if (!double.IsFinite(far) || !(0 < near && near < far))
+        {
             throw new ArgumentException("Expected two increasing positive take-profit fractions.");
+        }
 
         var results = new[]
         {
@@ -87,10 +89,21 @@ public static partial class ExitResearch
         var result = report.Replay;
         var stats = report.Statistics;
         if (stats.RawEntrySignals != signals.Count)
+        {
             throw new InvalidDataException("Replay did not account for every saved entry signal.");
+        }
+
         var coverage = new Dictionary<string, SignalStageCoverage>();
-        if (takeFilter is not null) coverage[take.Filter!] = takeFilter.Coverage;
-        if (stopFilter is not null) coverage[protection!.Filter!] = stopFilter.Coverage;
+        if (takeFilter is not null)
+        {
+            coverage[take.Filter!] = takeFilter.Coverage;
+        }
+
+        if (stopFilter is not null)
+        {
+            coverage[protection!.Filter!] = stopFilter.Coverage;
+        }
+
         var trades = result.Trades.Select((trade, i) => new MeasuredTrade(trade, observed.Trades[i], report.Trades[i])).ToArray();
         return new(candidate, options,
             new(result.TotalNet, result.Fees, result.Funding, result.Missed, result.Position is not null, result.PullUpCancellations,
@@ -140,7 +153,9 @@ public static partial class ExitResearch
             }
         }
         for (var run = 0; run < evaluations.Count; run++)
+        {
             evaluations[run].Trades = Array.AsReadOnly(evaluated[run]);
+        }
     }
 
     private static ExitContinuation Measure(long exit, Dictionary<long, double> values, bool complete, double threshold)
@@ -161,7 +176,10 @@ public static partial class ExitResearch
         foreach (var trade in trades)
         {
             giveback.Add(trade.PeakGivebackUsdt);
-            if (trade.Continuation.MissedContinuationUsdt is { } amount) missed.Add(amount);
+            if (trade.Continuation.MissedContinuationUsdt is { } amount)
+            {
+                missed.Add(amount);
+            }
         }
         var total = Sum(giveback);
         return new(giveback.Count, Median(giveback), giveback.Count == 0 ? null : total / giveback.Count, total,
@@ -171,14 +189,22 @@ public static partial class ExitResearch
     private static double Sum(IEnumerable<double> values)
     {
         var sum = new CompensatedSum();
-        foreach (var value in values) sum.Add(value);
+        foreach (var value in values)
+        {
+            sum.Add(value);
+        }
+
         return sum.Value;
     }
 
     private static double? Median(IEnumerable<double> values)
     {
         var sorted = values.Order().ToArray();
-        if (sorted.Length == 0) return null;
+        if (sorted.Length == 0)
+        {
+            return null;
+        }
+
         var middle = sorted.Length / 2;
         return sorted.Length % 2 == 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
     }
@@ -190,14 +216,18 @@ public static partial class ExitResearch
     private static void ValidateReference(int horizonMinutes, double threshold)
     {
         if (horizonMinutes <= 0 || !double.IsFinite(threshold) || threshold <= 0)
+        {
             throw new ArgumentException("Reference horizon and strong continuation threshold must be positive.");
+        }
     }
 
     private static void ValidateEngine(ReplayOptions options)
     {
         if (options.NextOpen || options.Reinvest != 0 || options.Calculation != "Candle" || options.SignalStop is not null
             || options.Grid is { Mode: not ("SIMPLE" or "CUSTOM") })
+        {
             throw new ArgumentException("Research requires Candle, a fixed-budget static grid, signal-close prices and ordinary protection.");
+        }
     }
 
     private static void ValidateSignals(ExitResearchData data, FrozenEntrySignals signals)
@@ -205,6 +235,8 @@ public static partial class ExitResearch
         if (signals.Times.Count == 0 || signals.Times.Any(time =>
                 time <= data.StartMs || time > data.EndMs || time % PreparedReplay.MinuteMs != 0)
             || signals.Times.Distinct().Count() != signals.Times.Count)
+        {
             throw new ArgumentException("Expected distinct saved signals inside the research window.", nameof(signals));
+        }
     }
 }

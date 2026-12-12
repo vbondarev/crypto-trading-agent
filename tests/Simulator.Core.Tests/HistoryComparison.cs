@@ -24,30 +24,50 @@ internal static class HistoryComparison
                         Verify(field.Value, value, $"{path}.{field.Name}");
                     }
                     foreach (var field in actual.EnumerateObject())
+                    {
                         if (!expected.TryGetProperty(field.Name, out _))
+                        {
                             Verify(default, field.Value, $"{path}.{field.Name}");
+                        }
+                    }
+
                     return;
                 case JsonValueKind.Array:
                     var left = expected.EnumerateArray();
                     var right = actual.EnumerateArray();
                     var index = 0;
                     while (left.MoveNext() | right.MoveNext())
+                    {
                         Verify(left.Current, right.Current, $"{path}[{index++}]");
+                    }
+
                     return;
                 case JsonValueKind.Number:
                     if (expected.TryGetInt64(out var integer) && actual.TryGetInt64(out var other))
                     {
-                        if (integer == other) return;
+                        if (integer == other)
+                        {
+                            return;
+                        }
+
                         break;
                     }
                     var number = expected.GetDouble();
                     var sum = path.StartsWith("history.warm.", StringComparison.Ordinal)
                         && (path.EndsWith(".volume", StringComparison.Ordinal) || path.EndsWith(".turnover", StringComparison.Ordinal));
                     var tolerance = sum ? Math.Max(1e-12, 1e-12 * Math.Abs(number)) : 0;
-                    if (Math.Abs(number - actual.GetDouble()) <= tolerance) return;
+                    if (Math.Abs(number - actual.GetDouble()) <= tolerance)
+                    {
+                        return;
+                    }
+
                     break;
                 default:
-                    if (JsonElement.DeepEquals(expected, actual)) return;
+                    if (JsonElement.DeepEquals(expected, actual))
+                    {
+                        return;
+                    }
+
                     break;
             }
         }

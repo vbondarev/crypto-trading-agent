@@ -15,7 +15,10 @@ public sealed class MoneyTimingTests
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(ReplayEngine).Assembly, GetType().Assembly })
+        {
             Assert.Equal("Release", assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration);
+        }
+
         var root = Environment.GetEnvironmentVariable("SIMULATOR_MONEY_ARCHIVE")!;
         var path = Path.Combine(root, "full.json");
         var side = Environment.GetEnvironmentVariable("SIMULATOR_MONEY_SIDE")!;
@@ -48,7 +51,10 @@ public sealed class MoneyTimingTests
             {
                 var reference = MoneyFixture.Expected(Path.Combine(root, $"full-{side}.json"));
                 foreach (var actual in new[] { cold ?? Full(), ReplayEngine.RunSeries(prepared) })
+                {
                     ReplayComparison.Verify(reference, actual, source.Instrument, withFundingAndBudget: true);
+                }
+
                 Send(new { verified = true });
                 continue;
             }
@@ -63,7 +69,10 @@ public sealed class MoneyTimingTests
             object? last = null;
             var start = Stopwatch.GetTimestamp();
             for (var i = 0; i < request.Iterations; i++)
+            {
                 last = operation();
+            }
+
             var elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             GC.KeepAlive(last);
             Send(new { elapsedMs });

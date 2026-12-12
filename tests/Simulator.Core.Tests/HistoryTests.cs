@@ -31,7 +31,10 @@ public sealed class HistoryTests
             var fixture = new HistoryFixture(Path.Combine(directory, label + ".json"));
             var reference = label + "-expected.json";
             foreach (var name in fixture.Sources.Keys.Append(label + ".json").Append(reference))
+            {
                 Assert.Equal(digests.GetProperty(name).GetString(), Digest(Path.Combine(directory, name)));
+            }
+
             using var expected = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, reference)));
             var loaded = fixture.Load();
             HistoryComparison.Verify(expected.RootElement, HistoryComparison.Project(fixture, loaded));
@@ -41,7 +44,7 @@ public sealed class HistoryTests
             Assert.Equal(count, window.Mark.Length);
             Assert.Equal(archive ? (inner ? 861 : 3942) : 3, window.ExecutionTrade.Length);
             Assert.Equal(archive ? 9 : 2, loaded.Data.Funding.Count);
-            int rates = archive && !inner ? 9 : 2;
+            var rates = archive && !inner ? 9 : 2;
             Assert.Equal(new FundingCoverage("COMPLETE", rates, rates, 0, 0), window.Coverage);
             var rules = archive ? new InstrumentRules(0.01m, 0.1, 0.1, 5) { PriceScale = 3 } : new InstrumentRules(0.01m, 0.01, 0.01, 1);
             Assert.Equal(rules, loaded.Data.Instrument);
@@ -59,7 +62,11 @@ public sealed class HistoryTests
                     Assert.InRange(t.EntryMs, fixture.Start, fixture.End - 1);
                     Assert.InRange(t.ExitMs, fixture.Start, fixture.End);
                 });
-                if (!archive) continue;
+                if (!archive)
+                {
+                    continue;
+                }
+
                 if (side == "LONG")
                 {
                     Assert.NotNull(result.Position);
@@ -119,7 +126,10 @@ public sealed class HistoryTests
         Assert.Equal(new FundingCoverage("INCOMPLETE", 1, 2, 1, 0), Coverage(2, 120000, 300000));
         Assert.Equal(new FundingCoverage("INCOMPLETE", 3, 2, 0, 1), Coverage(2, 120000, 180000, 240000));
         foreach (var interval in new int?[] { null, 0, -1 })
+        {
             Assert.Equal(new FundingCoverage("UNVERIFIED", 1), Coverage(interval, 120000));
+        }
+
         Assert.Equal(new HistoryBar(new(-120000, 100, 102, 88, 99), 2.2, 222), Assert.Single(loaded.Data.Warm[2]));
         Assert.Throws<InvalidDataException>(() => HistoricalData.AggregateWarm(w.Trade, 2, 3));
     }
@@ -157,24 +167,46 @@ public sealed class HistoryTests
         try
         {
             foreach (var path in Directory.GetFiles(Small, "*.json"))
+            {
                 File.Copy(path, Path.Combine(temp.FullName, Path.GetFileName(path)));
+            }
+
             var pathToFile = Path.Combine(temp.FullName, file + ".json");
             var manifest = Path.Combine(temp.FullName, "full.json");
             var root = JsonNode.Parse(File.ReadAllBytes(pathToFile))!;
             var keys = pointer.Split('/').Skip(1).ToArray();
             var node = root;
             foreach (var key in keys[..^1])
+            {
                 node = (node is JsonArray ? node[int.Parse(key)] : node[key])!;
-            if (value is null) node.AsArray().RemoveAt(int.Parse(keys[^1]));
-            else if (node is JsonArray) node[int.Parse(keys[^1])] = JsonNode.Parse(value);
-            else node[keys[^1]] = JsonNode.Parse(value);
+            }
+
+            if (value is null)
+            {
+                node.AsArray().RemoveAt(int.Parse(keys[^1]));
+            }
+            else if (node is JsonArray)
+            {
+                node[int.Parse(keys[^1])] = JsonNode.Parse(value);
+            }
+            else
+            {
+                node[keys[^1]] = JsonNode.Parse(value);
+            }
+
             var before = Digest(pathToFile);
             File.WriteAllText(pathToFile, root.ToJsonString());
             if (file != "full" && diagnostic != "SHA-256")
+            {
                 File.WriteAllText(manifest, File.ReadAllText(manifest).Replace(before, Digest(pathToFile)));
+            }
+
             var error = Assert.Throws<InvalidDataException>(() => new HistoryFixture(manifest).Load());
             Assert.Contains(diagnostic, error.Message);
-            if (file == "full") Assert.Contains("full.json", error.Message);
+            if (file == "full")
+            {
+                Assert.Contains("full.json", error.Message);
+            }
         }
         finally { temp.Delete(true); }
     }

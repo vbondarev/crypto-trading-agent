@@ -14,7 +14,10 @@ public sealed class HistoryTimingTests
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(HistoricalData).Assembly, GetType().Assembly })
+        {
             Assert.Equal("Release", assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration);
+        }
+
         var root = Environment.GetEnvironmentVariable("SIMULATOR_HISTORY_ARCHIVE")!;
         var path = Path.Combine(root, "full.json");
         LoadedHistory Full() => new HistoryFixture(path).Load();
@@ -43,7 +46,10 @@ public sealed class HistoryTimingTests
                 var (data, instrument) = fixture.Parse(files);
                 var split = new LoadedHistory(data, instrument, fixture.Slice(data));
                 foreach (var result in new[] { loaded, split })
+                {
                     HistoryComparison.Verify(expected.RootElement, HistoryComparison.Project(fixture, result));
+                }
+
                 Send(new { verified = true });
                 continue;
             }
@@ -58,7 +64,10 @@ public sealed class HistoryTimingTests
             object? last = null;
             var start = Stopwatch.GetTimestamp();
             for (var i = 0; i < request.Iterations; i++)
+            {
                 last = operation();
+            }
+
             var elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             GC.KeepAlive(last);
             Send(new { elapsedMs });

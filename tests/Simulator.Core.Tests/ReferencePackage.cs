@@ -26,7 +26,7 @@ internal static class ReferencePackage
             throw new InvalidDataException("Недопустимый путь в пакете.");
         }
 
-        string path = Path.GetFullPath(name, root);
+        var path = Path.GetFullPath(name, root);
         if (!ArchiveRegistry.IsInside(root, path))
         {
             throw new InvalidDataException("Выход за каталог профиля.");
@@ -143,7 +143,7 @@ internal static class ReferencePackage
 
     private static bool ValidChecksum(ReadOnlySpan<byte> header)
     {
-        int expected = 0;
+        var expected = 0;
         foreach (byte digit in header.Slice(148, 6))
         {
             if (digit is < (byte)'0' or > (byte)'7')
@@ -154,8 +154,8 @@ internal static class ReferencePackage
             expected = (expected * 8) + digit - '0';
         }
 
-        int sum = 0;
-        for (int i = 0; i < header.Length; i++)
+        var sum = 0;
+        for (var i = 0; i < header.Length; i++)
         {
             sum += i is >= 148 and < 156 ? 32 : header[i];
         }
@@ -213,8 +213,8 @@ internal static class ReferencePackage
     {
         CheckParents(root);
         var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false, RecurseSubdirectories = true };
-        int count = 0;
-        long remaining = 4L << 30;
+        var count = 0;
+        var remaining = 4L << 30;
         foreach (var entry in new DirectoryInfo(root).EnumerateFileSystemInfos("*", options))
         {
             if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))

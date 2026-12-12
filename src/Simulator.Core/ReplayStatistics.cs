@@ -76,7 +76,10 @@ internal sealed class ReplayStatisticsCollector
     internal void OnFill(double price, double filled, double? marketReference)
     {
         if (!trackReferenceMpu)
+        {
             return;
+        }
+
         var exact = Lots(filled);
         var fill = marketReference is { } reference
             ? ReplayDecimal.FromDouble(reference) * marketFactor : ReplayDecimal.FromDouble(price);
@@ -91,7 +94,10 @@ internal sealed class ReplayStatisticsCollector
     {
         partialGross += gross;
         if (!trackReferenceMpu)
+        {
             return;
+        }
+
         var exact = Lots(filled);
         var cost = notional * exact / quantity;
         partialGrossExact += decimalSide * (ReplayDecimal.FromDouble(exitPrice) * exact - cost);
@@ -131,7 +137,10 @@ internal sealed class ReplayStatisticsCollector
     {
         minuteCloseMpu = Math.Min(minuteCloseMpu, gross + partialGross);
         if (!trackReferenceMpu)
+        {
             return;
+        }
+
         var price = ReplayDecimal.FromDouble(tradeClose);
         var loss = decimalSide * (notional - quantity * price) - partialGrossExact;
         var cost = notional;
@@ -139,12 +148,19 @@ internal sealed class ReplayStatisticsCollector
         {
             var fullLoss = fullQuantity * price - fullNotional;
             if (fullLoss.CompareTo(loss) > 0)
+            {
                 (loss, cost) = (fullLoss, fullNotional);
+            }
         }
         if (loss.CompareTo(worstLoss) > 0)
+        {
             (worstLoss, worstNotional) = (loss, cost);
+        }
+
         if (observeClosedMinuteMpu is not null && loss.CompareTo(tradeWorstLoss) > 0)
+        {
             (tradeWorstLoss, tradeWorstNotional) = (loss, cost);
+        }
     }
 
     internal ReplayReport Complete(PreparedReplay input, SeriesResult replay, ReplayReportOptions options)
@@ -190,7 +206,10 @@ internal sealed class ReplayStatisticsCollector
 
         var sum = new CompensatedSum();
         foreach (var fee in billed.Values)
+        {
             sum.Add(fee);
+        }
+
         var openFees = replay.Position is null ? 0 : replay.Fees - closedFees.Value;
         var profitFactor = negative.Value == 0 ? (double?)null : positive.Value / negative.Value;
         return new(drawdown, -tradeMpu, -netMarkMpu, -minuteCloseMpu, maximumNotional,
@@ -224,10 +243,15 @@ internal sealed class ReplayStatisticsCollector
     {
         balance += amount;
         if (balance.CompareTo(peak) > 0)
+        {
             peak = balance;
+        }
+
         var drawdown = peak - balance;
         if (drawdown.CompareTo(max) > 0)
+        {
             max = drawdown;
+        }
     }
 
     private ReplayDecimal Lots(double filled) =>

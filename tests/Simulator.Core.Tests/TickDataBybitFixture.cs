@@ -45,12 +45,21 @@ internal sealed class TickDataBybitFixture : IDisposable
                 var fields = line.Split(',');
                 var time = Number(fields[timestamp]);
                 if (time < lastTime || fields[symbol] != "SOLUSDT")
+                {
                     throw new InvalidDataException($"Invalid order or market: {path}");
+                }
+
                 lastTime = time;
                 if (time < Start / 1000m || time >= End / 1000m)
+                {
                     continue;
+                }
+
                 if (!tradeIds.Add(fields[tradeId]))
+                {
                     throw new InvalidDataException($"Duplicate trade ID: {fields[tradeId]}");
+                }
+
                 var minute = (long)decimal.Floor(time / 60) * 60_000;
                 if (activeMinute != minute)
                 {
@@ -64,7 +73,9 @@ internal sealed class TickDataBybitFixture : IDisposable
 
         Flush();
         if (tradeIds.Count != 1_119_129 || tickSources.Count != 2_880)
+        {
             throw new InvalidDataException($"Unexpected tick coverage: {tradeIds.Count} / {tickSources.Count}");
+        }
 
         var manifest = new JsonObject
         {
@@ -89,7 +100,10 @@ internal sealed class TickDataBybitFixture : IDisposable
         void Flush()
         {
             if (rows.Count == 0)
+            {
                 return;
+            }
+
             var spec = WriteAsset($"ticks-{activeMinute}.json", JsonSerializer.SerializeToUtf8Bytes(rows));
             spec["minute_ms"] = activeMinute;
             tickSources.Add(spec);
@@ -112,7 +126,10 @@ internal sealed class TickDataBybitFixture : IDisposable
     internal static void VerifyHash(Stream source, string hash, string path)
     {
         if (Convert.ToHexStringLower(SHA256.HashData(source)) != hash)
+        {
             throw new InvalidDataException($"{path}: SHA-256 mismatch");
+        }
+
         source.Position = 0;
     }
 

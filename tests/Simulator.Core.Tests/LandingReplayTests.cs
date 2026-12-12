@@ -41,7 +41,7 @@ public sealed partial class LandingReplayTests
 
     private static void Run(string directory, string name, bool synthetic = false)
     {
-        bool shortCase = name == ShortName;
+        var shortCase = name == ShortName;
         var fixture = ReadFixture(directory, name + ".json");
         var expected = fixture.GetProperty("expected");
         var config = fixture.GetProperty("config");
@@ -49,11 +49,16 @@ public sealed partial class LandingReplayTests
         var start = period.GetProperty("start_ms").GetInt64();
         var end = period.GetProperty("end_ms").GetInt64();
         var symbol = config.GetProperty("market").GetProperty("symbol").GetString()!;
-        string path = shortCase ? Path.Combine(directory, "history.json") : Path.Combine(Market!, symbol, "manifest.json");
+        var path = shortCase ? Path.Combine(directory, "history.json") : Path.Combine(Market!, symbol, "manifest.json");
         if (shortCase)
+        {
             ReadFixture(directory, "history.json");
+        }
         else
+        {
             VerifyManifest(path, fixture.GetProperty("source").GetProperty("marketManifest").GetString()!);
+        }
+
         var history = LoadHistory(path);
         Assert.Equal(symbol, history.Instrument.GetProperty("symbol").GetString());
         var dataset = new ReplayDataset(history.Data, start, end);
@@ -63,8 +68,12 @@ public sealed partial class LandingReplayTests
         var anticipated = expected.GetProperty("signals").EnumerateArray().Select(e => e.GetInt64()).ToArray();
         SameSeries(anticipated, schedule.Stages[ReplaySignalStage.Entry].Events, $"{name} entry signal");
         foreach (var (stage, scheduleStage) in schedule.Stages)
+        {
             if (stage != ReplaySignalStage.Entry)
+            {
                 Same(0, scheduleStage.Events.Count, name, $"{stage} action signals");
+            }
+        }
 
         List<MinuteCloseMpuBasis> minuteMpu = [];
         var report = ReplayEngine.RunReportWithClosedMpu(input, new(), minuteMpu.Add);
@@ -72,7 +81,9 @@ public sealed partial class LandingReplayTests
         var trace = ReplayEngine.RunSeries(input, e =>
         {
             if (e.Kind is "fill" or "exit" or "take" || e is { Kind: "limit", Decision: "pull_up" })
+            {
                 events.Add(e);
+            }
         });
         Assert.Equivalent(report.Replay.Trades, trace.Trades, strict: true);
         Assert.Equivalent(report.Replay.Position, trace.Position, strict: true);
@@ -80,7 +91,9 @@ public sealed partial class LandingReplayTests
         Assert.Equal(report.Replay.DeferredActions, trace.DeferredActions);
         VerifyExpected(name, expected, report, events, minuteMpu, history.Data.Instrument);
         if (!synthetic)
+        {
             VerifyVeles(name, fixture, report, events, minuteMpu);
+        }
     }
 
     private static void VerifyManifest(string path, string sha256)
@@ -168,9 +181,11 @@ public sealed partial class LandingReplayTests
         var executions = expected.GetProperty("executions").EnumerateArray().ToArray();
         VerifyExecutions(name, executions, events, report, instrument);
         if (name == "ADAUSDT-LONG")
+        {
             VerifyMixedMinuteOrder(executions, events, report, instrument);
+        }
         // Compare by sequence, reporting the first differing timestamp instead of only a trade count.
-        for (int i = 0; i < Math.Min(trades.Length, actual.Count); i++)
+        for (var i = 0; i < Math.Min(trades.Length, actual.Count); i++)
         {
             var oracle = trades[i];
             var trade = actual[i];
@@ -190,12 +205,17 @@ public sealed partial class LandingReplayTests
             Near(Number(oracle, "funding"), trade.Funding, at, "funding");
             Near(Number(oracle, "price_pnl"), trade.PricePnl, at, "price PnL");
             if (basis is not null)
+            {
                 VerifyBasis(oracle.GetProperty("minute_close_mpu_basis"), basis[i], at);
+            }
         }
         Same(trades.Length, actual.Count, name, "closed deals");
         var summary = expected.GetProperty("result");
         if (basis is not null)
+        {
             VerifyBasis(summary.GetProperty("minute_close_mpu_basis"), report.Statistics.MinuteCloseBasis!, name);
+        }
+
         Near(Number(summary, "platform_header_net"), report.Statistics.PlatformHeaderNet, name, "header net");
         Near(Number(summary, "equity_dd"), report.Statistics.EquityDrawdown, name, "equity drawdown");
         Near(Number(summary, "closed_balance_drawdown_usdt"), report.Statistics.ClosedBalance.DrawdownUsdt, name, "closed drawdown");
@@ -204,7 +224,7 @@ public sealed partial class LandingReplayTests
         Near(Number(summary, "total_net"), report.Replay.TotalNet, name, "total net");
         var curve = expected.GetProperty("curve").EnumerateArray().ToArray();
         Same(curve.Length, report.EquityCurve.Count, name, "equity points");
-        for (int i = 0; i < curve.Length; i++)
+        for (var i = 0; i < curve.Length; i++)
         {
             var point = report.EquityCurve[i];
             var at = $"{name} equity {Utc(point.TimeMs):O}";
@@ -223,7 +243,7 @@ public sealed partial class LandingReplayTests
             Near(Number(position, "quantity"), open.Quantity, name, "open quantity");
             Near(Number(position, "net"), open.Net, name, "open net");
         }
-        bool pendingExpected = summary.TryGetProperty("pending_entry", out var pending) && pending.ValueKind != JsonValueKind.Null;
+        var pendingExpected = summary.TryGetProperty("pending_entry", out var pending) && pending.ValueKind != JsonValueKind.Null;
         Same(pendingExpected, report.Replay.Pending is not null, name, "pending entry");
         if (report.Replay.Pending is { } order)
         {
@@ -242,7 +262,7 @@ public sealed partial class LandingReplayTests
         ReplayReport report, InstrumentRules instrument)
     {
         var length = Math.Min(expected.Length, actual.Count);
-        for (int i = 0; i < length; i++)
+        for (var i = 0; i < length; i++)
         {
             var oracle = expected[i];
             var observed = actual[i];
@@ -257,7 +277,10 @@ public sealed partial class LandingReplayTests
             Same(oracle.GetProperty("signal").GetInt64(), observed.SignalMs!.Value, at, "signal identity");
             Same(oracle.GetProperty("phase").GetString(), phase, at, "phase");
             if (kind == "pull_up")
+            {
                 continue;
+            }
+
             Price(Number(oracle, "price"), observed.Price!.Value, instrument.PriceTick, at, "execution price");
             Same(Lots(Number(oracle, "quantity"), instrument.QuantityStep, at, "expected"),
                 Lots(observed.Quantity!.Value, instrument.QuantityStep, at, "C#"), at, "execution quantity");
@@ -274,10 +297,10 @@ public sealed partial class LandingReplayTests
         InstrumentRules instrument)
     {
         var exits = events.Where(e => e.Kind is "exit" or "take").Select(e => e.BarStartMs).ToHashSet();
-        int index = events.FindIndex(e => e.Kind == "fill" && exits.Contains(e.BarStartMs));
+        var index = events.FindIndex(e => e.Kind == "fill" && exits.Contains(e.BarStartMs));
         Assert.True(index >= 0, "The annual fixture must contain a mixed entry and exit minute.");
         var tape = events.ToArray();
-        int exitIndex = Array.FindIndex(tape, e => e.BarStartMs == tape[index].BarStartMs && e.Kind is "exit" or "take");
+        var exitIndex = Array.FindIndex(tape, e => e.BarStartMs == tape[index].BarStartMs && e.Kind is "exit" or "take");
         (tape[index], tape[exitIndex]) = (tape[exitIndex], tape[index]);
         var error = Assert.Throws<Xunit.Sdk.TrueException>(() =>
             VerifyExecutions("ADAUSDT-LONG reordered minute", expected, tape, report, instrument));
@@ -292,9 +315,14 @@ public sealed partial class LandingReplayTests
 
     private static void SameSeries<T>(IReadOnlyList<T> expected, IReadOnlyList<T> actual, string where)
     {
-        for (int i = 0; i < Math.Min(expected.Count, actual.Count); i++)
+        for (var i = 0; i < Math.Min(expected.Count, actual.Count); i++)
+        {
             if (!EqualityComparer<T>.Default.Equals(expected[i], actual[i]))
+            {
                 Same(expected[i], actual[i], where, i == 0 ? "first item" : $"item {i + 1} after {expected[i - 1]}");
+            }
+        }
+
         Same(expected.Count, actual.Count, where, "item count");
     }
 
@@ -317,7 +345,9 @@ public sealed partial class LandingReplayTests
             Same(expectedTicks, actualTicks, where, field + " ticks");
         }
         else
+        {
             Near(expected, actual, where, field + " off tick", representationTolerance);
+        }
     }
 
     private static string PreviousState(ReplayReport report, long time)

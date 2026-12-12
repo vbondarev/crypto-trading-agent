@@ -15,7 +15,10 @@ internal static class ResearchReportDirectory
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (Path.Exists(destination))
+        {
             throw new IOException($"Destination already exists: {destination}");
+        }
+
         var parent = Path.GetDirectoryName(destination)
             ?? throw new ArgumentException("Expected a new output directory.", nameof(path));
         var staging = Path.Combine(parent, $".research-{Guid.NewGuid():N}");
@@ -28,7 +31,9 @@ internal static class ResearchReportDirectory
         finally
         {
             if (Directory.Exists(staging))
+            {
                 Directory.Delete(staging, recursive: true);
+            }
         }
     }
 

@@ -105,7 +105,9 @@ public sealed class TradeTickTests
             minute.Ticks[0] with { Symbol = "OTHERUSDT" },
         ];
         foreach (var first in malformed)
+        {
             Assert.Throws<InvalidDataException>(() => Prepare([original with { Trades = [first, .. minute.Ticks[1..]] }]));
+        }
 
         var final = minute.Ticks[^1] with { Price = minute.Ticks[^1].Price + .01m };
         Assert.Throws<InvalidDataException>(() => Prepare([original with { Trades = [.. minute.Ticks[..^1], final] }]));
@@ -133,7 +135,10 @@ public sealed class TradeTickTests
             Assert.Equal(fixture.Funding.OrderBy(x => x.Key), source.Data.Funding.OrderBy(x => x.Key));
             Assert.Equal(fixture.MarketSymbol, source.Instrument.GetProperty("symbol").GetString());
             foreach (var minute in fixture.TickMinutes!)
+            {
                 Assert.Equal(trade[(minute.StartMs - fixture.Start) / PreparedReplay.MinuteMs].Volume, minute.Volume);
+            }
+
             var result = Compare(fixture.PrepareWithTicks(trade, slice.ExecutionMark, source.Data.Funding, fixture.Options),
                 expected, fixture.Options);
             Assert.Equal(3942, result.Minutes.Count);

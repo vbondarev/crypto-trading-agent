@@ -19,12 +19,18 @@ public sealed class ExitResearchData
         IReadOnlyDictionary<int, HistoryBar[]>? warm = null)
     {
         if (trade.Count == 0 || trade.Count != mark.Count)
+        {
             throw new ArgumentException("Expected simultaneous Trade and Mark histories.");
+        }
+
         const long minute = PreparedReplay.MinuteMs;
         origin = trade[0].Prices.StartMs;
         var availableEnd = trade[^1].Prices.StartMs + minute;
         if (startMs < origin || endMs > availableEnd || startMs >= endMs || startMs % minute != 0 || endMs % minute != 0)
+        {
             throw new ArgumentException("Expected a complete, aligned research window.");
+        }
+
         for (var i = 0; i < trade.Count; i++)
         {
             var expected = origin + i * minute;
@@ -33,7 +39,9 @@ public sealed class ExitResearchData
         }
         var coverage = HistoricalData.MeasureFundingCoverage(funding.Keys, fundingIntervalMinutes, startMs, endMs);
         if (coverage.Status != "COMPLETE" || coverage.Observed != funding.Count || funding.Values.Any(value => !double.IsFinite(value)))
+        {
             throw new InvalidDataException("Funding timestamps do not match the instrument cadence in the research window.");
+        }
 
         this.trade = trade.Select(bar => bar.Prices).ToArray();
         this.mark = mark.ToArray();
@@ -66,18 +74,29 @@ public sealed class ExitResearchData
         while (csv.ReadFields() is { } row)
         {
             if (row[entryColumn] != entryId)
+            {
                 continue;
+            }
+
             var time = long.Parse(row[timeColumn], CultureInfo.InvariantCulture);
             if (time <= StartMs || time > EndMs || !signals.Add(time))
+            {
                 throw new InvalidDataException($"Duplicate or out-of-period signal for {entryId}: {time}.");
+            }
+
             var delta = time - origin;
             if (delta % PreparedReplay.MinuteMs != 0 || delta <= 0 ||
                 trade[(int)(delta / PreparedReplay.MinuteMs - 1)].Close != double.Parse(row[priceColumn], CultureInfo.InvariantCulture))
+            {
                 throw new InvalidDataException($"Signal reference close differs from market data: {time}.");
+            }
         }
 
         if (signals.Count == 0 || signals.Count != expectedCount)
+        {
             throw new InvalidDataException($"Expected {expectedCount} saved signals for {entryId}, got {signals.Count}.");
+        }
+
         return new(entryId, sha, Array.AsReadOnly(signals.ToArray()));
     }
 
