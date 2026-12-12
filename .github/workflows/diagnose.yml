@@ -1,0 +1,29 @@
+name: Public Linux probe
+on:
+  push:
+    branches: [codex/131-profile-diagnostics]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.repository_id == '1415953266' && github.actor_id == '3437698' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/ci
+      - name: Replay public input only
+        run: |
+          git fetch --no-tags --depth=1 https://github.com/vbondarev/crypto-trading-agent.git refs/pull/133/head
+          test "$(git rev-parse FETCH_HEAD)" = "548d121511cc89b999fd28bfd1942986ab14bb92"
+          node --input-type=module <<'JS'
+          import {spawnSync} from 'node:child_process';
+          const p = spawnSync('pwsh',['-NoProfile','-File','.github/ci/run.ps1','-Head','548d121511cc89b999fd28bfd1942986ab14bb92','-Probe','probe','-RunId','12345'],{env:{PATH:process.env.PATH,HOME:process.env.HOME},encoding:'utf8'});
+          const stages = ['image','source','restore','build','assembly','probe','ordinary','evidence'];
+          if (p.status !== 0 || p.stdout.trim() !== 'Verified') {
+            console.log(stages.find(s => p.stderr.includes('CI failed at '+s)) || (p.status === 0 ? 'output' : 'host'));
+            process.exitCode = 1;
+          } else console.log('Verified');
+          JS
