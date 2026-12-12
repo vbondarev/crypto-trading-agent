@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+
+export const project = 'vbondarev/crypto-trading-agent';
+export const store = project + '-references';
+export const owner = 3437698;
+export const issuer = 368359774;
+export const dispatcher = 368358457;
+export const contexts = ['dotnet-tests', 'references/strict'];
+export const primary = 'refs/heads/main';
+export const runUrl = id => 'https://github.com/' + project + '/actions/runs/' + id;
+
+export function number(value) {
+  assert(/^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value)));
+  return Number(value);
+}
+
+export function sha(value) {
+  assert.equal(typeof value, 'string');
+  assert.match(value, /^[0-9a-f]{40}$/);
+  return value;
+}
+
+export function pair(pr, inputs) {
+  assert.equal(pr.state, 'open');
+  assert.equal(pr.base.repo.id, 1415953266);
+  assert.equal(pr.base.repo.full_name, project);
+  assert.equal(pr.base.ref, 'main');
+  assert.equal(pr.number, number(inputs.pr));
+  assert.equal(pr.head.repo.id, number(inputs.source));
+  assert.equal(pr.head.sha, sha(inputs.head));
+  assert.equal(pr.base.sha, sha(inputs.base));
+}
+
+// Only documentation changes can bypass review. Changes in any executable input need explicit approval.
+export function automatic(pr, activity, files, protectedByOwner) {
+  return protectedByOwner && pr.head.repo.id === 1415953266 && pr.head.ref.startsWith('codex/') &&
+    activity.some(p => ['push', 'force_push'].includes(p.activity_type) && p.actor?.id === owner &&
+      p.ref === 'refs/heads/' + pr.head.ref && p.after === pr.head.sha) &&
+    files.length > 0 && files.length === pr.changed_files &&
+    files.every(f => !f.previous_filename && /^(README\.md|ROADMAP\.md|docs\/[a-zA-Z0-9_./-]+\.md)$/.test(f.filename));
+}
+
+export function runIdentity(run, input, event, file, revision, actor) {
+  assert.equal(run.status === 'in_progress' || run.status === 'completed', true);
+  assert.equal(run.run_attempt, 1);
+  assert.equal(run.event, event);
+  assert.equal(run.head_sha, revision);
+  // The PR metadata may name the contributor's branch. Trust the checked main SHA.
+  if (event === 'workflow_dispatch') assert.equal(run.head_branch, 'main');
+  assert.equal(run.path, '.github/workflows/' + file + '.yml');
+  assert.equal(run.display_title, file === 'controller' ? title(input) : title(input) + ' ' + number(input.control));
+  if (actor) {
+    assert.equal(run.actor.id, actor);
+    assert.equal(run.triggering_actor.id, actor);
+  }
+}
+
+export function title(input) {
+  return ['CI', number(input.pr), number(input.source), sha(input.head), sha(input.base)].join(' ');
+}
+
+export function pending(statuses, context, input) {
+  const item = statuses.find(s => s.context.toLowerCase() === context);
+  assert.equal(item.context, context);
+  assert.equal(item.creator.id, issuer);
+  assert.equal(item.state, 'pending');
+  assert.equal(item.target_url, runUrl(input.control));
+  return item.id;
+}
+
+export function protection(rules, pr, app, required) {
+  assert.equal(pr.mergeable, true);
+  const checks = rules.filter(r => r.type === 'required_status_checks');
+  if (!required && checks.length === 0) return;
+  assert.equal(pr.mergeable_state, 'blocked');
+  for (const context of contexts) {
+    assert(checks.some(r => r.parameters.strict_required_status_checks_policy &&
+      r.parameters.required_status_checks.some(s => s.context === context && s.integration_id === number(app))));
+  }
+}
+
+export function jobsPassed(run, jobs, expected) {
+  assert.equal(run.conclusion, 'success');
+  assert.equal(run.status, 'completed');
+  assert.equal(run.run_attempt, 1);
+  assert.equal(jobs.length, expected.length);
+  for (const [name, step] of expected) {
+    const job = jobs.find(j => j.name === name);
+    assert.equal(job.run_id, run.id);
+    assert.equal(job.run_attempt, 1);
+    assert.equal(job.head_sha, run.head_sha);
+    assert.equal(job.conclusion, 'success');
+    assert(job.steps.some(s => s.name === step && s.conclusion === 'success'));
+    assert(job.steps.every(s => s.conclusion === 'success'));
+  }
+}

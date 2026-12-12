@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { api, installation, current, controller, registration, publicApi, waitFor } from './github.mjs';
+import { contexts, runIdentity, protection, jobsPassed, number, runUrl, project, store,
+  primary, sha, title, issuer, dispatcher, pending } from './policy.mjs';
+
+export async function execute(io) {
+  await io.validate();
+  const ids = [];
+  for (const context of contexts) ids.push(await io.publish(context, 'pending'));
+  await io.blocked(ids);
+  const allow = await io.validate();
+  const results = await Promise.allSettled([
+    io.test(false), allow ? io.test(true) : Promise.resolve(false)
+  ]);
+  const passed = results.map(r => r.status === 'fulfilled' && r.value === true);
+  // A failed dispatch or a lost response must not be interpreted as a completed test.
+  for (const [index, context] of contexts.entries()) {
+    const admitted = await io.validate();
+    if (index && !admitted) passed[index] = false;
+    await io.latest(context, ids[index]);
+    await io.publish(context, passed[index] ? 'success' : 'failure');
+  }
+  assert(passed.every(Boolean));
+}
+
+async function main() {
+  const env = process.env;
+  assert.equal(env.GITHUB_REF, primary);
+  assert.equal(env.GITHUB_RUN_ATTEMPT, '1');
+  assert.equal(env.GITHUB_REPOSITORY, project);
+  const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH));
+  const pr = event.pull_request;
+  const input = pr ? {pr:String(pr.number),source:String(pr.head.repo.id),head:pr.head.sha,base:pr.base.sha}
+    : { ...event.inputs };
+  input.control = env.GITHUB_RUN_ID;
+  assert.equal(input.base, env.GITHUB_SHA);
+  title(input);
+  const token = env.GH_TOKEN;
+  const url = runUrl(input.control);
+  const write = await installation('STATUS');
+  const validate = () => controller(input, token);
+  const publish = async (context, state) => {
+    const description = state === 'success' && context === contexts[1] ?
+      'v1.0 | integrity OK | 32/32' : state;
+    const result = await api('repos/' + project + '/statuses/' + input.head, write,
+      {state, context, target_url:url, description});
+    assert.equal(result.creator.id, issuer);
+    return number(result.id);
+  };
+  const blocked = async ids => {
+    const rules = await publicApi('rules/branches/main', token);
+    await waitFor(async () => {
+      const currentPr = await current(input, token);
+      const registered = await registration(input, write);
+      try {
+        assert.deepEqual(registered, ids);
+        protection(rules, currentPr, env.STATUS_ID, env.BOOTSTRAP !== 'true');
+        return true;
+      } catch { return false; }
+    }, Boolean, 10, 2000);
+  };
+  const latest = async (context, id) => {
+    const statuses = await publicApi('commits/' + input.head + '/statuses?per_page=100', write);
+    assert.equal(pending(statuses, context, input), id);
+  };
+
+  async function test(strict) {
+    const name = strict ? 'verify-references' : 'dotnet-tests';
+    const file = strict ? 'references' : 'ordinary';
+    const expected = strict ? sha(env.PRIVATE_SHA) : input.base;
+    const key = strict ? await installation('DISPATCH') : token;
+    const root = 'repos/' + (strict ? store : project) + '/actions/';
+    const response = await api(root + 'workflows/' + file + '.yml/dispatches', key, {ref:'main', inputs:input});
+    const id = number(response.workflow_run_id);
+    const path = root + 'runs/' + id;
+    const run = await waitFor(() => api(path, key), r => r.status === 'completed', 200, 10000);
+    assert.equal(run.id, id);
+    assert.equal(run.repository.id, strict ? 1493948866 : 1415953266);
+    runIdentity(run, input, 'workflow_dispatch', file, expected, strict ? dispatcher : 41898282);
+    const required = [[name, 'Verify profile']];
+    if (strict) required.push(['report-result','Report verdict']);
+    const result = await api(path + '/attempts/1/jobs', key);
+    assert.equal(result.total_count, required.length);
+    jobsPassed(run, result.jobs, required);
+    return true;
+  }
+  await execute({validate, publish, blocked, latest, test});
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(() => { console.error('CI request incomplete'); process.exitCode = 1; });
+}

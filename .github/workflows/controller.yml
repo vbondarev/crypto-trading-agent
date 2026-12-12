@@ -1,0 +1,46 @@
+name: Simulator admission
+run-name: CI ${{ github.event.pull_request.number || inputs.pr }} ${{ github.event.pull_request.head.repo.id || inputs.source }} ${{ github.event.pull_request.head.sha || inputs.head }} ${{ github.event.pull_request.base.sha || inputs.base }}
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+  workflow_dispatch:
+    inputs:
+      pr: { required: true, type: string }
+      source: { required: true, type: string }
+      head: { required: true, type: string }
+      base: { required: true, type: string }
+
+concurrency:
+  group: simulator-status-controller
+  queue: max
+
+permissions: {}
+jobs:
+  request-references:
+    if: github.repository_id == '1415953266' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'pull_request_target' || github.actor_id == '3437698') && (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    environment: simulator-ci
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/ci
+      - name: Register and monitor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS_KEY: ${{ secrets.STATUS_KEY }}
+          STATUS_ID: ${{ vars.STATUS_ID }}
+          DISPATCH_KEY: ${{ secrets.DISPATCH_KEY }}
+          DISPATCH_ID: ${{ vars.DISPATCH_ID }}
+          OWNER_RULESET: ${{ vars.OWNER_RULESET }}
+          PRIVATE_SHA: ${{ vars.PRIVATE_SHA }}
+          BOOTSTRAP: ${{ vars.BOOTSTRAP }}
+        run: node .github/ci/controller.mjs
