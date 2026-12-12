@@ -278,7 +278,7 @@ dotnet test --solution Simulator.slnx -c Release
 - ReplayReuseTests.SyntheticBatchIsIsolatedAndMatchesPinnedReferenceAfterReordering и HistoricalBatchAndDiskHitMatchPinnedReference — повтор и перестановка. replay · `test_batch_reuses_indicators_and_signals_and_keeps_strategies_independent`
 - ReplayReuseTests.StageCacheUsesTheEffectiveClockAndGroupOrder, SyntheticBatchIsIsolatedAndMatchesPinnedReferenceAfterReordering и HistoricalBatchAndDiskHitMatchPinnedReference — периоды, legacy и часы отдельных групп. replay · `test_cache_distinguishes_period_and_both_kinds_of_clock`
 
-## Источники результатов v1-rc3
+## Источники результатов v1.0
 
 [Состав аналитических проверок](analytics-coverage.md) учитывается отдельно от 32 архивных вариантов. Привязка каждого варианта хранится в реестре выпуска. Имена классов и варианты сохранены. Для перехода с прежней версии см. [правила выпуска](reference-releases.md).
 

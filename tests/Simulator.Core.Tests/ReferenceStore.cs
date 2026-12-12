@@ -18,7 +18,7 @@ internal sealed class ReferenceStore(bool publish = false)
         }
     }
 
-    internal static string Asset(string tag) => $"simulator-reference-{tag}.zip";
+    internal static string Asset(string tag) => $"simulator-reference-{tag}.tar.xz";
 
     internal async Task DownloadAsync(string tag, string hash, string output, bool draft = false)
     {
@@ -46,9 +46,9 @@ internal sealed class ReferenceStore(bool publish = false)
 
         await CheckRemoteAsync(true);
         await GhAsync("release", "create", tag, "--repo", Remote, "--draft", "--title", tag, "--notes", "SHA-256 " + sha, stage);
-        await DownloadAsync(tag, sha, Path.Combine(work, "draft.zip"), draft: true);
+        await DownloadAsync(tag, sha, Path.Combine(work, "draft.tar.xz"), draft: true);
         await CheckRemoteAsync(true);
-        await GhAsync("release", "edit", tag, "--repo", Remote, "--draft=false", "--latest=false");
+        await GhAsync("release", "edit", tag, "--repo", Remote, "--draft=false", "--latest");
     }
 
     private void RequirePublisher()
@@ -71,7 +71,7 @@ internal sealed class ReferenceStore(bool publish = false)
         var assets = root.GetProperty("assets");
         if (!assets.EnumerateArray().Any(asset => asset.GetProperty("name").GetString() == Asset(tag)))
         {
-            throw new FileNotFoundException("В выпуске отсутствует закреплённый ZIP.");
+            throw new FileNotFoundException("В выпуске отсутствует закреплённый TAR + XZ.");
         }
 
         if (assets.GetArrayLength() != 1)
@@ -111,7 +111,7 @@ internal sealed class ReferenceStore(bool publish = false)
         if (command == "release" && operation is "view" or "download" &&
             message.Trim() is "release not found" or "no assets match the file pattern" or "no assets to download")
         {
-            return new FileNotFoundException("Закреплённый выпуск или ZIP отсутствует.");
+            return new FileNotFoundException("Закреплённый выпуск или TAR + XZ отсутствует.");
         }
 
         return new IOException($"GitHub: операция {command} {operation} не выполнена. Проверь доступ, сеть и состояние выпуска.");
