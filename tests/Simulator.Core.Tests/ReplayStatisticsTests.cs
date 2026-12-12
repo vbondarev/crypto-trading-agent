@@ -72,7 +72,10 @@ public sealed class ReplayStatisticsTests
         ];
         var trades = all[..count];
         foreach (var trade in trades)
+        {
             collector.OnClose(trade.EntryPrice * trade.Quantity, trade.EntryFee + trade.ExitFee);
+        }
+
         var open = new OpenPosition(february, 100, 1, 30) { RealizedPartialNet = 10 };
         var realized = trades.Sum(trade => trade.Net);
         var replay = new SeriesResult("LONG", trades, [], open, 12, realized, realized + open.Net,
@@ -118,7 +121,9 @@ public sealed class ReplayStatisticsTests
         finally
         {
             if (Directory.Exists(root))
+            {
                 Directory.Delete(root, recursive: true);
+            }
         }
     }
 
@@ -154,7 +159,9 @@ public sealed class ReplayStatisticsTests
         Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", document.RootElement.GetProperty("referenceCommit").GetString());
         var hashes = document.RootElement.GetProperty("fixtureSha256");
         foreach (var file in files)
+        {
             Assert.Equal(hashes.GetProperty(file).GetString(), StatisticsFixture.Hash(path(file)));
+        }
     }
 }
 
@@ -168,7 +175,10 @@ internal sealed record StatisticsFixture(string Name, string? Label, MoneyFixtur
     {
         var path = new DirectoryInfo(AppContext.BaseDirectory);
         while (path is not null && !File.Exists(Path.Combine(path.FullName, "Simulator.slnx")))
+        {
             path = path.Parent;
+        }
+
         var directory = Path.Combine(path?.FullName ?? throw new DirectoryNotFoundException("Missing Simulator.slnx"),
             "src", "Simulator.Core");
         return Directory.GetFiles(directory, "*.cs").Select(file => (Name: Path.GetFileName(file), Sha: Hash(file)))
@@ -206,11 +216,17 @@ internal sealed record StatisticsFixture(string Name, string? Label, MoneyFixtur
     private static JsonElement RawInput(JsonElement input)
     {
         if (input.TryGetProperty("raw", out var raw))
+        {
             return raw;
+        }
+
         var reference = input.GetProperty("rawRef");
         var stage = reference.GetProperty("stage").GetString();
         if (stage is not ("S02.05" or "S02.06"))
+        {
             throw new InvalidDataException($"Unsupported replay fixture stage {stage}.");
+        }
+
         return TestFixtures.Case(TestFixtures.DirectoryFor(stage), reference.GetProperty("name").GetString()!)
             .GetProperty("input");
     }
@@ -218,17 +234,30 @@ internal sealed record StatisticsFixture(string Name, string? Label, MoneyFixtur
     internal ClosedSeries? Prepare()
     {
         if (Scheduled is not { } fixture)
+        {
             return null;
+        }
+
         var source = fixture.Prepare();
         var strategy = fixture.Strategy;
         foreach (var rule in new[] { strategy.Entry, strategy.Exit, strategy.Add, strategy.Stop })
         {
             if (rule is null)
+            {
                 continue;
+            }
+
             foreach (var filter in rule.Groups.SelectMany(group => group))
             {
-                if (filter.Left.Spec.Kind != ClosedValueKind.Constant) source.GetSeries(filter.Left.Spec);
-                if (filter.Right.Spec.Kind != ClosedValueKind.Constant) source.GetSeries(filter.Right.Spec);
+                if (filter.Left.Spec.Kind != ClosedValueKind.Constant)
+                {
+                    source.GetSeries(filter.Left.Spec);
+                }
+
+                if (filter.Right.Spec.Kind != ClosedValueKind.Constant)
+                {
+                    source.GetSeries(filter.Right.Spec);
+                }
             }
         }
         return source;
@@ -271,7 +300,9 @@ internal sealed record StatisticsFixture(string Name, string? Label, MoneyFixtur
         {
             var actual = Encoding.UTF8.GetString(files[name]);
             if (name.EndsWith(".csv", StringComparison.Ordinal))
+            {
                 CompareCsv(expected, actual, $"{Label ?? Name}/{name}");
+            }
             else
             {
                 using var a = JsonDocument.Parse(actual);
@@ -316,10 +347,14 @@ internal sealed record StatisticsFixture(string Name, string? Label, MoneyFixtur
                     CompareJson(expectedLegs.RootElement, actualLegs.RootElement, field);
                 }
                 else if (columns[i] is not ("entry_utc" or "exit_utc" or "utc" or "exit_reason" or "filled"))
+                {
                     Approx(double.Parse(expectedFields[i], CultureInfo.InvariantCulture),
                         double.Parse(actualFields[i], CultureInfo.InvariantCulture), field);
+                }
                 else
+                {
                     Assert.True(expectedFields[i] == actualFields[i], $"{field}: {expectedFields[i]} != {actualFields[i]}");
+                }
             }
             row++;
         }
@@ -342,27 +377,45 @@ internal sealed record StatisticsFixture(string Name, string? Label, MoneyFixtur
                 var a = actual.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
                 Assert.True(e.Keys.SequenceEqual(a.Keys), $"{path}: expected keys [{string.Join(',', e.Keys)}], got [{string.Join(',', a.Keys)}]");
                 foreach (var (key, value) in e)
+                {
                     CompareJson(value, a[key], path + "." + key);
+                }
+
                 break;
             case JsonValueKind.Array:
                 Assert.Equal(expected.GetArrayLength(), actual.GetArrayLength());
                 for (var i = 0; i < expected.GetArrayLength(); i++)
+                {
                     CompareJson(expected[i], actual[i], $"{path}[{i}]");
+                }
+
                 break;
             case JsonValueKind.Number:
                 if (expected.TryGetInt64(out var count) && actual.TryGetInt64(out var observed))
+                {
                     Assert.True(count == observed, $"{path}: {count} != {observed}");
+                }
                 else if (path.EndsWith("_ui_usdt", StringComparison.Ordinal))
+                {
                     Assert.Equal(expected.GetDecimal(), actual.GetDecimal());
+                }
                 else
+                {
                     Approx(expected.GetDouble(), actual.GetDouble(), path);
+                }
+
                 break;
             case JsonValueKind.String:
                 if (path.Contains(".minute_close_mpu_basis.", StringComparison.Ordinal))
+                {
                     Assert.Equal(decimal.Parse(expected.GetString()!, NumberStyles.Float, CultureInfo.InvariantCulture),
                         decimal.Parse(actual.GetString()!, NumberStyles.Float, CultureInfo.InvariantCulture));
+                }
                 else
+                {
                     Assert.True(expected.GetString() == actual.GetString(), $"{path}: {expected.GetString()} != {actual.GetString()}");
+                }
+
                 break;
             default:
                 break;

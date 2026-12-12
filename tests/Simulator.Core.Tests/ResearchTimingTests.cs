@@ -15,7 +15,10 @@ public sealed class ResearchTimingTests
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(ClosedSeries).Assembly, GetType().Assembly })
+        {
             Assert.Equal("Release", assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration);
+        }
+
         var directory = Environment.GetEnvironmentVariable("SIMULATOR_RESEARCH_ARCHIVE")!;
         var scenario = Environment.GetEnvironmentVariable("SIMULATOR_RESEARCH_SCENARIO")!;
         var path = Path.Combine(directory, scenario + ".json");
@@ -60,7 +63,10 @@ public sealed class ResearchTimingTests
             object? last = null;
             var start = Stopwatch.GetTimestamp();
             for (var i = 0; i < request.Iterations; i++)
+            {
                 last = operation();
+            }
+
             var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             GC.KeepAlive(last);
             Send(new { elapsedMs = elapsed });

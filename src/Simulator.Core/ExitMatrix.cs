@@ -80,7 +80,9 @@ public static partial class ExitResearch
         };
         var split = plan.ValidationStartMs;
         if (split <= data.StartMs || split >= data.EndMs || split % PreparedReplay.MinuteMs != 0)
+        {
             throw new ArgumentOutOfRangeException(nameof(plan), "Validation start must be inside the pilot period.");
+        }
 
         FilterWindow Window(string label, long start, long end) => new(label, start, end, plan.Filters.ToDictionary(
             filter => filter.Key, filter => StrategySignalScheduler.EvaluateClosedWindow(data.Source, filter.Value, start, end, reuseSignals),
@@ -105,7 +107,10 @@ public static partial class ExitResearch
         var rules = plan.Rules;
         ValidateReference(rules.ReferenceHorizonMinutes, rules.StrongReferencePeakUsdt);
         if (plan.Pairs.Count == 0 || plan.Pairs.Select(pair => pair.Id).Distinct().Count() != plan.Pairs.Count)
+        {
             throw new ArgumentException("Expected distinct frozen entry/grid pairs.", nameof(prepared));
+        }
+
         var cases = Cases(plan);
         var pairs = new List<ExitPairReport>(plan.Pairs.Count);
         var matrix = new List<ExitMatrixRow>();
@@ -144,14 +149,21 @@ public static partial class ExitResearch
                         });
                     }
                     else
+                    {
                         validation = Validate(summaries[0], rules.MinimumStrongObservations);
+                    }
                 }
 
                 foreach (var summary in summaries)
+                {
                     matrix.Add(new(pair.Id, window.Label, summary.Case, summary.Take, summary.Protection, summary.RawSignals,
                         summary, window.Label == "validation" ? validation : null));
+                }
+
                 foreach (var run in runs)
+                {
                     trades.AddRange(run.Trades.Select(trade => new ExitMatrixTrade(pair.Id, window.Label, run.Candidate.Id, trade)));
+                }
             }
             pairs.Add(new(pair.Id, pair.Entries.EntryId, selected?.Id, validation, windows));
         }
@@ -172,19 +184,26 @@ public static partial class ExitResearch
                 _ => false,
             };
             if (!valid)
+            {
                 throw new ArgumentException($"Invalid take-profit variant {take.Id}.");
+            }
         }
         foreach (var protection in plan.Protections)
         {
             if (protection.Filter is null ? protection.Offset is not null : !plan.Filters.ContainsKey(protection.Filter))
+            {
                 throw new ArgumentException($"Invalid protection variant {protection.Id}.");
+            }
         }
 
         var cases = (from take in plan.TakeProfits
                      from protection in plan.Protections
                      select new Candidate($"{take.Id}/{protection.Id}", take, protection)).ToArray();
         if (cases.Length == 0 || cases.Select(@case => @case.Id).Distinct().Count() != cases.Length)
+        {
             throw new ArgumentException("Expected distinct exit combinations.");
+        }
+
         return cases;
     }
 
@@ -196,10 +215,26 @@ public static partial class ExitResearch
         var strong = Summarize(run.Trades.Where(trade => trade.Continuation.StrongContinuation == true));
         var worst = run.Trades.Select(trade => trade.Execution.Net).DefaultIfEmpty(0).Min();
         var breaches = new List<string>();
-        if (-worst > rules.LossLimitUsdt) breaches.Add("closed_loss_limit_exceeded");
-        if (statistics.NetMarkMpu > rules.LossLimitUsdt) breaches.Add("adverse_mark_limit_exceeded");
-        if (statistics.EquityDrawdown > rules.DrawdownLimitUsdt) breaches.Add("drawdown_limit_exceeded");
-        if (replay.RejectedEntries > 0 || replay.RejectedTakes > 0 || replay.RejectedAdds > 0) breaches.Add("order_rejected");
+        if (-worst > rules.LossLimitUsdt)
+        {
+            breaches.Add("closed_loss_limit_exceeded");
+        }
+
+        if (statistics.NetMarkMpu > rules.LossLimitUsdt)
+        {
+            breaches.Add("adverse_mark_limit_exceeded");
+        }
+
+        if (statistics.EquityDrawdown > rules.DrawdownLimitUsdt)
+        {
+            breaches.Add("drawdown_limit_exceeded");
+        }
+
+        if (replay.RejectedEntries > 0 || replay.RejectedTakes > 0 || replay.RejectedAdds > 0)
+        {
+            breaches.Add("order_rejected");
+        }
+
         var riskPass = run.Trades.Count > 0 && breaches.Count == 0;
         var retentionPass = retention.GivebackMeanUsdt <= rules.MeanGivebackLimitUsdt
             && strong.MissedEvaluable >= rules.MinimumStrongObservations && strong.MissedMedianUsdt <= rules.StrongMedianMissedLimitUsdt;
@@ -219,13 +254,41 @@ public static partial class ExitResearch
     private static ExitResearchValidation Validate(ExitCandidateSummary candidate, int minimum)
     {
         var gaps = new List<string>();
-        if (!candidate.SignalCoveragePass) gaps.Add("incomplete_exit_filter_coverage");
-        if (candidate.StrongRetention.MissedEvaluable < minimum) gaps.Add("insufficient_strong_continuations");
-        if (candidate.RiskBreaches.Count != 0) return new("REJECTED", ["risk_limits_failed", .. candidate.RiskBreaches, .. gaps]);
-        if (gaps.Count != 0) return new("UNVERIFIED", gaps.AsReadOnly());
-        if (!candidate.RiskPass) return new("REJECTED", ["risk_limits_failed"]);
-        if (candidate.NetUsdt <= 0) return new("REJECTED", ["nonpositive_net"]);
-        if (!candidate.RetentionPass) return new("REJECTED", ["profit_retention_failed"]);
+        if (!candidate.SignalCoveragePass)
+        {
+            gaps.Add("incomplete_exit_filter_coverage");
+        }
+
+        if (candidate.StrongRetention.MissedEvaluable < minimum)
+        {
+            gaps.Add("insufficient_strong_continuations");
+        }
+
+        if (candidate.RiskBreaches.Count != 0)
+        {
+            return new("REJECTED", ["risk_limits_failed", .. candidate.RiskBreaches, .. gaps]);
+        }
+
+        if (gaps.Count != 0)
+        {
+            return new("UNVERIFIED", gaps.AsReadOnly());
+        }
+
+        if (!candidate.RiskPass)
+        {
+            return new("REJECTED", ["risk_limits_failed"]);
+        }
+
+        if (candidate.NetUsdt <= 0)
+        {
+            return new("REJECTED", ["nonpositive_net"]);
+        }
+
+        if (!candidate.RetentionPass)
+        {
+            return new("REJECTED", ["profit_retention_failed"]);
+        }
+
         return new("PASSED", ["profit_risk_and_retention_passed"]);
     }
 }

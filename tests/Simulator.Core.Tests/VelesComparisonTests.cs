@@ -25,9 +25,13 @@ public sealed class VelesComparisonTests
         var scenario = TestFixtures.Case(Directory, label, id: "label");
         var fixture = VelesFixture.Read(scenario.GetProperty("input"));
         if (scenario.TryGetProperty("duplicate", out _))
+        {
             Assert.Throws<InvalidDataException>(() => fixture.Compare());
+        }
         else
+        {
             VelesFixture.Verify(scenario.GetProperty("expected"), fixture.Compare(), label);
+        }
     }
 
     [Theory(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_VELES_ARCHIVE")]
@@ -254,7 +258,9 @@ internal sealed record VelesFixture(Func<VelesLocalRun[]> ReadRuns, VelesSummary
         var record = manifest.RootElement;
         Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", record.GetProperty("referenceCommit").GetString());
         foreach (var relative in paths)
+        {
             Assert.Equal(record.GetProperty("fixtureSha256").GetProperty(relative).GetString(), Hash(index(relative)));
+        }
     }
 
     internal static void Verify(JsonElement expected, VelesComparisonResult? result, string label)
@@ -274,12 +280,18 @@ internal sealed record VelesFixture(Func<VelesLocalRun[]> ReadRuns, VelesSummary
                 Assert.True(e.Keys.ToHashSet().SetEquals(a.Keys),
                     $"{field}: missing [{string.Join(',', e.Keys.Except(a.Keys))}], extra [{string.Join(',', a.Keys.Except(e.Keys))}]");
                 foreach (var (name, value) in e)
+                {
                     Match(value, a[name], field + "." + name, absoluteTolerance);
+                }
+
                 break;
             case JsonValueKind.Array:
                 Assert.Equal(expected.GetArrayLength(), actual.GetArrayLength());
                 for (var i = 0; i < actual.GetArrayLength(); i++)
+                {
                     Match(expected[i], actual[i], $"{field}[{i}]", absoluteTolerance);
+                }
+
                 break;
             case JsonValueKind.String:
                 if (expected.TryGetDateTimeOffset(out var stamp))
@@ -287,10 +299,15 @@ internal sealed record VelesFixture(Func<VelesLocalRun[]> ReadRuns, VelesSummary
                     Assert.Equal(stamp, actual.GetDateTimeOffset());
                     if (field.EndsWith(".platform_entry", StringComparison.Ordinal) || field.EndsWith(".platform_exit", StringComparison.Ordinal)
                         || field.EndsWith(".platform_entry_fill", StringComparison.Ordinal) || field.Contains(".platform_entries_without_fill[", StringComparison.Ordinal))
+                    {
                         Assert.Equal(TimeSpan.FromHours(3), actual.GetDateTimeOffset().Offset);
+                    }
                 }
                 else
+                {
                     Assert.True(expected.GetString() == actual.GetString(), $"{field}: {expected.GetString()} != {actual.GetString()}");
+                }
+
                 break;
             case JsonValueKind.Number:
                 var valueA = actual.GetDouble();

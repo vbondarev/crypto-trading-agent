@@ -19,7 +19,10 @@ public static class VelesEvidence
     {
         var bytes = File.ReadAllBytes(path);
         if (!string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), expectedSha256, StringComparison.OrdinalIgnoreCase))
+        {
             throw new InvalidDataException($"Veles evidence SHA-256 mismatch: {Path.GetFileName(path)}.");
+        }
+
         return Utf8.GetString(bytes);
     }
 
@@ -38,7 +41,10 @@ public static class VelesEvidence
         var header = reader.ReadFields();
         string[] required = ["entry_msk", "exit_msk", "reason", "net_usdt", "grid"];
         if (header is null || !required.All(field => header.Contains(field, StringComparer.Ordinal)))
+        {
             throw new InvalidDataException($"{path}: Veles journal header requires {string.Join(", ", required)}.");
+        }
+
         return csv;
     }
 
@@ -47,7 +53,10 @@ public static class VelesEvidence
         using var reader = OpenJournal(csv);
         var header = reader.ReadFields();
         if (header is null)
+        {
             return [];
+        }
+
         var indices = header.Select((name, index) => (name, index))
             .GroupBy(column => column.name, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Last().index);
         var rows = new List<VelesJournalRow>();

@@ -15,7 +15,10 @@ public sealed class SignalScheduleTimingTests
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(StrategySignalScheduler).Assembly, GetType().Assembly })
+        {
             Assert.Equal("Release", assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration);
+        }
+
         var root = Environment.GetEnvironmentVariable("SIMULATOR_SCHEDULE_ARCHIVE")!;
         var scenario = Environment.GetEnvironmentVariable("SIMULATOR_SCHEDULE_SCENARIO")!;
         var path = Path.Combine(root, scenario + ".json");
@@ -69,7 +72,10 @@ public sealed class SignalScheduleTimingTests
             object? last = null;
             var start = Stopwatch.GetTimestamp();
             for (var i = 0; i < request.Iterations; i++)
+            {
                 last = operation();
+            }
+
             var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             GC.KeepAlive(last);
             Send(new { elapsedMs = elapsed });

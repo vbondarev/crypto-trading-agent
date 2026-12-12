@@ -15,7 +15,10 @@ public sealed class GridTimingTests
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(ReplayEngine).Assembly, GetType().Assembly })
+        {
             Assert.Equal("Release", assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration);
+        }
+
         var root = Environment.GetEnvironmentVariable("SIMULATOR_GRID_ARCHIVE")!;
         var scenario = Environment.GetEnvironmentVariable("SIMULATOR_GRID_SCENARIO")!;
         var path = Path.Combine(root, scenario + ".json");
@@ -55,7 +58,10 @@ public sealed class GridTimingTests
             {
                 var reference = GridExpectation.Read(Path.Combine(root, $"{scenario}-expected.json"));
                 foreach (var actual in new[] { cold ?? Full(), ReplayEngine.RunSeries(prepared) })
+                {
                     GridComparison.VerifyResult(reference.Series, actual, source.Instrument, source.Options, withSignalActions: source.Actions is not null);
+                }
+
                 if (source.TickMinutes is { Length: > 0 })
                 {
                     var events = new List<GridEvent>();
@@ -77,7 +83,10 @@ public sealed class GridTimingTests
             object? last = null;
             var start = Stopwatch.GetTimestamp();
             for (var i = 0; i < request.Iterations; i++)
+            {
                 last = operation();
+            }
+
             var elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             GC.KeepAlive(last);
             Send(new { elapsedMs });

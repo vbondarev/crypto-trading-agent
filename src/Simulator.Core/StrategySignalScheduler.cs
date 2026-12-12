@@ -18,37 +18,61 @@ public static class StrategySignalScheduler
         long startMs, long endMs, SignalScheduleMode? entryOverride = null)
     {
         if (startMs < 0 || startMs >= endMs || startMs % MinuteMs != 0 || endMs % MinuteMs != 0)
+        {
             throw new ArgumentException("Expected an ordered, minute-aligned replay window.");
+        }
+
         if (!Enum.IsDefined(strategy.Mode) || entryOverride is { } mode && !Enum.IsDefined(mode))
+        {
             throw new ArgumentException("Unknown evaluation schedule.", nameof(strategy));
+        }
 
         var rules = new Dictionary<ReplaySignalStage, SignalStageRules> { [ReplaySignalStage.Entry] = strategy.Entry };
         if (options.Exit != "partial")
+        {
             rules.Add(ReplaySignalStage.Exit, strategy.Exit ?? throw new ArgumentException("Exit requires filter groups."));
+        }
         else if (strategy.Exit is { Groups.Length: > 0 } or { Clocks: not null })
+        {
             throw new ArgumentException("Partial take-profits do not use exit groups.", nameof(strategy));
+        }
 
         if (strategy.Add is { } add)
         {
             if (options.Grid?.Mode != "SIGNAL")
+            {
                 throw new ArgumentException("Add groups require SIGNAL order mode.", nameof(strategy));
+            }
+
             rules.Add(ReplaySignalStage.Add, add);
         }
 
         if ((options.SignalStop is null) != (strategy.Stop is null))
+        {
             throw new ArgumentException("Signal stop settings and filter groups must be supplied together.", nameof(strategy));
+        }
+
         if (strategy.Stop is { } stop)
+        {
             rules.Add(ReplaySignalStage.Stop, stop);
+        }
 
         var perGroup = strategy.Mode == SignalScheduleMode.PerGroup;
         foreach (var rule in rules.Values)
+        {
             ValidateRules(rule, perGroup);
+        }
 
         var entryMode = entryOverride ?? strategy.Mode;
         if (entryMode == SignalScheduleMode.PerGroup && !perGroup)
+        {
             throw new ArgumentException("Per-group entry requires configured group schedules.", nameof(strategy));
+        }
+
         if (entryMode == SignalScheduleMode.LegacyTriggerOnly && strategy.LegacyTriggerMinutes is not > 0)
+        {
             throw new ArgumentException("Legacy trigger interval must be a positive integer.", nameof(strategy));
+        }
 
         var actionMode = perGroup ? SignalScheduleMode.PerGroup : SignalScheduleMode.UnionCloses;
         var actionStart = startMs + 1;
@@ -71,16 +95,25 @@ public static class StrategySignalScheduler
     private static void ValidateRules(SignalStageRules rule, bool perGroup)
     {
         if (rule.Groups.Length == 0 || rule.Groups.Any(group => group.Length == 0))
+        {
             throw new ArgumentException("Empty filter group would permit unconditional entries.");
+        }
+
         if (!perGroup)
         {
             if (rule.Clocks is not null)
+            {
                 throw new ArgumentException("Group schedules require per-group mode.");
+            }
+
             return;
         }
 
         if (rule.Clocks is not { } clocks || clocks.Length != rule.Groups.Length)
+        {
             throw new ArgumentException("Expected one schedule per group.");
+        }
+
         foreach (var clock in clocks)
         {
             var valid = clock.Mode switch
@@ -91,7 +124,9 @@ public static class StrategySignalScheduler
                 _ => false,
             };
             if (!valid)
+            {
                 throw new ArgumentException("Invalid group schedule.");
+            }
         }
     }
 
@@ -107,7 +142,7 @@ public static class StrategySignalScheduler
     {
         var conditions = rule.Groups.Select(group => group.Select(filter => Bind(source, filter)).ToArray()).ToArray();
         var intervals = conditions.Select(group => group.SelectMany(ArgumentIntervals).Distinct().Order().ToArray()).ToArray();
-        int[] shared = mode == SignalScheduleMode.LegacyTriggerOnly ? [legacyMinutes!.Value]
+        var shared = mode == SignalScheduleMode.LegacyTriggerOnly ? [legacyMinutes!.Value]
             : intervals.SelectMany(group => group).Distinct().Order().ToArray();
         var clocks = new Dictionary<string, long[]>();
         var groups = new BoundSignalGroup[conditions.Length];
@@ -135,22 +170,33 @@ public static class StrategySignalScheduler
     private static IEnumerable<int> ArgumentIntervals(BoundSignalCondition condition)
     {
         if (condition.Left.Series is not null)
+        {
             yield return condition.Left.Argument.Spec.IntervalMinutes;
+        }
+
         if (condition.Right.Series is not null)
+        {
             yield return condition.Right.Argument.Spec.IntervalMinutes;
+        }
     }
 
     private static BoundSignalCondition Bind(ClosedSeries source, SignalCondition filter)
     {
         if (!Enum.IsDefined(filter.Operator))
+        {
             throw new ArgumentException("Unsupported comparison.", nameof(filter));
+        }
+
         return new(Bind(source, filter.Left), filter.Operator, Bind(source, filter.Right));
     }
 
     private static BoundSignalOperand Bind(ClosedSeries source, SignalOperand operand)
     {
         if (operand.Spec.Kind == ClosedValueKind.Constant)
+        {
             return new(operand, null);
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegative(operand.Shift);
         return new(operand, source.GetSeries(operand.Spec));
     }
@@ -171,9 +217,15 @@ public sealed class ScheduledReplaySignals
         this.legacyAddUsesExitSignals = legacyAddUsesExitSignals;
         var grid = options.Grid;
         if (grid is not null)
+        {
             grid = grid with { Offsets = grid.Offsets.ToArray(), Weights = grid.Weights.ToArray() };
+        }
+
         if (allowLegacyReentry)
+        {
             grid = (grid ?? new([0], [1])) with { AllowEntryOnExitBar = true };
+        }
+
         this.options = options with
         {
             Grid = grid,
@@ -187,7 +239,10 @@ public sealed class ScheduledReplaySignals
     public IReadOnlyDictionary<ReplaySignalStage, SignalStageSnapshot> Describe(long timeMs)
     {
         if (timeMs <= startMs || timeMs > endMs)
+        {
             throw new ArgumentOutOfRangeException(nameof(timeMs), "Diagnostic minute is outside the replay period.");
+        }
+
         return Stages.ToDictionary(pair => pair.Key, pair => pair.Value.Describe(timeMs));
     }
 

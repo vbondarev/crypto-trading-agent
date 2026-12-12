@@ -160,7 +160,9 @@ public sealed class PartialExitTests
             options with { PartialExit = new([new(.01, .5), new(.02, .5)], protection with { Basis = "unknown" }) },
         ];
         foreach (var candidate in invalid)
+        {
             Assert.Throws<ArgumentException>(() => (fixture with { Options = candidate }).Prepare());
+        }
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_PARTIAL_ARCHIVE")]

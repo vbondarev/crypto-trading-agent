@@ -36,9 +36,14 @@ public sealed class AnalyticsTests
                     }
                 }
                 if (expected.Count == 0)
+                {
                     Assert.Empty(errors);
+                }
+
                 foreach (var field in expected)
+                {
                     Assert.Contains(errors, error => error!.ToString().StartsWith(field + ":", StringComparison.Ordinal));
+                }
             }
             else
             {
@@ -63,8 +68,12 @@ public sealed class AnalyticsTests
     public void EmaSeedAndFirstUpdate()
     {
         foreach (var length in new[] { 20, 50 })
-            for (int i = 0; i <= 1; i++)
+        {
+            for (var i = 0; i <= 1; i++)
+            {
                 Assert.Equal(100 + (length - 1) / 2d + i, Series(Enumerable.Range(100, length + i))["ema" + length]!.GetValue<double>());
+            }
+        }
     }
 
     [Fact]
@@ -106,7 +115,9 @@ public sealed class AnalyticsTests
         var data = Series(Enumerable.Repeat(100, 13));
         Assert.Equal(100, data["close"]!.GetValue<double>());
         foreach (var name in new[] { "ema20", "ema50", "rsi14", "atr14", "atr14_pct", "rvol20" })
+        {
             Assert.True(data.ContainsKey(name) && data[name] is null);
+        }
     }
 
     internal static async Task<JsonObject> Command(int exit, params string[] args)
@@ -114,12 +125,19 @@ public sealed class AnalyticsTests
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add(typeof(Indicators).Assembly.Location);
         foreach (var arg in args)
+        {
             start.ArgumentList.Add(arg);
+        }
+
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30)); }
-        finally { if (!process.HasExited) process.Kill(true); }
+        finally { if (!process.HasExited)
+            {
+                process.Kill(true);
+            }
+        }
         Assert.True(exit < 0 || process.ExitCode == exit, await error);
         var data = JsonNode.Parse(await output)!.AsObject();
         data["exit"] = process.ExitCode;
@@ -149,10 +167,16 @@ public sealed class AnalyticsTests
     [Fact]
     public void GapDuplicateUnclosedAndBadValuesAreRejected()
     {
-        foreach (int i in new[] { 0, 2 })
+        foreach (var i in new[] { 0, 2 })
+        {
             Assert.Contains("Gap or duplicate", Assert.Throws<InvalidDataException>(() => Read([Bar(0), Bar(i)])).Message);
+        }
+
         foreach (var time in new[] { "03:00", "02:30" })
+        {
             Assert.Contains("cutoff", Assert.Throws<InvalidDataException>(() => Indicators.Read(Csv([Bar(0), Bar(1, 102), Bar(2, 104)]), "--interval", "1h", "--as-of", $"2026-11-16T{time}:00Z")).Message);
+        }
+
         Assert.Throws<InvalidDataException>(() => Read([Bar(0).Replace(",99,100,", ",99,NaN,")]));
         Assert.Throws<InvalidDataException>(() => Read([Bar(0, volume: -1)]));
     }

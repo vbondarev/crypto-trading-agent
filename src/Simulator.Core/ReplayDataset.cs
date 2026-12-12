@@ -75,6 +75,8 @@ public sealed class ReplayDataset
     private void ValidateWindow(long start, long end)
     {
         if (start < StartMs || end > EndMs || start >= end || start % PreparedReplay.MinuteMs != 0 || end % PreparedReplay.MinuteMs != 0)
+        {
             throw new ArgumentOutOfRangeException(nameof(start), "Expected an aligned window within the validated dataset.");
+        }
     }
 }

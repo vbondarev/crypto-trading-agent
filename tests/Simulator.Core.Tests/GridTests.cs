@@ -39,9 +39,13 @@ public sealed class GridTests
         var result = ReplayEngine.Run(fixture.Prepare());
         Assert.Equal(cancellations, result.PullUpCancellations);
         if (cancellations == 0)
+        {
             Assert.Equal(11.741, result.Pending!.PullUpPrice!.Value, Tolerance);
+        }
         else
+        {
             Assert.Null(result.Pending);
+        }
     }
 
     [Fact]
@@ -149,8 +153,11 @@ public sealed class GridTests
     {
         var labels = new List<string>();
         foreach (var side in new[] { "LONG", "SHORT" })
+        {
             labels.AddRange([$"full-custom-{side}", $"full-simple-{side}", $"candle-simple-{side}",
                 $"ambiguity-{side}-fill", $"ambiguity-{side}-pull_up"]);
+        }
+
         string PathFor(string name) => Path.Combine(Archive!, name);
         VerifyManifest(PathFor, labels.SelectMany(x => new[] { x + ".json", x + "-expected.json" }).ToArray());
         var root = Environment.GetEnvironmentVariable("SIMULATOR_HISTORY_ARCHIVE")

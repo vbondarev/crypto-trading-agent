@@ -57,7 +57,9 @@ public sealed class BybitBacktestTests
         var repeated = service.Replay(configPath, replayDirectory);
         Assert.Equivalent(result, repeated, strict: true);
         foreach (var name in names)
+        {
             Assert.Equal(File.ReadAllBytes(Path.Combine(reportDirectory, name)), File.ReadAllBytes(Path.Combine(replayDirectory, name)));
+        }
 
         using var flatClient = new HttpClient(new Responses("flat-warm"));
         var withoutSignal = await new BybitBacktestService(flatClient, 2, 1)
@@ -235,7 +237,10 @@ public sealed class BybitBacktestTests
                     cancellationToken.ThrowIfCancellationRequested();
                 }
                 if (!isTrade && fault == "page-failure")
+                {
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                }
+
                 var page = new List<string[]>();
                 for (var time = Bound("start"); time <= Bound("end"); time += Minute)
                 {
@@ -246,9 +251,15 @@ public sealed class BybitBacktestTests
                     page.Add(isTrade ? [stamp, price, high, price, price, "2", "200"] : [stamp, price, high, price, price]);
                 }
                 if (isTrade && fault == "gap")
+                {
                     page.RemoveAt(0);
+                }
+
                 if (isTrade && fault == "duplicate")
+                {
                     page.Add(page[0]);
+                }
+
                 page.Reverse();
                 rows = page;
             }

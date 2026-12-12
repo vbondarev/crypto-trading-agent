@@ -26,7 +26,7 @@ internal static class ReferencePackage
             throw new InvalidDataException("Недопустимый путь в пакете.");
         }
 
-        string path = Path.GetFullPath(name, root);
+        var path = Path.GetFullPath(name, root);
         if (!ArchiveRegistry.IsInside(root, path))
         {
             throw new InvalidDataException("Выход за каталог профиля.");
@@ -46,7 +46,7 @@ internal static class ReferencePackage
         stream.Position = 0;
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        long remaining = 4L << 30;
+        var remaining = 4L << 30;
         if (zip.Entries.Count is 0 or > 100_000)
         {
             throw new InvalidDataException("Неверный размер описи.");

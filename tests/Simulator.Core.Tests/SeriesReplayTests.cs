@@ -58,8 +58,13 @@ public sealed class SeriesReplayTests
         var cases = new TheoryData<string, string>();
         using var file = JsonDocument.Parse(File.ReadAllBytes(PathFor("edges.json")));
         foreach (var row in file.RootElement.EnumerateArray())
+        {
             foreach (var side in new[] { "LONG", "SHORT" })
+            {
                 cases.Add(row.GetProperty("name").GetString()!, side);
+            }
+        }
+
         return cases;
     }
 

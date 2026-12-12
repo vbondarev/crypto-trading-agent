@@ -15,7 +15,10 @@ public sealed class ReplayReuseTimingTests
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(ReplayDataset).Assembly, GetType().Assembly })
+        {
             Assert.Equal("Release", assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration);
+        }
+
         var scenario = Environment.GetEnvironmentVariable("SIMULATOR_REUSE_SCENARIO");
         using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
         using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
@@ -39,7 +42,10 @@ public sealed class ReplayReuseTimingTests
             Assert.Equal(first.Replay.Instrument, item.Fixture.Replay.Instrument);
             Assert.Equal(first.Replay.Funding.OrderBy(rate => rate.Key), item.Fixture.Replay.Funding.OrderBy(rate => rate.Key));
             Assert.Equal(first.Warm.Keys, item.Fixture.Warm.Keys);
-            foreach (var (interval, rows) in first.Warm) Assert.Equal(rows, item.Fixture.Warm[interval]);
+            foreach (var (interval, rows) in first.Warm)
+            {
+                Assert.Equal(rows, item.Fixture.Warm[interval]);
+            }
         }
         var history = new HistoricalData(first.Rows, prefix.Concat(first.Replay.Mark), first.Replay.Funding,
             480, first.Replay.Instrument, first.Warm);
@@ -145,7 +151,11 @@ public sealed class ReplayReuseTimingTests
     {
         object? last = null;
         var timer = Stopwatch.GetTimestamp();
-        for (var i = 0; i < iterations; i++) last = operation();
+        for (var i = 0; i < iterations; i++)
+        {
+            last = operation();
+        }
+
         var elapsed = Stopwatch.GetElapsedTime(timer).TotalMilliseconds;
         GC.KeepAlive(last);
         return elapsed;

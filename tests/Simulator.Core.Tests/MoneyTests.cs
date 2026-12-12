@@ -178,10 +178,15 @@ public sealed class MoneyTests
                 Assert.NotNull(actual.Position);
                 Assert.Equal(name == "full" && side == "SHORT" ? 6 : 0, actual.Trades.Count);
                 if (name == "full" && side == "SHORT")
+                {
                     Assert.Equal(1056.8551567051004, actual.FinalBudget, Tolerance);
+                }
+
                 if (name is "before" or "boundary")
+                {
                     Assert.Equal(name == "boundary" ? 0 : side == "LONG" ? .0251417508 : -.0251417508,
                         actual.Funding, Tolerance);
+                }
             }
         }
     }

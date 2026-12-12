@@ -42,7 +42,9 @@ internal static class ExitResearchComparison
                 var summaries = a.Windows[window.Name];
                 Assert.Equal(window.Value.GetArrayLength(), summaries.Count);
                 for (var i = 0; i < summaries.Count; i++)
+                {
                     MatchFields(window.Value[i], summaries[i], $"{label}/{a.Id}/{window.Name}/{summaries[i].Case}", ["engine"]);
+                }
             }
         }
 
@@ -72,7 +74,9 @@ internal static class ExitResearchComparison
             Check(e, "raw_signals", a.RawSignals, row);
             Check(e, "validation_status", a.Validation?.Status ?? "", row);
             if (a.Validation is { } validation)
+            {
                 Assert.Equal(JsonSerializer.Deserialize<string[]>(e.GetProperty("validation_reasons").GetString()!), validation.Reasons);
+            }
         }
 
         var trades = expected.GetProperty("trades");
@@ -109,7 +113,10 @@ internal static class ExitResearchComparison
             }, key, onlyActual: true);
             var trades = expected.GetProperty("trades").GetProperty(study.Name);
             Assert.Equal(trades.GetArrayLength(), study.Trades.Count);
-            for (var i = 0; i < study.Trades.Count; i++) CheckTrade(trades[i], study.Trades[i], $"{key}/trade/{i}", matrix: false);
+            for (var i = 0; i < study.Trades.Count; i++)
+            {
+                CheckTrade(trades[i], study.Trades[i], $"{key}/trade/{i}", matrix: false);
+            }
 
             var curve = expected.GetProperty("equity").GetProperty(study.Name);
             Assert.Equal(curve.GetArrayLength(), study.EquityCurve.Count);
@@ -132,12 +139,19 @@ internal static class ExitResearchComparison
         if (onlyActual)
         {
             foreach (var field in projected.EnumerateObject())
+            {
                 VelesFixture.Match(expected.GetProperty(field.Name), field.Value, $"{label}.{field.Name}");
+            }
+
             return;
         }
         foreach (var field in expected.EnumerateObject())
+        {
             if (ignore is null || !ignore.Contains(field.Name))
+            {
                 VelesFixture.Match(field.Value, projected.GetProperty(field.Name), $"{label}.{field.Name}");
+            }
+        }
     }
 
     private static void CheckTrade(JsonElement expected, ResearchedTrade actual, string key, bool matrix)
@@ -186,7 +200,7 @@ internal static class ExitResearchComparison
     private static void Check(JsonElement expected, string name, object? actual, string key)
     {
         var value = expected.GetProperty(name).GetString()!;
-        bool equal = actual switch
+        var equal = actual switch
         {
             null => value == "",
             double number => double.TryParse(value, CultureInfo.InvariantCulture, out var reference)

@@ -40,17 +40,24 @@ public sealed class BacktestService
 
         if (request.Start >= request.End || request.Start.UtcTicks % TimeSpan.TicksPerMinute != 0
             || request.End.UtcTicks % TimeSpan.TicksPerMinute != 0)
+        {
             throw new ArgumentException($"Expected an ordered window on UTC minute boundaries: [{request.Start:O}, {request.End:O}).",
                 nameof(request));
+        }
 
         var start = request.Start.ToUnixTimeMilliseconds();
         var end = request.End.ToUnixTimeMilliseconds();
         var manifest = comparisonManifest ?? new HistoricalReplayManifest(request.ManifestPath);
         if (!string.Equals(request.Symbol, manifest.Symbol, StringComparison.OrdinalIgnoreCase))
+        {
             throw new InvalidDataException($"{request.ManifestPath}: expected market {request.Symbol}, archive market is {manifest.Symbol}.");
+        }
+
         if (start < manifest.Start || end > manifest.End)
+        {
             throw new InvalidDataException($"{request.ManifestPath}: requested UTC window [{request.Start.UtcDateTime:O}, {request.End.UtcDateTime:O}) " +
                 $"is outside archive window [{manifest.Start}, {manifest.End}) in Unix milliseconds.");
+        }
 
         var tickData = request.Options.Calculation == "Tick Data";
         var history = manifest.Load(includeCandleOpen: tickData);
@@ -68,7 +75,10 @@ public sealed class BacktestService
         var input = schedule.PrepareReplay(dataset);
         var reportOptions = fee is null ? new ReplayReportOptions() : new ReplayReportOptions(fee.MonthlyCapUsdt, fee.PositiveGrossShare);
         if (comparisonManifest is not null)
+        {
             reportOptions = reportOptions with { TrackReferenceMpu = true };
+        }
+
         var report = ReplayEngine.RunReport(input, options: reportOptions, onMinute: null, observe: observe);
         return (new(manifest.Symbol, request.Strategy, report, manifest.Sources), coverage,
             requireCompleteFunding || comparisonManifest is not null

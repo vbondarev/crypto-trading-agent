@@ -33,9 +33,15 @@ internal sealed record SignalScheduleFixture(MoneyFixture Replay, HistoryBar[] R
         var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         var input = TestFixtures.Read(directory, Path.GetFileName(path));
         if (!input.TryGetProperty("sharedHistory", out var reference))
+        {
             return Read(input);
+        }
+
         if (reference.GetString() != "history.json")
+        {
             throw new InvalidDataException("Unknown shared schedule history.");
+        }
+
         return Read(input, TestFixtures.Read(directory, "history.json"));
     }
 

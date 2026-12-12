@@ -12,7 +12,9 @@ public sealed class ExitResearchService
         var manifest = new HistoricalReplayManifest(history.Path, history.Read());
         var archive = manifest.Load();
         if (archive.Data.FundingIntervalMinutes is not int interval || interval <= 0)
+        {
             throw new InvalidDataException($"{history.Path}: missing or invalid instrument funding interval.");
+        }
 
         var data = new ExitResearchData(archive.Window.Trade, archive.Window.Mark, manifest.Start, manifest.End,
             archive.Data.Instrument, archive.Data.Funding, interval, archive.Data.Warm);

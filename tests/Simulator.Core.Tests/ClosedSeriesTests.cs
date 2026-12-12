@@ -70,7 +70,10 @@ public sealed class ClosedSeriesTests
         var source = new ClosedSeries(fixture.Rows, fixture.Warm);
         Array.Clear(fixture.Rows);
         foreach (var history in fixture.Warm.Values)
+        {
             Array.Clear(history);
+        }
+
         Assert.Equal(expected.Candles[2], source.GetCandles(2));
         var ema = fixture.Specs.Single(spec => spec.Kind == ClosedValueKind.ExponentialMovingAverage);
         Assert.Same(source.GetSeries(ema), source.GetSeries(ema));

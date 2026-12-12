@@ -28,8 +28,12 @@ public sealed class ResearchIndicator : IEquatable<ResearchIndicator>
         if (parameters is not null)
         {
             foreach (var key in parameters.Keys)
+            {
                 if (definition.IndexOf(key) < 0)
+                {
                     throw new ArgumentException($"Unknown {name} parameter: {key}", nameof(parameters));
+                }
+            }
         }
 
         var values = new double?[definition.Parameters.Length];
@@ -54,7 +58,10 @@ public sealed class ResearchIndicator : IEquatable<ResearchIndicator>
         var hash = new HashCode();
         hash.Add(Name, StringComparer.Ordinal);
         foreach (var value in values)
+        {
             hash.Add(value);
+        }
+
         return hash.ToHashCode();
     }
 
@@ -68,7 +75,9 @@ public sealed class ResearchIndicator : IEquatable<ResearchIndicator>
         const string LeastSquares = "Least Squares Moving Average";
 
         if (parameter == "atr_period" && input is null)
+        {
             return null;
+        }
 
         var number = input switch { int integer => integer, double real => real, _ => double.NaN };
         var valid = parameter switch

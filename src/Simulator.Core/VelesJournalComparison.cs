@@ -26,19 +26,30 @@ public static partial class VelesComparison
 
             var enter = (row.FirstFillMsk ?? row.EntryMsk).ToUniversalTime();
             if (fullCandle && rules.LimitEntry)
+            {
                 enter = enter.AddMinutes(1);
+            }
+
             var exit = row.ExitMsk.ToUniversalTime();
             if (fullCandle && rules.ExitKind is "fixed" or "partial" && row.Reason == "TP")
+            {
                 exit = exit.AddMinutes(1);
+            }
+
             var fills = int.Parse(row.Grid.Split('/', 2)[0], CultureInfo.InvariantCulture);
             var net = row.DisplayedNet is { } amount ? ReplayDecimal.FromText(amount) : (ReplayDecimal?)null;
             if (!platforms.TryAdd(enter, new(row, enter, exit, fills, net)))
+            {
                 throw new InvalidDataException($"Duplicate Veles entry timestamp: {enter:O}.");
+            }
         }
 
         var deals = new Dictionary<DateTimeOffset, ClosedTrade>();
         foreach (var trade in local.Trades)
+        {
             deals[Utc(trade.EntryMs)] = trade;
+        }
+
         var shared = platforms.Keys.Intersect(deals.Keys).Order().ToArray();
         var pairs = new List<(ReplayDecimal, ReplayDecimal)>();
         var aligned = new List<object>(shared.Length);
@@ -53,12 +64,31 @@ public static partial class VelesComparison
             var exit = Utc(b.ExitMs);
             var reason = NormalizedReason(a.Raw.Reason, b.Reason);
             var net = b.Net - b.Funding;
-            if (a.Exit == exit) matchingExits++;
-            if (a.Raw.Reason == reason) matchingReasons++;
-            if (a.Raw.Reason == b.Reason) matchingRawReasons++;
-            if (a.Filled == b.FilledOrders) matchingFills++;
+            if (a.Exit == exit)
+            {
+                matchingExits++;
+            }
+
+            if (a.Raw.Reason == reason)
+            {
+                matchingReasons++;
+            }
+
+            if (a.Raw.Reason == b.Reason)
+            {
+                matchingRawReasons++;
+            }
+
+            if (a.Filled == b.FilledOrders)
+            {
+                matchingFills++;
+            }
+
             if (a.Exit == exit && a.Filled == b.FilledOrders && a.Net is { } amount)
+            {
                 pairs.Add((ReplayDecimal.FromDouble(net), amount));
+            }
+
             aligned.Add(new
             {
                 EntryUtc = entry,
@@ -113,10 +143,16 @@ public static partial class VelesComparison
     private static (double? Net, double? Drawdown) PlatformBalance(IReadOnlyList<VelesJournalRow> rows)
     {
         if (rows.Any(row => row.DisplayedNet is null))
+        {
             return (null, null);
+        }
+
         ReplayDecimal balance = default, peak = default, max = default;
         foreach (var row in rows.OrderBy(r => r.ExitMsk).ThenBy(r => r.EntryMsk))
+        {
             ReplayStatisticsCollector.Accumulate(ReplayDecimal.FromText(row.DisplayedNet!), ref balance, ref peak, ref max);
+        }
+
         return (balance.ToDouble(), max.ToDouble());
     }
 
@@ -136,22 +172,38 @@ public static partial class VelesComparison
                 : trade is null ? (LocalDeal?)null : new(entry, Utc(trade.ExitMs), trade.Reason, trade.FilledOrders);
 
             if (a is null && missingFills)
+            {
                 continue;
+            }
+
             if (a is null || b is null)
             {
                 candidates.Add(new(entry, entry, "entry", ["entry"], a, b));
                 continue;
             }
             var fields = new List<string>(3);
-            if (a.Exit != b.Exit) fields.Add("exit");
+            if (a.Exit != b.Exit)
+            {
+                fields.Add("exit");
+            }
+
             if (b.Exit is not null)
             {
-                if (a.Raw.Reason != NormalizedReason(a.Raw.Reason, b.Reason)) fields.Add("reason");
-                if (a.Filled != b.Filled) fields.Add("filled");
+                if (a.Raw.Reason != NormalizedReason(a.Raw.Reason, b.Reason))
+                {
+                    fields.Add("reason");
+                }
+
+                if (a.Filled != b.Filled)
+                {
+                    fields.Add("filled");
+                }
             }
             if (fields.Count != 0)
+            {
                 candidates.Add(new(b.Exit is { } exit && exit < a.Exit ? exit : a.Exit, entry,
                     fields is ["filled"] ? "grid_count" : "exit", fields.ToArray(), a, b));
+            }
         }
         return candidates.OrderBy(diff => diff.At).ThenBy(diff => diff.Kind == "entry").ThenBy(diff => diff.Entry).FirstOrDefault();
     }
@@ -190,7 +242,10 @@ public static partial class VelesComparison
             fields["normalized_entry_utc"] = deal.Entry;
         }
         if (deal.Raw.ExitMsk != deal.Exit)
+        {
             fields["normalized_exit_utc"] = deal.Exit;
+        }
+
         return fields;
     }
 
@@ -202,7 +257,10 @@ public static partial class VelesComparison
         };
         if (platformReason is not null && NormalizedReason(platformReason, deal.Reason) is { } normalized
             && normalized != deal.Reason)
+        {
             fields["normalized_exit_reason"] = normalized;
+        }
+
         return fields;
     }
 }

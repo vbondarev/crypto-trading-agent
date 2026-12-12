@@ -27,7 +27,9 @@ public sealed class BybitBacktestService
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Symbol);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.TemplatePath);
         if (request.Symbol.Any(ch => !char.IsAsciiLetterUpper(ch) && !char.IsAsciiDigit(ch)))
+        {
             throw new ArgumentException("Expected an uppercase Bybit symbol.", nameof(request));
+        }
 
         if (request.HistoryStart >= request.Start || request.Start >= request.End || request.End > DateTimeOffset.UtcNow
             || request.HistoryStart < DateTimeOffset.UnixEpoch || request.HistoryStart.UtcTicks % TimeSpan.TicksPerMinute != 0
@@ -43,7 +45,9 @@ public sealed class BybitBacktestService
             var template = await LoadTemplateAsync(request.TemplatePath, cancellationToken).ConfigureAwait(false);
             var manifest = await collector.CollectAsync(request, staged.Directory, cancellationToken).ConfigureAwait(false);
             foreach (var field in new[] { "market", "period", "data" })
+            {
                 template[field] = manifest[field]!.DeepClone();
+            }
 
             await WriteJsonAsync(Path.Combine(staged.Directory, "manifest.json"), manifest, cancellationToken).ConfigureAwait(false);
             var configPath = Path.Combine(staged.Directory, ConfigName);
@@ -56,7 +60,9 @@ public sealed class BybitBacktestService
         finally
         {
             if (Directory.Exists(staged.Directory))
+            {
                 Directory.Delete(staged.Directory, recursive: true);
+            }
         }
     }
 
@@ -74,7 +80,9 @@ public sealed class BybitBacktestService
         finally
         {
             if (Directory.Exists(staged.Directory))
+            {
                 Directory.Delete(staged.Directory, recursive: true);
+            }
         }
     }
 
@@ -98,7 +106,10 @@ public sealed class BybitBacktestService
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (Path.Exists(destination))
+        {
             throw new IOException($"Destination already exists: {destination}");
+        }
+
         var parent = Path.GetDirectoryName(destination)
             ?? throw new ArgumentException("Expected a new output directory.", nameof(path));
         var directory = Path.Combine(parent, $".bybit-{Guid.NewGuid():N}");
@@ -126,7 +137,9 @@ public sealed class BybitBacktestService
 
         var (result, funding, signals) = replay;
         if (!bytes.AsSpan().SequenceEqual(File.ReadAllBytes(configPath)))
+        {
             throw new InvalidDataException($"{configPath}: configuration changed during replay.");
+        }
 
         using var document = JsonDocument.Parse(bytes);
         var root = document.RootElement;

@@ -8,7 +8,9 @@ internal static class SignalScheduleComparison
     {
         VerifyEvents(fixture.Replay.End, expected.Schedule, actual.Stages);
         foreach (var diagnostic in expected.Diagnostics)
+        {
             VerifyDiagnostics(diagnostic, actual.Describe(diagnostic.TimeMs));
+        }
     }
 
     internal static void VerifyEvents(long end, IReadOnlyDictionary<ReplaySignalStage, ExpectedSignalStage> expected,
@@ -42,12 +44,16 @@ internal static class SignalScheduleComparison
             catch (ReplayComparison.Mismatch error)
             {
                 if (first is null || error.Time < first.Time)
+                {
                     first = error;
+                }
             }
         }
 
         if (first is not null)
+        {
             throw first;
+        }
     }
 
     private static void VerifyDiagnostics(ExpectedSignalDiagnostic expected,
@@ -95,16 +101,22 @@ internal static class SignalScheduleComparison
         if (left?.Value is { } a && right?.Value is { } b)
         {
             if (!(Math.Abs(a - b) <= S01Fixture.MoneyTolerance))
+            {
                 throw Error(point, field + " значение", a, b);
+            }
         }
         else
+        {
             Exact(point, field + " значение", left?.Value, right?.Value);
+        }
     }
 
     private static void Exact<T>(Point site, string field, T left, T right)
     {
         if (!EqualityComparer<T>.Default.Equals(left, right))
+        {
             throw Error(site, field, left, right);
+        }
     }
 
     private static ReplayComparison.Mismatch Error<T>(Point site, string field, T left, T right) =>

@@ -21,7 +21,7 @@ public sealed partial class LandingReplayTests
             var executions = Assert.Single(orders).ToArray();
             var observed = reference.GetProperty("veles_fills").EnumerateArray().ToArray();
             Same(observed.Length, executions.Length, id, "exchange orders");
-            for (int i = 0; i < observed.Length; i++)
+            for (var i = 0; i < observed.Length; i++)
             {
                 var row = observed[i];
                 CompareOrder(executions[i], PlatformTime(row[0].GetString()!), row[1].GetString()!,
@@ -46,11 +46,11 @@ public sealed partial class LandingReplayTests
         var cancellations = events.Where(e => e is { Kind: "limit", Decision: "pull_up" })
             .ToDictionary(e => e.SignalMs!.Value);
         Dictionary<(long Exit, long Signal), decimal> displayedNets = [];
-        int matchedCancellations = 0;
-        int matchedMpu = 0;
-        int expectedExceptions = id == "2013964942" ? 2 : id == "2013965131" ? 1 : 0;
-        int expectedStops = 0;
-        int observedExceptions = 0;
+        var matchedCancellations = 0;
+        var matchedMpu = 0;
+        var expectedExceptions = id == "2013964942" ? 2 : id == "2013965131" ? 1 : 0;
+        var expectedStops = 0;
+        var observedExceptions = 0;
         foreach (var row in rows)
         {
             var signal = PlatformTime(row[1].GetString()!);
@@ -79,10 +79,16 @@ public sealed partial class LandingReplayTests
                 PreviousState(report, Math.Min(closedBoundary, trade.ExitMs));
             Same(reason, take ? "ПРОФИТ" : "СТОП-ЛОСС", at, "exit reason");
             if (reason == "СТОП-ЛОСС")
+            {
                 expectedStops++;
+            }
+
             Same(exit, take ? trade.ExitMs - PreparedReplay.MinuteMs : trade.ExitMs, at, "exit time");
             if (trade.Side == "LONG")
+            {
                 Same(signal, trade.EntryMs, $"{rowKey}; {PreviousState(report, Math.Min(signal, trade.EntryMs))}", "market entry time");
+            }
+
             Same(int.Parse(row[5].GetString()!.Split('/')[0], CultureInfo.InvariantCulture), trade.FilledOrders, at, "grid executions");
             Same(int.Parse(row[6].GetString()!, CultureInfo.InvariantCulture), orders[signal].Count(e => e.Kind == "take"), at, "take count");
             var observedNet = Decimal(row[3].GetString()!);
@@ -90,13 +96,15 @@ public sealed partial class LandingReplayTests
             displayedNets.Add((exit, signal), observedNet);
             CheckDisplayed(row[7].GetString()!, trade.EntryFee + trade.ExitFee, at, "fees");
             CheckDisplayed(row[8].GetString()!, orders[signal].Sum(e => e.Price!.Value * e.Quantity!.Value), at, "turnover");
-            string mpu = row[4].GetString()!;
+            var mpu = row[4].GetString()!;
             if (mpu == "-")
+            {
                 continue;
+            }
 
             matchedMpu++;
-            decimal observed = Math.Abs(Decimal(mpu));
-            decimal simulated = Mpu(deal.Basis);
+            var observed = Math.Abs(Decimal(mpu));
+            var simulated = Mpu(deal.Basis);
             var exception = (id, signal) switch
             {
                 ("2013964942", 1770784200000) => (2.16m, 2.15m),
@@ -110,7 +118,9 @@ public sealed partial class LandingReplayTests
                 observedExceptions++;
             }
             else
+            {
                 Same(observed, simulated, at, "MPU row");
+            }
         }
 
         Same(expectedExceptions, observedExceptions, id, "approved MPU exceptions");
@@ -126,7 +136,7 @@ public sealed partial class LandingReplayTests
             var day = dateTime.Split(' ')[0];
             var executions = orders[signal].ToArray();
             Same(sample.GetArrayLength() - 1, executions.Length, id, "sample order count");
-            for (int i = 1; i < sample.GetArrayLength(); i++)
+            for (var i = 1; i < sample.GetArrayLength(); i++)
             {
                 var fields = sample[i].GetString()!.Split(',');
                 CompareOrder(executions[i - 1], PlatformTime($"{day} {fields[0]}"), fields[1] == "M" ? "market" : "limit",
@@ -175,7 +185,9 @@ public sealed partial class LandingReplayTests
         Same(0, result.GetProperty("stop_delta").GetInt32(), id, "stop count delta");
         Same(localMpu ?? mpu, result.GetProperty("minute_close_mpu").GetProperty("LocalUsdt").GetDecimal(), id, "MPU header");
         if (localMpu is not null)
+        {
             Same(3.40m, mpu, id, "approved MPU header exception");
+        }
     }
 
     private static void CompareOrder(GridEvent execution, long time, string type, decimal price, decimal quantity, string where)
@@ -199,7 +211,10 @@ public sealed partial class LandingReplayTests
     {
         var cost = ReplayDecimal.FromText(basis.PositionNotionalUsdt);
         if (cost.Coefficient.IsZero)
+        {
             return 0;
+        }
+
         var loss = ReplayDecimal.FromText(basis.LossUsdt);
         var fraction = ReplayDecimal.Divide(loss, cost, 50).Quantize(-18, MidpointRounding.AwayFromZero);
         return Decimal(ReplayDecimal.Multiply(fraction, cost, 50).Quantize(-2, MidpointRounding.AwayFromZero).ToString());

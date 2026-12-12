@@ -138,7 +138,10 @@ public sealed class BacktestTradeTickTests
         {
             var input = data.DeepClone().AsObject();
             if (withTicks)
+            {
                 input["trade_ticks"] = new JsonArray(tickSpec.DeepClone());
+            }
+
             var candle = new SignalOperand(new(ClosedValueKind.Candle, 1));
             var zero = new SignalOperand(new(ClosedValueKind.Constant) { Constant = 0 });
             var strategy = new SignalStrategy(SignalScheduleMode.UnionCloses,

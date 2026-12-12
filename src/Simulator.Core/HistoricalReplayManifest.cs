@@ -32,27 +32,44 @@ public sealed class HistoricalReplayManifest
             var root = document.RootElement;
             if (root.TryGetProperty("schema_version", out var version)
                 && (version.ValueKind != JsonValueKind.Number || !version.TryGetDecimal(out var schema) || schema != 1))
+            {
                 throw new InvalidDataException($"{path}: unsupported schema_version");
+            }
+
             market = root.GetProperty("market").Clone();
             symbol = Decode($"{path}: market.symbol", () => market.GetProperty("symbol").GetString()!);
             data = root.GetProperty("data").Clone();
             if ((market.TryGetProperty("category", out var category) && category.GetString() != "linear")
                 || string.IsNullOrWhiteSpace(symbol) || market.GetProperty("contractType").GetString() != "LinearPerpetual"
                 || market.GetProperty("settleCoin").GetString() != "USDT" || data.GetProperty("source_interval_minutes").GetInt32() != 1)
+            {
                 throw new InvalidDataException($"{path}: invalid market or interval");
+            }
+
             var period = root.GetProperty("period");
             Start = Decode($"{path}: period.start_ms", () => period.GetProperty("start_ms").GetInt64());
             End = Decode($"{path}: period.end_ms", () => period.GetProperty("end_ms").GetInt64());
             minuteStart = data.TryGetProperty("minute_start_ms", out var first) ? Decode($"{path}: data.minute_start_ms", () => first.GetInt64()) : null;
             Add(data.GetProperty("instrument"));
             foreach (var kind in new[] { "trade", "mark", "funding" })
+            {
                 foreach (var spec in data.GetProperty(kind).EnumerateArray())
+                {
                     Add(spec);
+                }
+            }
+
             foreach (var entry in data.GetProperty("warm").EnumerateObject())
+            {
                 Add(entry.Value);
+            }
+
             tradeTicks = data.TryGetProperty("trade_ticks", out var ticks) ? ticks.EnumerateArray().ToArray() : [];
             foreach (var spec in tradeTicks)
+            {
                 Add(spec);
+            }
+
             Sources = new ReadOnlyDictionary<string, string>(sources);
         }
         catch (Exception e) when (IsFormatError(e))
@@ -68,7 +85,9 @@ public sealed class HistoricalReplayManifest
         var name = Name(spec);
         var digest = spec.GetProperty("sha256").GetString()!;
         if (!sources.TryAdd(name, digest) && sources[name] != digest)
+        {
             throw new InvalidDataException($"{name}: conflicting SHA-256");
+        }
     }
 
     internal Dictionary<string, byte[]> ReadSources(IReadOnlySet<string>? skipDecoding = null)
@@ -94,7 +113,9 @@ public sealed class HistoricalReplayManifest
     private static void VerifyDigest(string name, byte[] actual, string expected)
     {
         if (Convert.ToHexStringLower(actual) != expected)
+        {
             throw new InvalidDataException($"{name}: SHA-256 mismatch");
+        }
     }
 
     private static double Number(JsonElement value) => value.ValueKind == JsonValueKind.String
@@ -125,15 +146,24 @@ public sealed class HistoricalReplayManifest
             if (root.ValueKind == JsonValueKind.Object)
             {
                 if (root.GetProperty("retCode").GetInt32() != 0)
+                {
                     throw new InvalidDataException($"{name}: Bybit retCode");
+                }
+
                 var result = root.GetProperty("result");
                 if ((result.TryGetProperty("symbol", out var s) && s.GetString() != symbol)
                     || (result.TryGetProperty("category", out var category) && category.GetString() != "linear"))
+                {
                     throw new InvalidDataException($"{name}: market mismatch");
+                }
+
                 root = result.GetProperty("list");
             }
             if (root.ValueKind != JsonValueKind.Array)
+            {
                 throw new InvalidDataException($"{name}: expected list");
+            }
+
             return root.Clone();
         });
     }
@@ -162,7 +192,10 @@ public sealed class HistoricalReplayManifest
                 yield return Decode($"{Name(spec)}[{index++}]", () =>
                 {
                     if (row.GetProperty("symbol").GetString() != symbol)
+                    {
                         throw new InvalidDataException($"{Name(spec)}: funding symbol mismatch at index {index - 1}");
+                    }
+
                     return KeyValuePair.Create(Integer(row.GetProperty("fundingRateTimestamp")), Number(row.GetProperty("fundingRate")));
                 });
             }
@@ -179,7 +212,10 @@ public sealed class HistoricalReplayManifest
             if (instrument.GetProperty("symbol").GetString() != symbol
                 || instrument.GetProperty("contractType").GetString() != "LinearPerpetual"
                 || instrument.GetProperty("settleCoin").GetString() != "USDT")
+            {
                 throw new InvalidDataException($"{Name(spec)}: instrument mismatch");
+            }
+
             var lot = instrument.GetProperty("lotSizeFilter");
             var tick = instrument.GetProperty("priceFilter").GetProperty("tickSize");
             var rules = new InstrumentRules(decimal.Parse(tick.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture),
@@ -193,7 +229,10 @@ public sealed class HistoricalReplayManifest
                 || !double.IsFinite(rules.MinimumQuantity) || rules.MinimumQuantity < 0
                 || !double.IsFinite(rules.MinimumNotional) || rules.MinimumNotional < 0
                 || rules.PriceScale is < 0 or > 15)
+            {
                 throw new InvalidDataException($"{Name(spec)}: invalid instrument limits");
+            }
+
             int? interval = instrument.TryGetProperty("fundingInterval", out var value) && value.ValueKind != JsonValueKind.Null
                 ? checked((int)Integer(value)) : null;
             return (rules, interval);
@@ -219,7 +258,10 @@ public sealed class HistoricalReplayManifest
             var trades = Rows(spec, files).EnumerateArray().Select(row =>
             {
                 if (row.GetArrayLength() != 4)
+                {
                     throw new InvalidDataException($"{Name(spec)}: expected time, symbol, price and quantity in each trade.");
+                }
+
                 return new TradeTick(TradeNumber(row[0]), row[1].GetString()!, TradeNumber(row[2]), TradeNumber(row[3]));
             }).ToArray();
             return new TradeTickBatch(minute, Array.AsReadOnly(trades));
@@ -237,7 +279,9 @@ public sealed class HistoricalReplayManifest
         var window = Slice(history);
         var result = new LoadedReplayHistory(history, instrument, window, cached is not null);
         if (tradeTicks.Length == 0)
+        {
             return result;
+        }
 
         var batches = tradeTicks.Select(spec => ReadTradeTicks(spec, files)).ToArray();
         var offset = (int)((Start - window.Trade[0].Prices.StartMs) / PreparedReplay.MinuteMs);
