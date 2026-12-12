@@ -95,12 +95,14 @@ public sealed class HistoryTests
     public void WeeklyWarmPreservesSmallContributions()
     {
         const int minutes = 7 * 24 * 60;
+        var monday = DateTimeOffset.UnixEpoch.AddDays(4).ToUnixTimeMilliseconds();
         var source = Enumerable.Range(0, minutes).Select(i =>
         {
             var volume = i == 0 ? 1e16 : 1d;
-            return new HistoryBar(new(i * PreparedReplay.MinuteMs, 2, 2, 2, 2), volume, 2 * volume);
+            return new HistoryBar(new(monday + i * PreparedReplay.MinuteMs, 2, 2, 2, 2), volume, 2 * volume);
         });
         var week = Assert.Single(HistoricalData.AggregateWarm(source, 1, minutes));
+        Assert.Equal(monday, week.Prices.StartMs);
         // The reference aggregate rounds the exact sums to the nearest binary64.
         Assert.Equal(10_000_000_000_010_080d, week.Volume);
         Assert.Equal(20_000_000_000_020_160d, week.Turnover);

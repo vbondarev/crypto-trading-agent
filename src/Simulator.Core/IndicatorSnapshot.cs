@@ -1,0 +1,25 @@
+namespace Simulator.Core;
+
+/// <summary>Latest values on a chronological, gap-free series of closed candles.</summary>
+public sealed record IndicatorSnapshot(
+    double? Ema20, double? Ema50, double? Rsi14, double? Atr14, double? Atr14Percent, double? RelativeVolume20)
+{
+    public static IndicatorSnapshot Calculate(IReadOnlyList<HistoryBar> bars, int intervalMinutes)
+    {
+        ArgumentNullException.ThrowIfNull(bars);
+        ArgumentOutOfRangeException.ThrowIfZero(bars.Count);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(intervalMinutes);
+
+        var closes = bars.Select(bar => bar.Prices.Close).ToArray();
+        double? Latest(string name) =>
+            ResearchIndicators.Calculate(ResearchIndicator.Create(name), bars, intervalMinutes)[^1];
+
+        return new(
+            ClosedIndicators.Ema(closes, 20)[^1],
+            ClosedIndicators.Ema(closes, 50)[^1],
+            ClosedIndicators.Rsi(closes, 14)[^1],
+            Latest("Average True Range"),
+            Latest("Average True Range (%)"),
+            Latest("Relative Volume (Previous Median)"));
+    }
+}

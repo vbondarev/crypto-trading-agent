@@ -20,6 +20,8 @@ Input: `RequestContext`, verified Bybit instrument, closed OHLCV or attributable
 
 Run the [.NET calculator](../../../src/Analytics/Indicators.cs) once for each timeframe using the candle CSV from the Bybit collector or an equivalent export of the same trade-price series. The input must contain `start_ms,open,high,low,close,volume_base`. Use the trusted Bybit cutoff for a current analysis or the specified cutoff for a historical replay.
 
+Analytics uses [Simulator.Core](../../../src/Simulator.Core/IndicatorSnapshot.cs) for the calculations. Keep full precision for threshold comparisons. Weekly candles start Monday at 00:00 UTC. Include a candle only if its close precedes the CSV cutoff.
+
 ```powershell
 dotnet run --project src/Analytics -c Release -- indicators snapshot/candles/1h.csv --interval 1h --as-of 2026-11-22T17:00:15.653+03:00 --require-latest
 ```

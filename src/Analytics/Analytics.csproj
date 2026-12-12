@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Simulator.Core.Tests" />
+    <ProjectReference Include="../Simulator.Core/Simulator.Core.csproj" />
     <None Include="../../docs/v2/contracts/*.schema.json" Link="contracts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

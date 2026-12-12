@@ -89,6 +89,18 @@ public sealed class ClosedSeries
 
     internal SignalStageCache? SignalCache { get; }
 
+    private const int WeekMinutes = 7 * 24 * 60;
+
+    public static bool IsCandleStart(long startMs, int intervalMinutes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(intervalMinutes);
+        // Unix epoch was Thursday. The first Monday was four days later.
+        var width = intervalMinutes * MinuteMs;
+        var remainder = startMs % width;
+        long origin = intervalMinutes == WeekMinutes ? 4 * TimeSpan.MillisecondsPerDay : 0;
+        return (remainder < 0 ? remainder + width : remainder) == origin;
+    }
+
     public static HistoryBar[] Aggregate(IEnumerable<HistoryBar> rows, int intervalMinutes, int sourceMinutes = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sourceMinutes);
@@ -121,7 +133,7 @@ public sealed class ClosedSeries
                 if (bucket.Count == expectedCount)
                     result.Add(Summarize(bucket));
                 bucket.Clear();
-                if (time % width == 0)
+                if (IsCandleStart(time, intervalMinutes))
                 {
                     bucket.Add(row);
                     bucketEnd = time + width;
@@ -171,6 +183,10 @@ public sealed class ClosedSeries
             foreach (var bar in history)
             {
                 var time = bar.Prices.StartMs;
+                if (intervalMinutes == WeekMinutes && !IsCandleStart(time, intervalMinutes))
+                {
+                    throw new InvalidDataException($"Weekly warm-up must start on Monday at 00:00 UTC at {time}.");
+                }
                 if (lookup.TryGetValue(time, out var overlap) && bar != overlap)
                     throw new InvalidDataException($"Warm-up overlaps a different OHLCV candle at {time}.");
                 if (time < first)
