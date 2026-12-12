@@ -124,7 +124,7 @@ internal static partial class ResearchIndicators
             return Math.Exp(-0.5 * square);
         }
 
-        // Python evaluates every weight even when there are too few candles.
+        // The reference evaluates every weight even when there are too few candles.
         Weight(center <= (period - 1) / 2.0 ? period - 1 : 0);
         var nearest = (int)Math.Round(center);
         if (Weight(nearest) == 0)

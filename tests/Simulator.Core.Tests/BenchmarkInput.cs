@@ -17,7 +17,7 @@ internal sealed record BenchmarkInput(string Location, string[] RequiredFiles, s
         var manifest = ReadJson(Path.Combine(directory, Manifest));
         if (directory == TestFixtures.DirectoryFor("S01")
             ? manifest.GetProperty("scenario").GetString() != "synthetic-series-v1"
-            : manifest.GetProperty("pythonCommit").GetString() != TestFixtures.PythonCommit)
+            : manifest.GetProperty("referenceCommit").GetString() != TestFixtures.ReferenceCommit)
         {
             throw new InvalidDataException($"Неверный SHA исходного эталона в {directory}.");
         }

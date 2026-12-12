@@ -301,7 +301,7 @@ public static class ReplayArtifactWriter
         _ => value?.ToString() ?? "",
     };
 
-    // The pinned CSV writer renders a list of Python dictionaries for partial fills.
+    // The pinned CSV writer renders a list of dictionaries for partial fills.
     private static string FormatLeg(Dictionary<string, object?> leg) =>
         "{" + string.Join(", ", leg.Select(pair => $"'{pair.Key}': " +
             (pair.Value is string text ? $"'{text}'" : FormatValue(pair.Value)))) + "}";

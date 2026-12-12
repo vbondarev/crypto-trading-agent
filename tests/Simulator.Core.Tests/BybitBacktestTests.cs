@@ -102,7 +102,7 @@ public sealed class BybitBacktestTests
 
     [Theory]
     [InlineData("simulator-dotnet-backtest", 2)]
-    [InlineData("simulator-python-backtest", 1)]
+    [InlineData("simulator-reference-backtest", 1)]
     public async Task RejectsUnsupportedTemplateBeforeDownloading(string format, int version)
     {
         using var files = new Files();

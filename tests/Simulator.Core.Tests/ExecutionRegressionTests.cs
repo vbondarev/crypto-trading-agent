@@ -30,7 +30,7 @@ public sealed class ExecutionRegressionTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void ExecutionAndStatisticsMatchPinnedPython(string name)
+    public void ExecutionAndStatisticsMatchPinnedReference(string name)
     {
         var scenario = TestFixtures.Case(Directory, name);
         var fixture = MoneyFixture.Read(scenario.GetProperty("input"));

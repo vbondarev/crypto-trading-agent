@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-r02-preparation-self-review.md) сохраняет точные формулировки и результаты.
+
 # HYPE-V01-R02 — preparation self-review
 
 **Date:** 2026-11-11. **Outcome:** `PREPARATION_PASS_WITH_LIMITATIONS / TEST_NOT_RUN / USER_ACCEPTANCE_PENDING / STAGE_06_NOT_STARTED`.
@@ -31,9 +33,9 @@ No change was made to the pinned JSON Schema to accommodate the invalid enum.
 
 ## 4. Corrective validator and test behavior
 
-Script: `tests/v2/pilots/validate_hype_v01_r02.py`.
+Script: [↗](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-r02-preparation-self-review.md).
 
-- Uses `jsonschema.Draft202012Validator` against locally supplied **unchanged pinned schemas**, refusing schema files whose Git Blob SHA differ from two known pinned hashes.
+- Uses `валидатор схем.Draft202012Validator` against locally supplied **unchanged pinned schemas**, refusing schema files whose Git Blob SHA differ from two known pinned hashes.
 - Additionally checks A/B shape, referential integrity, exact synthetic input SHA, no fake current instrument verification, P02 null, DOCUMENTED_ONLY mapping, absence of live-ready flags, unknown portfolio risk, and H04 veto.
 - A synthetic `LONG` candidate with unconfirmed entry must be `posture=LONG / decision_status=NEEDS_DATA / bot readiness=NEEDS_DATA`; WAIT must remain safe and may leave positive route unexercised.
 - B `H04=ACTIVE` must yield both strategy and bot risk `REJECTED`, `NOT_RECOMMENDED`, with no order amounts/steps.
@@ -47,7 +49,7 @@ Script: `tests/v2/pilots/validate_hype_v01_r02.py`.
 2. **HIGH / boundary** — No real P02, account T02, current Mark, MMR, stress F/A/H/R, execution or actual Veles API test. READY remains impossible.
 3. **HIGH / boundary** — A correct `WAIT` in A is safe, but positive branch would remain untested. Do not reward fabricated LONG.
 4. **MEDIUM / provenance** — Original isolated GitHub invocation logs cannot be verified from the model's reported hashes alone. This is separate from typed contract checks.
-5. **MEDIUM / tooling** — `jsonschema` Python dependency required by the offline validator. CI is not established for this test, and a full integration validation is pending raw schema availability.
+5. **MEDIUM / tooling** — `валидатор схем` ПО dependency required by the offline validator. CI is not established for this test, and a full integration validation is pending raw schema availability.
 6. **LOW / test design** — Reusing a known public fixture and explicit schema prompts weakens blind-generalization claims; test is intentionally narrow to regression of a known mismatch.
 
 ## 6. Handoff and acceptance
@@ -55,6 +57,6 @@ Script: `tests/v2/pilots/validate_hype_v01_r02.py`.
 - `docs/v2/pilots/hype-v01-r02-instructions.md` — full isolated-session prompt, input, JSON response and file preservation.
 - `docs/v2/pilots/hype-v01-r02-evaluation.md` — 12 predeclared criteria and critical failure conditions.
 - `docs/v2/pilots/hype-v01-r02-run-record-template.md` — blank, `NOT_RUN` (no invented results).
-- `tests/v2/pilots/validate_hype_v01_r02.py` — offline schema/semantic grader.
+- [↗](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-r02-preparation-self-review.md) — offline schema/semantic grader.
 - No changes to original R01/R02/R02-RECHECK-01/HYPE-V01 answers, no v2 activation or Stage 06.
 - Next user action: launch a new isolated Temporary Chat with unchanged synthetic ZIP and full prompt; return the **first original answer** and the **unchanged JSON block**. Reviewer then executes full pinned schema validation and self-review.

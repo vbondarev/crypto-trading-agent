@@ -1,6 +1,8 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/stage-07-08-validation.md) сохраняет точные формулировки и результаты.
+
 # Этап 07.8 — GinArea Configuration Skill: протокол документально-синтетической проверки
 
-> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки Python.
+> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки ПО.
 
 > **Статус `COMPLETED / APPROVED` (приёмка пользователя 19.10.2026).** По команде «Принимаю. Дальше.» пользователь формально [принял 07.7](stage-07-07-validation.md#6-формальная-приёмка-077-и-разрешение-078--19102026) и отдельно разрешил создать 07.8. Созданы **седьмой настоящий Skill** [`.agents/skills/ginarea-configuration/SKILL.md`](https://github.com/vbondarev/crypto-trading-agent/blob/0333a6a34f2c9d0537ed080ebaf91af4261fc63c/.agents/skills/ginarea-configuration/SKILL.md) и [синтетические JS-проверки](https://github.com/vbondarev/crypto-trading-agent/blob/b554dd967a6a83ba85f0c1c95484e2c4f48c9670/tests/stage-07-08-ginarea-configuration-synthetic.mjs): **102/102 фактически исполненных локальных проверок GA01–GA102 PASS**, 0 FAIL последнего прогона. Дополнительно документированы **36 нормативных сценариев GC01–GC36**, не независимые обращения ChatGPT. **07.8 принят пользователем 19.10.2026; 07.9 отдельно разрешён к реализации**. [PR #1](https://github.com/vbondarev/crypto-trading-agent/pull/1) Open/Draft, не сливать.
 

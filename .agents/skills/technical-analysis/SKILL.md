@@ -18,10 +18,10 @@ Input: `RequestContext`, verified Bybit instrument, closed OHLCV or attributable
 
 ## Indicator calculator
 
-Run the [Python calculator](../../../tools/technical_indicators.py) once for each timeframe using the candle CSV from the Bybit collector or an equivalent export of the same trade-price series. The input must contain `start_ms,open,high,low,close,volume_base`. Use the trusted Bybit cutoff for a current analysis or the specified cutoff for a historical replay.
+Run the [.NET calculator](../../../src/Analytics/Indicators.cs) once for each timeframe using the candle CSV from the Bybit collector or an equivalent export of the same trade-price series. The input must contain `start_ms,open,high,low,close,volume_base`. Use the trusted Bybit cutoff for a current analysis or the specified cutoff for a historical replay.
 
 ```powershell
-python tools/technical_indicators.py snapshot/candles/1h.csv --interval 1h --as-of 2026-11-22T17:00:15.653+03:00 --require-latest
+dotnet run --project src/Analytics -c Release -- indicators snapshot/candles/1h.csv --interval 1h --as-of 2026-11-22T17:00:15.653+03:00 --require-latest
 ```
 
 - The calculator checks OHLCV, alignment and continuity, and accepts candles whose closing time is strictly before the cutoff. Convert raw Bybit Kline to the CSV columns above after filtering out open or boundary candles and confirming the latest expected closed bar. Confirm the market and the source, including the cutoff, before running the calculator. With --require-latest, a missing expected close fails validation. For current analysis, fetch that interval again from Bybit and retry with the same cutoff. If the gap persists, report the expected and last available close and limit dependent conclusions.

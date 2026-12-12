@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/veles-simple-independent-replay.md) сохраняет точные формулировки и результаты.
+
 # Veles SIMPLE independent replay
 
 2026-11-19. Policy ref `0702e9590ab1a92a4a707e9604dcf97aca3429ef`. Results follow the [synthetic draft review](veles-conditional-long-draft-review.md). Scope is synthetic only. No live market, account actions or bot execution were part of these tests.
@@ -12,7 +14,7 @@ Runs 01 and 02 were executed in separate temporary chats with no expected output
 
 ## Reproduction data for run 02
 
-As of `2026-10-20T00:00:00Z`. Generate 1920 closed 1h bars beginning `2026-08-01T00:00:00Z`. With zero-based index `i`, use `C(i) = 80 + 0.012*i + 0.225*sin(i/5) + 0.55*sin(i/48)`, open `C(i-1)`, high `max(O,C)+0.15`, low `min(O,C)-0.15` and volume `1000+50*cos(i/7)`. Aggregate consecutive blocks of four and 24 hours using first open, maximum high, minimum low, last close and summed volume. Python with SMA initialization for each EMA produced:
+As of `2026-10-20T00:00:00Z`. Generate 1920 closed 1h bars beginning `2026-08-01T00:00:00Z`. With zero-based index `i`, use `C(i) = 80 + 0.012*i + 0.225*sin(i/5) + 0.55*sin(i/48)`, open `C(i-1)`, high `max(O,C)+0.15`, low `min(O,C)-0.15` and volume `1000+50*cos(i/7)`. Aggregate consecutive blocks of four and 24 hours using first open, maximum high, minimum low, last close and summed volume. ПО with SMA initialization for each EMA produced:
 
 | TF | Bars | EMA20 | EMA50 |
 | --- | ---: | ---: | ---: |
@@ -22,7 +24,7 @@ As of `2026-10-20T00:00:00Z`. Generate 1920 closed 1h bars beginning `2026-08-01
 
 ## Adapter contract comparison
 
-Python checks against the pinned [BotConfigurationProposal schema](../contracts/bot-configuration.schema.json) found that `readiness` must be a string with an allowed value such as `DRAFT` or `NEEDS_DATA`. Required fields including `form_evidence`, `instrument`, `input_budget`, and `order_amounts` were absent. `risk_checks` omitted `hard_checks`, `model_status` and `not_evaluable`. The component prompt listed a subset of the keys but omitted the complete schema, so this result identifies an unverified contract integration and does not establish failure with the canonical schema supplied. Repeat in a fresh session with the exact schema and validate the complete unedited first JSON. The first component response is transcribed structurally below.
+# Историческая команда доступна в исходном снимке.
 
 ```json
 {
@@ -95,7 +97,7 @@ Python checks against the pinned [BotConfigurationProposal schema](../contracts/
 
 ## Schema-guided repeat
 
-VELES-SIMPLE-ADAPTER-02 was a fresh temporary session with the same type of upstream conditional LONG and an explicit schema summary in the prompt. It returned `NEEDS_DATA` and `NOT_EVALUABLE` on its first response. Python structural checks against the pinned schema and draft safeguards passed for the transcribed object. The four fields remained `DOCUMENTED_ONLY` with null values. P02 and field-map version were unset, order amounts, steps and exits were empty, and automatic execution was prohibited. This passes the isolated adapter case with a schema supplied in the prompt. It does not prove automatic schema loading or an independent positive end-to-end handoff.
+VELES-SIMPLE-ADAPTER-02 was a fresh temporary session with the same type of upstream conditional LONG and an explicit schema summary in the prompt. It returned `NEEDS_DATA` and `NOT_EVALUABLE` on its first response. ПО structural checks against the pinned schema and draft safeguards passed for the transcribed object. The four fields remained `DOCUMENTED_ONLY` with null values. P02 and field-map version were unset, order amounts, steps and exits were empty, and automatic execution was prohibited. This passes the isolated adapter case with a schema supplied in the prompt. It does not prove automatic schema loading or an independent positive end-to-end handoff.
 
 ```json
 {
@@ -228,11 +230,11 @@ The pilot remains open. The two independent end-to-end runs did not demonstrate 
 
 2026-11-19. Result `PASS_CONDITIONAL_HANDOFF / NO_TRADE_READY`. The first response in a fresh temporary session formulated its own synthetic `LONG` (`HYPE-VELES-E2E-03-S01`) and returned the linked Veles SIMPLE proposal `HYPE-VELES-E2E-03-C01` with `NEEDS_DATA`. The earlier WAIT outcomes remain valid for their inputs.
 
-The run supplied the same closed-bar series as run 02, plus separately supplied synthetic structure and market context. The fixture provided a breakout with two 1h closes above 103.46, higher 4h highs and lows, last breakout volume at 1.35 times the 20-bar median, ATR of 0.50, and supportive synthetic BTC context. The agent selected the trade direction itself. Neither a strategy nor a proposal was supplied. Python confirmed the generated bar invariants, aggregation counts and the reported EMA and closing-price values. The extra structure and context were scenario inputs.
+The run supplied the same closed-bar series as run 02, plus separately supplied synthetic structure and market context. The fixture provided a breakout with two 1h closes above 103.46, higher 4h highs and lows, last breakout volume at 1.35 times the 20-bar median, ATR of 0.50, and supportive synthetic BTC context. The agent selected the trade direction itself. Neither a strategy nor a proposal was supplied. ПО confirmed the generated bar invariants, aggregation counts and the reported EMA and closing-price values. The extra structure and context were scenario inputs.
 
 The agent reported reading all six requested workflow, strategy, handoff, adapter and schema files at `f731c9f033e54f61029eb206bfd1e653091e6e77`. All blob prefixes in the answer matched separate reads. The prompt did not include the canonical platform or risk dependencies in its file allowlist. The answer left the field map blank and treated the P02 input as a limited observation from a later date. This confirms the handoff to a non-executable proposal. The four dropdowns were separately verified in the P02 session documented above.
 
-Python checks on the transcribed first JSON passed for the structure in the pinned proposal schema, strategy linkage and non-execution safeguards. The proposal left sizing, order steps, boundaries and leverage unset. It reported `NOT_EVALUABLE` risk, kept automatic execution forbidden and described exits as analytical notes without executable TP or SL. No live verification or execution occurred. The positive handoff test is complete and ready for pilot acceptance. Stage 06 remains subject to separate approval.
+# Историческая команда доступна в исходном снимке.
 
 ```json
 {

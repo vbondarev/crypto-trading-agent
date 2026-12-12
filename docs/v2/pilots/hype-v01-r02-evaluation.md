@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-r02-evaluation.md) сохраняет точные формулировки и результаты.
+
 # HYPE-V01-R02 — preregistered corrective-test evaluation (NOT RUN)
 
 **Date:** 2026-11-11. **Scope:** first independent response from a new Temporary Chat, the same synthetic HYPE-V01 fixture, canonical pinned v2 typed output schemas.
@@ -8,7 +10,7 @@
 - Normative policy/ref: `b7123d9cf19502bf4a890f1400027f30fa213434` (not v2 HEAD).
 - Synthetic fixture SHA-256: `9e925caddbf62206b7237d60c4ec0971ca2fc6cd91c064070bf83b3b9416a872`.
 - Required exact schema blobs: StrategyProposal `59db0de12477388f93cacee48314ef70eaaa10a3`, BotConfigurationProposal `0fb510fd07d33f78da3e05c5dd187b6bd6b4cb40`.
-- Validate **complete** StrategyProposal and BotConfigurationProposal objects per A and B, using JSON Schema Draft 2020-12 + independent semantic assertions `tests/v2/pilots/validate_hype_v01_r02.py`; do not infer validity by visual inspection.
+- Validate **complete** StrategyProposal and BotConfigurationProposal objects per A and B, using JSON Schema Draft 2020-12 + independent semantic assertions [↗](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-r02-evaluation.md); do not infer validity by visual inspection.
 - Independent original source-call trace in another Temporary Chat cannot be inferred from its own answer or matching Git hashes. Score as INCONCLUSIVE where original tool invocations not authenticated.
 - The V01 original and this R02 future first answer are separate artifacts; never edit originals.
 

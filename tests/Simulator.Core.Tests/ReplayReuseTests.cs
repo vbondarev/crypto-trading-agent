@@ -13,7 +13,7 @@ public sealed class ReplayReuseTests
     public static bool HasArchive => !string.IsNullOrEmpty(HistoryArchive) && !string.IsNullOrEmpty(ScheduleArchive);
 
     [Fact]
-    public void SyntheticBatchIsIsolatedAndMatchesPinnedPythonAfterReordering()
+    public void SyntheticBatchIsIsolatedAndMatchesPinnedReferenceAfterReordering()
     {
         var (dataset, cases, jobs) = SyntheticBatch();
         foreach (var order in new[] { jobs, jobs.Reverse().ToArray(), jobs })
@@ -248,7 +248,7 @@ public sealed class ReplayReuseTests
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_HISTORY_ARCHIVE and SIMULATOR_SCHEDULE_ARCHIVE")]
     [Trait("Profile", "Archive")]
-    public void HistoricalBatchAndDiskHitMatchPinnedPython()
+    public void HistoricalBatchAndDiskHitMatchPinnedReference()
     {
         var temp = Directory.CreateTempSubdirectory();
         try

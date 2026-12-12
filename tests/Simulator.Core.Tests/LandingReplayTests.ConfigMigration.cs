@@ -53,7 +53,7 @@ public sealed partial class LandingReplayTests
     }
 
     [Theory]
-    [InlineData("format", "simulator-python-backtest")]
+    [InlineData("format", "simulator-reference-backtest")]
     [InlineData("schema_version", 2)]
     public void BacktestConfigLoaderRejectsUnsupportedFormatOrVersion(string field, object value)
     {

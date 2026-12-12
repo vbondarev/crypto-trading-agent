@@ -19,7 +19,7 @@ public sealed class SignalTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void SyntheticCasesMatchPython(string name)
+    public void SyntheticCasesMatchReference(string name)
     {
         var (fixture, expected) = Case(name);
         var events = new List<GridEvent>();
@@ -151,7 +151,7 @@ public sealed class SignalTests
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_SIGNAL_ARCHIVE")]
     [Trait("Profile", "Archive")]
-    public void HistoricalActionsMatchPython()
+    public void HistoricalActionsMatchReference()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);
         string[] labels = ["fixed-LONG", "fixed-SHORT", "next-LONG", "next-SHORT", "close-LONG", "close-SHORT"];
@@ -190,6 +190,6 @@ public sealed class SignalTests
     {
         S01Fixture.VerifyHashes(path, names);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(path("manifest.json")));
-        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", doc.RootElement.GetProperty("pythonCommit").GetString());
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", doc.RootElement.GetProperty("referenceCommit").GetString());
     }
 }

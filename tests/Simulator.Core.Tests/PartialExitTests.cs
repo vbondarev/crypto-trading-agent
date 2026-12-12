@@ -19,7 +19,7 @@ public sealed class PartialExitTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void SyntheticCasesMatchPython(string name)
+    public void SyntheticCasesMatchReference(string name)
     {
         var (fixture, expected) = Case(name);
         Compare(fixture.Prepare(), fixture.Options, expected);
@@ -111,7 +111,7 @@ public sealed class PartialExitTests
     }
 
     [Fact]
-    public void FortyLegsKeepThePythonBudgetAtAbsoluteMoneyTolerance()
+    public void FortyLegsKeepTheReferenceBudgetAtAbsoluteMoneyTolerance()
     {
         var result = ReplayEngine.RunSeries(Case("forty-closed-legs").Fixture.Prepare());
         Assert.Equal(40, Assert.Single(result.Trades).ExitLegs.Count);
@@ -165,7 +165,7 @@ public sealed class PartialExitTests
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_PARTIAL_ARCHIVE")]
     [Trait("Profile", "Archive")]
-    public void HistoricalPartialExitsMatchPython()
+    public void HistoricalPartialExitsMatchReference()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);
         string[] labels = ["grid-LONG", "grid-SHORT", "be-open-LONG", "be-open-SHORT", "be-close-LONG", "be-close-SHORT"];
@@ -210,6 +210,6 @@ public sealed class PartialExitTests
     {
         S01Fixture.VerifyHashes(path, names);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(path("manifest.json")));
-        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", doc.RootElement.GetProperty("pythonCommit").GetString());
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", doc.RootElement.GetProperty("referenceCommit").GetString());
     }
 }

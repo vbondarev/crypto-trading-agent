@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-instructions.md) сохраняет точные формулировки и результаты.
+
 # HYPE-V01 — positive Veles DCA draft pilot (ISOLATED / SYNTHETIC ONLY)
 
 **Preparation date:** 2026-11-11 (Europe/Moscow).
@@ -34,7 +36,7 @@ P01 pages describe DCA modes `Простой / Свой / Сигнал`; **they 
 
 **Provided test artifact:** `HYPE-V01-SYNTHETIC.zip`.
 **Exact archive SHA-256:** `9e925caddbf62206b7237d60c4ec0971ca2fc6cd91c064070bf83b3b9416a872`.
-Reproducible generator source (branch v2 only): `tests/v2/pilots/build_hype_v01_fixture.py`, initial generator commit `687993b23767400796160490f87e429507802158`.
+Reproducible generator source (branch v2 only): [↗](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-instructions.md), initial generator commit `687993b23767400796160490f87e429507802158`.
 Generator seed `20261137`, `scenario_as_of_utc=2026-10-20T09:00:00Z`. The ZIP is deliberately **100% synthetic**, no HTTP queries, and is **NOT** historical or current Bybit prices. No source authenticity can be inferred for the HYPE label; this is a closed test clock, not an AD-009 live snapshot.
 
 ZIP contents: `manifest.json`, `synthetic/{15m,1h,4h,1d}.csv`, `synthetic/test-cases.json`. Each CSV has 300 continuous fully closed fictional OHLCV rows. Manifest has SHA-256 and lengths of each fixture file. The fixture includes an **oracle sanity-check**; do not rely on those published values alone—**recompute from the CSV** and compare.

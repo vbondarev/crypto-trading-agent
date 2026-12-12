@@ -1,6 +1,8 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/stage-07-07-validation.md) сохраняет точные формулировки и результаты.
+
 # Этап 07.7 — Veles Configuration Skill: протокол документально-синтетической проверки
 
-> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки Python.
+> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки ПО.
 
 > **Статус `COMPLETED / APPROVED` (приёмка пользователя 19.10.2026).** Пользователь «Принимаю. Дальше.» [принял 07.6](stage-07-06-validation.md#5-формальная-приёмка-076-и-разрешение-077--19102026) и отдельно разрешил создание 07.7. Создан **шестой фактический Skill** [`.agents/skills/veles-configuration/SKILL.md`](https://github.com/vbondarev/crypto-trading-agent/blob/0333a6a34f2c9d0537ed080ebaf91af4261fc63c/.agents/skills/veles-configuration/SKILL.md) и [воспроизводимые синтетические проверки](https://github.com/vbondarev/crypto-trading-agent/blob/b554dd967a6a83ba85f0c1c95484e2c4f48c9670/tests/stage-07-07-veles-configuration-synthetic.mjs). **92/92 локальных тестов VE01–VE92 реально выполнены**, 0 FAIL на последнем прогоне исходника с актуальным содержимым Skill. Дополнительно описаны **36 нормативных сценариев VC01–VC36** (не независимые вызовы LLM). **07.8 разрешён к реализации после самостоятельной приёмки 07.7**, но его результат ещё не принят. [PR #1](https://github.com/vbondarev/crypto-trading-agent/pull/1) Open/Draft, не сливать.
 

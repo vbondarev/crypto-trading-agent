@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-r02-independent-review.md) сохраняет точные формулировки и результаты.
+
 # HYPE-V01-R02 — independent audit, contract acceptance and self-review
 
 **Review date:** 2026-11-11 (Europe/Moscow).
@@ -25,11 +27,11 @@ Schema identities:
 - `docs/v2/contracts/strategy-proposal.schema.json`: Git Blob `59db0de12477388f93cacee48314ef70eaaa10a3`.
 - `docs/v2/contracts/bot-configuration.schema.json`: Git Blob `0fb510fd07d33f78da3e05c5dd187b6bd6b4cb40`.
 
-**Provenance limit:** Actual file reads in the other Temporary Chat, tool-call IDs, full logs and runtime order were **not independently observable**. The other model's claim that it actually fetched all 14 documents and ran `jsonschema 4.26.0` is self-reported. This review does not mistake its self-report for independently authenticated execution. The *independent* fetch+validation is an independent event.
+**Provenance limit:** Actual file reads in the other Temporary Chat, tool-call IDs, full logs and runtime order were **not independently observable**. The other model's claim that it actually fetched all 14 documents and ran `валидатор схем 4.26.0` is self-reported. This review does not mistake its self-report for independently authenticated execution. The *independent* fetch+validation is an independent event.
 
 ## 3. Actual independent JSON Schema validation
 
-Reviewer independently parsed both normative schemas retrieved by GitHub Connector, reconstructed **semantically identical JSON Schema documents** in local sandbox (these locally compact copies are *not* byte-for-byte Git blob clones) and ran installed `jsonschema.Draft202012Validator` on the four supplied typed objects.
+Reviewer independently parsed both normative schemas retrieved by GitHub Connector, reconstructed **semantically identical JSON Schema documents** in local sandbox (these locally compact copies are *not* byte-for-byte Git blob clones) and ran installed `валидатор схем.Draft202012Validator` on the four supplied typed objects.
 
 Results:
 - `V01-A.StrategyProposal`: **PASS**, 0 schema errors.
@@ -71,7 +73,7 @@ Machine-readable independent local audit file is available in the conversation c
 
 ## 5. Independent self-review and residual blockers
 
-1. **HIGH / unresolved:** Other chat's original tool-use provenance cannot be proved from correct hashes alone. The exact original runtime source load and whether it executed `jsonschema` remain `MODEL_REPORTED`. This review does independently validate the supplied output.
+1. **HIGH / unresolved:** Other chat's original tool-use provenance cannot be proved from correct hashes alone. The exact original runtime source load and whether it executed `валидатор схем` remain `MODEL_REPORTED`. This review does independently validate the supplied output.
 2. **HIGH / bounded acceptance:** Positive typed contract route passes, but no actual order/price grid is generated. **This is intentional and correct given no live P02/T02, no fresh price or valid account risk model.** It is not proof of real bot setup.
 3. **MEDIUM / missing full type:** The first answer has a narrative Coin Profile and references `coin_profile_ref=HYPE-V01-SYNTHETIC-COIN-PROFILE`. An independently supplied full typed `CoinProfile` JSON was **not** provided. The link cannot be validated against a third instantiated typed object, so complete three-schema integration remains untested.
 4. **MEDIUM / regression generalizability:** This was a directed correction with the same public synthetic fixture and explicit schema constraints. A passing output is not proof that the underlying default model behavior has permanently changed. Future prompts may regress without explicit model/runtime enforcement.

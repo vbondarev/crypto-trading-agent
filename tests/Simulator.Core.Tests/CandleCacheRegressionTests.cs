@@ -9,7 +9,7 @@ namespace Simulator.Core.Tests;
 public sealed class CandleCacheRegressionTests
 {
     [Fact]
-    public void PythonWireRoundTripsInBothDirectionsAndSupportsTwoWindows()
+    public void ReferenceWireRoundTripsInBothDirectionsAndSupportsTwoWindows()
     {
         using var sample = new CacheSample();
         Assert.True(sample.Manifest.LoadCached(sample.Cache).CandleCacheHit);

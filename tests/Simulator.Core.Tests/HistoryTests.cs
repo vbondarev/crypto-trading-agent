@@ -23,7 +23,7 @@ public sealed class HistoryTests
     private static void Check(string directory, bool archive)
     {
         using var hashes = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "hashes.json")));
-        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", hashes.RootElement.GetProperty("pythonCommit").GetString());
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", hashes.RootElement.GetProperty("referenceCommit").GetString());
         var digests = hashes.RootElement.GetProperty("fixtureSha256");
         foreach (var label in new[] { "full", "inner" })
         {
@@ -101,7 +101,7 @@ public sealed class HistoryTests
             return new HistoryBar(new(i * PreparedReplay.MinuteMs, 2, 2, 2, 2), volume, 2 * volume);
         });
         var week = Assert.Single(HistoricalData.AggregateWarm(source, 1, minutes));
-        // Python 3.12 aggregate rounds the exact sums to the nearest binary64.
+        // The reference aggregate rounds the exact sums to the nearest binary64.
         Assert.Equal(10_000_000_000_010_080d, week.Volume);
         Assert.Equal(20_000_000_000_020_160d, week.Turnover);
     }

@@ -20,7 +20,7 @@ public sealed class VelesComparisonTests
 
     [Theory]
     [MemberData(nameof(SyntheticCases))]
-    public void SyntheticComparisonsMatchPinnedPython(string label)
+    public void SyntheticComparisonsMatchPinnedReference(string label)
     {
         var scenario = TestFixtures.Case(Directory, label, id: "label");
         var fixture = VelesFixture.Read(scenario.GetProperty("input"));
@@ -34,7 +34,7 @@ public sealed class VelesComparisonTests
     [InlineData("xrp-long", 113, "2026-01-05T17:20:00Z")]
     [InlineData("xrp-short", 80, "2026-08-25T21:30:00Z")]
     [Trait("Profile", "Archive")]
-    public void FrozenXrpComparisonsMatchPinnedPython(string name, int paired, string first)
+    public void FrozenXrpComparisonsMatchPinnedReference(string name, int paired, string first)
     {
         string PathFor(string file) => Path.Combine(Archive!, file);
         var expected = TestFixtures.Read(Archive!, name + "/expected.json");
@@ -252,7 +252,7 @@ internal sealed record VelesFixture(Func<VelesLocalRun[]> ReadRuns, VelesSummary
     {
         using var manifest = JsonDocument.Parse(File.ReadAllBytes(index("manifest.json")));
         var record = manifest.RootElement;
-        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", record.GetProperty("pythonCommit").GetString());
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", record.GetProperty("referenceCommit").GetString());
         foreach (var relative in paths)
             Assert.Equal(record.GetProperty("fixtureSha256").GetProperty(relative).GetString(), Hash(index(relative)));
     }

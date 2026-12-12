@@ -18,6 +18,7 @@ public sealed class ArchiveRunReportTests
 
     [Theory]
     [InlineData("missing")]
+    [InlineData("extra")]
     [InlineData("duplicate")]
     [InlineData("fail")]
     [InlineData("skip")]
@@ -34,6 +35,11 @@ public sealed class ArchiveRunReportTests
         {
             case "missing":
                 first.Remove();
+                break;
+            case "extra":
+                var extra = new XElement(first);
+                extra.SetAttributeValue("name", "Simulator.Core.Tests.Other.Extra");
+                first.Parent!.Add(extra);
                 break;
             case "duplicate":
                 first.Parent!.Add(new XElement(first));

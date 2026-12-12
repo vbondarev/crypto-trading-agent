@@ -19,7 +19,7 @@ public sealed class GridTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void SyntheticCasesMatchPython(string name)
+    public void SyntheticCasesMatchReference(string name)
     {
         var (fixture, expected) = Case(name);
         var input = fixture.Prepare();
@@ -140,12 +140,12 @@ public sealed class GridTests
         events[0] = events[0] with { Reference = 123 };
         var error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => GridComparison.Verify(expected, result, events, fixture.Instrument, fixture.Options));
         Assert.Contains("событие 1", error.Message);
-        Assert.Contains("опорная цена | Python: 100 | C#: 123", error.Message);
+        Assert.Contains("опорная цена | Эталон: 100 | C#: 123", error.Message);
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_GRID_ARCHIVE")]
     [Trait("Profile", "Archive")]
-    public void HistoryMatchesPython()
+    public void HistoryMatchesReference()
     {
         var labels = new List<string>();
         foreach (var side in new[] { "LONG", "SHORT" })
@@ -198,6 +198,6 @@ public sealed class GridTests
     {
         S01Fixture.VerifyHashes(path, names);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(path("manifest.json")));
-        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", doc.RootElement.GetProperty("pythonCommit").GetString());
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", doc.RootElement.GetProperty("referenceCommit").GetString());
     }
 }

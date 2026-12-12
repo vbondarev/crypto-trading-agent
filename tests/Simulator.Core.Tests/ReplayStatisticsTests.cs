@@ -18,7 +18,7 @@ public sealed class ReplayStatisticsTests
 
     [Theory]
     [MemberData(nameof(SyntheticCases))]
-    public void SyntheticStatisticsExportsAndCallbacksMatchPython(string label)
+    public void SyntheticStatisticsExportsAndCallbacksMatchReference(string label)
     {
         var fixture = SmallCase(label);
         var report = fixture.Verify().Report;
@@ -124,7 +124,7 @@ public sealed class ReplayStatisticsTests
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_STATISTICS_ARCHIVE")]
     [Trait("Profile", "Archive")]
-    public void BothSolUsdtReportsMatchPythonAndCanBeExportedTogether()
+    public void BothSolUsdtReportsMatchReferenceAndCanBeExportedTogether()
     {
         string PathFor(string file) => Path.Combine(Archive!, file);
         VerifyManifest(PathFor, ["synchronized.json", "legacy-control.json"]);
@@ -151,7 +151,7 @@ public sealed class ReplayStatisticsTests
     private static void VerifyManifest(Func<string, string> path, string[] files)
     {
         using var document = JsonDocument.Parse(File.ReadAllBytes(path("manifest.json")));
-        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", document.RootElement.GetProperty("pythonCommit").GetString());
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", document.RootElement.GetProperty("referenceCommit").GetString());
         var hashes = document.RootElement.GetProperty("fixtureSha256");
         foreach (var file in files)
             Assert.Equal(hashes.GetProperty(file).GetString(), StatisticsFixture.Hash(path(file)));

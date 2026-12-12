@@ -1,6 +1,8 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/stage-07-04-validation.md) сохраняет точные формулировки и результаты.
+
 # Этап 07.4 — Portfolio Analysis Skill: протокол приёмки
 
-> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки Python.
+> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки ПО.
 
 > **Статус `COMPLETED / APPROVED` (приёмка пользователя 19.10.2026).** Пользователь **«Принимаю. Дальше.»** формально [принял 07.3](stage-07-03-validation.md#7-формальная-приёмка-073-и-разрешение-074--19102026), разрешив реализацию **07.4**. Созданы [третий реальный Skill `.agents/skills/portfolio-analysis/SKILL.md`](https://github.com/vbondarev/crypto-trading-agent/blob/0333a6a34f2c9d0537ed080ebaf91af4261fc63c/.agents/skills/portfolio-analysis/SKILL.md) и [воспроизводимый синтетический JS-файл](https://github.com/vbondarev/crypto-trading-agent/blob/b554dd967a6a83ba85f0c1c95484e2c4f48c9670/tests/stage-07-04-portfolio-analysis-synthetic.mjs); его **77/77 локальных тестов PA01–PA77 фактически выполнены, 0 FAIL** на точном исходнике, повторно полученном из GitHub. **07.4 принят 19.10.2026; 07.5 отдельно разрешён к реализации**, его результат требует собственной приёмки; PR #1 остаётся Open/Draft, не сливать.
 

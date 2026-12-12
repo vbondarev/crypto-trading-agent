@@ -1,3 +1,5 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-preparation-self-review.md) сохраняет точные формулировки и результаты.
+
 # HYPE-V01 — preparation self-review (2026-11-11)
 
 **Decision:** `PREPARATION_PASS_WITH_BOUNDARIES / SYNTHETIC_FIXTURE_VALIDATED / ISOLATED_MODEL_NOT_RUN / REAL_P02_NOT_OBSERVED / USER_REVIEW_PENDING / V2_INACTIVE / STAGE_06_NOT_STARTED`.
@@ -17,8 +19,8 @@ Veles official docs (public `P01`, checked Nov 11 2026):
 
 ## 2. Fixture quality checks (independently run)
 
-- Generator source `tests/v2/pilots/build_hype_v01_fixture.py`, GitHub commit `687993b23767400796160490f87e429507802158`.
-- Local generator SHA-256 `6cfc13726447545c33e45a4abec7961198d40239cef74eed040152799395b4f8`, Git blob `f212b91b4487eee70ef9923537e8d20bc78fa0a1`; committed text was fetched from GitHub and Git blob matched exactly. **Re-run produces identical fixture ZIP** in two independent output folders on the same Python runtime.
+- Generator source [↗](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/v2/pilots/hype-v01-preparation-self-review.md), GitHub commit `687993b23767400796160490f87e429507802158`.
+- Local generator SHA-256 `6cfc13726447545c33e45a4abec7961198d40239cef74eed040152799395b4f8`, Git blob `f212b91b4487eee70ef9923537e8d20bc78fa0a1`; committed text was fetched from GitHub and Git blob matched exactly. **Re-run produces identical fixture ZIP** in two independent output folders on the same ПО runtime.
 - Fixture ZIP `HYPE-V01-SYNTHETIC.zip`, **42,960 bytes**, SHA-256 `9e925caddbf62206b7237d60c4ec0971ca2fc6cd91c064070bf83b3b9416a872`.
 - Members: `manifest.json`, four independent 300-row timeframe CSV, and `synthetic/test-cases.json`. Manifest SHA-256/length entries **5/5 PASS**.
 - 4 × 300 closed, aligned continuous bars, no dupes and no OHLCV violations. Controlled clock `2026-10-20T09:00:00Z`; no trading quotes or private Bybit data.

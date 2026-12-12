@@ -192,7 +192,7 @@ internal static class ClosedIndicators
             .Add(DecimalContextNumber.FromDouble(candle.Low))
             .Add(DecimalContextNumber.FromDouble(candle.Close));
 
-    // Python Decimal sums positive prices with 28 significant digits and half-even rounding.
+    // Reference decimal arithmetic sums positive prices with 28 significant digits and half-even rounding.
     private readonly record struct DecimalContextNumber(BigInteger Coefficient, int Exponent)
     {
         internal static DecimalContextNumber FromDouble(double value)

@@ -7,7 +7,7 @@ namespace Simulator.Core.Tests;
 
 internal static class TestFixtures
 {
-    internal const string PythonCommit = "0025a5d81e891234b09cf956e1665345ade254c2";
+    internal const string ReferenceCommit = "0025a5d81e891234b09cf956e1665345ade254c2";
     private static readonly ConcurrentDictionary<(string Directory, string File), Lazy<JsonElement>> verified = new();
     private static readonly ConcurrentDictionary<(string Directory, string File, string Id, bool Nested),
         Lazy<Dictionary<string, JsonElement>>> cases = new();
@@ -23,7 +23,7 @@ internal static class TestFixtures
         if (directory == DirectoryFor("Landing"))
             Assert.Equal("synthetic-grid-v1", manifest.RootElement.GetProperty("scenario").GetString());
         else
-            Assert.Equal(PythonCommit, manifest.RootElement.GetProperty("pythonCommit").GetString());
+            Assert.Equal(ReferenceCommit, manifest.RootElement.GetProperty("referenceCommit").GetString());
         var expected = manifest.RootElement.GetProperty("fixtureSha256").GetProperty(file).GetString();
         var bytes = File.ReadAllBytes(Path.Combine(directory, file));
         Assert.True(expected == Convert.ToHexStringLower(SHA256.HashData(bytes)), $"{file}: SHA-256 mismatch");

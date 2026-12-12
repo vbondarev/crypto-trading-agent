@@ -4,7 +4,7 @@ namespace Simulator.Core.Tests;
 
 internal static class ClosedSeriesComparison
 {
-    internal static void Verify(ClosedSeriesFixture fixture, SeriesSnapshot python, SeriesSnapshot actual)
+    internal static void Verify(ClosedSeriesFixture fixture, SeriesSnapshot reference, SeriesSnapshot actual)
     {
         ReplayComparison.Mismatch? first = null;
         void Observe(Action compare)
@@ -21,9 +21,9 @@ internal static class ClosedSeriesComparison
         }
 
         foreach (var tf in fixture.Intervals)
-            Observe(() => VerifyCandles(tf, python.Candles[tf], actual.Candles[tf]));
+            Observe(() => VerifyCandles(tf, reference.Candles[tf], actual.Candles[tf]));
         for (var i = 0; i < fixture.Specs.Length; i++)
-            VerifySeries(fixture.Specs[i], fixture.Queries, python.Series[i], actual.Series[i], Observe);
+            VerifySeries(fixture.Specs[i], fixture.Queries, reference.Series[i], actual.Series[i], Observe);
         if (first is not null)
             throw first;
     }
@@ -100,5 +100,5 @@ internal static class ClosedSeriesComparison
 
     private static ReplayComparison.Mismatch Mismatch<T>(Point point, string field, T left, T right) =>
         new(point.Time, FormattableString.Invariant(
-            $"{DateTimeOffset.FromUnixTimeMilliseconds(point.Time):O} | {point.Label} | {field} | Python: {(object?)left ?? "нет"} | C#: {(object?)right ?? "нет"}"));
+            $"{DateTimeOffset.FromUnixTimeMilliseconds(point.Time):O} | {point.Label} | {field} | Эталон: {(object?)left ?? "нет"} | C#: {(object?)right ?? "нет"}"));
 }

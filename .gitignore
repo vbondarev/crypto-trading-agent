@@ -17,7 +17,6 @@ Thumbs.db
 .idea/
 .vscode/
 .simulator-cache/
-__pycache__/
 
 # .NET и C# — сборка и пакеты
 [Bb]in/

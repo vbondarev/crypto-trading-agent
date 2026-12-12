@@ -26,7 +26,7 @@ internal static class ValidatedCandleCache
         return digest.GetHashAndReset();
     }
 
-    // The wire key uses Python's sorted, compact, ASCII JSON, including extra market metadata.
+    // The wire key uses the original sorted, compact, ASCII JSON, including extra market metadata.
     private static void AppendJson(StringBuilder json, JsonElement value)
     {
         switch (value.ValueKind)
@@ -79,7 +79,7 @@ internal static class ValidatedCandleCache
         var number = value.GetDouble();
         if (!double.IsFinite(number)) return number < 0 ? "-Infinity" : "Infinity";
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
-        // Python switches to scientific notation below 1e-4 or at 1e16.
+        // The reference switches to scientific notation below 1e-4 or at 1e16.
         var magnitude = Math.Abs(number);
         var formatted = number.ToString("R", invariant).ToLowerInvariant();
         if (magnitude != 0 && (magnitude < 0.0001 || magnitude >= 1e16))

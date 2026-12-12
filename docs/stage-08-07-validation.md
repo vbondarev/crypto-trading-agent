@@ -1,6 +1,8 @@
+> Производная редакция для #119. Команды и имена прежних инструментов сокращены. [Исходный документ](https://github.com/vbondarev/crypto-trading-agent/blob/5c304c7d6f5eb80a5b54615d434fed6235a2d195/docs/stage-08-07-validation.md) сохраняет точные формулировки и результаты.
+
 # Шаг 08.7 — протокол GinArea PRO handoff и проверки пользовательской P02
 
-> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки Python.
+> Команды Node.js ниже относятся к [архивному снимку `b554dd9`](https://github.com/vbondarev/crypto-trading-agent/tree/b554dd967a6a83ba85f0c1c95484e2c4f48c9670). Для текущей версии v2 используются проверки ПО.
 
 > **Текущий статус: `COMPLETED / APPROVED` (20.10.2026)** по прямому решению пользователя «Пинимаю. Дальше.»; ранее отмеченный `PENDING USER REVIEW` ниже — историческое состояние. 08.8 разрешён только к реализации.
 

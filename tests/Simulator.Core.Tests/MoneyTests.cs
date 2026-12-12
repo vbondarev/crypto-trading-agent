@@ -19,7 +19,7 @@ public sealed class MoneyTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void SmallCasesMatchPython(string name)
+    public void SmallCasesMatchReference(string name)
     {
         var (fixture, expected) = SmallCase(name);
         var actual = ReplayEngine.RunSeries(fixture.Prepare());
@@ -141,14 +141,14 @@ public sealed class MoneyTests
         changed[1] = changed[1] with { Funding = 456 };
         var error = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() =>
             ReplayComparison.Verify(expected, actual with { Minutes = changed }, fixture.Instrument, withFundingAndBudget: true));
-        Assert.Contains("бюджет | Python: 50 | C#: 123", error.Message);
+        Assert.Contains("бюджет | Эталон: 50 | C#: 123", error.Message);
         Assert.Contains("2026-01-01T23:59:00", error.Message);
         Assert.DoesNotContain("456", error.Message);
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_MONEY_ARCHIVE")]
     [Trait("Profile", "Archive")]
-    public void HistoryMatchesPython()
+    public void HistoryMatchesReference()
     {
         string PathFor(string name) => Path.Combine(Archive!, name);
         string[] scenarios = ["full", "before", "boundary"];
@@ -196,6 +196,6 @@ public sealed class MoneyTests
     {
         S01Fixture.VerifyHashes(path, names);
         using var file = JsonDocument.Parse(File.ReadAllBytes(path("manifest.json")));
-        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", file.RootElement.GetProperty("pythonCommit").GetString());
+        Assert.Equal("0025a5d81e891234b09cf956e1665345ade254c2", file.RootElement.GetProperty("referenceCommit").GetString());
     }
 }
