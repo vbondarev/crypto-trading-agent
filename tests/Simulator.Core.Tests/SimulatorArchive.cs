@@ -45,7 +45,8 @@ internal static class SimulatorArchive
             var run = Directory.CreateDirectory(Path.Combine(options.Output, $"archive-{Guid.NewGuid():N}")).FullName;
             Console.WriteLine($"Каталог запуска {run}");
             var xmlPath = Path.Combine(run, "archive-results.xml");
-            var exitCode = await RunMtpAsync(registry, run);
+            var coverage = Directory.CreateDirectory(Path.Combine(run, "coverage")).FullName;
+            var exitCode = await RunMtpAsync(registry, run, options.Profile, coverage);
             if (exitCode != 0)
             {
                 throw new InvalidDataException($"Строгий запуск xUnit/MTP завершился с кодом {exitCode}.");
@@ -57,6 +58,7 @@ internal static class SimulatorArchive
             }
 
             var results = ArchiveRunReport.VerifyStrict(XDocument.Load(xmlPath), exitCode, assembly, ArchiveProfileCases.All);
+            ReferenceCoverage.Verify(options.Profile, coverage);
             var report = new
             {
                 Report = xmlPath,
@@ -81,7 +83,7 @@ internal static class SimulatorArchive
         }
     }
 
-    private static async Task<int> RunMtpAsync(ArchiveRegistry registry, string run)
+    private static async Task<int> RunMtpAsync(ArchiveRegistry registry, string run, string profile, string coverage)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
@@ -105,6 +107,8 @@ internal static class SimulatorArchive
         }
 
         start.Environment["SIMULATOR_LANDING_REQUIRED"] = "1";
+        start.Environment[ReferenceCoverage.ProfileKey] = profile;
+        start.Environment[ReferenceCoverage.ResultKey] = coverage;
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Не запустился xUnit/MTP.");
         await process.WaitForExitAsync();
         return process.ExitCode;

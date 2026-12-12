@@ -7,6 +7,11 @@ internal static class Program
 {
     public static Task<int> Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--references")
+        {
+            return ReferenceCommands.RunAsync(args[1..]);
+        }
+
         if (args.FirstOrDefault() == "--simulator-benchmarks")
         {
             return SimulatorBenchmarks.RunAsync(args[1..]);

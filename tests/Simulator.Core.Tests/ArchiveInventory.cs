@@ -6,7 +6,7 @@ namespace Simulator.Core.Tests;
 
 internal static class ArchiveInventory
 {
-    private const string ApprovedSha256 = "8a502168de721cd328b1df789c655d21d3c90ea4d8b9efe887dc12c81f0965ba";
+    private const string ApprovedSha256 = "da036f83d199c092c1936afca7a399034815fb20453deb1e113fe10094d8e4d4";
 
     public static void Verify(IReadOnlyDictionary<ArchiveCaseId, string[]> cases,
         IReadOnlyDictionary<string, string[]> groups, IReadOnlyDictionary<string, JsonElement> files,
