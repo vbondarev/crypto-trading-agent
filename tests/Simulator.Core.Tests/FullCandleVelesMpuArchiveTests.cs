@@ -15,12 +15,12 @@ public sealed class FullCandleVelesMpuArchiveTests
     public void Veles2013686512MatchesMpuAfterTwoFillsAndTakeAtOpen()
     {
         using var origin = JsonDocument.Parse(VelesEvidence.ReadVerified(Path.Combine(Archive!, "provenance.json"),
-            "1971c15705c8edd873179cb89fb60f1bd2d1c8a866b53cbacb13d64caf899f6b"));
+            "bcb2e86c94e00485180fc578759d598b11b4aa4be2bb4ed0b5236204834e2d4a"));
         var provenance = origin.RootElement;
-        VelesEvidence.ReadVerified(provenance.GetProperty("source").GetString()!,
+        VelesEvidence.ReadVerified(Path.GetFullPath(provenance.GetProperty("source").GetString()!, Archive!),
             provenance.GetProperty("source_sha256").GetString()!);
         var reference = provenance.GetProperty("removed_fields").GetProperty("reference");
-        var referencePath = reference.GetProperty("path").GetString()!;
+        var referencePath = Path.GetFullPath(reference.GetProperty("path").GetString()!, Archive!);
         var summary = VelesEvidence.ReadSummary(VelesEvidence.ReadVerified(referencePath, reference.GetProperty("sha256").GetString()!));
         var sourceRoot = Path.GetDirectoryName(Path.GetDirectoryName(referencePath))!;
         using var evidence = JsonDocument.Parse(VelesEvidence.ReadVerified(
@@ -31,7 +31,7 @@ public sealed class FullCandleVelesMpuArchiveTests
         Assert.Equal(summary.Url, observed.GetProperty("veles_backtest_url").GetString());
 
         var config = Path.Combine(Archive!, "config.dotnet.json");
-        VelesEvidence.ReadVerified(config, "2a56d690ff4b75468596b87fc99713a0c834261060aeb3daef4ded45c81c4961");
+        VelesEvidence.ReadVerified(config, "2575d7cb64fdcad4812f77e13b677bb717f237916ca9597b214cf2c15d6bafae");
         var request = BacktestConfigLoader.Load(config);
         Assert.Equal("SOLUSDT", request.Symbol);
         Assert.Equal("LONG", request.Options.Side);

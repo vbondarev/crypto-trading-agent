@@ -18,15 +18,15 @@ public sealed class FullCandlePartialVelesArchiveTests
     public void Veles2013674506MatchesPartialExitsAndOpenPosition()
     {
         using var origin = JsonDocument.Parse(VelesEvidence.ReadVerified(Path.Combine(Archive!, "provenance.json"),
-            "8b6437e48557e1591da8cf001cb48cd7638ef8aed64793ae1f6c4ee6e4ab7d56"));
-        var source = origin.RootElement.GetProperty("source").GetString()!;
+            "6ebc7d60c67e6db1bc78ebbd8d1259214590957cff291b0b4844903a58f2b1cf"));
+        var source = Path.GetFullPath(origin.RootElement.GetProperty("source").GetString()!, Archive!);
         VelesEvidence.ReadVerified(source, origin.RootElement.GetProperty("source_sha256").GetString()!);
         using var evidence = JsonDocument.Parse(VelesEvidence.ReadVerified(
             Path.Combine(Path.GetDirectoryName(source)!, "veles-observations.json"),
             "b17fe86233f5210c95f5e00472274f7bf26c542c055aaff4ebafdcdea25d0933"));
         var observed = evidence.RootElement;
         var config = Path.Combine(Archive!, "config.dotnet.json");
-        VelesEvidence.ReadVerified(config, "55ed0391522446f09af2cebd1e50f06dc112c1b98aff325edbc441ac0b985aea");
+        VelesEvidence.ReadVerified(config, "7647f3847bd2004e37e54d2429e56cf815a8fca4382be4a27b04c93f0fb5c440");
         var migrated = BacktestConfigLoader.Load(config);
         Assert.Equal("SOLUSDT", migrated.Symbol);
         Assert.Equal("LONG", migrated.Options.Side);
@@ -92,10 +92,10 @@ public sealed class FullCandlePartialVelesArchiveTests
     public void Veles2013947762MatchesShortEntryAndTwoPartialTakes()
     {
         using var inputs = JsonDocument.Parse(VelesEvidence.ReadVerified(Path.Combine(LinkArchive!, "inputs.json"),
-            "bc806b4746264f0463818efa4221b2ac3ab00d087c9ccff54d96632c163edc67"));
+            "2b60646c46754307a526b57708174bcb3ea5264d61d4ca80d1e28685185ce31d"));
         var sources = inputs.RootElement;
         var reference = sources.GetProperty("reference");
-        using var evidence = JsonDocument.Parse(VelesEvidence.ReadVerified(reference.GetProperty("path").GetString()!,
+        using var evidence = JsonDocument.Parse(VelesEvidence.ReadVerified(Path.GetFullPath(reference.GetProperty("path").GetString()!, LinkArchive!),
             reference.GetProperty("sha256").GetString()!));
         var control = Assert.Single(evidence.RootElement.GetProperty("controls").EnumerateArray(),
             item => item.GetProperty("veles_url").GetString() == "https://veles.finance/cabinet/backtests/2013947762");

@@ -82,10 +82,10 @@ public sealed class VelesBacktestServiceTests : IDisposable
     {
         var archive = Path.Combine(Archive!, id);
         var files = JsonNode.Parse(File.ReadAllText(Path.Combine(archive, "inputs.json")))!;
-        var config = files["dotnet"]!.GetValue<string>();
+        var config = Path.GetFullPath(files["dotnet"]!.GetValue<string>(), archive);
         Assert.Equal(configSha, VelesFixture.Hash(config));
-        var summary = new VerifiedResearchFile(files["reference"]!["path"]!.GetValue<string>(), summarySha);
-        var journal = new VerifiedResearchFile(files["journal"]!["path"]!.GetValue<string>(), journalSha);
+        var summary = new VerifiedResearchFile(Path.GetFullPath(files["reference"]!["path"]!.GetValue<string>(), archive), summarySha);
+        var journal = new VerifiedResearchFile(Path.GetFullPath(files["journal"]!["path"]!.GetValue<string>(), archive), journalSha);
         var saveTo = Environment.GetEnvironmentVariable("SIMULATOR_VELES_WORKFLOWS_REPORTS") ?? scratch.FullName;
         var output = Path.Combine(saveTo, id);
         var python = Path.Combine(archive, "python");
