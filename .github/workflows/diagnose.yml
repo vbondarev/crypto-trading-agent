@@ -16,14 +16,38 @@ jobs:
           sparse-checkout: .github/ci
       - name: Replay public input only
         run: |
-          git fetch --no-tags --depth=1 https://github.com/vbondarev/crypto-trading-agent.git refs/pull/133/head
-          test "$(git rev-parse FETCH_HEAD)" = "548d121511cc89b999fd28bfd1942986ab14bb92"
           node --input-type=module <<'JS'
-          import {spawnSync} from 'node:child_process';
-          const p = spawnSync('pwsh',['-NoProfile','-File','.github/ci/run.ps1','-Head','548d121511cc89b999fd28bfd1942986ab14bb92','-Probe','probe','-RunId','12345'],{env:{PATH:process.env.PATH,HOME:process.env.HOME},encoding:'utf8'});
-          const stages = ['image','source','restore','build','assembly','probe','ordinary','evidence'];
-          if (p.status !== 0 || p.stdout.trim() !== 'Verified') {
-            console.log(stages.find(s => p.stderr.includes('CI failed at '+s)) || (p.status === 0 ? 'output' : 'host'));
-            process.exitCode = 1;
-          } else console.log('Verified');
+          import {execFileSync} from 'node:child_process';
+          import {controller, registration, publicApi, waitFor} from './.github/ci/github.mjs';
+          import {failureStage} from './.github/ci/policy.mjs';
+          import assert from 'node:assert/strict';
+          const input = {pr:'133',source:'1415953266',head:'548d121511cc89b999fd28bfd1942986ab14bb92',base:'1f02425cb9aaa6d40360debb93311cde1d0c4d01'};
+          let stage = 'waiting';
+          const run=(cmd,args,extra={})=>execFileSync(cmd,args,{stdio:['ignore','pipe','ignore'],encoding:'utf8', ...extra}).trim();
+          try {
+            const statuses=await waitFor(()=>publicApi('commits/'+input.head+'/statuses?per_page=100'), s=>s[0]?.state==='pending' && s[1]?.state==='pending',18,5000);
+            input.control = statuses[0].target_url.split('/').pop();
+            const check=async()=>{
+              await controller(input);
+              return registration(input);
+            };
+            stage='admission';
+            const ids=await check();
+            stage='fetch';
+            run('git',['fetch','--no-tags','--depth=1','https://github.com/vbondarev/crypto-trading-agent.git','refs/pull/133/head']);
+            assert.equal(run('git',['rev-parse','FETCH_HEAD']),input.head);
+            stage='preflight';
+            assert.deepEqual(await check(),ids);
+            stage='runner';
+            const result=run('pwsh',['-NoProfile','-File','.github/ci/run.ps1','-Head',input.head],{env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+            stage='verdict';
+            assert.equal(result,'Verified');
+            stage='final-admission';
+            assert.deepEqual(await check(),ids);
+            console.log('Verified');
+          } catch(e) {
+            console.log(stage === 'runner' ? failureStage(e.stdout) : stage);
+            console.log(['API 403','API 404','API 429','API 503'].includes(e.message) ? e.message : 'other');
+            process.exitCode=1;
+          }
           JS

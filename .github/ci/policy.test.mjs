@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execute } from './controller.mjs';
-import { archiveMode, contexts, automatic, controllerSource, owner, ownerRule, pair, project, runIdentity, protection,
+import { archiveMode, contexts, automatic, controllerSource, failureStage, owner, ownerRule, pair, project, runIdentity, protection,
   title, pending, jobsPassed, issuer, runUrl } from './policy.mjs';
 
 const input = {head:'a'.repeat(40), base:'b'.repeat(40), pr:'7', source:'1415953266', control:'42'};
+
+test('diagnostics only identify a single trusted phase, never child output', () => {
+  for (const phase of ['image','source','restore','build','assembly','probe','integrity','strict','ordinary','evidence']) {
+    for (const eol of ['\n','\r\n']) assert.equal(failureStage('failed:' + phase + eol), phase);
+  }
+  for (const output of [undefined, '', 'Verified', 'failed:unknown\n', 'failed:ordinary\nextra\n', 'raw\nfailed:probe\n']) {
+    assert.equal(failureStage(output), 'runner');
+  }
+});
 const pr = {
   head:{repo:{id:1415953266},ref:'codex/demo',sha:input.head},
   base:{repo:{id:1415953266,full_name:project},ref:'main',sha:input.base},
