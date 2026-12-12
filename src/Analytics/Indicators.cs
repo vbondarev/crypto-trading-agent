@@ -27,9 +27,13 @@ public static class Indicators
                 default: throw new ArgumentException("Unknown or incomplete indicator option.");
             }
         }
-        if (cutoff is null || !Regex.IsMatch(cutoff, @"(Z|[+-]\d\d:\d\d)$", RegexOptions.CultureInvariant)
-            || !DateTimeOffset.TryParse(cutoff, invariant, DateTimeStyles.AdjustToUniversal, out var end))
-            throw new ArgumentException("Cutoff must include a timezone");
+        if (cutoff is null || !Regex.IsMatch(cutoff,
+            @"\A[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:[.,][0-9]+)?)?(?:Z|[+-][0-9]{2}:?[0-9]{2})\z"))
+            throw new ArgumentException("Expected an ISO date and time with a timezone");
+        // Preserve the original microsecond cutoff even when the input has sub-microsecond precision.
+        cutoff = Regex.Replace(cutoff.Replace(',', '.'), @"(\.[0-9]{6})[0-9]+", "$1");
+        if (!DateTimeOffset.TryParse(cutoff, invariant, DateTimeStyles.AdjustToUniversal, out var end))
+            throw new ArgumentException("Invalid cutoff");
         long duration = 60000L * (interval switch
         {
             "15m" => 15, "1h" => 60, "4h" => 240, "1d" => 1440, "1w" => 10080,

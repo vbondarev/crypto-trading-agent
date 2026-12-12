@@ -89,6 +89,12 @@ public sealed class ReservationTests : IDisposable
     public void ConditionOrderAndNumericSpellingsKeepTheSameSignature()
     {
         Run("start-batch");
+        static string Signature(string json) => Parameters.Digest(Parameters.Normalize("entry", Parse(json)));
+        const string fraction = "394b9aded4d099fa872d9dc78166b9601d4e45ad913210904bebf120f8e20669";
+        Assert.Equal(fraction, Signature("""{"offset_fraction":0.10000000000000001}"""));
+        Assert.Equal(fraction, Signature("""{"offset_fraction":0.1}"""));
+        Assert.NotEqual(fraction, Signature("""{"offset_fraction":"0.10000000000000001"}"""));
+        Assert.Equal("3b1585733508aba014a4cf1895d8bb4fbd2a43168840bb6b439aca1b9693b673", Signature("""{"name":"🚀"}"""));
         var first = Claim(candidate);
         candidate["timeframe_minutes"] = 120.0;
         candidate["conditions"] = new JsonArray(candidate["conditions"]!.AsArray().Reverse().Select(x => x!.DeepClone()).ToArray());

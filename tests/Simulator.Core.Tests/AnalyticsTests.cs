@@ -24,7 +24,17 @@ public sealed class AnalyticsTests
             var bundle = data["bundles"]![row!["bundle"]!.GetValue<int>()]!.AsObject();
             if (row["schema_errors"] is JsonArray expected)
             {
-                var errors = Handoff.Validate(bundle)["schema_errors"]!.AsArray();
+                var validation = Handoff.Validate(bundle);
+                var errors = validation["schema_errors"]!.AsArray();
+                if (errors.Count == 0 && validation["issues"]!.AsArray().Any(issue => issue!.ToString() == "SYNTHETIC_READY_PROHIBITED"))
+                {
+                    foreach (var count in new[] { "30.0", "2147483648" })
+                    {
+                        var copy = bundle.DeepClone().AsObject();
+                        copy["technical_evidence"]!["candles_by_timeframe"]![0]!["count_closed"] = JsonNode.Parse(count);
+                        Assert.True(JsonNode.DeepEquals(validation, Handoff.Validate(copy)));
+                    }
+                }
                 if (expected.Count == 0)
                     Assert.Empty(errors);
                 foreach (var field in expected)
@@ -119,6 +129,8 @@ public sealed class AnalyticsTests
     [Fact]
     public async Task CliOnReversedCollectorCsv()
     {
+        Assert.Throws<ArgumentException>(() => Indicators.Read(Csv([Bar(0)]), "--interval", "1h", "--as-of", "01:00Z"));
+        Assert.Throws<InvalidDataException>(() => Indicators.Read(Csv([Bar(0)]), "--interval", "1h", "--as-of", "2026-11-16T01:00:00.0000001Z"));
         var bytes = Csv(Enumerable.Range(0, 51).Select(i => Bar(i, 100 + i)).Reverse());
         var path = Path.GetTempFileName();
         try

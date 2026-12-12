@@ -148,7 +148,7 @@ public static class Handoff
                 if (attestations.Any(k => options?[k]?.GetValue<bool>() != true))
                     issues.Add("FINAL_VERIFICATION_NOT_ATTESTED");
                 if (ids.Count == 0 || !Any(market?["evidence_ids"]) || !Items(technical?["candles_by_timeframe"])
-                    .Any(c => Text(c?["candle_completeness"]) == "VERIFIED" && c?["count_closed"]?.GetValue<int>() > 0))
+                    .Any(c => Text(c?["candle_completeness"]) == "VERIFIED" && c?["count_closed"]?.GetValue<double>() > 0))
                     issues.Add("REAL_MARKET_EVIDENCE_INSUFFICIENT");
                 if (bundle["synthetic"]?.GetValue<bool>() == true)
                     issues.Add("SYNTHETIC_READY_PROHIBITED");
