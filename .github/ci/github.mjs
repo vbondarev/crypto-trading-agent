@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { sign } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { project, store, number, owner, automatic, pair, runIdentity, contexts, pending } from './policy.mjs';
+import { project, store, number, owner, ownerRule, automatic, pair, runIdentity, contexts, pending } from './policy.mjs';
 
 export async function api(path, token, body) {
   const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10' };
@@ -52,14 +52,13 @@ export async function trustedPush(pr, token) {
     const get = path => publicApi(path, token);
     const rules = await get('rules/branches/' + ref);
     // Signed-off ruleset must restrict creation and updates, including forced pushes.
-    const expected = number(process.env.OWNER_RULESET);
+    const pin = process.env.OWNER_RULESET;
+    const expected = number(pin.split('@')[0]);
     const restricted = ['creation', 'update'].every(type =>
       rules.some(r => r.type === type && r.ruleset_id === expected));
     if (!restricted) return false;
     const rule = await get('rulesets/' + expected);
-    if (rule.enforcement !== 'active' || rule.bypass_actors?.length !== 1 ||
-        rule.bypass_actors[0].actor_type !== 'RepositoryRole' || rule.bypass_actors[0].actor_id !== 5 ||
-        rule.bypass_actors[0].bypass_mode !== 'always') return false;
+    if (!ownerRule(rule, pin)) return false;
     return automatic(pr, await get('activity?per_page=100&ref=refs%2Fheads%2F' + ref),
       await get('pulls/' + pr.number + '/files?per_page=100'), true);
   } catch { return false; }

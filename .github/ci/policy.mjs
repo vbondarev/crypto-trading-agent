@@ -20,6 +20,19 @@ export function sha(value) {
   return value;
 }
 
+// Only an administrator can see bypass actors. Pin the version inspected with owner rights.
+export function ownerRule(rule, pin) {
+  return rule.enforcement === 'active' && rule.target === 'branch' &&
+    pin === number(rule.id) + '@' + new Date(rule.updated_at).toISOString();
+}
+
+export function archiveMode(mode, approval, revision, actual) {
+  assert.equal(sha(revision), actual);
+  if (mode === 'live') assert.equal(approval, 'v1.0@' + revision);
+  else assert(['probe', 'error', 'cancel'].includes(mode));
+  return mode;
+}
+
 export function pair(pr, inputs) {
   assert.equal(pr.state, 'open');
   assert.equal(pr.base.repo.id, 1415953266);

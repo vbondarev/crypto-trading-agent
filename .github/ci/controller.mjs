@@ -72,7 +72,9 @@ async function main() {
     const expected = strict ? sha(env.PRIVATE_SHA) : input.base;
     const key = strict ? await installation('DISPATCH') : token;
     const root = 'repos/' + (strict ? store : project) + '/actions/';
-    const response = await api(root + 'workflows/' + file + '.yml/dispatches', key, {ref:'main', inputs:input});
+    const mode = env.ARCHIVE_MODE || 'probe';
+    const inputs = strict ? {...input, revision:expected, mode} : input;
+    const response = await api(root + 'workflows/' + file + '.yml/dispatches', key, {ref:'main', inputs});
     const id = number(response.workflow_run_id);
     const path = root + 'runs/' + id;
     const run = await waitFor(() => api(path, key), r => r.status === 'completed', 200, 10000);
@@ -84,7 +86,7 @@ async function main() {
     const result = await api(path + '/attempts/1/jobs', key);
     assert.equal(result.total_count, required.length);
     jobsPassed(run, result.jobs, required);
-    return true;
+    return !strict || mode === 'live';
   }
   await execute({validate, publish, blocked, latest, test});
 }

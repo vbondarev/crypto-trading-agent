@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')] [string]$Head,
-    [string]$Archive
+    [string]$Archive,
+    [ValidateSet('probe','error','cancel')] [string]$Probe,
+    [ValidatePattern('^[0-9]+$')] [string]$RunId
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -31,6 +33,15 @@ try {
     $hash = $Matches[1]
     $start = docker run @offline $image date -u +%s
     $test = $offline + @('-v',"$work`:/work",'-v',"$reports`:/evidence")
+    if ($Probe) {
+        $phase = 'probe'
+        if ($Archive -or !$RunId) { throw 'Invalid probe' }
+        # A non-sensitive canary follows the same read-only mount and output suppression path.
+        $marker = [IO.Path]::GetTempFileName()
+        $bytes = [Text.Encoding]::UTF8.GetBytes("simulator-probe-$RunId")
+        Set-Content -LiteralPath $marker -Value ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)))
+        docker run @test -v "$marker`:/archive.tar.xz:ro" $image bash -ec 'cat /archive.tar.xz; cat /archive.tar.xz >&2; case "$1" in error) exit 7;; cancel) sleep 300; exit 8;; esac' probe $Probe *> $null
+    }
     if ($Archive) {
         $phase = 'integrity'
         if ((Get-FileHash -LiteralPath $Archive).Hash -ne '8a2046f9fee460bd358ef98f5b6947d50813cb959cda7d112ebd2e7345e3eb04') { throw 'Invalid package' }
@@ -48,6 +59,7 @@ try {
     throw "CI failed at $phase"
 } finally {
     $PSNativeCommandUseErrorActionPreference = $false
+    if ($marker) { Remove-Item -LiteralPath $marker -Force }
     docker volume rm $work $reports *> $null
     docker image rm $image *> $null
 }

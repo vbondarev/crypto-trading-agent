@@ -32,16 +32,21 @@ if ($Mode -eq 'archive') {
         $summary.total -ne 32 -or $summary.passed -ne 32 -or $summary.failed -or $summary.skipped -or $summary.not_run) { throw 'Receipt' }
     Assert-ReceiptCases $receipt.results
     Assert-ReceiptCases $summary.results
+}
+elseif ($Mode -eq 'ordinary') {
+    $path = "$Out/ordinary.xml"
+} else { throw 'Profile' }
+
+function Assert-Inventory {
     $registry = "$Out/profile/registry.json"
+    if (!(Test-Path -LiteralPath $registry)) { throw 'Missing inventory' }
     if ((Get-FileHash $registry).Hash -ne '2501861DEBB018338CCCFF8226CB4BC3696E2580D20132FE6E982D876A2EEA33') { throw 'Registry' }
     $inventory = (Get-Content -Raw $registry | ConvertFrom-Json -AsHashtable).files
     if ($inventory.Count -ne 3412 -or @(Get-ChildItem "$Out/profile" -Force -File -Recurse).Count -ne 3414) { throw 'Inventory' }
     foreach ($entry in $inventory.GetEnumerator()) {
         if ((Get-FileHash -LiteralPath "$Out/profile/$($entry.Key)").Hash -ne $entry.Value.sha256) { throw 'Data' }
     }
-} elseif ($Mode -eq 'ordinary') {
-    $path = "$Out/ordinary.xml"
-} else { throw 'Profile' }
+}
 if (@($items | Where-Object Extension -eq '.xml').Count -ne 1) { throw 'XML count' }
 $settings = [System.Xml.XmlReaderSettings]::new()
 $settings.DtdProcessing = 'Prohibit'
@@ -74,5 +79,8 @@ $ids = @(foreach ($test in $tests) {
     "$method|$variant"
 })
 if ($passed -lt 1 -or $passed -ne [int]$module.passed -or $tests.Count - $passed -ne [int]$module.skipped) { throw 'Counters' }
-if ($Mode -eq 'archive') { Assert-Identities $catalog.archive $ids }
+if ($Mode -eq 'archive') {
+    Assert-Identities $catalog.archive $ids
+    Assert-Inventory
+}
 else { Assert-Identities ($catalog.archive + $catalog.manual) $ids }

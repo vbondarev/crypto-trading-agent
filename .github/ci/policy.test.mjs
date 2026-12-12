@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execute } from './controller.mjs';
-import { contexts, automatic, owner, pair, project, runIdentity, protection,
+import { archiveMode, contexts, automatic, owner, ownerRule, pair, project, runIdentity, protection,
   title, pending, jobsPassed, issuer, runUrl } from './policy.mjs';
 
 const input = {head:'a'.repeat(40), base:'b'.repeat(40), pr:'7', source:'1415953266', control:'42'};
@@ -31,6 +31,24 @@ test('Authorship is not evidence of a trusted push', () => {
   for (const filename of ['.github/workflows/ordinary.yml','tests/X.cs','src/Test.cs','Directory.Build.props']) {
     assert(!automatic(pr,[push],[{filename}],true));
   }
+});
+
+test('Owner attestation survives hidden bypass actors but not a changed rule', () => {
+  const rule = {id:1234,target:'branch',enforcement:'active',updated_at:'2026-12-09T23:37:50.793+03:00'};
+  const pin = '1234@2026-12-09T20:37:50.793Z';
+  assert(ownerRule(rule,pin));
+  assert(!ownerRule({...rule,updated_at:'2026-12-09T20:37:51Z'},pin));
+  assert(!ownerRule({...rule,enforcement:'disabled'},pin));
+  assert(!ownerRule(rule,undefined));
+});
+
+test('Live archive requires an independently approved revision in the private project', () => {
+  const revision = input.head;
+  for (const mode of ['probe','cancel','error']) assert.equal(archiveMode(mode,'',revision,revision),mode);
+  assert.throws(() => archiveMode('live','',revision,revision));
+  assert.throws(() => archiveMode('live','v1.0@'+revision,revision,input.base));
+  assert.throws(() => archiveMode('live','v1.0@'+input.base,revision,revision));
+  assert.equal(archiveMode('live','v1.0@'+revision,revision,revision),'live');
 });
 
 test('A check with the same name or another app cannot open the gate', () => {
