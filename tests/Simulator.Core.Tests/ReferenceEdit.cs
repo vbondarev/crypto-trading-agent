@@ -4,27 +4,26 @@ namespace Simulator.Core.Tests;
 
 internal static class ReferenceEdit
 {
-    internal static void Prepare(string original, string description, string work)
+    internal static void Prepare(string original, string description, string work, string expectedHash)
     {
         var change = ReferencePackage.Read(description);
         var version = Required(change, "version");
-        ReferenceStore.ValidatePin(version, ReferenceCommands.Sha256);
+        ReferenceStore.ValidatePin(version, expectedHash);
         if (version == ReferenceCommands.Version)
         {
             throw new InvalidDataException("Для изменения требуется новая версия.");
         }
 
         var root = Path.Combine(work, "candidate");
-        ReferencePackage.Extract(original, ReferenceCommands.Sha256, root);
-        ReferencePackage.CheckLayout(root);
+        ReferencePackage.Extract(original, expectedHash, root);
         var registry = ReferencePackage.Read(Path.Combine(root, "registry.json"));
         var before = registry.DeepClone().AsObject();
         Apply(registry, change, root, Path.GetDirectoryName(description)!);
         File.WriteAllText(Path.Combine(root, "registry.json"), registry.ToJsonString(ReferencePackage.Json));
         File.WriteAllText(Path.Combine(root, "archives.json"), registry["environment"]!.ToJsonString(ReferencePackage.Json));
-        var zip = Path.Combine(work, ReferenceStore.Asset(version));
-        ReferencePackage.Pack(root, zip);
-        var sha = ReferencePackage.Hash(zip);
+        var package = Path.Combine(work, ReferenceStore.Asset(version));
+        ReferencePackage.Pack(root, package);
+        var sha = ReferencePackage.Hash(package);
         var preview = new JsonObject
         {
             ["base"] = ReferenceCommands.Version,
@@ -118,8 +117,14 @@ internal static class ReferenceEdit
                     if (entry is not null)
                     {
                         var input = ReferencePackage.Resolve(source, Required(entry, "source"));
+                        ReferencePackage.CheckParents(Path.GetDirectoryName(input)!);
+                        if (shared.Contains(name) || File.GetAttributes(input).HasFlag(FileAttributes.ReparsePoint))
+                        {
+                            throw new InvalidDataException("Ссылка или перезапись общего файла.");
+                        }
+
                         var hash = ReferencePackage.Hash(input);
-                        if (shared.Contains(name) || hash != Required(entry, "sha256") || File.GetAttributes(input).HasFlag(FileAttributes.ReparsePoint))
+                        if (hash != Required(entry, "sha256"))
                         {
                             throw new InvalidDataException("Подмена входа или перезапись общего файла.");
                         }

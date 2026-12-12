@@ -1,4 +1,4 @@
-using System.IO.Compression;
+using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -20,7 +20,7 @@ internal static class ReferencePackage
 
     internal static string Resolve(string root, string name)
     {
-        if (name.Contains('\\') || name.Contains(':') || name.Split('/').Any(part =>
+        if (Path.IsPathRooted(name) || name.Contains('\\') || name.Contains(':') || name.Split('/').Any(part =>
             part is "" or "." or ".." || part.EndsWith('.') || part.EndsWith(' ') || part.Any(char.IsControl)))
         {
             throw new InvalidDataException("Недопустимый путь в пакете.");
@@ -40,41 +40,127 @@ internal static class ReferencePackage
         using var stream = File.OpenRead(file);
         if (Convert.ToHexStringLower(SHA256.HashData(stream)) != sha)
         {
-            throw new InvalidDataException("Неверный SHA-256 ZIP.");
+            throw new InvalidDataException("Неверный SHA-256 пакета.");
         }
 
-        stream.Position = 0;
-        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        long remaining = 4L << 30;
-        if (zip.Entries.Count is 0 or > 100_000)
-        {
-            throw new InvalidDataException("Неверный размер описи.");
-        }
-
-        foreach (var item in zip.Entries)
-        {
-            Resolve(directory, item.FullName);
-            if (!names.Add(item.FullName) || (item.ExternalAttributes & 0xF0000000) is not (0 or 0x80000000) ||
-                (item.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0 || item.Length > remaining)
-            {
-                throw new InvalidDataException("Ссылка, повтор пути или превышение лимита ZIP.");
-            }
-
-            remaining -= item.Length;
-        }
-
-        if (Directory.Exists(directory))
+        directory = Path.GetFullPath(directory);
+        var parent = Path.GetDirectoryName(directory) ?? throw new IOException("Нужен новый каталог.");
+        if (Path.Exists(directory) || !Directory.Exists(parent))
         {
             throw new IOException("Для распаковки нужен новый каталог.");
         }
 
-        foreach (var item in zip.Entries)
+        CheckParents(parent);
+        using var tar = TemporaryTar(parent);
+        stream.Position = 0;
+        ReferenceXz.Transform(stream, tar, decompress: true);
+        tar.Position = 0;
+        var staging = Path.Combine(parent, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging);
+        try
         {
-            var path = Resolve(directory, item.FullName);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            item.ExtractToFile(path);
+            ReadTar(tar, staging);
+            CheckLayout(staging);
+            Directory.Move(staging, directory);
         }
+        finally
+        {
+            if (Directory.Exists(staging))
+            {
+                Directory.Delete(staging, recursive: true);
+            }
+        }
+    }
+
+    private static FileStream TemporaryTar(string parent) =>
+        new(Path.Combine(parent, Path.GetRandomFileName()), FileMode.CreateNew, FileAccess.ReadWrite,
+            FileShare.None, 81920, FileOptions.DeleteOnClose);
+
+    internal static void CheckParents(string parent)
+    {
+        for (var dir = new DirectoryInfo(parent); dir != null; dir = dir.Parent)
+        {
+            if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                throw new IOException("Недопустимая ссылка в пути.");
+            }
+        }
+    }
+
+    internal static void ReadTar(Stream tar, string directory, int maxEntries = 100_000, long remaining = 4L << 30)
+    {
+        using var reader = new TarReader(tar, leaveOpen: true);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Span<byte> header = stackalloc byte[512];
+        while (true)
+        {
+            if (tar.Length - tar.Position < 1024)
+            {
+                throw new InvalidDataException("Неполный поток TAR.");
+            }
+
+            tar.ReadExactly(header);
+            if (!header.ContainsAnyExcept((byte)0))
+            {
+                tar.ReadExactly(header);
+                if (header.ContainsAnyExcept((byte)0) || tar.Position != tar.Length || names.Count == 0)
+                {
+                    throw new InvalidDataException("Неверное окончание TAR.");
+                }
+
+                return;
+            }
+
+            // Reject extension records before TarReader can interpret their payload.
+            if (!ValidChecksum(header) || header[156] != (byte)'0' || !header.Slice(257, 6).SequenceEqual("ustar\0"u8) ||
+                header.Slice(157, 100).ContainsAnyExcept((byte)0) || names.Count >= maxEntries)
+            {
+                throw new InvalidDataException("Ожидается обычный файл USTAR.");
+            }
+
+            tar.Position -= header.Length;
+            var start = tar.Position;
+            var item = reader.GetNextEntry() ?? throw new InvalidDataException("Нет файла TAR.");
+            var path = Resolve(directory, item.Name);
+            if (item is not UstarTarEntry || item.EntryType != TarEntryType.RegularFile ||
+                !names.Add(item.Name) || item.Length < 0 || item.Length > remaining)
+            {
+                throw new InvalidDataException("Неверный файл, повтор пути или превышение лимита TAR.");
+            }
+
+            remaining -= item.Length;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            item.DataStream?.CopyTo(output);
+            if (output.Length != item.Length)
+            {
+                throw new InvalidDataException("Неполный файл TAR.");
+            }
+
+            tar.Position = start + 512 + ((item.Length + 511) / 512 * 512);
+        }
+    }
+
+    private static bool ValidChecksum(ReadOnlySpan<byte> header)
+    {
+        int expected = 0;
+        foreach (byte digit in header.Slice(148, 6))
+        {
+            if (digit is < (byte)'0' or > (byte)'7')
+            {
+                return false;
+            }
+
+            expected = (expected * 8) + digit - '0';
+        }
+
+        int sum = 0;
+        for (int i = 0; i < header.Length; i++)
+        {
+            sum += i is >= 148 and < 156 ? 32 : header[i];
+        }
+
+        return expected == sum;
     }
 
     internal static void CheckLayout(string root)
@@ -123,17 +209,60 @@ internal static class ReferencePackage
         }
     }
 
-    internal static void Pack(string root, string zipPath)
+    internal static void Pack(string root, string packagePath)
     {
-        CheckLayout(root);
-        using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
-        foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        CheckParents(root);
+        var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false, RecurseSubdirectories = true };
+        int count = 0;
+        long remaining = 4L << 30;
+        foreach (var entry in new DirectoryInfo(root).EnumerateFileSystemInfos("*", options))
         {
-            var entry = zip.CreateEntry(Path.GetRelativePath(root, path).Replace('\\', '/'), CompressionLevel.Fastest);
-            entry.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
-            using var input = File.OpenRead(path);
-            using var output = entry.Open();
-            input.CopyTo(output);
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                throw new InvalidDataException("Ссылка в исходном профиле.");
+            }
+
+            if (entry is FileInfo file && (++count > 100_000 || (remaining -= file.Length) < 0))
+            {
+                throw new InvalidDataException("Превышен лимит TAR.");
+            }
+        }
+
+        CheckLayout(root);
+        var parent = Path.GetDirectoryName(Path.GetFullPath(packagePath))!;
+        CheckParents(parent);
+        using var tar = TemporaryTar(parent);
+        using (var writer = new TarWriter(tar, TarEntryFormat.Ustar, leaveOpen: true))
+        {
+            foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                .Select(p => Path.GetRelativePath(root, p).Replace('\\', '/')).Order(StringComparer.Ordinal))
+            {
+                using var input = File.OpenRead(Resolve(root, path));
+                writer.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, path)
+                {
+                    ModificationTime = DateTimeOffset.UnixEpoch,
+                    Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                    DataStream = input,
+                });
+            }
+        }
+
+        tar.Position = 0;
+        var temporary = Path.Combine(parent, Path.GetRandomFileName());
+        var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (output)
+            {
+                ReferenceXz.Transform(tar, output, decompress: false);
+            }
+
+            File.Move(temporary, packagePath);
+        }
+        catch
+        {
+            File.Delete(temporary);
+            throw;
         }
     }
 }

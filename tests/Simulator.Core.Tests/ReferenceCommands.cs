@@ -4,8 +4,8 @@ namespace Simulator.Core.Tests;
 
 internal static class ReferenceCommands
 {
-    internal const string Version = "v1-rc3";
-    internal const string Sha256 = "e39f9a549feb3a495972595883bc1827e5c79b3e4739811b6e1c374cf6e8c3f6";
+    internal const string Version = "v1.0";
+    internal const string Sha256 = "8a2046f9fee460bd358ef98f5b6947d50813cb959cda7d112ebd2e7345e3eb04";
 
     public static async Task<int> RunAsync(string[] args)
     {
@@ -15,13 +15,13 @@ internal static class ReferenceCommands
             {
                 case ["fetch", var destination]:
                     var work = NewDirectory(destination);
-                    var zip = Path.Combine(work, ReferenceStore.Asset(Version));
-                    await new ReferenceStore().DownloadAsync(Version, Sha256, zip);
-                    return await VerifyAsync(zip, Sha256, work);
+                    var package = Path.Combine(work, ReferenceStore.Asset(Version));
+                    await new ReferenceStore().DownloadAsync(Version, Sha256, package);
+                    return await VerifyAsync(package, Sha256, work);
                 case ["check", var local, var output]:
                     return await VerifyAsync(Path.GetFullPath(local), Sha256, NewDirectory(output));
                 case ["prepare", var original, var edit, var target]:
-                    ReferenceEdit.Prepare(Path.GetFullPath(original), Path.GetFullPath(edit), NewDirectory(target));
+                    ReferenceEdit.Prepare(Path.GetFullPath(original), Path.GetFullPath(edit), NewDirectory(target), Sha256);
                     return 0;
                 case ["publish", var archive, var folder, "--approve", var confirmation]:
                     if (confirmation != Version + "@" + Sha256)
@@ -40,7 +40,7 @@ internal static class ReferenceCommands
                     Console.WriteLine("Выпуск создан. Выполни fetch из чистого каталога перед переключением.");
                     return 0;
                 default:
-                    Console.WriteLine("--references fetch NEW_DIR | check ZIP NEW_DIR | prepare BASE_ZIP CHANGE_JSON NEW_DIR | publish ZIP NEW_DIR --approve VERSION@SHA256");
+                    Console.WriteLine("--references fetch NEW_DIR | check PACKAGE NEW_DIR | prepare BASE_PACKAGE CHANGE_JSON NEW_DIR | publish PACKAGE NEW_DIR --approve VERSION@SHA256");
                     return args is ["--help"] ? 0 : 2;
             }
         }
@@ -85,8 +85,7 @@ internal static class ReferenceCommands
     {
         var root = Path.Combine(work, "profile");
         ReferencePackage.Extract(file, sha, root);
-        ReferencePackage.CheckLayout(root);
-        Console.WriteLine($"Версия {Version}, SHA-256 ZIP и файлов совпадают.");
+        Console.WriteLine($"Версия {Version}, SHA-256 TAR + XZ и файлов совпадают.");
         return await SimulatorArchive.RunAsync(["--profile", root, "--out", Path.Combine(work, "reports")]);
     }
 }
