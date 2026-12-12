@@ -16,16 +16,26 @@ internal static class ClosedSeriesComparison
             catch (ReplayComparison.Mismatch error)
             {
                 if (first is null || error.Time < first.Time)
+                {
                     first = error;
+                }
             }
         }
 
         foreach (var tf in fixture.Intervals)
+        {
             Observe(() => VerifyCandles(tf, reference.Candles[tf], actual.Candles[tf]));
+        }
+
         for (var i = 0; i < fixture.Specs.Length; i++)
+        {
             VerifySeries(fixture.Specs[i], fixture.Queries, reference.Series[i], actual.Series[i], Observe);
+        }
+
         if (first is not null)
+        {
             throw first;
+        }
     }
 
     private static void VerifyCandles(int tf, IReadOnlyList<HistoryBar> expected, IReadOnlyList<HistoryBar> actual)
@@ -54,7 +64,10 @@ internal static class ClosedSeriesComparison
     {
         var label = $"{spec.IntervalMinutes}m {spec.Kind}";
         if (spec.Kind == ClosedValueKind.Candle)
+        {
             label += $" {spec.Field}";
+        }
+
         var scaled = spec.Kind == ClosedValueKind.Candle && spec.Field is CandleField.Volume or CandleField.Turnover;
         observe(() =>
         {
@@ -81,7 +94,9 @@ internal static class ClosedSeriesComparison
     private static void Exact<T>(Point site, string field, T left, T right)
     {
         if (!EqualityComparer<T>.Default.Equals(left, right))
+        {
             throw Mismatch(site, field, left, right);
+        }
     }
 
     private static void Number(Point site, string field, double? left, double? right, bool scaled = false)
@@ -93,7 +108,9 @@ internal static class ClosedSeriesComparison
         }
         var tolerance = scaled ? Math.Max(1e-12, Math.Abs(left.Value) * 1e-12) : 1e-9;
         if (!(Math.Abs(left.Value - right.Value) <= tolerance))
+        {
             throw Mismatch(site, field, left, right);
+        }
     }
 
     private readonly record struct Point(long Time, string Label);

@@ -41,7 +41,9 @@ public sealed class ExecutionRegressionTests
         GridComparison.Verify(expected, actual, events, fixture.Instrument, fixture.Options, withSignalActions: true);
 
         if (!scenario.TryGetProperty("statistics", out var stats))
+        {
             return;
+        }
 
         var report = ReplayEngine.RunReport(prepared);
         GridComparison.VerifyResult(expected.Series, report.Replay, fixture.Instrument, fixture.Options, withSignalActions: true);
@@ -53,7 +55,9 @@ public sealed class ExecutionRegressionTests
         {
             Assert.Equal(closedTradeMpu.GetArrayLength(), report.Trades.Count);
             for (var index = 0; index < report.Trades.Count; index++)
+            {
                 Assert.Equal(closedTradeMpu[index].GetDouble(), report.Trades[index].TradeMpu, S01Fixture.MoneyTolerance);
+            }
         }
     }
 }

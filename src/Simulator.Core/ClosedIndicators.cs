@@ -9,7 +9,9 @@ internal static class ClosedIndicators
     {
         var result = new double?[prices.Length];
         if (prices.Length < period)
+        {
             return result;
+        }
 
         var average = Sum(prices[..period]) / period;
         var alpha = 2.0 / (period + 1.0);
@@ -26,7 +28,9 @@ internal static class ClosedIndicators
     {
         var result = new double?[prices.Length];
         if (prices.Length <= period)
+        {
             return result;
+        }
 
         CompensatedSum gains = new(), losses = new();
         for (var i = 1; i <= period; i++)
@@ -56,7 +60,9 @@ internal static class ClosedIndicators
     {
         var result = new double?[bars.Count];
         if (bars.Count < period)
+        {
             return result;
+        }
 
         var direction = TypicalPriceDirections(bars);
         var positive = new double[bars.Count];
@@ -67,9 +73,13 @@ internal static class ClosedIndicators
             var price = bar.Prices;
             var flow = (price.High + price.Low + price.Close) / 3 * bar.Volume;
             if (direction[i] > 0)
+            {
                 positive[i] = flow;
+            }
             else if (direction[i] < 0)
+            {
                 negative[i] = flow;
+            }
         }
 
         for (var i = period - 1; i < bars.Count; i++)
@@ -88,17 +98,24 @@ internal static class ClosedIndicators
         var result = new double?[prices.Length];
         var first = Math.Max(fast, slow) - 1;
         if (first >= prices.Length || signal > prices.Length - first)
+        {
             return result;
+        }
 
         var fastLine = Ema(prices, fast);
         var slowLine = Ema(prices, slow);
         var line = new double[prices.Length - first];
         for (var i = first; i < prices.Length; i++)
+        {
             line[i - first] = fastLine[i]!.Value - slowLine[i]!.Value;
+        }
 
         var signalLine = Ema(line, signal);
         for (var i = signal - 1; i < line.Length; i++)
+        {
             result[first + i] = line[i] - signalLine[i]!.Value;
+        }
+
         return result;
     }
 
@@ -106,7 +123,9 @@ internal static class ClosedIndicators
     {
         var result = new double?[bars.Count];
         if (bars.Count < 2)
+        {
             return result;
+        }
 
         var up = bars[1].Prices.Close > bars[0].Prices.Close;
         var value = up ? bars[0].Prices.Low : bars[0].Prices.High;
@@ -131,9 +150,13 @@ internal static class ClosedIndicators
             if (!first)
             {
                 if (up && candle.High > extreme)
+                {
                     (extreme, acceleration) = (candle.High, Math.Min(maximum, acceleration + increment));
+                }
                 else if (!up && candle.Low < extreme)
+                {
                     (extreme, acceleration) = (candle.Low, Math.Min(maximum, acceleration + increment));
+                }
             }
 
             var previous = bars[i - 1].Prices;
@@ -149,7 +172,10 @@ internal static class ClosedIndicators
     {
         var sum = new CompensatedSum();
         foreach (var value in values)
+        {
             sum.Add(value);
+        }
+
         return sum.Value;
     }
 
@@ -203,7 +229,9 @@ internal static class ClosedIndicators
             var exponent = exponentIndex >= 0 ? int.Parse(text.AsSpan(exponentIndex + 1), CultureInfo.InvariantCulture) : 0;
             var dot = mantissa.IndexOf('.');
             if (dot < 0)
+            {
                 return new(BigInteger.Parse(mantissa, CultureInfo.InvariantCulture), exponent);
+            }
 
             Span<char> digits = stackalloc char[mantissa.Length - 1];
             mantissa[..dot].CopyTo(digits);
@@ -217,13 +245,18 @@ internal static class ClosedIndicators
             var coefficient = AtScale(scale) + other.AtScale(scale);
             var excess = coefficient.ToString(CultureInfo.InvariantCulture).Length - 28;
             if (excess <= 0)
+            {
                 return new(coefficient, scale);
+            }
 
             var divisor = BigInteger.Pow(10, excess);
             var rounded = BigInteger.DivRem(coefficient, divisor, out var remainder);
             var twiceRemainder = remainder * 2;
             if (twiceRemainder > divisor || (twiceRemainder == divisor && !rounded.IsEven))
+            {
                 rounded++;
+            }
+
             return new(rounded, scale + excess);
         }
 

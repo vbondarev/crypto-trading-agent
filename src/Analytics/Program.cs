@@ -21,7 +21,10 @@ public static class Program
             };
             Console.WriteLine(result.ToJsonString(output));
             if (result["schema_errors"] is JsonArray { Count: > 0 } || result["issues"] is JsonArray { Count: > 0 })
+            {
                 return 1;
+            }
+
             return result["status"]?.ToString() switch
             {
                 null or "AVAILABLE" or "PREPARED" or "RESERVED" or "CLOSED" or "CONTROLS" or "SHARED_CONTROL" or "CONTEXT_VERIFIED" => 0,

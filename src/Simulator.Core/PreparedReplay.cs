@@ -41,19 +41,33 @@ public sealed class PreparedReplay
     {
         ValidateOptions(instrument, options);
         if (startMs < 0 || startMs % MinuteMs != 0 || endMs % MinuteMs != 0 || endMs <= startMs)
+        {
             throw new ArgumentException("Начало и конец окна должны быть последовательными границами минут.");
+        }
+
         SignalTimes = signals.Distinct().Order().ToArray();
         if (SignalTimes.Any(time => time < startMs || time > endMs || time % MinuteMs != 0))
+        {
             throw new ArgumentException("Сигнал должен приходиться на границу минуты в окне прогона.", nameof(signals));
+        }
+
         adds = CopyActions(actions?.Adds, startMs, endMs);
         exits = CopyActions(actions?.Exits, startMs, endMs);
         stops = CopyActions(actions?.Stops, startMs, endMs);
         if (options.Calculation == "Tick Data" && (adds.Count != 0 || exits.Count != 0 || stops.Count != 0))
+        {
             throw new NotSupportedException("Tick Data не поддерживает сигнальные доборы и выходы.");
+        }
+
         if (stops.Count != 0 && options.SignalStop is null)
+        {
             throw new ArgumentException("Сигналы защиты требуют настройки сигнального стопа.", nameof(actions));
+        }
+
         if (trade.Length != (endMs - startMs) / MinuteMs || mark.Length != trade.Length)
+        {
             throw new ArgumentException("Ряды Trade и Mark должны полностью покрывать окно прогона.");
+        }
 
         this.trade = trade;
         this.mark = mark;
@@ -73,9 +87,14 @@ public sealed class PreparedReplay
             foreach (var (timestamp, rate) in funding)
             {
                 if (!double.IsFinite(rate))
+                {
                     throw new ArgumentException($"Неконечная ставка funding на {timestamp}.", nameof(funding));
+                }
+
                 if (timestamp >= startMs && timestamp < endMs && timestamp % MinuteMs == 0)
+                {
                     this.funding.Add(timestamp, rate);
+                }
             }
         }
 
@@ -101,21 +120,32 @@ public sealed class PreparedReplay
         ReadOnlySpan<Candle> prices, long startMs, long endMs, string symbol, IReadOnlyList<TradeTickBatch> tickBatches, bool includeCandleOpen = false)
     {
         if (string.IsNullOrWhiteSpace(symbol))
+        {
             throw new ArgumentException("Для проверки сделок нужен рынок Trade.", nameof(symbol));
+        }
+
         ArgumentNullException.ThrowIfNull(tickBatches);
         if (tickBatches.Count == 0)
+        {
             return null;
+        }
 
         var minutes = new Dictionary<long, TradeTickMinute>();
         foreach (var batch in tickBatches)
         {
             var time = batch.StartMs;
             if (time < startMs || time >= endMs || time % MinuteMs != 0 || minutes.ContainsKey(time))
+            {
                 throw new InvalidDataException($"Trade ticks {time}: минута вне окна или дублируется.");
+            }
+
             var index = (int)((time - startMs) / MinuteMs);
             var source = trade[index];
             if (source.Prices != prices[index])
+            {
                 throw new InvalidDataException($"Trade ticks {time}: исходная свеча изменилась при подготовке.");
+            }
+
             minutes.Add(time, new(symbol, source, batch.Trades, includeCandleOpen));
         }
         return minutes;
@@ -140,34 +170,59 @@ public sealed class PreparedReplay
     {
         if (options.Calculation is not ("Full Candle" or "Candle" or "Tick Data") || options.Side is not ("LONG" or "SHORT")
             || options.Exit is not ("fixed" or "signal" or "partial" or "reference"))
+        {
             throw new NotSupportedException("Поддерживается свечной LONG или SHORT с фиксированным, сигнальным или частичным выходом.");
+        }
+
         ValidatePartial(options);
         if (options.Calculation == "Tick Data"
             && (options.Side != "LONG" || options.Exit != "partial" || !options.NextOpen
                 || options.FirstOrderOffset != 0 || options.Stop is not null || options.SignalStop is not null
                 || options.StopClose || options.PartialExit?.BreakEven is not null
                 || options.Grid is not { Mode: "CUSTOM", OneFill: false }))
+        {
             throw new NotSupportedException("Tick Data требует LONG, рыночный вход, CUSTOM и частичный выход без стопов.");
+        }
+
         if ((options.Stop is { } stop && !Positive(stop))
             || options.StopBasis is not ("anchor_additive" or "last_fill_percent")
             || (options.SignalTakeThreshold is { } take && !NonNegative(take))
             || (options.SignalStop?.Offset is { } offset && (!double.IsFinite(offset) || offset is <= -1 or >= 1 or 0)))
+        {
             throw new ArgumentException("Недопустимый стоп или порог сигнального выхода.", nameof(options));
+        }
+
         if (!NonNegative(options.FirstOrderOffset) || options.Side == "LONG" && options.FirstOrderOffset >= 1)
+        {
             throw new ArgumentException("Недопустимое смещение первого ордера.", nameof(options));
+        }
+
         if (instrument.PriceScale is < 0 or > 15)
+        {
             throw new ArgumentException("Недопустимая точность цены.", nameof(instrument));
+        }
+
         if (options.Grid is { } grid)
+        {
             ValidateGrid(grid);
+        }
 
         if (instrument.PriceTick <= 0 || instrument.PriceTick.Scale > 15 || !Positive(instrument.QuantityStep)
             || !NonNegative(instrument.MinimumQuantity) || !NonNegative(instrument.MinimumNotional))
+        {
             throw new ArgumentException("Некорректные шаги или биржевые минимумы.", nameof(instrument));
+        }
+
         if (!double.IsFinite(options.Slippage) || !double.IsFinite(options.Reinvest) || options.Reinvest is < 0 or > 1)
+        {
             throw new ArgumentException("Некорректное проскальзывание или доля реинвестирования.", nameof(options));
+        }
+
         if (!Positive(options.Budget) || !Positive(options.Leverage) || !Positive(options.Budget * options.Leverage)
             || !NonNegative(options.MakerFee) || !NonNegative(options.TakerFee) || !NonNegative(options.TakeProfit))
+        {
             throw new ArgumentException("Некорректный бюджет, плечо, комиссия или тейк.", nameof(options));
+        }
     }
 
     private static double[] BuildRemainingShares(TakeProfitLevel[] takes)
@@ -175,7 +230,10 @@ public sealed class PreparedReplay
         var shares = takes.Select(take => take.Share).ToArray();
         var remaining = new double[shares.Length];
         for (var i = 0; i < remaining.Length; i++)
+        {
             remaining[i] = ReplayGrid.SumWeights(shares.AsSpan(i));
+        }
+
         return remaining;
     }
 
@@ -184,36 +242,57 @@ public sealed class PreparedReplay
         if (options.Exit != "partial")
         {
             if (options.PartialExit is not null)
+            {
                 throw new ArgumentException("Уровни тейков доступны только для частичного выхода.", nameof(options));
+            }
+
             return;
         }
 
         if (options.PartialExit?.Takes is not { Length: >= 1 and <= 40 } takes)
+        {
             throw new ArgumentException("Нужны от одного до сорока уровней тейка.", nameof(options));
+        }
+
         double previous = 0;
         foreach (var take in takes)
         {
             if (take is null || !double.IsFinite(take.Offset) || take.Offset <= previous || take.Offset >= 1
                 || !double.IsFinite(take.Share) || take.Share is <= 0 or > 1)
+            {
                 throw new ArgumentException("Недопустимый уровень частичного тейка.", nameof(options));
+            }
+
             previous = take.Offset;
         }
         if (Math.Abs(BuildRemainingShares(takes)[0] - 1) > 1e-9)
+        {
             throw new ArgumentException("Сумма долей частичного тейка должна равняться единице.", nameof(options));
+        }
+
         if (options.PartialExit.BreakEven is { } protection &&
             (takes.Length < 2 || protection.Basis is not ("average" or "take_profit")
              || !double.IsFinite(protection.Offset) || protection.Offset is <= -1 or >= 1))
+        {
             throw new ArgumentException("Недопустимые параметры безубытка.", nameof(options));
+        }
     }
 
     private static HashSet<long> CopyActions(long[]? source, long start, long end)
     {
-        if (source is null) return [];
+        if (source is null)
+        {
+            return [];
+        }
+
         var result = new HashSet<long>();
         foreach (var time in source)
         {
             if (time < start || time > end || time % MinuteMs != 0)
+            {
                 throw new ArgumentException($"Действие вне границ минутного окна: {time}.");
+            }
+
             result.Add(time);
         }
         return result;
@@ -227,21 +306,32 @@ public sealed class PreparedReplay
             || grid.Offsets is not { Length: > 0 } || grid.Weights is null
             || grid.Weights.Length != grid.Offsets.Length || grid.Offsets[0] != 0
             || grid.Weights.Any(weight => !Positive(weight)))
+        {
             throw new ArgumentException("Недопустимые параметры сетки.", nameof(grid));
+        }
+
         for (var i = 1; i < grid.Offsets.Length; i++)
+        {
             if (!NonNegative(grid.Offsets[i]) || grid.Offsets[i] < grid.Offsets[i - 1])
+            {
                 throw new ArgumentException("Смещения сетки должны возрастать или совпадать.", nameof(grid));
+            }
+        }
     }
 
     internal static void ValidateCandle(Candle candle, long expectedTimestamp, string series)
     {
         if (candle.StartMs != expectedTimestamp)
+        {
             throw new ArgumentException($"Ожидалась свеча с началом {expectedTimestamp}.", series);
+        }
 
         if (!Positive(candle.Low) || !double.IsFinite(candle.High)
             || !(candle.Low <= candle.Open && candle.Open <= candle.High
                 && candle.Low <= candle.Close && candle.Close <= candle.High))
+        {
             throw new ArgumentException($"Недопустимые цены свечи {expectedTimestamp}.", series);
+        }
     }
 
     private static bool Positive(double value) => double.IsFinite(value) && value > 0;

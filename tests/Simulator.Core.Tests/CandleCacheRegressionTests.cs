@@ -24,7 +24,9 @@ public sealed class CandleCacheRegressionTests
         Assert.False(sample.Manifest.LoadCached(sample.Cache).CandleCacheHit);
         Assert.Equal(sample.ExpectedBytes, File.ReadAllBytes(sample.Binary));
         if (Environment.GetEnvironmentVariable("SIMULATOR_REUSE_WIRE_EXPORT") is { } export)
+        {
             File.Copy(sample.Binary, Path.Combine(export, Path.GetFileName(sample.Binary)), overwrite: true);
+        }
     }
 
     [Theory]
@@ -129,7 +131,10 @@ public sealed class CandleCacheRegressionTests
                 ExpectedBytes = Convert.FromHexString(Wire.GetProperty("bytesHex").GetString()!);
                 Cache = Directory.CreateDirectory(PathFor("cache")).FullName;
                 foreach (var file in Directory.GetFiles(TestFixtures.DirectoryFor("S02.02"), "*.json"))
+                {
                     File.Copy(file, PathFor(Path.GetFileName(file)));
+                }
+
                 Binary = Path.Combine(Cache, Wire.GetProperty("fileName").GetString()!);
                 File.WriteAllBytes(Binary, ExpectedBytes);
                 Manifest = new(PathFor("full.json"));

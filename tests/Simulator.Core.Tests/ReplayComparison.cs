@@ -32,9 +32,14 @@ internal static class ReplayComparison
                 Equal(exitMs, "причина выхода", e?.Reason, a?.Reason);
                 Equal(exitMs, "исполненные ордера", e!.FilledOrders, a!.FilledOrders);
                 if (e.Reason == "TP")
+                {
                     Steps(exitMs, "цена выхода", e.ExitPrice, a.ExitPrice, (double)instrument.PriceTick);
+                }
                 else
+                {
                     Money(exitMs, "цена выхода", e.ExitPrice, a.ExitPrice);
+                }
+
                 Money(exitMs, "комиссия выхода", e.ExitFee, a.ExitFee);
                 Money(exitMs, "валовой PnL", e.PricePnl, a.PricePnl);
                 Money(exitMs, "чистый PnL", e.Net, a.Net);
@@ -70,7 +75,9 @@ internal static class ReplayComparison
             var hasLeft = left.MoveNext();
             var hasRight = right.MoveNext();
             if (!hasLeft && !hasRight)
+            {
                 break;
+            }
 
             var e = hasLeft ? left.Current : null;
             var a = hasRight ? right.Current : null;
@@ -100,14 +107,21 @@ internal static class ReplayComparison
                         Equal(time, $"{label} причина", trade.Reason, other.Reason);
                         Equal(time, $"{label} исполнения", trade.FilledOrders, other.FilledOrders);
                         if (trade.Reason == "TP")
+                        {
                             Steps(time, $"{label} цена", trade.ExitPrice, other.ExitPrice, (double)instrument.PriceTick);
+                        }
                         else
+                        {
                             Money(time, $"{label} цена", trade.ExitPrice, other.ExitPrice);
+                        }
+
                         Money(time, $"{label} комиссия", trade.ExitFee, other.ExitFee);
                         Money(time, $"{label} валовой PnL", trade.PricePnl, other.PricePnl);
                         Money(time, $"{label} Net", trade.Net, other.Net);
                         if (withFundingAndBudget)
+                        {
                             Money(time, $"{label} funding", trade.Funding, other.Funding);
+                        }
                     }
                     break;
                 case SignalOutcome signal:
@@ -139,7 +153,10 @@ internal static class ReplayComparison
         }
         var end = expected.Minutes[^1].TimeMs;
         if (expected.Position is { } remaining)
+        {
             Money(end, "открытый Net", remaining.Net, actual.Position!.Net);
+        }
+
         Equal(end, "пропущенные сигналы", expected.Missed, actual.Missed);
         Equal(end, "заблокированные повторы", expected.SameBarReentriesBlocked, actual.SameBarReentriesBlocked);
         Money(end, "комиссии", expected.Fees, actual.Fees);
@@ -164,7 +181,10 @@ internal static class ReplayComparison
             events.Add(new(trade.ExitMs, 0, "выход", i + 1, trade));
         }
         if (result.Position is { } open)
+        {
             events.Add(new(open.EntryMs, 2, "остаток", result.Trades.Count + 1, open));
+        }
+
         events.AddRange(result.Signals.Select((s, i) => new Event(s.TimeMs, 1, "сигнал", i + 1, s)));
         events.AddRange(result.Minutes.Select((m, i) => new Event(m.TimeMs, 3, "минута", i + 1, m)));
         return events.OrderBy(e => e.Time).ThenBy(e => e.Phase);
@@ -191,8 +211,10 @@ internal static class ReplayComparison
     private static void Check<T>(long minute, string field, T expected, T actual, bool matches)
     {
         if (!matches)
+        {
             throw new Mismatch(minute, FormattableString.Invariant(
                 $"{DateTimeOffset.FromUnixTimeMilliseconds(minute):O} | {field} | Эталон: {(object?)expected ?? "нет"} | C#: {(object?)actual ?? "нет"}"));
+        }
     }
 
     internal sealed class Mismatch(long time, string message) : Xunit.Sdk.XunitException(message)

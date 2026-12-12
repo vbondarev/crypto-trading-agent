@@ -75,14 +75,21 @@ public sealed class ExitResearchServiceTests : IDisposable
         foreach (var kind in new[] { "trade", "mark", "funding" })
         {
             foreach (var item in archive[kind]!.AsArray())
+            {
                 Relocate(item!);
+            }
         }
         foreach (var entry in archive["warm"]!.AsObject())
+        {
             Relocate(entry.Value!);
+        }
 
         var pairs = plan["pairs"]!.AsArray();
         while (pairs.Count > 1)
+        {
             pairs.RemoveAt(1);
+        }
+
         var service = new ExitResearchService();
         var inputs = service.Load(Write("manifest.json", manifest.ToJsonString()), csv);
         var typedPlan = ExitResearchFixture.ReadMatrixPlan(JsonSerializer.SerializeToElement(plan), inputs.ReadEntrySignals);
@@ -127,7 +134,10 @@ public sealed class ExitResearchServiceTests : IDisposable
             var first = bars[0]!.DeepClone();
             first[0] = start - 60_000;
             if (bars[0]![0]!.GetValue<long>() == start)
+            {
                 bars.Insert(0, first);
+            }
+
             return bars;
         }
 

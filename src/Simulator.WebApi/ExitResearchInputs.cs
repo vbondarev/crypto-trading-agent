@@ -33,7 +33,10 @@ public sealed class ExitResearchInputs
         var verified = ReadEntrySignals(signals.EntryId, signals.Times.Count);
         if (!string.Equals(verified.Sha256, signals.Sha256, StringComparison.OrdinalIgnoreCase)
             || !verified.Times.SequenceEqual(signals.Times))
+        {
             throw new InvalidDataException($"Entry signals for {signals.EntryId} differ from the verified CSV.");
+        }
+
         return verified;
     }
 }

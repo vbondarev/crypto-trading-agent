@@ -17,7 +17,9 @@ internal sealed class TradeTickMinute
         startMs = candle.StartMs;
         ArgumentNullException.ThrowIfNull(trades);
         if (trades.Count == 0 || !double.IsFinite(trade.Volume) || trade.Volume <= 0)
+        {
             throw InvalidMinute("ожидались сделки и положительный объём свечи");
+        }
 
         ticks = trades.ToArray();
         var start = startMs / 1000m;
@@ -30,9 +32,14 @@ internal sealed class TradeTickMinute
         foreach (var tick in ticks)
         {
             if (tick.Symbol != symbol || tick.TimeSeconds < previous || tick.TimeSeconds >= end)
+            {
                 throw InvalidMinute("неверный рынок, время или порядок сделки");
+            }
+
             if (tick.Price <= 0 || tick.Quantity <= 0)
+            {
                 throw InvalidMinute("цена и количество должны быть положительными");
+            }
 
             previous = tick.TimeSeconds;
             high = Math.Max(high, tick.Price);
@@ -49,7 +56,9 @@ internal sealed class TradeTickMinute
 
         if (high != ExactDecimal(candle.High) || low != ExactDecimal(candle.Low)
             || ticks[^1].Price != ExactDecimal(candle.Close) || volume != ExactDecimal(trade.Volume))
+        {
             throw InvalidMinute("сделки не совпадают с High, Low, Close и объёмом Trade");
+        }
     }
 
     internal ReadOnlySpan<TradeTick> Trades => ticks;
@@ -62,9 +71,14 @@ internal sealed class TradeTickMinute
         foreach (var tick in ticks)
         {
             if (tick.Price <= stopPrice)
+            {
                 return firstTake < tick.TimeSeconds;
+            }
+
             if (firstTake is null && tick.Price >= takePrice)
+            {
                 firstTake = tick.TimeSeconds;
+            }
         }
 
         return false;

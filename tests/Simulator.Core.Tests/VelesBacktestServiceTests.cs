@@ -46,7 +46,10 @@ public sealed class VelesBacktestServiceTests : IDisposable
             .ToOffset(TimeSpan.FromHours(3)).ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
         var platformExit = trade.ExitMs - (trade.Reason == "TP" ? 2 : 1) * 60_000;
         if (platformExit <= trade.EntryMs)
+        {
             platformExit = trade.ExitMs + 60_000;
+        }
+
         var journal = Write("journal.csv", "entry_msk,exit_msk,reason,net_usdt,grid\n" +
             FormattableString.Invariant($"{Moscow(trade.EntryMs)},{Moscow(platformExit)},{trade.Reason},{trade.Net:F2},{trade.FilledOrders}/2\n"));
         var summary = Write("summary.json", """{"url":"https://example.com/veles","platform_results":{"closed_trades":1,"stop_exits":0}}""");
@@ -123,7 +126,9 @@ public sealed class VelesBacktestServiceTests : IDisposable
                 foreach (var value in local.EnumerateObject())
                 {
                     if (value.Name != "name")
+                    {
                         VelesFixture.Match(main.GetProperty(value.Name), value.Value, "local." + value.Name, 1e-9);
+                    }
                 }
             }
             else if (field.Name == "deals")
@@ -131,11 +136,15 @@ public sealed class VelesBacktestServiceTests : IDisposable
                 foreach (var value in field.Value.EnumerateObject())
                 {
                     if (value.Name != "note")
+                    {
                         VelesFixture.Match(value.Value, saved.GetProperty(value.Name), "deals." + value.Name, 1e-9);
+                    }
                 }
             }
             else
+            {
                 VelesFixture.Match(field.Value, saved, "comparison." + field.Name, 1e-9);
+            }
         }
     }
 
@@ -157,12 +166,18 @@ public sealed class VelesBacktestServiceTests : IDisposable
             {
                 var label = $"{Path.GetFileName(expectedPath)}:{line}:{fields[i]}";
                 if (fields[i].EndsWith("utc", StringComparison.Ordinal))
+                {
                     Assert.Equal(DateTimeOffset.Parse(row[i], CultureInfo.InvariantCulture), DateTimeOffset.Parse(other[i], CultureInfo.InvariantCulture));
+                }
                 else if (double.TryParse(row[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                {
                     Assert.True(Math.Abs(number - double.Parse(other[i], CultureInfo.InvariantCulture)) <= 1e-9,
                         $"{label}: {row[i]} != {other[i]}");
+                }
                 else
+                {
                     Assert.True(row[i] == other[i], $"{label}: {row[i]} != {other[i]}");
+                }
             }
             line++;
         }

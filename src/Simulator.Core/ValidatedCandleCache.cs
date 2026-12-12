@@ -33,14 +33,22 @@ internal static class ValidatedCandleCache
         {
             case JsonValueKind.Object:
                 var fields = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-                foreach (var field in value.EnumerateObject()) fields[field.Name] = field.Value;
+                foreach (var field in value.EnumerateObject())
+                {
+                    fields[field.Name] = field.Value;
+                }
+
                 var names = fields.Keys.OrderBy(name => Encoding.UTF8.GetBytes(name), Comparer<byte[]>.Create(
                     (left, right) => left.AsSpan().SequenceCompareTo(right)));
                 json.Append('{');
                 var first = true;
                 foreach (var name in names)
                 {
-                    if (!first) json.Append(',');
+                    if (!first)
+                    {
+                        json.Append(',');
+                    }
+
                     first = false;
                     AppendString(json, name);
                     json.Append(':');
@@ -75,9 +83,16 @@ internal static class ValidatedCandleCache
     {
         var raw = value.GetRawText();
         if (raw.IndexOfAny(['.', 'e', 'E']) < 0)
+        {
             return raw == "-0" ? "0" : raw;
+        }
+
         var number = value.GetDouble();
-        if (!double.IsFinite(number)) return number < 0 ? "-Infinity" : "Infinity";
+        if (!double.IsFinite(number))
+        {
+            return number < 0 ? "-Infinity" : "Infinity";
+        }
+
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
         // The reference switches to scientific notation below 1e-4 or at 1e16.
         var magnitude = Math.Abs(number);
@@ -85,10 +100,18 @@ internal static class ValidatedCandleCache
         if (magnitude != 0 && (magnitude < 0.0001 || magnitude >= 1e16))
         {
             var scientific = formatted.Split('e');
-            if (scientific.Length == 2) return formatted;
+            if (scientific.Length == 2)
+            {
+                return formatted;
+            }
+
             var digits = magnitude.ToString("R", invariant);
             var point = digits.IndexOf('.');
-            if (point < 0) point = digits.Length;
+            if (point < 0)
+            {
+                point = digits.Length;
+            }
+
             digits = digits.Replace(".", "");
             var leading = digits.Length - digits.TrimStart('0').Length;
             var exponent = point - leading - 1;
@@ -116,8 +139,14 @@ internal static class ValidatedCandleCache
                 < ' ' or >= '\u007f' => "\\u" + ((int)c).ToString("x4", System.Globalization.CultureInfo.InvariantCulture),
                 _ => null,
             };
-            if (escaped is null) json.Append(c);
-            else json.Append(escaped);
+            if (escaped is null)
+            {
+                json.Append(c);
+            }
+            else
+            {
+                json.Append(escaped);
+            }
         }
         json.Append('"');
     }
@@ -135,23 +164,36 @@ internal static class ValidatedCandleCache
         }
         if (bytes.Length < HeaderSize + DigestSize || !bytes.AsSpan(0, 8).SequenceEqual(Magic)
             || !bytes.AsSpan(8, DigestSize).SequenceEqual(key))
+        {
             return null;
+        }
 
         var count = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(40, 8));
         if (count == 0 || count > (ulong)(bytes.Length - HeaderSize - DigestSize) / PayloadWidth
             || HeaderSize + (long)count * PayloadWidth + DigestSize != bytes.Length)
+        {
             return null;
+        }
+
         if (!SHA256.HashData(bytes.AsSpan(0, bytes.Length - DigestSize)).AsSpan().SequenceEqual(bytes.AsSpan(bytes.Length - DigestSize)))
+        {
             return null;
+        }
 
         using var reader = new BinaryReader(new MemoryStream(bytes, writable: false));
         reader.BaseStream.Position = HeaderSize;
         var trade = new HistoryBar[(int)count];
         var mark = new Candle[(int)count];
         for (var i = 0; i < trade.Length; i++)
+        {
             trade[i] = new(ReadCandle(reader), reader.ReadDouble(), reader.ReadDouble());
+        }
+
         for (var i = 0; i < mark.Length; i++)
+        {
             mark[i] = ReadCandle(reader);
+        }
+
         return new(trade, mark);
     }
 
@@ -175,7 +217,9 @@ internal static class ValidatedCandleCache
                     writer.Write(bar.Turnover);
                 }
                 foreach (var candle in rows.Mark)
+                {
                     WriteCandle(writer, candle);
+                }
             }
             SHA256.HashData(bytes.AsSpan(0, bytes.Length - DigestSize), bytes.AsSpan(bytes.Length - DigestSize));
             Directory.CreateDirectory(directory);

@@ -117,9 +117,12 @@ internal sealed record ExitResearchFixture(string Label, ExitResearchData Data, 
         var label = input.GetProperty("label").GetString()!;
         var fixedPlan = input.GetProperty("fixed");
         if (fixedPlan.ValueKind != JsonValueKind.Null)
+        {
             return new(label, data, data.ReadEntrySignals(csv, "entry", 1), null, Engine(fixedPlan.GetProperty("engine")),
                 fixedPlan.GetProperty("targets").Deserialize<double[]>(), (int)Number(fixedPlan, "reference_horizon_minutes"),
                 Number(fixedPlan, "strong_continuation_usdt"));
+        }
+
         var plan = ReadMatrixPlan(input.GetProperty("plan"), (id, count) => data.ReadEntrySignals(csv, id, count));
         return new(label, data, plan.Pairs[0].Entries, plan, null, null, 0, 0);
     }

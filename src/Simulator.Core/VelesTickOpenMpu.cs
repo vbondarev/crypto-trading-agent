@@ -11,7 +11,9 @@ public sealed record VelesTickOpenMpu(decimal InitialFillQuantity, decimal Initi
     {
         if (input.Options.Slippage != 0 ||
             position is not { FilledOrders: 1, ExitLegs: [{ Reason: "TP" }] })
+        {
             return null;
+        }
 
         var entry = trace.Last(e => e is { Kind: "fill", Decision: "market" } && e.TimeMs == position.EntryMs);
         var lotStep = Exact(input.Instrument.QuantityStep);
@@ -22,7 +24,9 @@ public sealed record VelesTickOpenMpu(decimal InitialFillQuantity, decimal Initi
         foreach (var candle in input.Trade)
         {
             if (candle.StartMs < entry.BarStartMs.Value)
+            {
                 continue;
+            }
 
             var close = Exact(candle.Close);
             if (close < minimum)

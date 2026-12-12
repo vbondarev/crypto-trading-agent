@@ -71,7 +71,10 @@ internal readonly record struct ReplayDecimal(BigInteger Coefficient, int Expone
     {
         var digits = BigInteger.Abs(Coefficient).ToString(CultureInfo.InvariantCulture);
         if (Coefficient.IsZero)
+        {
             return "0";
+        }
+
         var magnitude = Exponent >= 0 ? digits + new string('0', Exponent)
             : digits.Length + Exponent > 0 ? digits.Insert(digits.Length + Exponent, ".")
             : "0." + new string('0', -Exponent - digits.Length) + digits;
@@ -82,7 +85,10 @@ internal readonly record struct ReplayDecimal(BigInteger Coefficient, int Expone
     {
         var extra = Digits(coefficient) - precision;
         if (extra <= 0)
+        {
             return new(coefficient, exponent);
+        }
+
         var rounded = RoundedQuotient(coefficient, BigInteger.Pow(10, extra), MidpointRounding.ToEven);
         return new(rounded, exponent + extra);
     }

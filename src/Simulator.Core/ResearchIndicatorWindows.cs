@@ -14,7 +14,9 @@ internal static partial class ResearchIndicators
         {
             consecutive = values[i].HasValue ? consecutive + 1 : 0;
             if (consecutive >= period)
+            {
                 result[i] = operation(values.AsSpan(i - period + 1, period));
+            }
         }
         return result;
     }
@@ -23,7 +25,10 @@ internal static partial class ResearchIndicators
     {
         var sum = new CompensatedSum();
         foreach (var value in window)
+        {
             sum.Add(value!.Value);
+        }
+
         return sum.Value;
     }
 
@@ -35,12 +40,21 @@ internal static partial class ResearchIndicators
         var origin = window[0]!.Value;
         var scale = 0.0;
         foreach (var value in window)
+        {
             scale = Math.Max(scale, Math.Abs(value!.Value - origin));
+        }
+
         if (scale == 0)
+        {
             return 0;
+        }
+
         var differences = new CompensatedSum();
         foreach (var value in window)
+        {
             differences.Add((value!.Value - origin) / scale);
+        }
+
         var mean = differences.Value / window.Length;
         var squared = new CompensatedSum();
         foreach (var value in window)
@@ -68,16 +82,25 @@ internal static partial class ResearchIndicators
         for (var i = 0; i < values.Length; i++)
         {
             if (values[i] is not { } value)
+            {
                 continue;
+            }
+
             if (count < period)
             {
                 seed.Add(value);
                 if (++count < period)
+                {
                     continue;
+                }
+
                 average = seed.Value / period;
             }
             else
+            {
                 average += (value - average) / period;
+            }
+
             result[i] = average;
         }
         return result;
@@ -87,7 +110,10 @@ internal static partial class ResearchIndicators
     {
         var sum = new CompensatedSum();
         for (var i = 0; i < window.Length; i++)
+        {
             sum.Add(window[i]!.Value * weights[i]);
+        }
+
         return sum.Value;
     }
 
@@ -97,7 +123,10 @@ internal static partial class ResearchIndicators
         {
             var sum = new CompensatedSum();
             for (var i = 0; i < window.Length; i++)
+            {
                 sum.Add((i + 1) * window[i]!.Value);
+            }
+
             return sum.Value / (period * (period + 1.0) / 2);
         }
 
@@ -120,7 +149,10 @@ internal static partial class ResearchIndicators
             var distance = (index - center) / width;
             var square = distance * distance;
             if (double.IsFinite(distance) && double.IsPositiveInfinity(square))
+            {
                 throw new OverflowException("ALMA weight exponent exceeds the range of a double.");
+            }
+
             return Math.Exp(-0.5 * square);
         }
 
@@ -128,9 +160,15 @@ internal static partial class ResearchIndicators
         Weight(center <= (period - 1) / 2.0 ? period - 1 : 0);
         var nearest = (int)Math.Round(center);
         if (Weight(nearest) == 0)
+        {
             throw new ArgumentException("ALMA weights underflow.");
+        }
+
         if (period > values.Length)
+        {
             return new double?[values.Length];
+        }
+
         var weights = new double[period];
         var total = new CompensatedSum();
         for (var i = 0; i < weights.Length; i++)
@@ -144,7 +182,9 @@ internal static partial class ResearchIndicators
     private static double?[] Lsma(double?[] values, int period, int offset)
     {
         if (period > values.Length)
+        {
             return new double?[values.Length];
+        }
 
         var center = (period - 1) / 2.0;
         var weights = new double[period];
@@ -164,7 +204,10 @@ internal static partial class ResearchIndicators
     {
         var result = new double?[values.Length];
         if (bars < values.Length)
+        {
             Array.Copy(values, 0, result, bars, values.Length - bars);
+        }
+
         return result;
     }
 
@@ -172,7 +215,10 @@ internal static partial class ResearchIndicators
     {
         var result = new double?[a.Length];
         for (var i = 0; i < result.Length; i++)
+        {
             result[i] = combine(a[i], b[i]);
+        }
+
         return result;
     }
 
@@ -203,7 +249,9 @@ internal static partial class ResearchIndicators
         if (percentage)
         {
             for (var i = 0; i < ranges.Length; i++)
+            {
                 ranges[i] = 100 * ranges[i] / bars[i].Prices.Close;
+            }
         }
         return ranges;
     }
@@ -218,20 +266,31 @@ internal static partial class ResearchIndicators
         for (var i = 0; i < bars.Count; i++)
         {
             if (spreads[i] is not { } spread)
+            {
                 continue;
+            }
+
             var price = bars[i].Prices;
             var center = (price.High + price.Low) / 2;
             var baseUpper = center + k * spread;
             var baseLower = center - k * spread;
             if (upper is null)
+            {
                 (upper, lower) = (baseUpper, baseLower);
+            }
             else
             {
                 var previous = bars[i - 1].Prices.Close;
                 if (baseUpper < upper || previous > upper)
+                {
                     upper = baseUpper;
+                }
+
                 if (baseLower > lower || previous < lower)
+                {
                     lower = baseLower;
+                }
+
                 rising = rising ? price.Close >= lower : price.Close > upper;
             }
             result[i] = rising ? lower : upper;
@@ -277,7 +336,10 @@ internal static partial class ResearchIndicators
     {
         var centers = ClosedIndicators.Ema(source.Close, period);
         if (band == Band.Middle)
+        {
             return centers;
+        }
+
         return Combine(centers, Atr(source.Bars, (int?)atrPeriod ?? period, false), (center, spread) =>
             center is { } c && spread is { } s ? BandValue(c - k * s, c, c + k * s, band) : null);
     }
@@ -296,7 +358,10 @@ internal static partial class ResearchIndicators
         var output = new double[values.Length];
         Array.Copy(values, output, Math.Min(values.Length, 2));
         for (var i = 2; i < values.Length; i++)
+        {
             output[i] = weight * (values[i - 1] + values[i]) / 2 + feedback1 * output[i - 1] + feedback2 * output[i - 2];
+        }
+
         return output;
     }
 
@@ -304,7 +369,10 @@ internal static partial class ResearchIndicators
     {
         var centers = SuperSmoother(Typical(bars).Select(value => value!.Value).ToArray(), period);
         if (band == Band.Middle)
+        {
             return centers.Select(value => (double?)value).ToArray();
+        }
+
         var width = SuperSmoother(TrueRanges(bars).Select(value => value!.Value).ToArray(), period);
         var direction = band == Band.Lower ? -1 : 1;
         return centers.Select((value, i) => (double?)(value + direction * Math.PI * k * width[i])).ToArray();
@@ -314,7 +382,10 @@ internal static partial class ResearchIndicators
     {
         var result = new double?[bars.Count];
         if (period > bars.Count)
+        {
             return result;
+        }
+
         var centers = SuperSmoother(Typical(bars).Select(value => Math.Log(value!.Value)).ToArray(), period);
         var widths = SuperSmoother(TrueRanges(bars, true).Select(value => value!.Value).ToArray(), period);
         var direction = band == Band.Lower ? -1 : band == Band.Upper ? 1 : 0;
@@ -323,7 +394,10 @@ internal static partial class ResearchIndicators
             var exponent = centers[i] + direction * innerAmplitude * widths[i];
             var value = Math.Exp(exponent);
             if (double.IsFinite(exponent) && double.IsPositiveInfinity(value))
+            {
                 throw new OverflowException("Turtle Zone exponential exceeds the range of a double.");
+            }
+
             result[i] = value;
         }
         return result;

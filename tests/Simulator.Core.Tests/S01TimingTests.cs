@@ -17,7 +17,9 @@ public sealed class S01TimingTests
         var configuration = typeof(ReplayEngine).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
         var testConfiguration = typeof(S01TimingTests).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
         if (configuration != "Release" || testConfiguration != "Release")
+        {
             throw new InvalidOperationException("Для замеров S01 ядро и тестовый раннер должны быть собраны в Release.");
+        }
 
         var fixture = Environment.GetEnvironmentVariable("SIMULATOR_S01_FIXTURE")
             ?? throw new InvalidOperationException("Отсутствует путь к фикстуре S01.");
@@ -26,7 +28,10 @@ public sealed class S01TimingTests
         PreparedReplay Prepare()
         {
             if (!series)
+            {
                 return S01Fixture.Prepare(fixture);
+            }
+
             using var file = JsonDocument.Parse(File.ReadAllBytes(fixture));
             return S01Fixture.Prepare(file.RootElement, side);
         }
@@ -63,9 +68,15 @@ public sealed class S01TimingTests
             else
             {
                 if (request.Iterations <= 0)
+                {
                     throw new ArgumentException("Размер пакета должен быть положительным.");
+                }
+
                 if (request.Phase == "replay")
+                {
                     prepared ??= Prepare();
+                }
+
                 Func<object> operation = request.Phase switch
                 {
                     "prepare" => Prepare,
@@ -76,7 +87,10 @@ public sealed class S01TimingTests
                 object? last = null;
                 var start = Stopwatch.GetTimestamp();
                 for (var i = 0; i < request.Iterations; i++)
+                {
                     last = operation();
+                }
+
                 var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 GC.KeepAlive(last);
                 response = new { elapsedMs = elapsed };

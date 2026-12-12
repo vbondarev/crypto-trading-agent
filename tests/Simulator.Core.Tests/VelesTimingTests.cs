@@ -15,7 +15,10 @@ public sealed class VelesTimingTests
     public void Measure()
     {
         foreach (var assembly in new[] { typeof(VelesComparison).Assembly, GetType().Assembly })
+        {
             Assert.Equal("Release", assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration);
+        }
+
         var directory = Environment.GetEnvironmentVariable("SIMULATOR_VELES_ARCHIVE")!;
         var scenario = Environment.GetEnvironmentVariable("SIMULATOR_VELES_SCENARIO")!;
         using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "manifest.json")));
@@ -67,7 +70,10 @@ public sealed class VelesTimingTests
             object? last = null;
             var start = Stopwatch.GetTimestamp();
             for (var i = 0; i < request.Iterations; i++)
+            {
                 last = operation();
+            }
+
             var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             GC.KeepAlive(last);
             Send(new { elapsedMs = elapsed });

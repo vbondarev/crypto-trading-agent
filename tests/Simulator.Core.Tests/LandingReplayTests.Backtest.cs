@@ -18,7 +18,9 @@ public sealed partial class LandingReplayTests
         var result = new BacktestService().Run(request, gridEvent =>
         {
             if (gridEvent.Kind is "fill" or "exit" or "take" || gridEvent is { Kind: "limit", Decision: "pull_up" })
+            {
                 events.Add(gridEvent);
+            }
         });
 
         Assert.Equal("ADAUSDT", result.Symbol);
@@ -137,7 +139,10 @@ public sealed partial class LandingReplayTests
         try
         {
             foreach (var name in new[] { "history.json", "instrument.json", "mark.json", "funding.json", "trade.json" })
+            {
                 File.Copy(Path.Combine(fixtureDirectory, name), Path.Combine(directory.FullName, name));
+            }
+
             request = request with { ManifestPath = Path.Combine(directory.FullName, "history.json") };
             var tradePath = Path.Combine(directory.FullName, "trade.json");
             var service = new BacktestService();

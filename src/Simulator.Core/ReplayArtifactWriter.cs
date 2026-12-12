@@ -32,14 +32,19 @@ public static class ReplayArtifactWriter
         foreach (var run in runs)
         {
             if (run.Name is not ("configured" or "legacy-control" or "synchronized"))
+            {
                 throw new ArgumentException($"Unsupported artifact run name: {run.Name}", nameof(runs));
+            }
 
             var report = run.Report;
             files.Add(run.Name + "-trades.csv", Csv(TradeRows(report)));
             files.Add(run.Name + "-signals.json", JsonSerializer.SerializeToUtf8Bytes(report.EntrySignals));
             files.Add(run.Name + "-equity.csv", Csv(EquityRows(report)));
             if (report.TickTrace is { } tickTrace)
+            {
                 files.Add(run.Name + "-tick-events.json", JsonSerializer.SerializeToUtf8Bytes(tickTrace, Json));
+            }
+
             results.Add(Summary(run, comparison?.BalanceRounding));
         }
 
@@ -66,7 +71,9 @@ public static class ReplayArtifactWriter
         var artifacts = Encode(evidence, runs, comparison);
         Directory.CreateDirectory(directory);
         foreach (var (name, bytes) in artifacts)
+        {
             File.WriteAllBytes(Path.Combine(directory, name), bytes);
+        }
     }
 
     private static IEnumerable<Dictionary<string, object?>> TradeRows(ReplayReport report)
@@ -93,7 +100,10 @@ public static class ReplayArtifactWriter
                 ["exit_reason"] = trade.Reason,
             };
             if (report.Options.Exit == "partial")
+            {
                 row["exit_fills"] = trade.ExitLegs.Select(Leg).ToArray();
+            }
+
             yield return row;
         }
     }
@@ -150,20 +160,43 @@ public static class ReplayArtifactWriter
             ["open_position"] = OpenPosition(report),
         };
         if (stat.MinuteCloseBasis is { } basis)
+        {
             fields["minute_close_mpu_basis"] = basis;
+        }
+
         if (stat.VelesOpenMpu is { } velesOpenMpu)
+        {
             fields["veles_tick_open_mpu"] = velesOpenMpu;
+        }
 
         var rejectionReasons = new List<string>();
-        if (replay.RejectedOrders.Count != 0) rejectionReasons.Add("entry_grid_order_rejected");
-        if (replay.RejectedAdds.Count != 0) rejectionReasons.Add("signal_add_order_rejected");
-        if (replay.RejectedTakeLevels != 0) rejectionReasons.Add("partial_take_order_rejected");
+        if (replay.RejectedOrders.Count != 0)
+        {
+            rejectionReasons.Add("entry_grid_order_rejected");
+        }
+
+        if (replay.RejectedAdds.Count != 0)
+        {
+            rejectionReasons.Add("signal_add_order_rejected");
+        }
+
+        if (replay.RejectedTakeLevels != 0)
+        {
+            rejectionReasons.Add("partial_take_order_rejected");
+        }
+
         fields["order_rejections_observed"] = rejectionReasons.Count != 0;
 
         if (options.Grid?.Mode == "SIGNAL")
+        {
             fields["rejected_adds"] = replay.RejectedAdds.Select((order, i) => RejectedAdd(report, order, i)).ToArray();
+        }
+
         if (options.NextOpen)
+        {
             fields["next_open_deferrals"] = replay.DeferredActions.Select(action => new { T = Iso(action.TimeMs), action.Action }).ToArray();
+        }
+
         if (options.FirstOrderOffset != 0)
         {
             fields["pending_entry"] = replay.Pending is { } p ? new
@@ -183,7 +216,10 @@ public static class ReplayArtifactWriter
             fields["stop_exits_after_blocked_take_profit"] = replay.StopsAfterBlockedTake;
         }
         if (options.SignalStop is not null)
+        {
             fields["signal_stop_exits"] = replay.SignalStopExits;
+        }
+
         if (options.Exit == "partial")
         {
             fields["partial_tp_fills"] = replay.PartialTakeFills;
@@ -195,7 +231,10 @@ public static class ReplayArtifactWriter
             pair => pair.Key.ToString().ToLowerInvariant(), pair => pair.Value, StringComparer.Ordinal);
         fields["funding_coverage"] = Funding(run.FundingCoverage);
         if (rejectionReasons.Count != 0)
+        {
             fields["order_execution_assessment"] = new { Status = "REJECTED", Reasons = rejectionReasons };
+        }
+
         fields["platform_closed_net"] = stat.PlatformClosedNet;
         fields["open_deal_fees_usdt"] = stat.OpenDealFees;
         fields["platform_header_net"] = stat.PlatformHeaderNet;
@@ -220,8 +259,16 @@ public static class ReplayArtifactWriter
     private static object RejectedAdd(ReplayReport report, SignalAddRejection order, int index)
     {
         var failed = new List<string>(2);
-        if (order.QuantityBelowMinimum) failed.Add("quantity");
-        if (order.NotionalBelowMinimum) failed.Add("notional");
+        if (order.QuantityBelowMinimum)
+        {
+            failed.Add("quantity");
+        }
+
+        if (order.NotionalBelowMinimum)
+        {
+            failed.Add("notional");
+        }
+
         return new
         {
             T = Iso(order.TimeMs), order.Order, ThresholdPrice = order.Threshold, order.Price, order.Quantity, order.Notional,
@@ -243,7 +290,10 @@ public static class ReplayArtifactWriter
     private static Dictionary<string, object?>? OpenPosition(ReplayReport report)
     {
         if (report.Replay.Position is not { } position)
+        {
             return null;
+        }
+
         var row = new Dictionary<string, object?>
         {
             ["entry_utc"] = Iso(position.EntryMs), ["filled"] = position.FilledOrders,
@@ -269,7 +319,10 @@ public static class ReplayArtifactWriter
             ["fees"] = leg.EntryFee + leg.ExitFee, ["funding"] = leg.Funding, ["net"] = leg.Net,
         };
         if (leg.TradeTickTimeSeconds is { } tickTime)
+        {
             row["trade_tick_time_seconds"] = tickTime;
+        }
+
         return row;
     }
 
@@ -280,7 +333,9 @@ public static class ReplayArtifactWriter
     {
         using var e = rows.GetEnumerator();
         if (!e.MoveNext())
+        {
             return [];
+        }
 
         var text = new StringBuilder();
         text.AppendJoin(',', e.Current.Keys).Append("\r\n");

@@ -40,10 +40,15 @@ public static partial class VelesComparison
         string? journalCsv, VelesComparisonOptions? options = null, Func<long, VelesLocalTrace?>? trace = null)
     {
         if (summary is null && journalCsv is null)
+        {
             return null;
+        }
+
         ArgumentNullException.ThrowIfNull(runs);
         if (runs.Count == 0)
+        {
             throw new ArgumentException("Expected a local run for Veles comparison.", nameof(runs));
+        }
 
         var rules = options ?? new();
         var last = runs[^1];
@@ -73,9 +78,14 @@ public static partial class VelesComparison
                 $"Local UI values use {Name(balance.Selected)} rounding per deal. " +
                 "Grid totals do not identify individual fill times.";
             if (journal.Difference is { } difference)
+            {
                 journal.Fields["first_difference"] = WithTrace(difference, last, trace);
+            }
             else
+            {
                 journal.Fields["first_difference"] = null;
+            }
+
             fields["deals"] = journal.Fields;
         }
         fields["closed_balance_rounding"] = Name(balance.Selected);
@@ -91,7 +101,10 @@ public static partial class VelesComparison
         var header = Resolve(rules.HeaderRounding, evidence, VelesRounding.HalfUp);
         var localHeader = ReplayDecimal.FromDouble(last.PlatformHeaderNet);
         if (header.Selected == VelesRounding.Truncate)
+        {
             localHeader = localHeader.Quantize(-12, MidpointRounding.ToEven);
+        }
+
         localHeader = ToCents(localHeader, header.Selected);
         var closedField = OptionalProperty(platform, "closed_net_usdt");
         var headerField = platform.TryGetProperty("header_net_usdt", out var rawHeader)
@@ -111,7 +124,9 @@ public static partial class VelesComparison
             ["platform_parity_proven"] = false,
         };
         if (platformClosed is { } net)
+        {
             fields["net_delta"] = last.PlatformClosedNet - net.ToDouble();
+        }
 
         if (OptionalProperty(platform, "mpu_usdt") is { } mpuField)
         {
@@ -130,7 +145,9 @@ public static partial class VelesComparison
                     platformMpu);
             }
             else
+            {
                 fields["minute_close_mpu"] = new { Status = "NEEDS_DATA", VelesUsdt = platformMpu.ToDouble() };
+            }
         }
         return fields;
     }
@@ -175,8 +192,15 @@ public static partial class VelesComparison
         foreach (var (amount, observed) in pairs)
         {
             var cleaned = amount.Quantize(-12, MidpointRounding.ToEven);
-            if (ToCents(cleaned, VelesRounding.HalfUp).CompareTo(observed) == 0) half++;
-            if (ToCents(cleaned, VelesRounding.Truncate).CompareTo(observed) == 0) truncate++;
+            if (ToCents(cleaned, VelesRounding.HalfUp).CompareTo(observed) == 0)
+            {
+                half++;
+            }
+
+            if (ToCents(cleaned, VelesRounding.Truncate).CompareTo(observed) == 0)
+            {
+                truncate++;
+            }
         }
         var counts = new Dictionary<string, int> { ["half_up"] = half, ["truncate"] = truncate };
         var consistentHalf = half == pairs.Count;

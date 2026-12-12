@@ -16,7 +16,10 @@ public sealed class ReservationTests : IDisposable
     public ReservationTests()
     {
         foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Examples")))
+        {
             File.Copy(file, Local(Path.GetFileName(file)));
+        }
+
         registry = Load(Local("registry.json"));
         candidate = Sample("entry");
         candidate["timeframe_minutes"] = 120;
@@ -225,8 +228,11 @@ public sealed class ReservationTests : IDisposable
         Assert.Equal("BATCH_NOT_PREPARED", Status(Claim(candidate)));
         Run("start-batch");
         Assert.Equal("RESERVED", Status(Claim(candidate)));
-        for (int i = 0; i < 2; i++)
+        for (var i = 0; i < 2; i++)
+        {
             Assert.Equal("CLOSED", Status(Run("close-batch")));
+        }
+
         Assert.Equal("BATCH_CLOSED", Status(Claim(candidate)));
         Assert.Equal("BATCH_CLOSED", Status(Run("start-batch")));
         Run("start-batch", "batch-002");
@@ -236,8 +242,10 @@ public sealed class ReservationTests : IDisposable
     [Fact]
     public async Task TwoProcessesCanOnlyMakeOneReservation()
     {
-        for (int i = 1; i <= 20; i++)
+        for (var i = 1; i <= 20; i++)
+        {
             await Race(candidate, candidate, batch: $"batch-{i:000}");
+        }
     }
 
     [Fact]

@@ -18,13 +18,17 @@ internal sealed class ReplayTradeValues(bool keepMinuteValues)
     {
         peak = Math.Max(peak ?? net, net);
         if (keepMinuteValues)
+        {
             Values[time] = net;
+        }
     }
 
     internal void OnClose(long time, double net)
     {
         Trades.Add(new(signal, Math.Max(peak ?? net, net)));
         if (keepMinuteValues)
+        {
             Values[time] = net;
+        }
     }
 }

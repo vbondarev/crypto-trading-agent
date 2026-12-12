@@ -77,7 +77,10 @@ public sealed class TickDataPartialTests
         Assert.Equal(expectedAdds, adds.Length);
         Assert.Equal(90d, adds[0].Price);
         if (expectedAdds == 2)
+        {
             Assert.Equal(80d, adds[1].Price);
+        }
+
         Assert.All(adds, e => Assert.Equal(120.5m, e.TradeTickTimeSeconds));
     }
 
@@ -136,7 +139,10 @@ public sealed class TickDataPartialTests
             Math.Min(open, (double)second.Min(t => t.Price)), (double)second[^1].Price);
         List<TradeTickBatch> batches = [new(Start, [Tick(60.1234m, entryPrice)])];
         if (includeSecond)
+        {
             batches.Add(new(120_000, second));
+        }
+
         var options = new ReplayOptions(grid is null ? 100 : 300, 1, .0002, .00055, 0, Calculation: "Tick Data", Exit: "partial")
         {
             Grid = grid ?? new([0], [1], "CUSTOM"),

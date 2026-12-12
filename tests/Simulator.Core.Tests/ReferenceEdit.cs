@@ -205,7 +205,7 @@ internal static class ReferenceEdit
 
     private static bool ValidReports(JsonObject item, JsonArray? references)
     {
-        string?[] ids = references is null ? [item["veles_reference"]?.ToString()] : references.Select(id => id?.ToString()).ToArray();
+        var ids = references is null ? [item["veles_reference"]?.ToString()] : references.Select(id => id?.ToString()).ToArray();
         return ids.All(value => long.TryParse(value, out var number) && number > 0) && ids.Distinct().Count() == ids.Length;
     }
 

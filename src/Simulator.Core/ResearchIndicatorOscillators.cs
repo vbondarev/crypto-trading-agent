@@ -10,7 +10,10 @@ internal static partial class ResearchIndicators
         var result = new double?[close.Length];
         var first = Math.Max(fast, slow) - 1;
         if (first >= close.Length || period > close.Length - first)
+        {
             return result;
+        }
+
         var line = Macd(close, fast, slow).AsSpan(first).ToArray();
         var values = ClosedIndicators.Ema(Array.ConvertAll(line, value => value!.Value), period);
         Array.Copy(values, 0, result, first, values.Length);
@@ -21,7 +24,10 @@ internal static partial class ResearchIndicators
     {
         var value = window[0]!.Value;
         foreach (var item in window[1..])
+        {
             value = Math.Min(value, item!.Value);
+        }
+
         return value;
     }
 
@@ -29,7 +35,10 @@ internal static partial class ResearchIndicators
     {
         var value = window[0]!.Value;
         foreach (var item in window[1..])
+        {
             value = Math.Max(value, item!.Value);
+        }
+
         return value;
     }
 
@@ -41,7 +50,9 @@ internal static partial class ResearchIndicators
         for (var i = 0; i < result.Length; i++)
         {
             if (lower[i] is { } low && upper[i] is { } high)
+            {
                 result[i] = high > low ? 100 * (values[i] - low) / (high - low) : 50;
+            }
         }
         return result;
     }
@@ -74,7 +85,10 @@ internal static partial class ResearchIndicators
             var mean = Mean(window);
             var total = new CompensatedSum();
             foreach (var value in window)
+            {
                 total.Add(Math.Abs(value!.Value - mean));
+            }
+
             var deviation = total.Value / window.Length;
             return deviation == 0 ? 0 : (window[^1]!.Value - mean) / (0.015 * deviation);
         });
@@ -83,12 +97,18 @@ internal static partial class ResearchIndicators
     {
         var changes = new double?[close.Length];
         for (var i = 1; i < close.Length; i++)
+        {
             changes[i] = close[i] - close[i - 1];
+        }
+
         return Rolling(changes, period, window =>
         {
             var absolute = new CompensatedSum();
             foreach (var value in window)
+            {
                 absolute.Add(Math.Abs(value!.Value));
+            }
+
             return absolute.Value == 0 ? 0 : 100 * Sum(window) / absolute.Value;
         });
     }
@@ -138,8 +158,13 @@ internal static partial class ResearchIndicators
         var turnover = Rolling(volume.Select((value, i) => value * close[i]).ToArray(), period, Sum);
         var total = Rolling(volume, period, Sum);
         for (var i = 0; i < turnover.Length; i++)
+        {
             if (turnover[i].HasValue)
+            {
                 turnover[i] = total[i] == 0 ? close[i] : turnover[i] / total[i];
+            }
+        }
+
         return turnover;
     }
 
@@ -152,7 +177,10 @@ internal static partial class ResearchIndicators
             var bar = bars[i];
             var price = bar.Prices;
             if (price.High > price.Low)
+            {
                 accumulated += (2 * price.Close - price.High - price.Low) / (price.High - price.Low) * bar.Volume;
+            }
+
             line[i] = accumulated;
         }
         return Macd(line, fast, slow);
@@ -163,7 +191,10 @@ internal static partial class ResearchIndicators
         var volume = Volumes(bars);
         var baseline = Rolling(volume, period, median ? Median : Mean);
         if (previous)
+        {
             baseline = Delay(baseline, 1);
+        }
+
         return Combine(volume, baseline, static (value, basis) => basis is null or 0 ? null : value / basis);
     }
 
@@ -171,14 +202,20 @@ internal static partial class ResearchIndicators
     {
         var result = new double?[close.Length];
         for (var i = period; i < close.Length; i++)
+        {
             result[i] = 100 * (close[i] / close[i - period] - 1);
+        }
+
         return result;
     }
 
     private static double?[] ConnorsRsi(double[] close, int rsiLength, int upDownLength, int rocLength)
     {
         if (close.Length - 1 <= rocLength)
+        {
             return new double?[close.Length];
+        }
+
         var streaks = new double[close.Length];
         var returns = new double?[close.Length];
         for (var i = 1; i < close.Length; i++)
@@ -194,14 +231,22 @@ internal static partial class ResearchIndicators
         {
             var rank = 0;
             foreach (var value in window[..^1])
+            {
                 if (value < window[^1])
+                {
                     rank++;
+                }
+            }
+
             return 100.0 * rank / rocLength;
         });
         var priceRsi = ClosedIndicators.Rsi(close, rsiLength);
         var streakRsi = ClosedIndicators.Rsi(streaks, upDownLength);
         for (var i = 0; i < ranks.Length; i++)
+        {
             ranks[i] = (priceRsi[i] + streakRsi[i] + ranks[i]) / 3;
+        }
+
         return ranks;
     }
 
@@ -214,9 +259,13 @@ internal static partial class ResearchIndicators
         for (var i = first; i < close.Length; i++)
         {
             if (close[i] > close[i - 1])
+            {
                 up[i - first] = deviation[i]!.Value;
+            }
             else
+            {
                 down[i - first] = deviation[i]!.Value;
+            }
         }
         var output = Combine(ClosedIndicators.Ema(up, 14), ClosedIndicators.Ema(down, 14),
             static (a, b) => a + b == 0 ? null : 100 * a / (a + b));

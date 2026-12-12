@@ -16,7 +16,10 @@ internal sealed class SignalStageCache
     {
         get
         {
-            lock (gate) return new(lookup.Count, hits, misses, evictions);
+            lock (gate)
+            {
+                return new(lookup.Count, hits, misses, evictions);
+            }
         }
     }
 
@@ -38,7 +41,10 @@ internal sealed class SignalStageCache
         lock (gate)
         {
             if (lookup.TryGetValue(request, out var existing))
+            {
                 return Touch(existing);
+            }
+
             var node = order.AddLast(new Entry(request, calculated));
             lookup.Add(request, node);
             if (lookup.Count > Capacity)
@@ -83,12 +89,20 @@ internal sealed class SignalStageCache
                 fields.Add(clock.Mode);
                 fields.Add(clock.Intervals?.Count ?? -1);
                 if (clock.Intervals is { } intervals)
+                {
                     foreach (var interval in intervals)
+                    {
                         fields.Add(interval);
+                    }
+                }
             }
             key = fields.ToArray();
             var hash = new HashCode();
-            foreach (var item in key) hash.Add(item);
+            foreach (var item in key)
+            {
+                hash.Add(item);
+            }
+
             hashCode = hash.ToHashCode();
         }
 

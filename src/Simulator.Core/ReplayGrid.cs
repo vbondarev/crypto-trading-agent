@@ -35,10 +35,14 @@ internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullU
         if (limit && grid.PullUp is { } pull && !orders.Any(o => o.Rejected))
         {
             if (customLimitGrid && side == -1 && instrument.PriceScale is { } scale)
+            {
                 pullUp = (double)decimal.Round(AsDecimal(reference) * (1 - AsDecimal(pull)), scale,
                     MidpointRounding.ToPositiveInfinity);
+            }
             else
+            {
                 pullUp = RoundPrice(reference * (1 + side * pull), instrument.PriceTick, side == 1 || customLimitGrid);
+            }
         }
         return new(stamp, reference, pullUp, orders);
     }
@@ -47,16 +51,24 @@ internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullU
     {
         var limit = Orders[0].Price;
         if (side * (candle.Open - limit) <= 0)
+        {
             return ("fill", false);
+        }
+
         if (!fullCandle && PullUpPrice is { } openingThreshold && side * (candle.Open - openingThreshold) >= 0)
+        {
             return ("pull_up", false);
+        }
 
         var adverse = side == 1 ? candle.Low : candle.High;
         var favorable = side == 1 ? candle.High : candle.Low;
         var hitLimit = side * (adverse - limit) <= 0;
         var hitPullUp = PullUpPrice is { } threshold && side * ((fullCandle ? candle.Close : favorable) - threshold) >= 0;
         if (!fullCandle && hitLimit && hitPullUp)
+        {
             return (priority, true);
+        }
+
         return (hitLimit ? "fill" : hitPullUp ? "pull_up" : "waiting", false);
     }
 
@@ -73,7 +85,10 @@ internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullU
     {
         var sum = new CompensatedSum();
         foreach (var weight in weights)
+        {
             sum.Add(weight);
+        }
+
         return sum.Value;
     }
 }
