@@ -17,13 +17,12 @@ jobs:
       - name: Replay public input only
         run: |
           node --input-type=module <<'JS'
-          import {execFileSync} from 'node:child_process';
+          import {run} from './.github/ci/process.mjs';
           import {controller, registration, publicApi, waitFor} from './.github/ci/github.mjs';
           import {failureStage} from './.github/ci/policy.mjs';
           import assert from 'node:assert/strict';
           const input = {pr:'133',source:'1415953266',head:'548d121511cc89b999fd28bfd1942986ab14bb92',base:'1f02425cb9aaa6d40360debb93311cde1d0c4d01'};
           let stage = 'waiting';
-          const run=(cmd,args,extra={})=>execFileSync(cmd,args,{stdio:['ignore','pipe','ignore'],encoding:'utf8', ...extra}).trim();
           try {
             const statuses=await waitFor(()=>publicApi('commits/'+input.head+'/statuses?per_page=100'), s=>s[0]?.state==='pending' && s[1]?.state==='pending',18,5000);
             input.control = statuses[0].target_url.split('/').pop();
@@ -34,12 +33,12 @@ jobs:
             stage='admission';
             const ids=await check();
             stage='fetch';
-            run('git',['fetch','--no-tags','--depth=1','https://github.com/vbondarev/crypto-trading-agent.git','refs/pull/133/head']);
-            assert.equal(run('git',['rev-parse','FETCH_HEAD']),input.head);
+            await run('git',['fetch','--no-tags','--depth=1','https://github.com/vbondarev/crypto-trading-agent.git','refs/pull/133/head']);
+            assert.equal(await run('git',['rev-parse','FETCH_HEAD']),input.head);
             stage='preflight';
             assert.deepEqual(await check(),ids);
             stage='runner';
-            const result=run('pwsh',['-NoProfile','-File','.github/ci/run.ps1','-Head',input.head,'-Probe','probe','-RunId','12345'],{env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+            const result=await run('pwsh',['-NoProfile','-File','.github/ci/run.ps1','-Head',input.head,'-Probe','probe','-RunId','12345'],{env:{PATH:process.env.PATH,HOME:process.env.HOME}});
             stage='verdict';
             assert.equal(result,'Verified');
             stage='final-admission';
