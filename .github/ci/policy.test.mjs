@@ -1,10 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execute } from './controller.mjs';
-import { archiveMode, contexts, automatic, controllerSource, owner, ownerRule, pair, project, runIdentity, protection,
+import { createServer } from 'node:http';
+import { run } from './process.mjs';
+import { archiveMode, contexts, automatic, controllerSource, failureStage, owner, ownerRule, pair, project, runIdentity, protection,
   title, pending, jobsPassed, issuer, runUrl } from './policy.mjs';
 
 const input = {head:'a'.repeat(40), base:'b'.repeat(40), pr:'7', source:'1415953266', control:'42'};
+
+test('worker services network events while waiting for a child and rejects a failed child', async () => {
+  const server = createServer((_, response) => response.end('Verified'));
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port;
+    const script = 'fetch(process.argv[1], {signal:AbortSignal.timeout(5000)}).then(r=>r.text()).then(console.log)';
+    assert.equal(await run(process.execPath, ['-e', script, url]), 'Verified');
+    await assert.rejects(run(process.execPath, ['-e', 'console.log("Verified"); process.exitCode = 1']));
+  } finally {
+    server.close();
+  }
+});
+
+test('diagnostics only identify a single trusted phase, never child output', () => {
+  for (const phase of ['image','source','restore','build','assembly','probe','integrity','strict','ordinary','evidence']) {
+    for (const eol of ['\n','\r\n']) assert.equal(failureStage('failed:' + phase + eol), phase);
+  }
+  for (const output of [undefined, '', 'Verified', 'failed:unknown\n', 'failed:ordinary\nextra\n', 'raw\nfailed:probe\n']) {
+    assert.equal(failureStage(output), 'runner');
+  }
+});
 const pr = {
   head:{repo:{id:1415953266},ref:'codex/demo',sha:input.head},
   base:{repo:{id:1415953266,full_name:project},ref:'main',sha:input.base},
