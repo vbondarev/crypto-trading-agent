@@ -32,6 +32,18 @@ public sealed class WeeklyCandleTests
         var thursday = new HistoryBar(new Candle(Day(3), 100, 103, 98, 101));
         var invalid = new ClosedSeries(current, new Dictionary<int, HistoryBar[]> { [Week] = [thursday] });
         Assert.Throws<InvalidDataException>(() => invalid.GetCandles(Week));
+        Assert.Throws<InvalidDataException>(() => IndicatorSnapshot.Calculate([thursday], Week));
+        Assert.Throws<InvalidDataException>(() => IndicatorSnapshot.Calculate([first, thursday, second], Week));
+        Assert.Throws<InvalidDataException>(() => HistoricalData.AggregateWarm([thursday], Week, Week));
+
+        var csv = "start_ms,open,high,low,close,volume_base\n" +
+            "1734912000000,100,103,98,101,20160\n1735516800000,200,203,198,201,20160\n";
+        var result = Analytics.Indicators.Read(System.Text.Encoding.UTF8.GetBytes(csv),
+            "--interval", "1w", "--as-of", "2025-01-06T00:00:00.001Z", "--require-latest");
+        Assert.Equal(2, result["candle_count"]!.GetValue<int>());
+        Assert.Equal("2024-12-23T00:00:00.000Z", result["first_open_utc"]!.ToString());
+        Assert.Equal("2025-01-06T00:00:00.000Z", result["last_close_utc"]!.ToString());
+        Assert.Equal(second.Prices.Close, result["close"]!.GetValue<double>());
     }
 
     [Fact]

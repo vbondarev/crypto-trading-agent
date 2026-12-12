@@ -10,7 +10,13 @@ public sealed record IndicatorSnapshot(
         ArgumentOutOfRangeException.ThrowIfZero(bars.Count);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(intervalMinutes);
 
-        var closes = bars.Select(bar => bar.Prices.Close).ToArray();
+        var closes = new double[bars.Count];
+        for (var i = 0; i < bars.Count; i++)
+        {
+            var candle = bars[i].Prices;
+            ClosedSeries.ValidateWeeklyStart(candle.StartMs, intervalMinutes);
+            closes[i] = candle.Close;
+        }
         double? Latest(string name) =>
             ResearchIndicators.Calculate(ResearchIndicator.Create(name), bars, intervalMinutes)[^1];
 

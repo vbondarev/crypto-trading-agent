@@ -72,6 +72,7 @@ public sealed class ClosedIndicatorSeries
 public sealed class ClosedSeries
 {
     private const long MinuteMs = PreparedReplay.MinuteMs;
+    private const int WeekMinutes = 7 * 24 * 60;
     private readonly HistoryBar[] rows;
     private readonly Dictionary<int, HistoryBar[]> warm;
     private readonly ConcurrentDictionary<int, IReadOnlyList<HistoryBar>> candles = new();
@@ -89,8 +90,6 @@ public sealed class ClosedSeries
 
     internal SignalStageCache? SignalCache { get; }
 
-    private const int WeekMinutes = 7 * 24 * 60;
-
     public static bool IsCandleStart(long startMs, int intervalMinutes)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(intervalMinutes);
@@ -99,6 +98,14 @@ public sealed class ClosedSeries
         var remainder = startMs % width;
         long origin = intervalMinutes == WeekMinutes ? 4 * TimeSpan.MillisecondsPerDay : 0;
         return (remainder < 0 ? remainder + width : remainder) == origin;
+    }
+
+    internal static void ValidateWeeklyStart(long startMs, int intervalMinutes)
+    {
+        if (intervalMinutes == WeekMinutes && !IsCandleStart(startMs, intervalMinutes))
+        {
+            throw new InvalidDataException($"Weekly candle at {startMs} must start on Monday at 00:00 UTC.");
+        }
     }
 
     public static HistoryBar[] Aggregate(IEnumerable<HistoryBar> rows, int intervalMinutes, int sourceMinutes = 1)
@@ -118,6 +125,7 @@ public sealed class ClosedSeries
         foreach (var row in rows)
         {
             var time = row.Prices.StartMs;
+            ValidateWeeklyStart(time, sourceMinutes);
             if (previous is { } last && time <= last)
                 throw new InvalidDataException($"Rows must be strictly chronological at {time}.");
 
@@ -183,10 +191,7 @@ public sealed class ClosedSeries
             foreach (var bar in history)
             {
                 var time = bar.Prices.StartMs;
-                if (intervalMinutes == WeekMinutes && !IsCandleStart(time, intervalMinutes))
-                {
-                    throw new InvalidDataException($"Weekly warm-up must start on Monday at 00:00 UTC at {time}.");
-                }
+                ValidateWeeklyStart(time, intervalMinutes);
                 if (lookup.TryGetValue(time, out var overlap) && bar != overlap)
                     throw new InvalidDataException($"Warm-up overlaps a different OHLCV candle at {time}.");
                 if (time < first)
