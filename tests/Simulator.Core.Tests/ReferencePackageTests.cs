@@ -41,18 +41,6 @@ public sealed class ReferencePackageTests : IDisposable
     public void RejectsCaseCollision() => Reject("A", "a");
 
     [Fact]
-    public void RejectsCorruptionBeforeExtraction()
-    {
-        var path = Path.Combine(scratch.FullName, "bad.tar.xz");
-        File.WriteAllText(path, "old");
-        var expected = ReferencePackage.Hash(path);
-        File.AppendAllText(path, "changed");
-        var root = Path.Combine(scratch.FullName, "result");
-        Assert.Throws<InvalidDataException>(() => ReferencePackage.Extract(path, expected, root));
-        Assert.False(Directory.Exists(root));
-    }
-
-    [Fact]
     public void ReadPermissionDoesNotAuthorizeReleaseChanges()
     {
         const string repository = """
@@ -145,11 +133,7 @@ public sealed class ReferencePackageTests : IDisposable
         """)!.AsObject(),
         JsonNode.Parse("""{"action":"remove","reason":"test","target":{"test":"drop"}}""")!.AsObject());
 
-    [Theory]
-    [InlineData("add", 3)]
-    [InlineData("replace", 2)]
-    [InlineData("remove", 1)]
-    public void PrepareLeavesBaseIntactAndRetainsSharedData(string action, int count)
+    private (string Root, string Package, JsonObject Edit) CreateBase()
     {
         var (registry, edit) = Removal();
         var root = scratch.CreateSubdirectory("base").FullName;
@@ -165,6 +149,29 @@ public sealed class ReferencePackageTests : IDisposable
         File.WriteAllText(Path.Combine(root, "archives.json"), registry["environment"]!.ToJsonString());
         var original = Path.Combine(scratch.FullName, ReferenceStore.Asset(ReferenceCommands.Version));
         ReferencePackage.Pack(root, original);
+        return (root, original, edit);
+    }
+
+    [Fact]
+    public void RejectsValidPackageWithWrongHashBeforeExtraction()
+    {
+        var (_, original, _) = CreateBase();
+        var hash = ReferencePackage.Hash(original);
+        var rejected = Path.Combine(scratch.FullName, "rejected");
+        var wrongHash = (hash[0] == '0' ? "1" : "0") + hash[1..];
+        Assert.Throws<InvalidDataException>(() => ReferencePackage.Extract(original, wrongHash, rejected));
+        Assert.False(Directory.Exists(rejected));
+        ReferencePackage.Extract(original, hash, rejected);
+        Assert.True(Directory.Exists(rejected));
+    }
+
+    [Theory]
+    [InlineData("add", 3)]
+    [InlineData("replace", 2)]
+    [InlineData("remove", 1)]
+    public void PrepareLeavesBaseIntactAndRetainsSharedData(string action, int count)
+    {
+        var (root, original, edit) = CreateBase();
         var hash = ReferencePackage.Hash(original);
         edit["version"] = "v999-test";
         edit["action"] = action;
