@@ -17,3 +17,5 @@
 /tests/Simulator.Core.Tests/Fixtures/Landing/*.json text eol=lf
 
 /tools/parallel_research/examples/*.md text eol=lf
+/.github/ci/** text eol=lf
+/.github/workflows/*.yml text eol=lf

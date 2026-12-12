@@ -11,7 +11,7 @@
 
 В рамках [#119](https://github.com/vbondarev/crypto-trading-agent/issues/119) аналитические команды и проверки перенесены на .NET 11. В [#125](https://github.com/vbondarev/crypto-trading-agent/issues/125) для 32 сценариев и 3 412 файлов закреплён формат TAR + XZ, выпуск `v1.0`.
 
-В S03 [управление версиями эталонов](docs/development/reference-releases.md) выполняется из основного проекта. [Задача #113](https://github.com/vbondarev/crypto-trading-agent/issues/113) закрепила первый приватный выпуск для 30 проверок. Текущий набор включает также короткие окна ADA и SOL. Подключение CI остаётся отдельной задачей.
+В S03 [управление версиями эталонов](docs/development/reference-releases.md) выполняется из основного проекта. [Задача #113](https://github.com/vbondarev/crypto-trading-agent/issues/113) закрепила первый приватный выпуск для 30 проверок. Текущий набор включает также короткие окна ADA и SOL. Для [CI симулятора](https://github.com/vbondarev/crypto-trading-agent/issues/131) предусмотрены [два этапа](docs/development/simulator-ci.md) — поставка workflow и отдельная облачная приёмка с проверкой защиты main.
 
 Возможное включение симулятора в `intelligence.trade.system` рассматривается как отдельное архитектурное решение. Для него полезно сохранить границу между офлайн-ядром и внешними интерфейсами, а также историю Issue, планов и проверок.
 

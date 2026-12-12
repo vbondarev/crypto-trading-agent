@@ -1,0 +1,30 @@
+name: Simulator tests
+run-name: CI ${{ inputs.pr }} ${{ inputs.source }} ${{ inputs.head }} ${{ inputs.base }} ${{ inputs.control }}
+on:
+  workflow_dispatch:
+    inputs:
+      pr: { required: true, type: string }
+      source: { required: true, type: string }
+      head: { required: true, type: string }
+      base: { required: true, type: string }
+      control: { required: true, type: string }
+
+permissions: {}
+jobs:
+  dotnet-tests:
+    if: github.repository_id == '1415953266' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor_id == '41898282'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: vbondarev/crypto-trading-agent
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: .github/ci
+      - name: Verify profile
+        env:
+          OWNER_RULESET: ${{ vars.OWNER_RULESET }}
+        run: node .github/ci/worker.mjs
