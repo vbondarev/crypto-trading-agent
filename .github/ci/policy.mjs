@@ -53,13 +53,42 @@ export function automatic(pr, activity, files, protectedByOwner) {
     files.every(f => !f.previous_filename && /^(README\.md|ROADMAP\.md|docs\/[a-zA-Z0-9_./-]+\.md)$/.test(f.filename));
 }
 
+export function controllerSource(input, env, checkout) {
+  const base = sha(input.base);
+  assert.equal(env.GITHUB_REF, primary);
+  assert.equal(env.GITHUB_SHA, base);
+  assert.equal(env.GITHUB_WORKFLOW_SHA, base);
+  assert.equal(checkout, base);
+}
+
 export function runIdentity(run, input, event, file, revision, actor) {
   assert.equal(run.status === 'in_progress' || run.status === 'completed', true);
   assert.equal(run.run_attempt, 1);
   assert.equal(run.event, event);
-  assert.equal(run.head_sha, revision);
-  // The PR metadata may name the contributor's branch. Trust the checked main SHA.
-  if (event === 'workflow_dispatch') assert.equal(run.head_branch, 'main');
+  if (event === 'pull_request_target') {
+    // The Actions REST record describes the PR head, independently of the trusted checkout.
+    assert.equal(file, 'controller');
+    assert.equal(revision, sha(input.base));
+    assert.equal(run.head_sha, sha(input.head));
+    assert.equal(run.head_repository.id, number(input.source));
+    // Fork runs can lack linked PRs. The signed-in controller and both workers
+    // also verify the run title and the live PR through the API.
+    assert(Array.isArray(run.pull_requests));
+    if (run.pull_requests.length) {
+      const links = run.pull_requests.filter(p => p.number === number(input.pr));
+      assert.equal(links.length, 1);
+      const link = links[0];
+      assert.equal(link.head.repo.id, number(input.source));
+      assert.equal(link.head.sha, input.head);
+      assert.equal(link.base.repo.id, 1415953266);
+      assert.equal(link.base.ref, 'main');
+      assert.equal(link.base.sha, revision);
+    }
+  } else {
+    assert.equal(event, 'workflow_dispatch');
+    assert.equal(run.head_sha, sha(revision));
+    assert.equal(run.head_branch, 'main');
+  }
   assert.equal(run.path, '.github/workflows/' + file + '.yml');
   assert.equal(run.display_title, file === 'controller' ? title(input) : title(input) + ' ' + number(input.control));
   if (actor) {

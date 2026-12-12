@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execute } from './controller.mjs';
-import { archiveMode, contexts, automatic, owner, ownerRule, pair, project, runIdentity, protection,
+import { archiveMode, contexts, automatic, controllerSource, owner, ownerRule, pair, project, runIdentity, protection,
   title, pending, jobsPassed, issuer, runUrl } from './policy.mjs';
 
 const input = {head:'a'.repeat(40), base:'b'.repeat(40), pr:'7', source:'1415953266', control:'42'};
@@ -17,6 +17,36 @@ test('Only an exact PR pair is admitted', () => {
     assert.throws(() => pair(pr,{...input,...change}));
   }
   assert.throws(() => pair({...pr,state:'closed'},input));
+});
+
+test('Target events identify the PR head while controller sources must all match main', () => {
+  const env = {GITHUB_REF:'refs/heads/main',GITHUB_SHA:input.base,GITHUB_WORKFLOW_SHA:input.base};
+  controllerSource(input,env,input.base);
+  for (const change of [{GITHUB_REF:'refs/heads/work'}, {GITHUB_SHA:input.head},
+    {GITHUB_WORKFLOW_SHA:input.head}, {GITHUB_WORKFLOW_SHA:undefined}]) {
+    assert.throws(() => controllerSource(input,{...env,...change},input.base));
+  }
+  assert.throws(() => controllerSource(input,env,input.head));
+
+  const event = 'pull_request_target';
+  const run = {status:'in_progress',run_attempt:1,event,head_sha:input.head,head_branch:pr.head.ref,
+    head_repository:pr.head.repo,pull_requests:[pr],path:'.github/workflows/controller.yml',display_title:title(input)};
+  const check = r => runIdentity(r,input,event,'controller',input.base);
+  check(run);
+  check({...run,pull_requests:[]});
+  for (const change of [{head_sha:input.base}, {head_repository:{id:5}}, {display_title:'other'},
+    {run_attempt:2}, {pull_requests:[pr,pr]}, {event:'workflow_dispatch'}]) {
+    assert.throws(() => check({...run,...change}));
+  }
+  for (const change of [{number:8}, {head:{...pr.head,sha:input.base}}, {head:{...pr.head,repo:{id:5}}},
+    {base:{...pr.base,sha:input.head}}, {base:{...pr.base,ref:'dev'}}, {base:{...pr.base,repo:{id:5}}}]) {
+    assert.throws(() => check({...run,pull_requests:[{...pr,...change}]}));
+  }
+  const manual = {...run,event:'workflow_dispatch',head_sha:input.base,head_branch:'main',
+    actor:{id:owner},triggering_actor:{id:owner}};
+  const dispatch = r => runIdentity(r,input,'workflow_dispatch','controller',input.base,owner);
+  dispatch(manual);
+  assert.throws(() => dispatch({...manual,head_sha:input.head}));
 });
 
 test('Authorship is not evidence of a trusted push', () => {

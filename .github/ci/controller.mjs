@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { api, installation, current, controller, registration, publicApi, waitFor } from './github.mjs';
 import { contexts, runIdentity, protection, jobsPassed, number, runUrl, project, store,
-  primary, sha, title, issuer, dispatcher, pending } from './policy.mjs';
+  controllerSource, sha, title, issuer, dispatcher, pending } from './policy.mjs';
 
 export async function execute(io) {
   await io.validate();
@@ -27,7 +28,6 @@ export async function execute(io) {
 
 async function main() {
   const env = process.env;
-  assert.equal(env.GITHUB_REF, primary);
   assert.equal(env.GITHUB_RUN_ATTEMPT, '1');
   assert.equal(env.GITHUB_REPOSITORY, project);
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH));
@@ -35,12 +35,16 @@ async function main() {
   const input = pr ? {pr:String(pr.number),source:String(pr.head.repo.id),head:pr.head.sha,base:pr.base.sha}
     : { ...event.inputs };
   input.control = env.GITHUB_RUN_ID;
-  assert.equal(input.base, env.GITHUB_SHA);
+  const checkout = execFileSync('git', ['rev-parse', 'HEAD'], {
+    encoding:'utf8', env:{PATH:env.PATH,HOME:env.HOME}
+  }).trim();
+  controllerSource(input, env, checkout);
   title(input);
   const token = env.GH_TOKEN;
   const url = runUrl(input.control);
-  const write = await installation('STATUS');
   const validate = () => controller(input, token);
+  await validate();
+  const write = await installation('STATUS');
   const publish = async (context, state) => {
     const description = state === 'success' && context === contexts[1] ?
       'v1.0 | integrity OK | 32/32' : state;
