@@ -33,6 +33,12 @@ try {
     $hash = $Matches[1]
     $start = docker run @offline $image date -u +%s
     $test = $offline + @('-v',"$work`:/work",'-v',"$reports`:/evidence")
+    if ($IsLinux -and ($Probe -or $Archive)) {
+        # A capability-free container cannot read a runner-owned 0600 bind mount.
+        $runnerGroup = id -g
+        if ($runnerGroup -cnotmatch '^[0-9]+$') { throw 'Invalid group' }
+        $test += @('--group-add', $runnerGroup)
+    }
     if ($Probe) {
         $phase = 'probe'
         if ($Archive -or !$RunId) { throw 'Invalid probe' }
@@ -40,6 +46,7 @@ try {
         $marker = [IO.Path]::GetTempFileName()
         $bytes = [Text.Encoding]::UTF8.GetBytes("simulator-probe-$RunId")
         Set-Content -LiteralPath $marker -Value ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)))
+        if ($IsLinux) { [IO.File]::SetUnixFileMode($marker, [IO.UnixFileMode]'UserRead, GroupRead') }
         docker run @test -v "$marker`:/archive.tar.xz:ro" $image bash -ec 'cat /archive.tar.xz; cat /archive.tar.xz >&2; case "$1" in error) exit 7;; cancel) sleep 300; exit 8;; esac' probe $Probe *> $null
     }
     if ($Archive) {
@@ -56,6 +63,8 @@ try {
     docker run @offline --read-only --tmpfs /tmp -e HOME=/tmp -v "$work`:/work:ro" -v "$reports`:/evidence:ro" -v "$PSScriptRoot`:/ci:ro" -w /ci $image pwsh -NoProfile -File /ci/verify.ps1 $mode $out $dll $hash $start *> $null
     Write-Output 'Verified'
 } catch {
+    # Only the trusted host writes this line. Never forward a process error to Actions.
+    Write-Output "failed:$phase"
     throw "CI failed at $phase"
 } finally {
     $PSNativeCommandUseErrorActionPreference = $false
