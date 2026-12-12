@@ -25,17 +25,8 @@ internal sealed class ReferenceStore(bool publish = false)
         ValidatePin(tag, hash);
         await CheckRemoteAsync(false);
         var release = await GhAsync("release", "view", tag, "--repo", Remote, "--json", "tagName,isDraft,assets");
-        using var document = JsonDocument.Parse(release);
-        var root = document.RootElement;
-        var name = Asset(tag);
-        if (root.GetProperty("isDraft").GetBoolean() != draft || root.GetProperty("tagName").GetString() != tag ||
-            root.GetProperty("assets").GetArrayLength() != 1 ||
-            root.GetProperty("assets")[0].GetProperty("name").GetString() != name)
-        {
-            throw new InvalidDataException("Версия или состав выпуска не совпадает.");
-        }
-
-        await GhAsync("release", "download", tag, "--repo", Remote, "--pattern", name, "--output", output);
+        ValidateRelease(release, tag, draft);
+        await GhAsync("release", "download", tag, "--repo", Remote, "--pattern", Asset(tag), "--output", output);
         if (ReferencePackage.Hash(output) != hash)
         {
             throw new InvalidDataException("Подмена пакета выпуска.");
@@ -68,18 +59,42 @@ internal sealed class ReferenceStore(bool publish = false)
         }
     }
 
-    private static async Task CheckRemoteAsync(bool writing)
+    internal static void ValidateRelease(string release, string tag, bool draft)
     {
-        var json = await GhAsync("api", "--hostname", "github.com", "repos/" + Repository);
+        using var document = JsonDocument.Parse(release);
+        var root = document.RootElement;
+        if (root.GetProperty("isDraft").GetBoolean() != draft || root.GetProperty("tagName").GetString() != tag)
+        {
+            throw new InvalidDataException("Версия или статус выпуска не совпадает.");
+        }
+
+        var assets = root.GetProperty("assets");
+        if (!assets.EnumerateArray().Any(asset => asset.GetProperty("name").GetString() == Asset(tag)))
+        {
+            throw new FileNotFoundException("В выпуске отсутствует закреплённый ZIP.");
+        }
+
+        if (assets.GetArrayLength() != 1)
+        {
+            throw new InvalidDataException("Лишний файл выпуска.");
+        }
+    }
+
+    internal static void ValidateAccess(string json, bool writing)
+    {
         using var doc = JsonDocument.Parse(json);
         var repo = doc.RootElement;
         if (repo.GetProperty("id").GetInt64() != 1493948866 ||
             repo.GetProperty("full_name").GetString() != Repository || repo.GetProperty("visibility").GetString() != "private" ||
-            repo.GetProperty("fork").GetBoolean() || (writing && !repo.GetProperty("permissions").GetProperty("push").GetBoolean()))
+            repo.GetProperty("fork").GetBoolean() || !repo.GetProperty("permissions").GetProperty(writing ? "push" : "pull").GetBoolean())
         {
             throw new UnauthorizedAccessException("Проверь приватность, владельца и доступ.");
         }
+    }
 
+    private static async Task CheckRemoteAsync(bool writing)
+    {
+        ValidateAccess(await GhAsync("api", "--hostname", "github.com", "repos/" + Repository), writing);
         if (writing)
         {
             var users = await GhAsync("api", "--hostname", "github.com", "repos/" + Repository + "/collaborators?per_page=2");
@@ -89,6 +104,17 @@ internal sealed class ReferenceStore(bool publish = false)
                 throw new UnauthorizedAccessException("Изменился состав участников.");
             }
         }
+    }
+
+    internal static IOException Failure(string command, string operation, string message)
+    {
+        if (command == "release" && operation is "view" or "download" &&
+            message.Trim() is "release not found" or "no assets match the file pattern" or "no assets to download")
+        {
+            return new FileNotFoundException("Закреплённый выпуск или ZIP отсутствует.");
+        }
+
+        return new IOException($"GitHub: операция {command} {operation} не выполнена. Проверь доступ, сеть и состояние выпуска.");
     }
 
     private static async Task<string> GhAsync(params string[] args)
@@ -113,7 +139,7 @@ internal sealed class ReferenceStore(bool publish = false)
         await Task.WhenAll(output, error);
         if (process.ExitCode != 0)
         {
-            throw new IOException($"GitHub: операция {args[0]} {args[1]} не выполнена. Проверь доступ, сеть и состояние выпуска.");
+            throw Failure(args[0], args[1], await error);
         }
 
         return await output;

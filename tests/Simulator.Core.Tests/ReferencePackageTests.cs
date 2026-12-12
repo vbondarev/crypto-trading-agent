@@ -40,6 +40,30 @@ public sealed class ReferencePackageTests : IDisposable
     }
 
     [Fact]
+    public void ReadPermissionDoesNotAuthorizeReleaseChanges()
+    {
+        const string repository = """
+            {"id":1493948866,"full_name":"vbondarev/crypto-trading-agent-references","visibility":"private",
+             "fork":false,"permissions":{"pull":true,"push":false}}
+            """;
+        ReferenceStore.ValidateAccess(repository, writing: false);
+        Assert.Throws<UnauthorizedAccessException>(() => ReferenceStore.ValidateAccess(repository, writing: true));
+        Assert.Throws<UnauthorizedAccessException>(() => ReferenceStore.ValidateAccess(
+            repository.Replace("private", "public", StringComparison.Ordinal), writing: false));
+    }
+
+    [Fact]
+    public void DistinguishesMissingReleaseAndAssetFromSubstitutionAndAccessDenial()
+    {
+        Assert.IsType<FileNotFoundException>(ReferenceStore.Failure("release", "view", "release not found\n"));
+        Assert.IsType<IOException>(ReferenceStore.Failure("release", "view", "HTTP 403"));
+        const string empty = """{"tagName":"v1","isDraft":false,"assets":[]}""";
+        Assert.Throws<FileNotFoundException>(() => ReferenceStore.ValidateRelease(empty, "v1", false));
+        Assert.Throws<InvalidDataException>(() => ReferenceStore.ValidateRelease(empty, "v2", false));
+        Assert.Throws<InvalidDataException>(() => ReferenceStore.ValidateRelease(empty, "v1", true));
+    }
+
+    [Fact]
     public async Task ReaderCannotCreateRelease()
     {
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>

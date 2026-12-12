@@ -56,6 +56,11 @@ internal static class ReferenceCommands
 
     private static string NewDirectory(string path)
     {
+        if (!File.Exists("Simulator.slnx") || !File.Exists("tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj"))
+        {
+            throw new InvalidOperationException("Запусти команду из корня проекта.");
+        }
+
         var full = Path.GetFullPath(path);
         var repository = Directory.GetCurrentDirectory();
         if (ArchiveRegistry.IsInside(repository, full) || Path.GetRelativePath(repository, full) == "." ||
@@ -66,9 +71,10 @@ internal static class ReferenceCommands
 
         for (var parent = new DirectoryInfo(full); parent != null; parent = parent.Parent)
         {
-            if (parent.Exists && parent.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            if (parent.Exists && (parent.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
+                Directory.Exists(Path.Combine(parent.FullName, ".git")) || File.Exists(Path.Combine(parent.FullName, ".git"))))
             {
-                throw new IOException("Каталог результатов не должен проходить через ссылку.");
+                throw new IOException("Выбери каталог вне Git без ссылок в пути.");
             }
         }
 

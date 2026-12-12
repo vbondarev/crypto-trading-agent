@@ -87,6 +87,10 @@ public sealed class TickDataVelesArchiveTests(ITestOutputHelper output)
         Assert.Equal(executions[^1].TimeMs, closed.ExitMs);
         Assert.Equal(Time(deal, "closeMsk"), executions[^1].BarStartMs);
         Assert.Equal(Number(deal.GetProperty("netUsdt")), report.Statistics.ClosedBalance.DisplayNetUsdt);
+        ReferenceCoverage.Record(new($"{typeof(TickDataVelesArchiveTests).FullName}.{nameof(Veles2014252380ReplaysAddAndTwoTakesToClose)}", null),
+            request.Symbol, request.Options.Calculation, DateTimeOffset.FromUnixTimeMilliseconds(start), DateTimeOffset.FromUnixTimeMilliseconds(end),
+            [observed.GetProperty("id").GetString()!], path, Path.Combine(Archive!, "veles-2012654587-ac04-ac05-control.json"),
+            Path.Combine(Archive!, "bybit-raw", "SOLUSDT2026-11-25.csv.gz"), Path.Combine(Archive!, "market", "trade-warm104.json"));
     }
 
     [Fact(SkipUnless = nameof(HasArchive), Skip = "NEEDS_DATA: SIMULATOR_VELES_TICK_DATA_ARCHIVE")]

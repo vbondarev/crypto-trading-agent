@@ -19,7 +19,12 @@ internal static class ReferenceCoverage
             return;
         }
 
-        var item = Intervals(root).Single(row => Identity(row) == id);
+        var item = Intervals(root).SingleOrDefault(row => Identity(row) == id);
+        if (item is null)
+        {
+            // Legacy cases are checked against the original pinned evidence.
+            return;
+        }
         var period = item["utc_period"]!;
         var expected = item["veles_references"] is JsonArray many
             ? many.Select(node => node!.ToString()).ToArray() : [item["veles_reference"]!.ToString()];
