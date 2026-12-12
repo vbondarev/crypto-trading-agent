@@ -13,14 +13,17 @@ internal static class S01Fixture
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
 
-    internal static string PathFor(string filename) =>
-        Path.Combine(AppContext.BaseDirectory, "Fixtures", "S01", filename);
-
-    internal static ReplayResult Expected =>
-        JsonSerializer.Deserialize<ReplayResult>(File.ReadAllBytes(PathFor("sol-014-expected.json")), Json)
-        ?? throw new InvalidDataException("Пустой эталон S01.");
-
-    internal static void VerifyHashes() => VerifyHashes(PathFor, ["sol-014-input.json", "sol-014-expected.json"]);
+    internal static void VerifyWindow(string directory, string prefix)
+    {
+        string FileFor(string name) => Path.Combine(directory, name);
+        var input = prefix + "-input.json";
+        var expected = prefix + "-expected.json";
+        VerifyHashes(FileFor, [input, expected]);
+        var oracle = JsonSerializer.Deserialize<ReplayResult>(File.ReadAllBytes(FileFor(expected)), Json)
+            ?? throw new InvalidDataException("Пустой эталон S01.");
+        var replay = Prepare(FileFor(input));
+        ReplayComparison.Verify(oracle, ReplayEngine.Run(replay), replay.Instrument);
+    }
 
     internal static void VerifyHashes(Func<string, string> pathFor, string[] filenames)
     {

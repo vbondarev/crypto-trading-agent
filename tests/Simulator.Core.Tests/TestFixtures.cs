@@ -20,7 +20,10 @@ internal static class TestFixtures
     internal static JsonElement ReadVerified(string directory, string file)
     {
         using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "manifest.json")));
-        Assert.Equal(PythonCommit, manifest.RootElement.GetProperty("pythonCommit").GetString());
+        if (directory == DirectoryFor("Landing"))
+            Assert.Equal("synthetic-grid-v1", manifest.RootElement.GetProperty("scenario").GetString());
+        else
+            Assert.Equal(PythonCommit, manifest.RootElement.GetProperty("pythonCommit").GetString());
         var expected = manifest.RootElement.GetProperty("fixtureSha256").GetProperty(file).GetString();
         var bytes = File.ReadAllBytes(Path.Combine(directory, file));
         Assert.True(expected == Convert.ToHexStringLower(SHA256.HashData(bytes)), $"{file}: SHA-256 mismatch");

@@ -12,7 +12,7 @@ public sealed class ArchiveRunReportTests
     public void AcceptsExactlyTheApprovedCases()
     {
         var results = ArchiveRunReport.VerifyStrict(FullReport(), 0, assembly, ArchiveProfileCases.All);
-        Assert.Equal(30, results.Count);
+        Assert.Equal(32, results.Count);
         Assert.All(results, row => Assert.Equal("Pass", row.Result));
     }
 
@@ -46,14 +46,14 @@ public sealed class ArchiveRunReportTests
                 break;
             case "substitution":
                 first.ReplaceWith(Row(new("Simulator.OtherTests.Replay", null)));
-                Assert.Equal(30, report.Descendants("test").Count());
+                Assert.Equal(32, report.Descendants("test").Count());
                 break;
             case "variant-in-later-argument":
                 var variant = ArchiveProfileCases.All.First(id => id.Variant is not null);
                 var row = rows.Single(candidate => ((string?)candidate.Attribute("name"))?.StartsWith(
                     $"{variant.Test}(id: \"{variant.Variant}\"", StringComparison.Ordinal) == true);
                 row.SetAttributeValue("name", $"{variant.Test}(id: \"unexpected\", note: \"{variant.Variant}\")");
-                Assert.Equal(30, report.Descendants("test").Count());
+                Assert.Equal(32, report.Descendants("test").Count());
                 break;
             case "runner-failure":
                 exitCode = 2;
@@ -99,7 +99,7 @@ public sealed class ArchiveRunReportTests
             var archive = ArchiveRunReport.VerifyStrict(FullReport(), 0, assembly, ArchiveProfileCases.All);
             var onDemand = JsonSerializer.SerializeToElement(ArchiveOnDemandReport.Read(benchmarks, bybit, hash, assembly));
 
-            Assert.Equal(30, archive.Count);
+            Assert.Equal(32, archive.Count);
             var benchmarkSummary = onDemand.GetProperty("Benchmarks");
             Assert.Equal(1, benchmarkSummary.GetProperty("passed").GetInt32());
             Assert.Equal(10, benchmarkSummary.GetProperty("not_run").GetInt32());

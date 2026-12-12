@@ -8,6 +8,8 @@ internal static class ArchiveProfileCases
 
     public static IReadOnlyList<ArchiveCaseId> All { get; } =
     [
+        Id("LandingReplayTests.ArchivedAdaWindow"),
+        Id("S01ReplayTests.ArchivedSolWindow"),
         Id("HistoryTests.ArchiveMatchesOracle"),
         Id("MoneyTests.HistoryMatchesPython"),
         Id("GridTests.HistoryMatchesPython"),
@@ -42,6 +44,8 @@ internal static class ArchiveProfileCases
 
     private static readonly Dictionary<ArchiveCaseId, (string[] Reports, string Mode, string[] Groups)> controls = new()
     {
+        [Id("LandingReplayTests.ArchivedAdaWindow")] =
+            (["2014004008"], "Full Candle", ["SIMULATOR_ADA_WINDOW"]),
         [Id("MayVelesArchiveTests.FullCandleMatchesVeles", "2013681691")] =
             (["2013681691"], "Full Candle", ["SIMULATOR_VELES_MAY_ARCHIVE"]),
         [Id("MayVelesArchiveTests.FullCandleMatchesVeles", "2013681860")] =

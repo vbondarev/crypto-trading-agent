@@ -7,7 +7,7 @@ internal static class BenchmarkCatalog
 
     public static IEnumerable<BenchmarkScenario> All()
     {
-        yield return Series("SOL-014", "S01", "sol-014-input.json", "sol-014-expected.json", "");
+        yield return Series("S01-Synthetic", "S01", "synthetic-input.json", "synthetic-expected.json", "");
         foreach (var side in sides)
         {
             yield return Series(side, "S02.01", "input.json", side + "-expected.json", side);
@@ -86,7 +86,7 @@ internal static class BenchmarkCatalog
     private static BenchmarkScenario Series(string name, string stage, string file, string expected, string side)
     {
         var directory = TestFixtures.DirectoryFor(stage);
-        return new(typeof(S01TimingTests).FullName + ".MeasureSol014", name, ["prepare", "replay", "endToEnd"],
+        return new(typeof(S01TimingTests).FullName + ".MeasureSeries", name, ["prepare", "replay", "endToEnd"],
             new BenchmarkInput(directory, [file, expected]),
             new Dictionary<string, string>
             {

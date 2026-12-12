@@ -65,12 +65,29 @@ public sealed class S01ReplayTests
     }
 
     [Fact]
-    public void Sol014MatchesPinnedPythonReplay()
+    public void SyntheticWindowMatchesManualCalculation() =>
+        S01Fixture.VerifyWindow(TestFixtures.DirectoryFor("S01"), "synthetic");
+
+    [Fact]
+    public void SyntheticBenchmarkRejectsWrongExpectationBeforeTiming()
     {
-        S01Fixture.VerifyHashes();
-        var input = S01Fixture.Prepare(S01Fixture.PathFor("sol-014-input.json"));
-        ReplayComparison.Verify(S01Fixture.Expected, ReplayEngine.Run(input), input.Instrument);
+        var catalog = BenchmarkCatalog.All().ToArray();
+        Assert.Equal(11, catalog.Select(item => item.Method).Distinct().Count());
+        var scenario = Assert.Single(catalog, item => item.Name == "S01-Synthetic");
+        var expected = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(
+            Path.Combine(scenario.Input.Directory, scenario.ColdExpectation!)))!;
+        expected["totalNet"] = -1;
+        var error = Assert.Throws<Xunit.Sdk.TrueException>(() => SimulatorBenchmarks.VerifySyntheticSeries(
+            scenario.Environment["SIMULATOR_S01_FIXTURE"], System.Text.Json.JsonSerializer.SerializeToElement(expected)));
+        Assert.Contains("result.totalNet", error.Message);
     }
+
+    private static string? SolWindow => Environment.GetEnvironmentVariable("SIMULATOR_SOL_WINDOW");
+    public static bool HasSolWindow => !string.IsNullOrWhiteSpace(SolWindow);
+
+    [Fact(SkipUnless = nameof(HasSolWindow), Skip = "NEEDS_DATA: SIMULATOR_SOL_WINDOW")]
+    [Trait("Profile", "Archive")]
+    public void ArchivedSolWindow() => S01Fixture.VerifyWindow(SolWindow!, "sol-014");
 
     private static PreparedReplay Synthetic(long signalMs, ReplayOptions? options = null)
     {
