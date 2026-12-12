@@ -39,7 +39,7 @@ jobs:
             stage='preflight';
             assert.deepEqual(await check(),ids);
             stage='runner';
-            const result=run('pwsh',['-NoProfile','-File','.github/ci/run.ps1','-Head',input.head],{env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+            const result=run('pwsh',['-NoProfile','-File','.github/ci/run.ps1','-Head',input.head,'-Probe','probe','-RunId','12345'],{env:{PATH:process.env.PATH,HOME:process.env.HOME}});
             stage='verdict';
             assert.equal(result,'Verified');
             stage='final-admission';
@@ -47,6 +47,8 @@ jobs:
             console.log('Verified');
           } catch(e) {
             console.log(stage === 'runner' ? failureStage(e.stdout) : stage);
+            console.log(['ECONNRESET','UND_ERR_SOCKET','ETIMEDOUT','ENOTFOUND','UND_ERR_CONNECT_TIMEOUT'].find(code=>e.cause?.code===code)||'no-socket-code');
+            console.log(e.name==='AssertionError'?'assertion':'request');
             console.log(['API 403','API 404','API 429','API 503'].includes(e.message) ? e.message : 'other');
             process.exitCode=1;
           }
