@@ -29,10 +29,11 @@ export async function main(runCommand = run) {
   const childEnv = {PATH:env.PATH,HOME:env.HOME};
   const admit = async (phase, expected) => {
     const step = name => { stage = phase + '/' + name; };
-    if (strict) assert(await controller(input, readToken, step));
+    const evidence = strict && await controller(input, readToken, step);
+    if (strict) assert(evidence);
     else await validateController(input, readToken, step);
     step('statuses');
-    const ids = await registration(input, readToken);
+    const ids = await registration(input, readToken, evidence);
     step('registration-ids');
     if (expected) assert.deepEqual(ids, expected);
     return ids;

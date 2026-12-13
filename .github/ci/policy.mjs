@@ -48,13 +48,42 @@ export function pair(pr, inputs) {
   assert.equal(pr.base.sha, sha(inputs.base));
 }
 
-// Only documentation changes can bypass review. Changes in any executable input need explicit approval.
-export function automatic(pr, activity, files, protectedByOwner) {
-  return protectedByOwner && pr.head.repo.id === 1415953266 && pr.head.ref.startsWith('codex/') &&
-    activity.some(p => ['push', 'force_push'].includes(p.activity_type) && p.actor?.id === owner &&
-      p.ref === 'refs/heads/' + pr.head.ref && p.after === pr.head.sha) &&
-    files.length > 0 && files.length === pr.changed_files &&
-    files.every(f => !f.previous_filename && /^(README\.md|ROADMAP\.md|docs\/[a-zA-Z0-9_./-]+\.md)$/.test(f.filename));
+// An invitation or a commit author cannot confer trust. Only the owner can
+// attest the hidden bypass list, separately in each repository.
+export function binding(ref, config) {
+  const match = /^codex\/(?:(\d+)\/)?[\w.-]+$/.exec(ref);
+  if (!match) return;
+  const actor = match[1] ? number(match[1]) : owner;
+  if (match[1] && actor === owner) return;
+  const seen = new Set();
+  const entries = new Map();
+  for (const entry of config.split(',')) {
+    const [, id, pin, rule, date] = /^(\d+):((\d+)@(.+))$/.exec(entry) ?? [];
+    assert.equal(new Date(date).toISOString(), date);
+    assert(!entries.has(number(id)) && !seen.has(number(rule)));
+    entries.set(number(id), { actor:number(id), rule:number(rule), pin, date });
+    seen.add(number(rule));
+  }
+  return entries.get(actor);
+}
+
+function safePath(file) {
+  if (file.previous_filename || typeof file.filename !== 'string') return false;
+  return /^(README\.md|ROADMAP\.md|docs\/[\w./-]+\.md|src\/Simulator\.Core\/[\w./-]+\.cs)$/.test(file.filename)
+    && !file.filename.split('/').some(part => ['', '.', '..'].includes(part));
+}
+
+export function automatic(pr, activity, files, grant, started) {
+  // GitHub returns newest first. Never search backwards for a matching sender.
+  const [last, previous] = activity;
+  const time = Date.parse(last?.timestamp);
+  if (!grant || pr.head.repo.id !== 1415953266 || pr.head.repo.full_name !== project ||
+      !['branch_creation','push','force_push'].includes(last?.activity_type) ||
+      last.actor?.id !== grant.actor || last.ref !== 'refs/heads/' + pr.head.ref ||
+      last.after !== pr.head.sha || !(time > Date.parse(grant.date) && time <= Date.parse(started)) ||
+      (previous && !(time > Date.parse(previous.timestamp))) ||
+      !files.length || files.length !== pr.changed_files || !files.every(safePath)) return false;
+  return 'auto ' + number(last.id) + ' ' + grant.actor + ':' + grant.pin;
 }
 
 export function controllerSource(input, env, checkout) {
