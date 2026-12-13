@@ -1,0 +1,56 @@
+name: Public admission comparison
+on:
+  push:
+    branches: [codex/131-admission-api]
+permissions:
+  actions: read
+  pull-requests: read
+  statuses: read
+jobs:
+  compare:
+    if: github.actor_id == '3437698' && github.repository_id == '1415953266' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1,2,3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Compare public API reads
+        env:
+          READ_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'JS'
+          import {setTimeout as sleep} from 'node:timers/promises';
+          const head='c87260dd1eec5329d34e7555bc89f578ec685204',base='f98537db9a4b6727658b50f2c17e2e506d918655';
+          const paths={run:'actions/runs/49090458057',pr:'pulls/133',statuses:'commits/'+head+'/statuses?per_page=100'};
+          const project='https://api.github.com/repos/vbondarev/crypto-trading-agent/';
+          const seen=new Map();
+          const stop=new Set();
+          for(let round=0;round<3;round++){
+            if(round)await sleep(5500);
+            for(const [name,path] of Object.entries(paths)){
+              for(const mode of ['anonymous','authenticated']){
+                if(stop.has(mode))continue;
+                const headers={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2026-03-10'};
+                if(mode==='authenticated') headers.Authorization='Bearer '+process.env.READ_TOKEN;
+                try{
+                  const r=await fetch(project+path,{headers,signal:AbortSignal.timeout(20000),redirect:'error'});
+                  if(!r.ok){
+                    const code=[401,403,404,429,500,502,503,504].includes(r.status)?r.status:'other';
+                    console.log(mode,name,code,r.headers.get('x-ratelimit-remaining')==='0'?'quota':'http');
+                    if([403,429].includes(r.status))stop.add(mode);
+                    await r.body?.cancel();continue;
+                  }
+                  const d=await r.json();
+                  const value=name==='pr'?d.head.sha===head&&d.base.sha===base:name==='run'?d.head_sha===base&&d.status==='completed':d.slice(0,2).map(s=>s.id).join(',');
+                  if(!seen.has(name))seen.set(name,value);
+                  console.log(mode,name,value===seen.get(name)&&value?'match':'mismatch');
+                } catch(e) {
+                  const c=e.cause?.code;
+                  console.log(mode,name,['ECONNRESET','UND_ERR_SOCKET','ETIMEDOUT','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT'].includes(c)?c:e.name==='TimeoutError'?'timeout':'other');
+                }
+              }
+            }
+          }
+          JS
