@@ -29,7 +29,10 @@ export async function installation(kind) {
   return token;
 }
 
-export const publicApi = (path, token) => api('repos/' + project + '/' + path, token);
+export async function publicApi(path, token) {
+  assert(token?.trim());
+  return api('repos/' + project + '/' + path, token);
+}
 
 export async function current(input, token) {
   const pr = await publicApi('pulls/' + number(input.pr), token);
