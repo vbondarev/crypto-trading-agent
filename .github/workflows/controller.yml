@@ -42,6 +42,7 @@ jobs:
           DISPATCH_ID: ${{ vars.DISPATCH_ID }}
           OWNER_RULESET: ${{ vars.OWNER_RULESET }}
           PRIVATE_SHA: ${{ vars.PRIVATE_SHA }}
+          CI_BUILD_SCOPE: ${{ vars.CI_BUILD_SCOPE }}
           ARCHIVE_MODE: ${{ vars.ARCHIVE_MODE }}
           BOOTSTRAP: ${{ vars.BOOTSTRAP }}
         run: node .github/ci/controller.mjs

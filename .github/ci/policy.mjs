@@ -8,7 +8,7 @@ export const dispatcher = 368358457;
 export const contexts = ['dotnet-tests', 'references/strict'];
 export const primary = 'refs/heads/main';
 export function failureStage(output) {
-  const stages = ['image','source','restore','build','assembly','probe','integrity','strict','ordinary','evidence'];
+  const stages = ['image','source','inventory','restore','build','assembly','probe','integrity','strict','ordinary','evidence'];
   return stages.find(stage => output === 'failed:' + stage + '\n' || output === 'failed:' + stage + '\r\n') ?? 'runner';
 }
 export const runUrl = id => 'https://github.com/' + project + '/actions/runs/' + id;

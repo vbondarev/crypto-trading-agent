@@ -33,7 +33,7 @@ function fixture(t, mode) {
     ['activity?per_page=100&direction=desc&ref=refs%2Fheads%2Fcodex%2Fdemo', [{id:15,timestamp:'2026-01-02T00:00:00Z',activity_type:'push',actor:{id:owner},ref:'refs/heads/codex/demo',after:head}]],
     ['pulls/7/files?per_page=100&page=1', [{filename:'docs/demo.md'}]],
     ['commits/'+head+'/statuses?per_page=100', contexts.map((context,id) =>
-      ({id:id+1,description:"auto 15 "+owner+":9@"+updated,context,creator:{id:issuer},state:'pending',target_url:runUrl(42)}))]
+      ({id:id+1,description:id===0?"project":"auto 15 "+owner+":9@"+updated,context,creator:{id:issuer},state:'pending',target_url:runUrl(42)}))]
   ]);
   const reads = [], children = [];
   const scenario = {reads, children, replies};
@@ -100,3 +100,13 @@ for (const phase of ['before download','after testing','different registration']
     assert.equal(s.children.includes('pwsh'), phase === 'after testing');
   });
 }
+
+test('a change of build scope during a run invalidates the registration', async t => {
+  const s = fixture(t,'live');
+  await assert.rejects(main(async (...args) => {
+    const result = await s.run(...args);
+    if (args[0] === 'git') [...s.replies.values()].at(-1)[0].description = 'solution';
+    return result;
+  }));
+  assert(!s.children.includes('gh'));
+});

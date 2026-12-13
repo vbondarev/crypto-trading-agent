@@ -1,4 +1,4 @@
-param($Mode, $Out, $Dll, $Hash, [long]$Start)
+param($Mode, $Out, $Dll, $Hash, [long]$Start, [switch]$Fingerprint)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 function Assert-Identities($Expected, $Actual) {
@@ -84,3 +84,12 @@ if ($Mode -eq 'archive') {
     Assert-Inventory
 }
 else { Assert-Identities ($catalog.archive + $catalog.manual) $ids }
+# Local only. Never copy individual test names or reports out of the volume.
+if ($Fingerprint -and $Mode -eq 'ordinary') {
+    $rows = [string[]]@(foreach ($case in $tests) {
+        ConvertTo-Json -Compress -InputObject @($case.type,$case.method,$case.name,$case.result)
+    })
+    [Array]::Sort($rows,[StringComparer]::Ordinal)
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($rows -join [char]10))
+    Write-Output ("{0}:{1}" -f $rows.Length, [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)))
+}
