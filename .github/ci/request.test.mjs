@@ -73,8 +73,9 @@ test('ordinary reads validate the controller and PR without granting archive acc
     return Response.json([]);
   });
   await validateController(input, 'read');
-  assert.equal(await controller(input), false);
-  assert.deepEqual(calls, ['Bearer read','Bearer read',undefined,undefined]);
+  await assert.rejects(controller(input));
+  assert.equal(await controller(input, 'read'), false);
+  assert.deepEqual(calls, Array(4).fill('Bearer read'));
   pr.head.sha = base;
   await assert.rejects(validateController(input, 'read'));
   assert.equal(calls.length, 6);
