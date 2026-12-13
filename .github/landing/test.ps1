@@ -49,3 +49,27 @@ foreach ($message in 'ERROR: failed to configure gha cache importer','ERROR: cac
 if (Test-CacheFailure @('ERROR: cache unavailable','ERROR: process dotnet did not complete successfully')) {
     throw 'Build failure masked'
 }
+# A second suite on the same commit must neither invalidate a new success
+# nor let an old success hide a pending or failed replacement.
+$job.steps[1].conclusion='success'
+$check.details_url='https://github.com/vbondarev/crypto-trading-agent/actions/runs/20/job/40'
+$older = $check.Clone()
+$older.id=39
+$older.details_url='https://github.com/vbondarev/crypto-trading-agent/actions/runs/19/job/39'
+$page = @{ total_count=2; check_runs=@($older,$check) }
+$check = Select-LandingCheck $page $head
+Test-Evidence
+foreach ($state in 'failure','cancelled',$null) {
+    $check.conclusion=$state
+    $check = Select-LandingCheck $page $head
+    Assert-Rejection { Test-Evidence }
+}
+$page.check_runs=@($check,$older)
+$check.conclusion='success'
+$check = Select-LandingCheck $page $head
+Test-Evidence
+$older.app=@{id=0}
+Assert-Rejection { Select-LandingCheck $page $head }
+$page.total_count=3
+Assert-Rejection { Select-LandingCheck $page $head }
+Write-Host 'Repeated suite tests passed'

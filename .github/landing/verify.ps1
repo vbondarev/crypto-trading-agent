@@ -18,9 +18,8 @@ $statuses = Get-Evidence "commits/$head/statuses?per_page=100"
 $url = ($statuses | Where-Object context -eq 'dotnet-tests' | Select-Object -First 1).target_url
 if ($url -notmatch '/actions/runs/(\d+)$') { throw 'No controller run' }
 $controller = Get-Evidence "actions/runs/$($Matches[1])"
-$checks = (Get-Evidence "commits/$head/check-runs?check_name=landing-image&filter=latest").check_runs
-if ($checks.Count -ne 1) { throw 'Ambiguous Landing check' }
-$check = $checks[0]
+$page = Get-Evidence "commits/$head/check-runs?check_name=landing-image&filter=latest&per_page=100"
+$check = Select-LandingCheck $page $head
 if ($check.details_url -notmatch '/actions/runs/(\d+)/job/(\d+)') { throw 'Missing Actions source' }
 $runId = $Matches[1]
 $job = Get-Evidence "actions/jobs/$($Matches[2])"

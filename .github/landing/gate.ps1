@@ -1,3 +1,21 @@
+# GitHub's filter=latest returns one check per suite. Editing a PR or
+# marking it ready can create more than one suite for the very same HEAD.
+function Select-LandingCheck($Page, [string]$Head) {
+    $items = @($Page.check_runs)
+    if (!$Page.total_count -or $items.Count -ne $Page.total_count) { throw 'Incomplete Landing results' }
+    $byRun = @{}
+    foreach ($item in $items) {
+        if ($item.app.id -ne 15368 -or $item.name -cne 'landing-image' -or $item.head_sha -cne $Head -or
+            $item.details_url -cnotmatch '^https://github\.com/vbondarev/crypto-trading-agent/actions/runs/(\d+)/job/(\d+)$' -or
+            $item.id -ne [long]$Matches[2]) { throw 'Unexpected Landing source' }
+        $byRun.Add([long]$Matches[1], $item)
+    }
+    # Never search backwards for green. Validate this run's workflow, job,
+    # conclusion and HEAD/BASE together in Assert-LandingEvidence.
+    $last = $byRun.Keys | Sort-Object -Descending | Select-Object -First 1
+    $byRun[$last]
+}
+
 # The push SHA may be a squash commit. Require identical content and the
 # exact base the two protected status contexts were issued against.
 function Assert-LandingEvidence($Commit, $Pr, $HeadTree, $Base, $Statuses, $Controller, $Run, $Job, $Check) {
