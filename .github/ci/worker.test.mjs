@@ -20,20 +20,20 @@ function fixture(t, mode) {
   const updated = '2026-01-01T00:00:00.000Z';
   process.env = {GITHUB_EVENT_PATH:event, GITHUB_REPOSITORY:store, GITHUB_EVENT_NAME:'workflow_dispatch',
     GITHUB_REF:'refs/heads/main', GITHUB_RUN_ATTEMPT:'1', GITHUB_RUN_ID:'123', GITHUB_SHA:revision,
-    GITHUB_ACTOR_ID:String(dispatcher), RUNNER_TEMP:root, OWNER_RULESET:'9@'+updated,
+    GITHUB_ACTOR_ID:String(dispatcher), RUNNER_TEMP:root, OWNER_RULESET:owner+':9@'+updated,
     ARCHIVE_APPROVAL:'v1.0@'+revision, PUBLIC_READ_TOKEN:'job', GH_TOKEN:'unused', GITHUB_TOKEN:'unused'};
   const repo = {id:1415953266, full_name:project};
   const replies = new Map([
-    ['actions/runs/42', {id:42, repository:repo, event:'pull_request_target', status:'in_progress',
+    ['actions/runs/42', {id:42, created_at:"2026-01-03T00:00:00Z", repository:repo, event:'pull_request_target', status:'in_progress',
       head_sha:head, head_repository:repo, pull_requests:[], run_attempt:1,
       path:'.github/workflows/controller.yml', display_title:title(inputs)}],
     ['pulls/7', {number:7,state:'open',changed_files:1,head:{repo,ref:'codex/demo',sha:head},base:{ref:'main',repo,sha:base}}],
-    ['rules/branches/codex%2Fdemo', ['creation','update'].map(type => ({type,ruleset_id:9}))],
+    ['rules/branches/codex%2Fdemo', ['creation','update','deletion'].map(type => ({type,ruleset_id:9}))],
     ['rulesets/9', {id:9,updated_at:updated,enforcement:'active',target:'branch'}],
-    ['activity?per_page=100&ref=refs%2Fheads%2Fcodex%2Fdemo', [{activity_type:'push',actor:{id:owner},ref:'refs/heads/codex/demo',after:head}]],
-    ['pulls/7/files?per_page=100', [{filename:'docs/demo.md'}]],
+    ['activity?per_page=100&direction=desc&ref=refs%2Fheads%2Fcodex%2Fdemo', [{id:15,timestamp:'2026-01-02T00:00:00Z',activity_type:'push',actor:{id:owner},ref:'refs/heads/codex/demo',after:head}]],
+    ['pulls/7/files?per_page=100&page=1', [{filename:'docs/demo.md'}]],
     ['commits/'+head+'/statuses?per_page=100', contexts.map((context,id) =>
-      ({id:id+1,context,creator:{id:issuer},state:'pending',target_url:runUrl(42)}))]
+      ({id:id+1,description:"auto 15 "+owner+":9@"+updated,context,creator:{id:issuer},state:'pending',target_url:runUrl(42)}))]
   ]);
   const reads = [], children = [];
   const scenario = {reads, children, replies};
@@ -81,5 +81,22 @@ for (const mode of ['live','probe']) {
     await assert.rejects(main(s.run));
     assert.equal(s.reads.length, s.denyAt);
     assert(!s.children.includes('gh') && !s.children.includes('pwsh'));
+  });
+}
+
+for (const phase of ['before download','after testing','different registration']) {
+  test('private worker denies changed trust: ' + phase, async t => {
+    const s = fixture(t,'live');
+    const changed = () => { s.replies.get('rulesets/9').enforcement = 'disabled'; };
+    if (phase === 'different registration') {
+      [...s.replies.values()].at(-1)[1].description = 'manual';
+    }
+    await assert.rejects(main(async (...args) => {
+      const result = await s.run(...args);
+      if (args[0] === (phase === 'before download' ? 'git' : 'pwsh')) changed();
+      return result;
+    }));
+    assert.equal(s.children.includes('gh'), phase === 'after testing');
+    assert.equal(s.children.includes('pwsh'), phase === 'after testing');
   });
 }

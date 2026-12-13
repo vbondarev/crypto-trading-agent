@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execute } from './controller.mjs';
 import { createServer } from 'node:http';
 import { run } from './process.mjs';
-import { archiveMode, contexts, automatic, controllerSource, failureStage, owner, ownerRule, pair, project, runIdentity, protection,
+import { archiveMode, contexts, binding, automatic, controllerSource, failureStage, owner, ownerRule, pair, project, runIdentity, protection,
   title, pending, jobsPassed, issuer, runUrl } from './policy.mjs';
 
 const input = {head:'a'.repeat(40), base:'b'.repeat(40), pr:'7', source:'1415953266', control:'42'};
@@ -73,19 +73,46 @@ test('Target events identify the PR head while controller sources must all match
   assert.throws(() => dispatch({...manual,head_sha:input.head}));
 });
 
-test('Authorship is not evidence of a trusted push', () => {
-  const push = {actor:{id:owner},activity_type:'push',ref:'refs/heads/codex/demo',after:input.head};
-  const files = [{filename:'README.md'}];
-  assert(automatic(pr,[push],files,true));
-  for (const change of [{actor:{id:1}},{after:input.base},{ref:'refs/heads/main'}]) {
-    assert(!automatic(pr,[{...push,...change}],files,true));
-  }
-  assert(!automatic(pr,[push],files,false));
-  assert(!automatic({...pr,changed_files:2},[push],files,true));
-  for (const filename of ['.github/workflows/ordinary.yml','tests/X.cs','src/Test.cs','Directory.Build.props']) {
-    assert(!automatic(pr,[push],[{filename}],true));
+const config = owner + ':9@2026-01-01T00:00:00.000Z,88:10@2026-01-01T00:00:00.000Z';
+test('only separately attested namespaces are eligible', () => {
+  assert.equal(binding('codex/demo',config).actor, owner);
+  assert.equal(binding('codex/88/demo',config).actor, 88);
+  assert(!binding('codex/77/demo',config));
+  assert(!binding('codex/88/demo',config.split(',')[0]));
+  assert(!binding('codex/88/demo/sub',config));
+  for (const bad of [config+','+config,config.replace('10@','9@'),config.slice(1,8),'']) {
+    assert.throws(() => binding('codex/demo',bad));
   }
 });
+
+for (const actor of [owner,88]) {
+  test('only most recent protected delivery counts for ' + actor, () => {
+    const ref = actor === owner ? 'codex/demo' : 'codex/88/demo';
+    const candidate = {...pr,head:{...pr.head,ref,repo:{id:1415953266,full_name:project}}};
+    const grant = binding(ref,config);
+    const last = {id:123,timestamp:'2026-01-02T00:00:00Z',actor:{id:actor},
+      activity_type:'branch_creation',ref:'refs/heads/'+ref,after:input.head};
+    const check = (events, filename='src/Simulator.Core/Trade.cs',p=candidate,extra={}) =>
+      automatic(p,events,[{filename,...extra}],grant,'2026-01-03T00:00:00Z');
+    assert(check([last]));
+    assert(check([{...last,activity_type:'push'}],'docs/guide.md'));
+    assert.notEqual(check([last]), check([{...last,id:456,activity_type:'force_push'}]));
+    for (const change of [{actor:{id:1}},{after:input.base},{ref:'refs/heads/main'},
+      {activity_type:'branch_deletion'},{timestamp:config.split('@')[1].split(',')[0]},
+      {timestamp:'2026-01-04T00:00:00Z'}]) {
+      assert(!check([{...last,...change},{...last,timestamp:'2026-01-01T13:00:00Z'}]));
+    }
+    assert(!check([last,last]));
+    assert(!check([]));
+    assert(!check([last],'README.md',candidate,{previous_filename:'.github/ci/run.ps1'}));
+    assert(!check([last],'README.md',{...candidate,changed_files:2}));
+    assert(!check([last],'README.md',{...candidate,head:{...candidate.head,repo:{id:1}}}));
+    for (const file of ['.github/workflows/ordinary.yml','tests/X.cs','src/Test.cs','Directory.Build.props',
+      'src/Simulator.Core/packages.lock.json','.github/ci/verify.ps1','src/Simulator.Core/../Other.cs']) {
+      assert(!check([last],file));
+    }
+  });
+}
 
 test('Owner attestation survives hidden bypass actors but not a changed rule', () => {
   const rule = {id:1234,target:'branch',enforcement:'active',updated_at:'2026-12-09T23:37:50.793+03:00'};
