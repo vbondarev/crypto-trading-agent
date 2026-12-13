@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, readFileSync } from 'node:fs';
 import { run } from './process.mjs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { controller, registration, validateController } from './github.mjs';
 import { reason } from './request.mjs';
 import { archiveMode, failureStage, primary, project, store, number, title } from './policy.mjs';
 
 let stage = 'identity';
 
-async function main() {
+export async function main(runCommand = run) {
   const env = process.env;
   const strict = env.GITHUB_REPOSITORY === store;
   assert.equal(env.GITHUB_REPOSITORY, strict ? store : project);
@@ -19,12 +20,16 @@ async function main() {
   const input = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH)).inputs;
   title(input);
   const mode = strict ? archiveMode(input.mode, env.ARCHIVE_APPROVAL, input.revision, env.GITHUB_SHA) : 'ordinary';
-  const readToken = strict ? undefined : env.PUBLIC_READ_TOKEN;
+  const readToken = env.PUBLIC_READ_TOKEN;
   delete env.PUBLIC_READ_TOKEN;
-  if (!strict) assert(readToken);
+  delete env.GH_TOKEN;
+  delete env.GITHUB_TOKEN;
+  stage = 'authorization';
+  assert(readToken?.trim());
+  const childEnv = {PATH:env.PATH,HOME:env.HOME};
   const admit = async (phase, expected) => {
     const step = name => { stage = phase + '/' + name; };
-    if (strict) assert(await controller(input, undefined, step));
+    if (strict) assert(await controller(input, readToken, step));
     else await validateController(input, readToken, step);
     step('statuses');
     const ids = await registration(input, readToken);
@@ -34,10 +39,11 @@ async function main() {
   };
   const pending = await admit('admission');
   stage = 'checkout';
-  assert.equal(await run('git',['rev-parse','HEAD']), input.base);
+  const git = args => runCommand('git', args, {env:childEnv});
+  assert.equal(await git(['rev-parse','HEAD']), input.base);
   const ref = 'refs/pull/' + number(input.pr) + '/head';
-  await run('git',['fetch','--no-tags','--depth=1','https://github.com/' + project + '.git', ref]);
-  assert.equal(await run('git',['rev-parse','FETCH_HEAD']), input.head);
+  await git(['fetch','--no-tags','--depth=1','https://github.com/' + project + '.git', ref]);
+  assert.equal(await git(['rev-parse','FETCH_HEAD']), input.head);
   const args = ['-NoProfile','-File','.github/ci/run.ps1','-Head',input.head];
   if (mode === 'live') {
     await admit('archive-admission', pending);
@@ -46,7 +52,8 @@ async function main() {
     const dir = mkdtempSync(join(env.RUNNER_TEMP, 'references-'));
     chmodSync(dir, 0o700);
     const file = join(dir, 'simulator-reference-v1.0.tar.xz');
-    await run('gh',['release','download','v1.0','--repo',store,'--pattern','simulator-reference-v1.0.tar.xz','--output',file]);
+    await runCommand('gh',['release','download','v1.0','--repo',store,'--pattern','simulator-reference-v1.0.tar.xz','--output',file],
+      {env:{...childEnv,GH_TOKEN:readToken}});
     chmodSync(file, 0o440);
     args.push('-Archive',file);
   } else if (strict) {
@@ -56,7 +63,7 @@ async function main() {
   stage = 'runner';
   let result;
   try {
-    result = await run('pwsh',args,{env:{PATH:env.PATH,HOME:env.HOME}});
+    result = await runCommand('pwsh',args,{env:childEnv});
   } catch (error) {
     stage = failureStage(error.stdout);
     throw error;
@@ -66,4 +73,6 @@ async function main() {
   await admit('final-admission', pending);
   console.log(mode === 'live' ? 'v1.0 | integrity OK | 32/32' : 'Passed');
 }
-main().catch(error => { console.error('Verification failed: ' + stage + ' / ' + reason(error)); process.exitCode = 1; });
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(error => { console.error('Verification failed: ' + stage + ' / ' + reason(error)); process.exitCode = 1; });
+}

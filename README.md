@@ -1,6 +1,6 @@
 # Crypto Trading Agent
 
-[Проверки симулятора в GitHub Actions](docs/development/simulator-ci.md) охватывают обычный профиль и отдельную закрытую сверку эталонов. Статус включения обязательных проверок отслеживается в [задаче CI](https://github.com/vbondarev/crypto-trading-agent/issues/131).
+[Проверки симулятора в GitHub Actions](docs/development/simulator-ci.md) охватывают обычный профиль и отдельную закрытую сверку эталонов. Оба профиля читают сведения о PR через встроенные токены GitHub Actions. Статус включения обязательных проверок отслеживается в [задаче CI](https://github.com/vbondarev/crypto-trading-agent/issues/131).
 
 Агент анализирует рынок и выбранную монету, предлагает стратегию, проверяет риск и, когда данные это позволяют, готовит черновик настроек для Veles или GinArea.
 

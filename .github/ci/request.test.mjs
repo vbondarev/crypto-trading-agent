@@ -1,11 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { request, reason } from './request.mjs';
+import { dispatchedRunReader, request, reason } from './request.mjs';
 import { validateController, registration, controller } from './github.mjs';
 
 const path = 'repos/owner/project/actions/runs/99';
 const ok = () => Response.json({ accepted: true });
 const fail = (status, headers) => new Response('private response', { status, headers });
+
+test('only two extra GETs across all polls of one dispatched run, even after it was visible', async () => {
+  const sequence = [200,404,200,404,200,404];
+  const delays = [];
+  const poll = dispatchedRunReader(path, 'job', async (url, options) => {
+    assert.equal(url, 'https://api.github.com/' + path);
+    assert.equal(options.headers.Authorization, 'Bearer job');
+    assert.equal(options.method, 'GET');
+    assert.equal(options.body, undefined);
+    return sequence.shift() === 200 ? ok() : fail(404, {'Retry-After':'2'});
+  }, async ms => delays.push(ms));
+  for (let i=0; i<3; i++) assert.deepEqual(await poll(), {accepted:true});
+  await assert.rejects(poll(), e => reason(e) === 'run/http-404');
+  assert.deepEqual(delays, [2000,2000]);
+  assert.equal(sequence.length, 0);
+});
+
+test('polling a dispatched run respects authorization, quota and long cooldowns', async () => {
+  for (const response of [fail(401),fail(403),fail(404,{'retry-after':'90'}),fail(404,{'x-ratelimit-remaining':'0'})]) {
+    let calls = 0;
+    const poll = dispatchedRunReader(path, 'job', async () => { calls++; return response; }, assert.fail);
+    await assert.rejects(poll());
+    assert.equal(calls, 1);
+  }
+});
 
 test('bounded GET retries wait for server hints and recover from a broken socket', async () => {
   const delays = [];
@@ -73,8 +98,9 @@ test('ordinary reads validate the controller and PR without granting archive acc
     return Response.json([]);
   });
   await validateController(input, 'read');
-  assert.equal(await controller(input), false);
-  assert.deepEqual(calls, ['Bearer read','Bearer read',undefined,undefined]);
+  await assert.rejects(controller(input));
+  assert.equal(await controller(input, 'read'), false);
+  assert.deepEqual(calls, Array(4).fill('Bearer read'));
   pr.head.sha = base;
   await assert.rejects(validateController(input, 'read'));
   assert.equal(calls.length, 6);

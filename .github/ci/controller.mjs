@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { reason } from './request.mjs';
+import { dispatchedRunReader, reason } from './request.mjs';
 import { api, installation, current, controller, registration, publicApi, waitFor } from './github.mjs';
 import { contexts, runIdentity, protection, jobsPassed, number, runUrl, project, store,
   controllerSource, sha, title, issuer, dispatcher, pending } from './policy.mjs';
@@ -85,7 +85,7 @@ async function main() {
     const response = await api(root + 'workflows/' + file + '.yml/dispatches', key, {ref:'main', inputs});
     const id = number(response.workflow_run_id);
     const path = root + 'runs/' + id;
-    const run = await waitFor(() => api(path, key), r => r.status === 'completed', 200, 10000);
+    const run = await waitFor(dispatchedRunReader(path, key), r => r.status === 'completed', 200, 10000);
     assert.equal(run.id, id);
     assert.equal(run.repository.id, strict ? 1493948866 : 1415953266);
     runIdentity(run, input, 'workflow_dispatch', file, expected, strict ? dispatcher : 41898282);

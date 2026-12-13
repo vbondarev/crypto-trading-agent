@@ -34,7 +34,18 @@ function delayFor(response, attempt) {
   return Math.max(delay, 1000 * (2 ** attempt));
 }
 
-export async function request(path, token, body, send = fetch, pause = sleep) {
+// A dispatched run can briefly disappear even after a successful poll.
+// Share the visibility budget across polls of that exact run, never across writes.
+export function dispatchedRunReader(path, token, send = fetch, pause = sleep) {
+  const visibility = { remaining: 2 };
+  return () => perform(path, token, undefined, send, pause, visibility);
+}
+
+export function request(path, token, body, send = fetch, pause = sleep) {
+  return perform(path, token, body, send, pause);
+}
+
+async function perform(path, token, body, send, pause, visibility) {
   const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10' };
   if (token) headers.Authorization = 'Bearer ' + token;
   const read = body === undefined;
@@ -64,9 +75,11 @@ export async function request(path, token, body, send = fetch, pause = sleep) {
     const throttled = status === 429 || (status === 403 && hint);
     const failure = new ApiFailure(path, throttled ? 'throttle' : 'http-' + status);
     const delay = delayFor(response, attempt);
-    if (!canRetry || delay === null || !([408,500,502,503,504].includes(status) || (throttled && hint))) {
+    const missingRun = status === 404 && visibility?.remaining > 0;
+    if (!canRetry || delay === null || !(missingRun || [408,500,502,503,504].includes(status) || (throttled && hint))) {
       throw failure;
     }
+    if (missingRun) visibility.remaining--;
     console.warn('Retrying read: ' + reason(failure));
     await pause(delay);
   }
