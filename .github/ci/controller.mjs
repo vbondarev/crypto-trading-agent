@@ -1,3 +1,4 @@
+import { target } from './measure.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -46,6 +47,7 @@ async function main() {
   title(input);
   const token = env.GH_TOKEN;
   const url = runUrl(input.control);
+  const build = target(env.CI_BUILD_SCOPE, input);
   const evidence = await controller(input, token);
   const validate = async () => {
     const current = await controller(input, token);
@@ -55,6 +57,7 @@ async function main() {
   const publish = async (context, state) => {
     const description = state === 'success' && context === contexts[1] ?
       'v1.0 | integrity OK | 32/32' :
+      state === 'pending' && context === contexts[0] ? build :
       state === 'pending' && context === contexts[1] && evidence ? evidence : state;
     const result = await api('repos/' + project + '/statuses/' + input.head, write,
       {state, context, target_url:url, description});
@@ -65,9 +68,9 @@ async function main() {
     const rules = await publicApi('rules/branches/main', token);
     await waitFor(async () => {
       const currentPr = await current(input, token);
-      const registered = await registration(input, write, evidence);
+      const registered = await registration(input, write, evidence, build);
       try {
-        assert.deepEqual(registered, ids);
+        assert.deepEqual(registered, {ids, build});
         protection(rules, currentPr, env.STATUS_ID, env.BOOTSTRAP !== 'true');
         return true;
       } catch { return false; }
