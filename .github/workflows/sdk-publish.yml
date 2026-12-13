@@ -1,0 +1,52 @@
+name: Publish simulator SDK trial
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  prepare:
+    uses: ./.github/workflows/sdk-trial.yml
+    permissions:
+      contents: read
+  publish:
+    needs: prepare
+    if: github.repository_id == '1415953266' && github.actor_id == '3437698' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          merge-multiple: true
+      - name: Verify the SDK archive
+        env:
+          HASH: ${{ needs.prepare.outputs.hash }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$HASH" =~ ^[0-9a-f]{64}$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$HASH  sdk.tar" | sha256sum --check
+          tar -xOf sdk.tar "blobs/sha256/$DIGEST" > sdk.json
+          echo "$DIGEST  sdk.json" | sha256sum --check
+          docker load -i sdk.tar
+          id=$(docker image inspect --format '{{.Id}}' simulator-ci-sdk:trial)
+          [[ "$id" == "sha256:$DIGEST" || "$id" == "$(jq -er .config.digest sdk.json)" ]]
+      - name: Publish only SDK and XZ Utils
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/vbondarev/simulator-ci-sdk
+          tag="$image:trial-$GITHUB_SHA-$GITHUB_RUN_ID"
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset TOKEN
+          trap 'docker logout ghcr.io' EXIT
+          docker tag simulator-ci-sdk:trial "$tag"
+          docker push "$tag" | tee publish.txt
+          digest=$(awk '/digest: sha256:/ {print $3}' publish.txt)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools inspect "$image@$digest" --raw > remote.json
+          test "sha256:$(sha256sum remote.json | cut -d' ' -f1)" = "$digest"
+          test "$(jq -er .config.digest remote.json)" = "$(jq -er .config.digest sdk.json)"
+          echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"

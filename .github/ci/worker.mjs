@@ -1,11 +1,11 @@
-import { metrics } from './measure.mjs';
-import { rmSync } from 'node:fs';
+import { downloadSdk, parseBuild } from './sdk.mjs';
+import { metrics, networkBytes } from './measure.mjs';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { run } from './process.mjs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { controller, registration, validateController } from './github.mjs';
+import { controller, registration, publicApi, validateController } from './github.mjs';
 import { reason } from './request.mjs';
 import { archiveMode, failureStage, primary, project, store, number, title } from './policy.mjs';
 
@@ -47,7 +47,9 @@ export async function main(runCommand = run) {
   const ref = 'refs/pull/' + number(input.pr) + '/head';
   await git(['fetch','--no-tags','--depth=1','https://github.com/' + project + '.git', ref]);
   assert.equal(await git(['rev-parse','FETCH_HEAD']), input.head);
-  const args = ['-NoProfile','-File','.github/ci/run.ps1','-Head',input.head,'-Target',pending.build];
+  const spec = parseBuild(pending.build);
+  const args = ['-NoProfile','-File','.github/ci/run.ps1','-Head',input.head,'-Target',spec.scope];
+  if (spec.digest) args.push('-SdkDigest',spec.digest);
   let download;
   if (mode === 'live') {
     await admit('archive-admission', pending);
@@ -67,6 +69,16 @@ export async function main(runCommand = run) {
   }
   await admit('preflight', pending);
   stage = 'runner';
+  const before=networkBytes();
+  const started=performance.now();
+  let sdk;
+  if (spec.id) {
+    stage='sdk';
+    const meta=await publicApi('actions/artifacts/'+spec.id,readToken);
+    sdk=await downloadSdk(meta,spec,input,readToken,env.RUNNER_TEMP);
+    args.push('-SdkFile',sdk.file);
+  }
+  const transfer=Math.round(performance.now()-started);
   let temp, file, result, timing;
   try {
     temp = mkdtempSync(join(env.RUNNER_TEMP, 'metrics-'));
@@ -74,20 +86,25 @@ export async function main(runCommand = run) {
     args.push('-Metrics', file);
   } catch { timing = 'unavailable'; }
   try {
+    if (sdk) await admit('sdk-admission',pending);
+    stage='runner';
     result = await runCommand('pwsh',args,{env:childEnv});
   } catch (error) {
-    stage = failureStage(error.stdout);
+    if (stage === 'runner') stage = failureStage(error.stdout);
     throw error;
   } finally {
     try {
       timing = metrics(JSON.parse(readFileSync(file, 'utf8')), mode, download);
     } catch { timing = 'unavailable'; }
+    if (sdk) rmSync(sdk.dir,{recursive:true,force:true});
     try { if (temp) rmSync(temp, {recursive:true, force:true}); } catch { timing = 'unavailable'; }
   }
   stage = 'verdict';
   assert.equal(result,'Verified');
   await admit('final-admission', pending);
-  console.log('Build ' + pending.build + ' ms ' + timing);
+  const bytes=networkBytes()-before;
+  if (Number.isSafeInteger(bytes) && bytes>=0) console.log('SDK transfer_ms='+transfer+' profile_bytes='+bytes);
+  console.log('Build ' + spec.scope + ' ms ' + timing);
   console.log(mode === 'live' ? 'v1.0 | integrity OK | 32/32' : 'Passed');
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

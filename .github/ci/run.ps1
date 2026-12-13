@@ -2,6 +2,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')] [string]$Head,
     [string]$Archive,
     [ValidateSet('project','solution')][string]$Target = 'project',
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$SdkDigest,
+    [string]$SdkFile,
     [string]$Metrics,
     [switch]$CompareLocal,
     [ValidateSet('probe','error','cancel')] [string]$Probe,
@@ -29,7 +31,31 @@ function Complete-Phase {
 }
 $phase = 'image'
 try {
-    Get-Content -Raw "$PSScriptRoot/Dockerfile" | docker build -q -t $image - > $null
+    if ($SdkDigest) {
+        if ($Target -ne 'project') { throw 'Scope' }
+        if ($SdkFile) {
+            $blob = "blobs/sha256/$SdkDigest"
+            $tempManifest = [IO.Path]::GetTempFileName()
+            try {
+                tar -xOf $SdkFile $blob > $tempManifest
+                if ((Get-FileHash $tempManifest).Hash -ne $SdkDigest) { throw 'Manifest' }
+                $manifest = Get-Content -Raw -LiteralPath $tempManifest | ConvertFrom-Json
+            } finally { Remove-Item -LiteralPath $tempManifest -Force }
+            docker load -i $SdkFile *> $null
+            $source = 'simulator-ci-sdk:trial'
+        } else {
+            $source = "ghcr.io/vbondarev/simulator-ci-sdk@sha256:$SdkDigest"
+            docker pull --platform linux/amd64 $source *> $null
+            $manifest = docker buildx imagetools inspect --raw $source | ConvertFrom-Json
+        }
+        $config = docker image inspect --format '{{.Id}}' $source
+        if ($config -cnotmatch '^sha256:[0-9a-f]{64}$' -or $config -cnotin @($manifest.config.digest, "sha256:$SdkDigest")) { throw 'SDK' }
+        docker tag $config $image
+        docker run @offline $image bash -ec 'xz --version && dotnet --version' *> $null
+    } else {
+        if ($SdkFile) { throw 'No manifest' }
+        Get-Content -Raw "$PSScriptRoot/Dockerfile" | docker build -q -t $image - > $null
+    }
     docker volume create $work > $null
     docker volume create $reports > $null
     # Only the tar stream crosses into the build. Never check out the candidate on the runner.
