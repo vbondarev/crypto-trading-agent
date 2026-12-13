@@ -1,0 +1,147 @@
+name: Landing release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full merged main SHA
+        type: string
+        required: true
+permissions: {}
+env:
+  REVISION: ${{ inputs.revision || github.sha }}
+  IMAGE: ghcr.io/vbondarev/crypto-trading-agent/landing
+concurrency:
+  group: landing-release-${{ inputs.revision || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main' && github.repository == 'vbondarev/crypto-trading-agent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+      checks: read
+      pull-requests: read
+    outputs:
+      hash: ${{ steps.build.outputs.hash }}
+      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ steps.build.outputs.image }}
+      artifact: ${{ steps.save.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require exact merged revision and current checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
+          pwsh -File .github/landing/verify.ps1 "$REVISION"
+          git checkout --detach "$REVISION"
+          test "$(git rev-parse HEAD)" = "$REVISION"
+      - name: Test release decisions
+        shell: pwsh
+        run: ./.github/landing/test.ps1
+      - name: Test registry decisions and prepare OCI transport
+        run: |
+          bash .github/landing/test-release.sh
+          command -v skopeo || sudo apt-get install -y skopeo
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - id: runtime
+        continue-on-error: true
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
+      - name: Build, audit and smoke test
+        id: build
+        shell: pwsh
+        env:
+          CACHE_MODE: ${{ steps.runtime.outcome == 'success' && 'write' || 'off' }}
+        run: ./.github/landing/buildci.ps1 $env:CACHE_MODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: save
+        with:
+          name: landing-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.build.outputs.archive }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact }}
+          merge-multiple: true
+      - name: Verify transfer
+        env:
+          HASH: ${{ needs.candidate.outputs.hash }}
+          DIGEST: ${{ needs.candidate.outputs.digest }}
+          ID: ${{ needs.candidate.outputs.image }}
+        run: |
+          set -euo pipefail
+          [[ "$HASH" =~ ^[A-F0-9]{64}$ && "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "$HASH  landing.tar" | sha256sum --check
+          command -v skopeo || sudo apt-get install -y skopeo
+          skopeo inspect --raw oci-archive:landing.tar > candidate.json
+          test "sha256:$(sha256sum candidate.json | cut -d' ' -f1)" = "$DIGEST"
+          [[ "$ID" == "$DIGEST" || "$ID" == "$(jq -er .config.digest candidate.json)" ]]
+      - name: Publish once, preserving manifest bytes
+        env:
+          TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.candidate.outputs.digest }}
+        run: |
+          set -euo pipefail
+          export REGISTRY_AUTH_FILE="$RUNNER_TEMP/registry.json"
+          trap 'rm -f "$REGISTRY_AUTH_FILE"' EXIT
+          echo "$TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          unset TOKEN
+          destination="docker://$IMAGE:$REVISION"
+          if skopeo inspect --raw "$destination" > remote.json 2> lookup.log; then
+            cmp candidate.json remote.json || { echo 'Existing SHA has different content'; exit 1; }
+          else
+            grep -Eiq 'manifest unknown|name unknown|manifest_unknown|name_unknown' lookup.log || { echo 'Cannot establish tag absence'; exit 1; }
+            skopeo copy --preserve-digests oci-archive:landing.tar "$destination"
+          fi
+          skopeo inspect --raw "$destination" > remote.json
+          cmp candidate.json remote.json
+          echo "Pending anonymous verification: $REVISION $DIGEST"
+
+  anonymous:
+    needs: [candidate, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      DIGEST: ${{ needs.candidate.outputs.digest }}
+      ID: ${{ needs.candidate.outputs.image }}
+    steps:
+      - name: Verify without credentials or checkout
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          command -v skopeo || sudo apt-get install -y skopeo
+          echo '{}' > "$DOCKER_CONFIG/config.json"
+          skopeo inspect --no-creds --raw "docker://$IMAGE:$REVISION" > anonymous.json
+          test "sha256:$(sha256sum anonymous.json | cut -d' ' -f1)" = "$DIGEST"
+          docker pull --platform linux/amd64 "$IMAGE@$DIGEST"
+          test "$(docker image inspect "$IMAGE@$DIGEST" --format '{{.Id}}')" = "$ID"
+          cid=$(docker run --pull=never -d -p 127.0.0.1:8080:8080 "$IMAGE@$DIGEST")
+          trap 'docker rm -f "$cid"' EXIT
+          test "$(docker port "$cid" 8080/tcp)" = 127.0.0.1:8080
+          test "$(curl -sS --retry 8 --retry-connrefused --retry-all-errors --retry-delay 1 --max-time 4 -o page.html -w '%{http_code}' http://127.0.0.1:8080/)" = 200
+          grep -Fq 'id="sol-research-ui"' page.html
+          echo "Verified $REVISION $IMAGE@$DIGEST ID $ID" >> "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        run: echo 'Unconfirmed. Check GHCR visibility and re-run only failed jobs for this digest. See runbook.' >> "$GITHUB_STEP_SUMMARY"

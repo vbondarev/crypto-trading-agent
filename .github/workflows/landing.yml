@@ -1,0 +1,43 @@
+name: Landing PR
+run-name: Landing ${{ github.event.number }} ${{ github.event.pull_request.head.sha }} ${{ github.event.pull_request.base.sha }}
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: landing-pr-${{ github.event.number }}
+  cancel-in-progress: true
+jobs:
+  landing-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify checkout
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          echo "HEAD $HEAD_SHA BASE $BASE_SHA event $GITHUB_SHA tree $(git rev-parse HEAD^{tree})"
+      - name: Test release decisions
+        shell: pwsh
+        run: ./.github/landing/test.ps1
+      - name: Test registry decisions and prepare OCI transport
+        run: |
+          bash .github/landing/test-release.sh
+          command -v skopeo || sudo apt-get install -y skopeo
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - id: runtime
+        continue-on-error: true
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
+      - name: Build, audit and smoke test
+        shell: pwsh
+        env:
+          CACHE_MODE: ${{ steps.runtime.outcome == 'success' && 'read' || 'off' }}
+        run: ./.github/landing/buildci.ps1 $env:CACHE_MODE
