@@ -12,6 +12,25 @@
 
 Агент получает свежие публичные данные Bybit при локальном запуске с доступом к `api.bybit.com`. В Codex Cloud используй сохранённый рыночный срез. Режим выпуска — `NO_TRADE_READY`. Подключение реального счёта, размещение ордеров и запуск ботов требуют отдельной приёмки.
 
+## Landing на localhost
+
+В [успешном выпуске Landing](https://github.com/vbondarev/crypto-trading-agent/actions/workflows/landing-release.yml) найдите полный SHA нужной ревизии и строку `Verified` в сводке задания `anonymous`. До первой такой проверки выпуск не подтверждён. Для готового образа нужен Docker Engine 28+ с Linux-контейнерами и поддержкой `linux/amd64`. Исходники, SDK и вход в GHCR не требуются.
+
+В PowerShell подставьте SHA и digest из одной сводки.
+
+```powershell
+$image = 'ghcr.io/vbondarev/crypto-trading-agent/landing'
+$sha = '<полный SHA коммита>'
+$digest = 'sha256:<хеш манифеста>'
+docker buildx imagetools inspect "${image}:$sha" # сравните Digest со сводкой
+docker pull --platform linux/amd64 "$image@$digest"
+docker run --rm --name landing -p 127.0.0.1:8080:8080 "$image@$digest"
+```
+
+Откройте [страницу исследования](http://localhost:8080). Для остановки нажмите Ctrl+C или выполните `docker stop landing` в другом терминале. Сохраняйте привязку к 127.0.0.1.
+
+Форма и очередь работают в браузере. Стратегии, сверка Veles и метрики синтетические. Новые пакеты не создают отчёты. Выбор пакета, демозапуски и отметки сверки остаются в локальном хранилище этого адреса. Не вводите реальные данные. [Самостоятельная сборка, проверки и выпуск](docs/development/landing.md).
+
 ## Как начать
 
 Открой локальную копию `vbondarev/crypto-trading-agent` в Codex и начни чат в этом проекте. Агент использует текущий `HEAD`, если ты не указал другой коммит, тег или ветку, и получает свежие публичные данные с `api.bybit.com` без авторизации.

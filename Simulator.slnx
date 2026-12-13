@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="src/Analytics/Analytics.csproj" />
   <Project Path="src/Simulator.Core/Simulator.Core.csproj" />
+  <Project Path="src/Simulator.Web/Simulator.Web.csproj" />
   <Project Path="src/Simulator.WebApi/Simulator.WebApi.csproj" />
   <Project Path="tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj" />
 </Solution>
