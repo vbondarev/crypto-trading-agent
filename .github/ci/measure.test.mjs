@@ -21,3 +21,11 @@ test('metrics contain only bounded measurements for the active profile', () => {
     assert.throws(() => metrics(bad,'ordinary'));
   assert.throws(() => metrics(strict,'live'));
 });
+
+test('SDK traffic and restore are independent of timing validation',()=>{
+  const values={image:50,source:1,restore:2,build:3,assembly:4,evidence:5,inventory:6,ordinary:7,
+    pull:20,imagebytes:987654321,restorebytes:54321};
+  assert.deepEqual(JSON.parse(metrics(values,'ordinary')),values);
+  assert.throws(()=>metrics({...values,imagebytes:-1},'ordinary'));
+  assert.throws(()=>metrics({...values,pull:3600001},'ordinary'));
+});

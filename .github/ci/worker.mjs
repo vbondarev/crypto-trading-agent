@@ -78,7 +78,8 @@ export async function main(runCommand = run) {
     sdk=await downloadSdk(meta,spec,input,readToken,env.RUNNER_TEMP);
     args.push('-SdkFile',sdk.file);
   }
-  const transfer=Math.round(performance.now()-started);
+  const transfer=spec.id ? Math.round(performance.now()-started) : 0;
+  const bytes=spec.id ? networkBytes()-before : 0;
   let temp, file, result, timing;
   try {
     temp = mkdtempSync(join(env.RUNNER_TEMP, 'metrics-'));
@@ -102,8 +103,11 @@ export async function main(runCommand = run) {
   stage = 'verdict';
   assert.equal(result,'Verified');
   await admit('final-admission', pending);
-  const bytes=networkBytes()-before;
-  if (Number.isSafeInteger(bytes) && bytes>=0) console.log('SDK transfer_ms='+transfer+' profile_bytes='+bytes);
+  const data = timing === 'unavailable' ? {} : JSON.parse(timing);
+  const traffic = Number.isSafeInteger(bytes) && bytes>=0 ? bytes : 'unavailable';
+  const delivery = spec.id ? transfer : (spec.digest ? data.pull : 0);
+  console.log('SDK transfer_ms='+(delivery ?? 'unavailable')+' artifact_bytes='+traffic+
+    ' image_bytes='+(data.imagebytes ?? 'unavailable')+' restore_bytes='+(data.restorebytes ?? 'unavailable'));
   console.log('Build ' + spec.scope + ' ms ' + timing);
   console.log(mode === 'live' ? 'v1.0 | integrity OK | 32/32' : 'Passed');
 }

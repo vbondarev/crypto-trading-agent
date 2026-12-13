@@ -24,6 +24,22 @@ $project = 'tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj'
 $entry = if ($Target -eq 'solution') { 'Simulator.slnx' } else { $project }
 $testArgs = if ($Target -eq 'solution') { '--solution', $entry } else { '--project', $entry }
 $times = @{}
+function Read-NetworkCounter {
+    try {
+        $rows = @([IO.File]::ReadAllLines('/proc/net/dev') -match '^\s*(eth|en)[^:]*:')
+        if ($rows.Count -eq 1) {
+            $fields = $rows[0].Split(':')[1].Trim() -split '\s+'
+            return [long]$fields[0] + [long]$fields[8]
+        }
+    } catch { return $null }
+}
+function Save-NetworkDelta($Name, $Before) {
+    $after = Read-NetworkCounter
+    if ($null -ne $Before -and $null -ne $after -and $after -ge $Before) {
+        $times[$Name] = $after - $Before
+    }
+}
+$networkStart = Read-NetworkCounter
 $timer = [Diagnostics.Stopwatch]::StartNew()
 function Complete-Phase {
     $times[$phase] = $timer.ElapsedMilliseconds
@@ -45,7 +61,9 @@ try {
             $source = 'simulator-ci-sdk:trial'
         } else {
             $source = "ghcr.io/vbondarev/simulator-ci-sdk@sha256:$SdkDigest"
+            $transfer = [Diagnostics.Stopwatch]::StartNew()
             docker pull --platform linux/amd64 $source *> $null
+            $times['pull'] = $transfer.ElapsedMilliseconds
             $manifest = docker buildx imagetools inspect --raw $source | ConvertFrom-Json
         }
         $config = docker image inspect --format '{{.Id}}' $source
@@ -56,6 +74,7 @@ try {
         if ($SdkFile) { throw 'No manifest' }
         Get-Content -Raw "$PSScriptRoot/Dockerfile" | docker build -q -t $image - > $null
     }
+    Save-NetworkDelta imagebytes $networkStart
     docker volume create $work > $null
     docker volume create $reports > $null
     # Only the tar stream crosses into the build. Never check out the candidate on the runner.
@@ -70,7 +89,9 @@ try {
         Complete-Phase
     }
     $phase = 'restore'
+    $networkStart = Read-NetworkCounter
     docker run @common -v "$work`:/work" $image dotnet restore $entry *> $null
+    Save-NetworkDelta restorebytes $networkStart
     Complete-Phase
     $phase = 'build'
     docker run @offline -v "$work`:/work" $image dotnet build $entry -c Release --no-restore *> $null

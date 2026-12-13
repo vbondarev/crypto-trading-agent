@@ -15,10 +15,20 @@ jobs:
     permissions:
       packages: write
     steps:
+      - name: Start download measurement
+        run: |
+          echo "SDK_NET_START=$(awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev)" >> "$GITHUB_ENV"
+          echo "SDK_TIME_START=$(date +%s%3N)" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.prepare.outputs.artifact }}
           merge-multiple: true
+      - name: Measure download
+        run: |
+          after=$(awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev)
+          traffic=unavailable
+          if [[ "$SDK_NET_START" != unavailable && "$after" != unavailable ]] && (( after >= SDK_NET_START )); then traffic=$((after-SDK_NET_START)); fi
+          echo "SDK download_bytes=$traffic download_ms=$(($(date +%s%3N)-SDK_TIME_START))"
       - name: Verify the SDK archive
         env:
           HASH: ${{ needs.prepare.outputs.hash }}
@@ -32,6 +42,10 @@ jobs:
           docker load -i sdk.tar
           id=$(docker image inspect --format '{{.Id}}' simulator-ci-sdk:trial)
           [[ "$id" == "sha256:$DIGEST" || "$id" == "$(jq -er .config.digest sdk.json)" ]]
+      - name: Start publish measurement
+        run: |
+          echo "SDK_NET_START=$(awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev)" >> "$GITHUB_ENV"
+          echo "SDK_TIME_START=$(date +%s%3N)" >> "$GITHUB_ENV"
       - name: Publish only SDK and XZ Utils
         env:
           TOKEN: ${{ github.token }}
@@ -50,3 +64,9 @@ jobs:
           test "sha256:$(sha256sum remote.json | cut -d' ' -f1)" = "$digest"
           test "$(jq -er .config.digest remote.json)" = "$(jq -er .config.digest sdk.json)"
           echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Measure publish
+        run: |
+          after=$(awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev)
+          traffic=unavailable
+          if [[ "$SDK_NET_START" != unavailable && "$after" != unavailable ]] && (( after >= SDK_NET_START )); then traffic=$((after-SDK_NET_START)); fi
+          echo "SDK publish_bytes=$traffic publish_ms=$(($(date +%s%3N)-SDK_TIME_START))"
