@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, readFileSync } from 'node:fs';
 import { run } from './process.mjs';
 import { join } from 'node:path';
-import { controller, registration } from './github.mjs';
+import { controller, registration, validateController } from './github.mjs';
+import { reason } from './request.mjs';
 import { archiveMode, failureStage, primary, project, store, number, title } from './policy.mjs';
 
 let stage = 'identity';
@@ -18,13 +19,20 @@ async function main() {
   const input = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH)).inputs;
   title(input);
   const mode = strict ? archiveMode(input.mode, env.ARCHIVE_APPROVAL, input.revision, env.GITHUB_SHA) : 'ordinary';
-  const admit = async () => {
-    const allowed = await controller(input);
-    if (strict) assert(allowed);
-    return registration(input);
+  const readToken = strict ? undefined : env.PUBLIC_READ_TOKEN;
+  delete env.PUBLIC_READ_TOKEN;
+  if (!strict) assert(readToken);
+  const admit = async (phase, expected) => {
+    const step = name => { stage = phase + '/' + name; };
+    if (strict) assert(await controller(input, undefined, step));
+    else await validateController(input, readToken, step);
+    step('statuses');
+    const ids = await registration(input, readToken);
+    step('registration-ids');
+    if (expected) assert.deepEqual(ids, expected);
+    return ids;
   };
-  stage = 'admission';
-  const pending = await admit();
+  const pending = await admit('admission');
   stage = 'checkout';
   assert.equal(await run('git',['rev-parse','HEAD']), input.base);
   const ref = 'refs/pull/' + number(input.pr) + '/head';
@@ -32,8 +40,7 @@ async function main() {
   assert.equal(await run('git',['rev-parse','FETCH_HEAD']), input.head);
   const args = ['-NoProfile','-File','.github/ci/run.ps1','-Head',input.head];
   if (mode === 'live') {
-    stage = 'archive-admission';
-    assert.deepEqual(await admit(), pending);
+    await admit('archive-admission', pending);
     stage = 'download';
     // Keep host access private to the runner. Docker mounts only the file, never its parent.
     const dir = mkdtempSync(join(env.RUNNER_TEMP, 'references-'));
@@ -45,8 +52,7 @@ async function main() {
   } else if (strict) {
     args.push('-Probe',mode,'-RunId',String(number(env.GITHUB_RUN_ID)));
   }
-  stage = 'preflight';
-  assert.deepEqual(await admit(), pending);
+  await admit('preflight', pending);
   stage = 'runner';
   let result;
   try {
@@ -57,8 +63,7 @@ async function main() {
   }
   stage = 'verdict';
   assert.equal(result,'Verified');
-  stage = 'final-admission';
-  assert.deepEqual(await admit(), pending);
+  await admit('final-admission', pending);
   console.log(mode === 'live' ? 'v1.0 | integrity OK | 32/32' : 'Passed');
 }
-main().catch(() => { console.error('Verification failed: ' + stage); process.exitCode = 1; });
+main().catch(error => { console.error('Verification failed: ' + stage + ' / ' + reason(error)); process.exitCode = 1; });

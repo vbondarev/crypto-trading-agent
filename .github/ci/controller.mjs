@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { reason } from './request.mjs';
 import { api, installation, current, controller, registration, publicApi, waitFor } from './github.mjs';
 import { contexts, runIdentity, protection, jobsPassed, number, runUrl, project, store,
   controllerSource, sha, title, issuer, dispatcher, pending } from './policy.mjs';
@@ -16,6 +17,9 @@ export async function execute(io) {
     io.test(false), allow ? io.test(true) : Promise.resolve(false)
   ]);
   const passed = results.map(r => r.status === 'fulfilled' && r.value === true);
+  for (const [index, result] of results.entries()) {
+    if (result.status === 'rejected') console.error(contexts[index] + ': ' + reason(result.reason));
+  }
   // A failed dispatch or a lost response must not be interpreted as a completed test.
   for (const [index, context] of contexts.entries()) {
     const admitted = await io.validate();
@@ -96,5 +100,5 @@ async function main() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(() => { console.error('CI request incomplete'); process.exitCode = 1; });
+  main().catch(error => { console.error('CI request incomplete: ' + reason(error)); process.exitCode = 1; });
 }

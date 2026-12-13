@@ -17,6 +17,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
+      pull-requests: read
+      statuses: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -26,5 +29,5 @@ jobs:
           sparse-checkout: .github/ci
       - name: Verify profile
         env:
-          OWNER_RULESET: ${{ vars.OWNER_RULESET }}
+          PUBLIC_READ_TOKEN: ${{ github.token }}
         run: node .github/ci/worker.mjs
