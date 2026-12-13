@@ -3,16 +3,8 @@ import { sign } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { project, store, number, owner, ownerRule, automatic, pair, runIdentity, contexts, pending } from './policy.mjs';
 
-export async function api(path, token, body) {
-  const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10' };
-  if (token) headers.Authorization = 'Bearer ' + token;
-  const response = await fetch('https://api.github.com/' + path, {
-    headers, method: body ? 'POST' : 'GET', body: JSON.stringify(body), redirect: 'error',
-    signal: AbortSignal.timeout(20000)
-  });
-  if (!response.ok) throw new Error('API ' + response.status);
-  return response.json();
-}
+import { request as api, reason } from './request.mjs';
+export { api };
 
 export async function installation(kind) {
   const dispatch = kind === 'DISPATCH';
@@ -61,18 +53,30 @@ export async function trustedPush(pr, token) {
     if (!ownerRule(rule, pin)) return false;
     return automatic(pr, await get('activity?per_page=100&ref=refs%2Fheads%2F' + ref),
       await get('pulls/' + pr.number + '/files?per_page=100'), true);
-  } catch { return false; }
+  } catch (error) {
+    console.warn('Automatic admission denied: ' + reason(error));
+    return false;
+  }
 }
 
-export async function controller(input, token) {
+export async function validateController(input, token, step = () => {}) {
+  step('run');
   const run = await publicApi('actions/runs/' + number(input.control), token);
+  step('run-identity');
   assert.equal(run.id, number(input.control));
   assert.equal(run.repository.id, 1415953266);
   assert.equal(run.status, 'in_progress');
   assert(['workflow_dispatch','pull_request_target'].includes(run.event));
   const manual = run.event === 'workflow_dispatch';
   runIdentity(run, input, run.event, 'controller', input.base, manual ? owner : undefined);
+  step('pr-pair');
   const pr = await current(input, token);
+  return { manual, pr };
+}
+
+export async function controller(input, token, step = () => {}) {
+  const { manual, pr } = await validateController(input, token, step);
+  step('archive-access');
   return manual || await trustedPush(pr, token);
 }
 

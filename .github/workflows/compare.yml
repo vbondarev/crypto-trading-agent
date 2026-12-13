@@ -3,6 +3,7 @@ on:
   push:
     branches: [codex/131-admission-api]
 permissions:
+  contents: read
   actions: read
   pull-requests: read
   statuses: read
@@ -16,41 +17,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Compare public API reads
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/ci
+      - name: Check public reader
         env:
-          READ_TOKEN: ${{ github.token }}
+          PUBLIC_READ_TOKEN: ${{ github.token }}
         run: |
           node --input-type=module <<'JS'
+          import {request, reason} from './.github/ci/request.mjs';
+          import {runIdentity, pair} from './.github/ci/policy.mjs';
           import {setTimeout as sleep} from 'node:timers/promises';
-          const head='c87260dd1eec5329d34e7555bc89f578ec685204',base='f98537db9a4b6727658b50f2c17e2e506d918655';
-          const paths={run:'actions/runs/49090458057',pr:'pulls/133',statuses:'commits/'+head+'/statuses?per_page=100'};
-          const project='https://api.github.com/repos/vbondarev/crypto-trading-agent/';
-          const seen=new Map();
-          const stop=new Set();
-          for(let round=0;round<3;round++){
-            if(round)await sleep(5500);
-            for(const [name,path] of Object.entries(paths)){
-              for(const mode of ['anonymous','authenticated']){
-                if(stop.has(mode))continue;
-                const headers={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2026-03-10'};
-                if(mode==='authenticated') headers.Authorization='Bearer '+process.env.READ_TOKEN;
-                try{
-                  const r=await fetch(project+path,{headers,signal:AbortSignal.timeout(20000),redirect:'error'});
-                  if(!r.ok){
-                    const code=[401,403,404,429,500,502,503,504].includes(r.status)?r.status:'other';
-                    console.log(mode,name,code,r.headers.get('x-ratelimit-remaining')==='0'?'quota':'http');
-                    if([403,429].includes(r.status))stop.add(mode);
-                    await r.body?.cancel();continue;
-                  }
-                  const d=await r.json();
-                  const value=name==='pr'?d.head.sha===head&&d.base.sha===base:name==='run'?d.head_sha===base&&d.status==='completed':d.slice(0,2).map(s=>s.id).join(',');
-                  if(!seen.has(name))seen.set(name,value);
-                  console.log(mode,name,value===seen.get(name)&&value?'match':'mismatch');
-                } catch(e) {
-                  const c=e.cause?.code;
-                  console.log(mode,name,['ECONNRESET','UND_ERR_SOCKET','ETIMEDOUT','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT'].includes(c)?c:e.name==='TimeoutError'?'timeout':'other');
-                }
-              }
+          const input={head:'c87260dd1eec5329d34e7555bc89f578ec685204',base:'f98537db9a4b6727658b50f2c17e2e506d918655',source:'1415953266',pr:'133'};
+          const get=path=>request('repos/vbondarev/crypto-trading-agent/'+path,process.env.PUBLIC_READ_TOKEN);
+          try {
+            let previous;
+            for(let i=0;i<3;i++){
+              if(i)await sleep(5500);
+              runIdentity(await get('actions/runs/49090458057'),input,'workflow_dispatch','controller',input.base,3437698);
+              pair(await get('pulls/133'),input);
+              const rows=await get('commits/'+input.head+'/statuses?per_page=100');
+              const ids=rows.slice(0,2).map(s=>s.id).join(',');
+              if(rows.length<2 || previous && previous!==ids)throw Error();
+              previous=ids;
+              console.log('Verified public reads');
             }
-          }
+          } catch(error) {console.error(reason(error));process.exitCode=1}
           JS
