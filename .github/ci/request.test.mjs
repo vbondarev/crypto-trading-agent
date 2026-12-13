@@ -80,4 +80,8 @@ test('ordinary reads validate the controller and PR without granting archive acc
   assert.equal(calls.length, 6);
   await assert.rejects(registration(input, 'read'));
   assert.equal(calls.length, 7);
+  pr.head.sha = head;
+  run.status = 'completed';
+  await assert.rejects(validateController(input, 'read'));
+  assert.equal(calls.length, 8);
 });
