@@ -39,9 +39,7 @@ try {
     Complete-Phase
     if (!$Archive) {
         $phase = 'inventory'
-        $paths = [string[]]@(git ls-tree -r --name-only $Head | Where-Object { $_ -match '\.[^/]*proj$' })
-        [Array]::Sort($paths, [StringComparer]::Ordinal)
-        $inventory = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($paths -join "|"))))
+        $inventory = & "$PSScriptRoot/inventory.ps1" $Head
         docker run @offline --read-only --tmpfs /tmp -e HOME=/tmp -v "$work`:/work:ro" -v "$PSScriptRoot`:/ci:ro" $image pwsh -NoProfile -File /ci/projects.ps1 /work/src $project $inventory *> $null
         Complete-Phase
     }
@@ -105,7 +103,11 @@ try {
         Write-Output $result
     }
     Complete-Phase
-    if ($Metrics) { [IO.File]::WriteAllText($Metrics, ($times | ConvertTo-Json -Compress)) }
+    if ($Metrics) {
+        try { [IO.File]::WriteAllText($Metrics, ($times | ConvertTo-Json -Compress)) }
+        catch { # Timings are optional and cannot change the verification verdict.
+        }
+    }
     Write-Output 'Verified'
 } catch {
     # Only the trusted host writes this line. Never forward a process error to Actions.

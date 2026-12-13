@@ -110,3 +110,10 @@ test('a change of build scope during a run invalidates the registration', async 
   }));
   assert(!s.children.includes('gh'));
 });
+
+test('a missing metrics directory does not change a successful probe', async t => {
+  const s = fixture(t,'probe');
+  process.env.RUNNER_TEMP = join(process.env.RUNNER_TEMP,'missing');
+  await main(s.run);
+  assert(s.children.includes('pwsh'));
+});

@@ -70,7 +70,7 @@ async function main() {
       const currentPr = await current(input, token);
       const registered = await registration(input, write, evidence, build);
       try {
-        assert.deepEqual(registered, ids);
+        assert.deepEqual(registered, {ids, build});
         protection(rules, currentPr, env.STATUS_ID, env.BOOTSTRAP !== 'true');
         return true;
       } catch { return false; }

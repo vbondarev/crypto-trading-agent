@@ -96,7 +96,7 @@ export async function registration(input, token, evidence, expectedBuild) {
   const build = statuses.find(s => s.id === ids[0]).description;
   assert(['project','solution'].includes(build));
   if (expectedBuild) assert.equal(build, expectedBuild);
-  return Object.assign(ids, {build});
+  return {ids, build};
 }
 
 export async function waitFor(read, done, attempts, delay = 5000) {

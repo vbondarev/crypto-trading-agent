@@ -67,10 +67,12 @@ export async function main(runCommand = run) {
   }
   await admit('preflight', pending);
   stage = 'runner';
-  const temp = mkdtempSync(join(env.RUNNER_TEMP, 'metrics-'));
-  const file = join(temp, 'times.json');
-  args.push('-Metrics', file);
-  let result, timing;
+  let temp, file, result, timing;
+  try {
+    temp = mkdtempSync(join(env.RUNNER_TEMP, 'metrics-'));
+    file = join(temp, 'times.json');
+    args.push('-Metrics', file);
+  } catch { timing = 'unavailable'; }
   try {
     result = await runCommand('pwsh',args,{env:childEnv});
   } catch (error) {
@@ -80,7 +82,7 @@ export async function main(runCommand = run) {
     try {
       timing = metrics(JSON.parse(readFileSync(file, 'utf8')), mode, download);
     } catch { timing = 'unavailable'; }
-    rmSync(temp, {recursive:true, force:true});
+    try { if (temp) rmSync(temp, {recursive:true, force:true}); } catch { timing = 'unavailable'; }
   }
   stage = 'verdict';
   assert.equal(result,'Verified');

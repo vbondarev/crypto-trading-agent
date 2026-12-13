@@ -1,3 +1,4 @@
+import { registration } from './github.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execute } from './controller.mjs';
@@ -200,3 +201,17 @@ test('Without owner admission only ordinary tests run', async () => {
   assert(io.events.includes('dotnet-tests success'));
   assert(io.events.includes('references/strict failure'));
 });
+
+for (const build of ['project','solution']) {
+  test('controller registration round trip for ' + build, async t => {
+    const ids = [101,102];
+    const statuses = contexts.map((context,i) => ({
+      context, id:ids[i], state:'pending', creator:{id:issuer},
+      target_url:runUrl(input.control), description:i ? 'manual' : build
+    }));
+    t.mock.method(globalThis,'fetch',async () => Response.json(statuses));
+    assert.deepEqual(await registration(input,'token','manual',build), {ids,build});
+    statuses[0].description = build === 'project' ? 'solution' : 'project';
+    await assert.rejects(registration(input,'token','manual',build));
+  });
+}

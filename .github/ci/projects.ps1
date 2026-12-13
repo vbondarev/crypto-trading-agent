@@ -1,4 +1,4 @@
-param([string]$Root, [string]$TestProject, [string]$InventoryHash)
+param([string]$Root, [string]$TestProject, [string]$InventoryHash, [string[]]$AdditionalJobs = @())
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 # Run only inside the disposable offline container, before any restore can edit sources.
@@ -15,16 +15,16 @@ $paths = [string[]]@(Get-ChildItem -LiteralPath $Root -File -Force -Recurse | Wh
 [Array]::Sort($paths, [StringComparer]::Ordinal)
 $actual = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($paths -join "|"))))
 if ($actual -cne $InventoryHash) { throw 'Source inventory mismatch' }
-foreach ($path in $known) {
+foreach ($path in ($known + $AdditionalJobs)) {
     if ($paths -cnotcontains $path) { throw 'Missing project' }
 }
 foreach ($path in $paths) {
     if ($path -cnotmatch '\.(cs|fs|vb)proj$') { throw 'Unsupported project' }
     $file = Join-Path $Root $path
     $xml = [xml](Get-Content -Raw -LiteralPath $file)
-    $info = dotnet msbuild $file -nologo -p:Configuration=Release -getProperty:IsTestProject,OutputType,IsTestingPlatformApplication -getItem:PackageReference | ConvertFrom-Json
-    if (!$info.Properties.OutputType) { throw 'Missing evaluation' }
-    if ($path -ceq $TestProject) {
+    $info = dotnet msbuild $file -nologo -p:Configuration=Release -getProperty:TargetFrameworks,TargetFramework,IsTestProject,OutputType,IsTestingPlatformApplication -getItem:PackageReference | ConvertFrom-Json
+    if ($info.Properties.TargetFrameworks -or !$info.Properties.TargetFramework -or !$info.Properties.OutputType) { throw 'Missing evaluation' }
+    if ($path -ceq $TestProject -or $path -cin $AdditionalJobs) {
         if ($info.Properties.IsTestProject -ne 'true') { throw 'Test role lost' }
         continue
     }
