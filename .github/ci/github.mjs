@@ -1,3 +1,4 @@
+import { parseBuild } from './sdk.mjs';
 import assert from 'node:assert/strict';
 import { sign } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -94,7 +95,7 @@ export async function registration(input, token, evidence, expectedBuild) {
   const ids = contexts.map(context => pending(statuses, context, input));
   if (evidence) assert.equal(statuses.find(s => s.id === ids[1]).description, evidence);
   const build = statuses.find(s => s.id === ids[0]).description;
-  assert(['project','solution'].includes(build));
+  if (expectedBuild !== 'invalid') parseBuild(build);
   if (expectedBuild) assert.equal(build, expectedBuild);
   return {ids, build};
 }

@@ -6,6 +6,10 @@ on:
     types: [opened, reopened, synchronize, edited]
   workflow_dispatch:
     inputs:
+      sdk:
+        type: choice
+        options: [local, artifact, registry]
+        default: local
       pr: { required: true, type: string }
       source: { required: true, type: string }
       head: { required: true, type: string }
@@ -17,8 +21,14 @@ concurrency:
 
 permissions: {}
 jobs:
+  prepare-sdk:
+    if: github.event_name == 'workflow_dispatch' && inputs.sdk == 'artifact' && github.ref == 'refs/heads/main' && github.actor_id == '3437698' && github.run_attempt == 1 && vars.SDK_CONTROL == format('{0}@{1}@{2}', inputs.pr, inputs.head, inputs.base) && github.sha == inputs.base
+    permissions:
+      contents: read
+    uses: ./.github/workflows/sdk-trial.yml
   request-references:
-    if: github.repository_id == '1415953266' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'pull_request_target' || github.actor_id == '3437698') && (github.event.action != 'edited' || github.event.changes.base)
+    needs: prepare-sdk
+    if: always() && !cancelled() && github.repository_id == '1415953266' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'pull_request_target' || github.actor_id == '3437698') && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-24.04
     timeout-minutes: 42
     environment: simulator-ci
@@ -42,6 +52,13 @@ jobs:
           DISPATCH_ID: ${{ vars.DISPATCH_ID }}
           OWNER_RULESET: ${{ vars.OWNER_RULESET }}
           PRIVATE_SHA: ${{ vars.PRIVATE_SHA }}
+          SDK_TRIAL: ${{ inputs.sdk }}
+          SDK_CONTROL: ${{ vars.SDK_CONTROL }}
+          SDK_REGISTRY: ${{ vars.SDK_REGISTRY }}
+          SDK_RESULT: ${{ needs.prepare-sdk.result }}
+          SDK_ID: ${{ needs.prepare-sdk.outputs.artifact }}
+          SDK_HASH: ${{ needs.prepare-sdk.outputs.hash }}
+          SDK_MANIFEST: ${{ needs.prepare-sdk.outputs.digest }}
           CI_BUILD_SCOPE: ${{ vars.CI_BUILD_SCOPE }}
           ARCHIVE_MODE: ${{ vars.ARCHIVE_MODE }}
           BOOTSTRAP: ${{ vars.BOOTSTRAP }}

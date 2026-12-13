@@ -2,6 +2,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')] [string]$Head,
     [string]$Archive,
     [ValidateSet('project','solution')][string]$Target = 'project',
+    [ValidatePattern('^[0-9a-f]{64}$')][string]$SdkDigest,
+    [string]$SdkFile,
     [string]$Metrics,
     [switch]$CompareLocal,
     [ValidateSet('probe','error','cancel')] [string]$Probe,
@@ -22,6 +24,22 @@ $project = 'tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj'
 $entry = if ($Target -eq 'solution') { 'Simulator.slnx' } else { $project }
 $testArgs = if ($Target -eq 'solution') { '--solution', $entry } else { '--project', $entry }
 $times = @{}
+function Read-NetworkCounter {
+    try {
+        $rows = @([IO.File]::ReadAllLines('/proc/net/dev') -match '^\s*(eth|en)[^:]*:')
+        if ($rows.Count -eq 1) {
+            $fields = $rows[0].Split(':')[1].Trim() -split '\s+'
+            return [long]$fields[0] + [long]$fields[8]
+        }
+    } catch { return $null }
+}
+function Save-NetworkDelta($Name, $Before) {
+    $after = Read-NetworkCounter
+    if ($null -ne $Before -and $null -ne $after -and $after -ge $Before) {
+        $times[$Name] = $after - $Before
+    }
+}
+$networkStart = Read-NetworkCounter
 $timer = [Diagnostics.Stopwatch]::StartNew()
 function Complete-Phase {
     $times[$phase] = $timer.ElapsedMilliseconds
@@ -29,7 +47,34 @@ function Complete-Phase {
 }
 $phase = 'image'
 try {
-    Get-Content -Raw "$PSScriptRoot/Dockerfile" | docker build -q -t $image - > $null
+    if ($SdkDigest) {
+        if ($Target -ne 'project') { throw 'Scope' }
+        if ($SdkFile) {
+            $blob = "blobs/sha256/$SdkDigest"
+            $tempManifest = [IO.Path]::GetTempFileName()
+            try {
+                tar -xOf $SdkFile $blob > $tempManifest
+                if ((Get-FileHash $tempManifest).Hash -ne $SdkDigest) { throw 'Manifest' }
+                $manifest = Get-Content -Raw -LiteralPath $tempManifest | ConvertFrom-Json
+            } finally { Remove-Item -LiteralPath $tempManifest -Force }
+            docker load -i $SdkFile *> $null
+            $source = 'simulator-ci-sdk:trial'
+        } else {
+            $source = "ghcr.io/vbondarev/simulator-ci-sdk@sha256:$SdkDigest"
+            $transfer = [Diagnostics.Stopwatch]::StartNew()
+            docker pull --platform linux/amd64 $source *> $null
+            $times['pull'] = $transfer.ElapsedMilliseconds
+            $manifest = docker buildx imagetools inspect --raw $source | ConvertFrom-Json
+        }
+        $config = docker image inspect --format '{{.Id}}' $source
+        if ($config -cnotmatch '^sha256:[0-9a-f]{64}$' -or $config -cnotin @($manifest.config.digest, "sha256:$SdkDigest")) { throw 'SDK' }
+        docker tag $config $image
+        docker run @offline $image bash -ec 'xz --version && dotnet --version' *> $null
+    } else {
+        if ($SdkFile) { throw 'No manifest' }
+        Get-Content -Raw "$PSScriptRoot/Dockerfile" | docker build -q -t $image - > $null
+    }
+    Save-NetworkDelta imagebytes $networkStart
     docker volume create $work > $null
     docker volume create $reports > $null
     # Only the tar stream crosses into the build. Never check out the candidate on the runner.
@@ -44,7 +89,9 @@ try {
         Complete-Phase
     }
     $phase = 'restore'
+    $networkStart = Read-NetworkCounter
     docker run @common -v "$work`:/work" $image dotnet restore $entry *> $null
+    Save-NetworkDelta restorebytes $networkStart
     Complete-Phase
     $phase = 'build'
     docker run @offline -v "$work`:/work" $image dotnet build $entry -c Release --no-restore *> $null

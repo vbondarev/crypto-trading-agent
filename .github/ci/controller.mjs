@@ -1,3 +1,4 @@
+import { selection } from './sdk.mjs';
 import { target } from './measure.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -39,6 +40,7 @@ async function main() {
   const pr = event.pull_request;
   const input = pr ? {pr:String(pr.number),source:String(pr.head.repo.id),head:pr.head.sha,base:pr.base.sha}
     : { ...event.inputs };
+  delete input.sdk;
   input.control = env.GITHUB_RUN_ID;
   const checkout = execFileSync('git', ['rev-parse', 'HEAD'], {
     encoding:'utf8', env:{PATH:env.PATH,HOME:env.HOME}
@@ -47,7 +49,9 @@ async function main() {
   title(input);
   const token = env.GH_TOKEN;
   const url = runUrl(input.control);
-  const build = target(env.CI_BUILD_SCOPE, input);
+  let build;
+  try { build = selection(env, input, target(env.CI_BUILD_SCOPE, input)); }
+  catch { build = 'invalid'; }
   const evidence = await controller(input, token);
   const validate = async () => {
     const current = await controller(input, token);
@@ -82,6 +86,7 @@ async function main() {
   };
 
   async function test(strict) {
+    assert.notEqual(build, 'invalid');
     const name = strict ? 'verify-references' : 'dotnet-tests';
     const file = strict ? 'references' : 'ordinary';
     const expected = strict ? sha(env.PRIVATE_SHA) : input.base;
