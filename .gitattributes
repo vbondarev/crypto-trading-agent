@@ -19,3 +19,4 @@
 /tools/parallel_research/examples/*.md text eol=lf
 /.github/ci/** text eol=lf
 /.github/workflows/*.yml text eol=lf
+/.github/landing/** text eol=lf

@@ -10,3 +10,11 @@ function Assert-PublicText([string]$Text) {
         throw 'Restricted content'
     }
 }
+
+function Test-CacheFailure([string[]]$Log) {
+    $failures = $Log -match '(?i)error:|failed to solve:'
+    if ($failures -match '(?i)process .+ did not complete successfully|dockerfile parse error|failed to read dockerfile') {
+        return $false
+    }
+    return [bool]($failures -match '(?i)cache (import|export|manifest|backend|service)|gha cache|actions\.githubusercontent\.com|ACTIONS_(CACHE|RUNTIME|RESULTS)|cache\.actions|cache-from|cache-to|cache.*(timeout|unavailable|forbidden|expired|authentication|permission denied)')
+}

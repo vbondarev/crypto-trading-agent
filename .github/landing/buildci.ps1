@@ -1,6 +1,7 @@
 param([ValidateSet('read','write','off')][string]$Cache = 'off')
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+. "$PSScriptRoot/policy.ps1"
 $dir = Join-Path ([IO.Path]::GetTempPath()) "landing-$([guid]::NewGuid())"
 $ctx = Join-Path $dir 'context'
 $archive = Join-Path $dir 'landing.tar'
@@ -13,7 +14,7 @@ function Invoke-ImageBuild([string[]]$CacheOptions) {
     $code = $LASTEXITCODE
     $log | Where-Object { "$_" -match '^#\d+ (CACHED|DONE|.*RUN dotnet restore)' } | Write-Host
     if (!$code) { return $true }
-    if ($CacheOptions.Count -and ($log -match 'ERROR:.*(cache (import|export)|cache key.*cache service|Cache Service|cache manifest|cache backend|gha cache|actions\.githubusercontent\.com)')) {
+    if ($CacheOptions.Count -and (Test-CacheFailure $log)) {
         return $false
     }
     throw 'Landing image build failed'
@@ -29,10 +30,17 @@ if (!(Invoke-ImageBuild $opts)) {
     $null = Invoke-ImageBuild @()
 }
 $info = & "$PSScriptRoot/audit.ps1" $archive $ctx
-# Docker Engine with containerd uses the manifest ID, classic storage the config ID.
-$loaded = (docker load -i $archive | Out-String).Trim()
-if ($loaded -notmatch '^Loaded image ID: (sha256:[a-f0-9]{64})$') { throw 'Unexpected Docker import' }
-$image = $Matches[1]
+# Hosted runners can use classic Docker storage, which cannot load an OCI
+# archive directly. Convert only for the daemon, never the release archive.
+if ($IsLinux) {
+    $tag = "landing-probe:$([guid]::NewGuid())"
+    skopeo copy "oci-archive:$archive" "docker-daemon:$tag" | Out-Null
+    $image = docker image inspect $tag --format '{{.Id}}'
+} else {
+    $loaded = (docker load -i $archive | Out-String).Trim()
+    if ($loaded -notmatch '^Loaded image ID: (sha256:[a-f0-9]{64})$') { throw 'Unexpected Docker import' }
+    $image = $Matches[1]
+}
 if ($image -notin $info.Manifest,$info.Config) { throw 'Image identity mismatch' }
 & "$PSScriptRoot/smoke.ps1" $image
 

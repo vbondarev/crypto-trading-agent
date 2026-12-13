@@ -42,3 +42,10 @@ $job.steps[1].conclusion='skipped'
 Assert-Rejection { Test-Evidence }
 Assert-Rejection { Assert-PublicText 'LANDING_PRIVATE_SENTINEL' }
 Write-Host 'Negative checks passed'
+foreach ($message in 'ERROR: failed to configure gha cache importer','ERROR: cache service unavailable',
+    'failed to solve: ACTIONS_RUNTIME_TOKEN expired','ERROR: cache export timed out') {
+    if (!(Test-CacheFailure @($message))) { throw 'Cache recovery missing' }
+}
+if (Test-CacheFailure @('ERROR: cache unavailable','ERROR: process dotnet did not complete successfully')) {
+    throw 'Build failure masked'
+}
