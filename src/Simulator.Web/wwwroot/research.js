@@ -328,6 +328,7 @@
     const order = direction === 'ascending' ? 1 : -1;
     updateArchiveSort();
     const { matched, invalid } = filterArchive();
+    if (expandedStrategy && !matched.some((row) => row.runId === expandedStrategy)) expandedStrategy = null;
     const body = find('#sol-results');
     if (!matched.length) {
       body.innerHTML = `<tr><td class="quiet" colspan="4">${invalid ? 'Проверьте диапазоны фильтров.' : 'По этим диапазонам стратегий нет.'}</td></tr>`;
