@@ -1,0 +1,98 @@
+using namespace System.IO
+using namespace System.Security.Cryptography
+using namespace System.Formats.Tar
+param([Parameter(Mandatory)][string]$Archive, [Parameter(Mandatory)][string]$Context)
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/policy.ps1"
+
+# Diff IDs of linux/amd64 from the pinned ASP.NET runtime. Review together with FROM.
+$base = @(
+    '3c7800c452bd4c947dec045a278222202f8c9ab67626452146456aa02ca85676'
+    '2faec1a7ba5675d02a8054de36490762767e2835908df06b02bb211480fea98c'
+    '6967096e8a418d11ee6d716b16cbfd45488e673de4fe0f966960598ecf93835f'
+    'a3e6194cffaff9c97188eef7e7405cdd187f8d9b1fc64ba71a504f0d5e0e2441'
+    'ce1f2ad9ea10165647431a544f14ba6f49bcf638f7210fa93d09032774d62bc8'
+    '997eb17e7ba4faf96017c0f8e37afbba1e963da93cf29e4b67873d8cb1d8c889'
+    '7404210c7b2d7b79e34bd1f40c34e63e42d4dcfe02606140706137299a3e5925'
+)
+function Get-Digest([byte[]]$Data) {
+    'sha256:' + [Convert]::ToHexString([SHA256]::HashData($Data)).ToLowerInvariant()
+}
+function Read-Entry($Entry) {
+    $buffer = [MemoryStream]::new()
+    if ($Entry.DataStream) { $Entry.DataStream.CopyTo($buffer) }
+    return ,$buffer.ToArray()
+}
+function Read-Json([byte[]]$Data) {
+    $text = [Text.Encoding]::UTF8.GetString($Data)
+    Assert-PublicText $text
+    $text | ConvertFrom-Json -AsHashtable
+}
+$blobs = @{}
+$reader = [TarReader]::new([File]::OpenRead($Archive))
+try {
+    while ($entry = $reader.GetNextEntry()) {
+        if ($entry.EntryType -eq 'Directory') { continue }
+        if ($entry.EntryType -notin 'RegularFile','V7RegularFile') { throw 'Unexpected OCI entry' }
+        $bytes = Read-Entry $entry
+        switch -Regex ($entry.Name) {
+            '^blobs/sha256/([a-f0-9]{64})$' {
+                $digest = Get-Digest $bytes
+                if ($digest -cne "sha256:$($Matches[1])") { throw 'Invalid OCI blob' }
+                $blobs.Add($digest,$bytes)
+            }
+            '^index\.json$' { $index = Read-Json $bytes }
+            '^(manifest\.json|oci-layout)$' { $null = Read-Json $bytes }
+            default { throw 'Unexpected archive member' }
+        }
+    }
+} finally { $reader.Dispose() }
+if ($index.manifests.Count -ne 1) { throw 'Single manifest required' }
+$manifestDigest = $index.manifests[0].digest
+$manifest = Read-Json $blobs[$manifestDigest]
+$config = Read-Json $blobs[$manifest.config.digest]
+if ($config.os -ne 'linux' -or $config.architecture -ne 'amd64' -or
+    $config.config.User -ne '1654' -or $manifest.layers.Count -lt ($base.Count + 1) -or
+    $config.rootfs.diff_ids.Count -ne $manifest.layers.Count -or
+    $blobs.Count -ne ($manifest.layers.Count + 2)) { throw 'Invalid image layout' }
+
+$expected = @('Simulator.Web','Simulator.Web.dll','Simulator.Web.runtimeconfig.json',
+    'Simulator.Web.deps.json','Simulator.Web.staticwebassets.endpoints.json','web.config')
+$allowed = @($expected | ForEach-Object { "app/$_" }) + @($staticFiles | ForEach-Object { "app/wwwroot/$_" })
+$seen = @{}
+for ($i=0; $i -lt $manifest.layers.Count; $i++) {
+    $compressed = [MemoryStream]::new($blobs[$manifest.layers[$i].digest])
+    $gzip = [Compression.GzipStream]::new($compressed,[Compression.CompressionMode]::Decompress)
+    $stream = [MemoryStream]::new()
+    try { $gzip.CopyTo($stream) } finally { $gzip.Dispose() }
+    $id = Get-Digest $stream.ToArray()
+    if ($id -cne $config.rootfs.diff_ids[$i]) { throw 'Layer mismatch' }
+    if ($i -lt $base.Count) {
+        if ($id -cne "sha256:$($base[$i])") { throw 'Unexpected runtime layer' }
+        $stream.Dispose()
+        continue
+    }
+    # Inspect each application layer independently, including shadowed files.
+    $stream.Position = 0
+    $layer = [TarReader]::new($stream)
+    try {
+        while ($file = $layer.GetNextEntry()) {
+            $name = $file.Name.TrimEnd('/')
+            if ($file.EntryType -eq 'Directory' -and $name -cin 'app','app/wwwroot') { continue }
+            if ($file.EntryType -notin 'RegularFile','V7RegularFile' -or $name -cnotin $allowed) {
+                throw 'Unexpected application file'
+            }
+            $data = Read-Entry $file
+            $seen.Add($name,$true)
+            Assert-PublicText ([Text.Encoding]::UTF8.GetString($data))
+            Assert-PublicText ([Text.Encoding]::Unicode.GetString($data))
+            if ($name.StartsWith('app/wwwroot/')) {
+                $source = Join-Path $Context ('src/Simulator.Web/' + $name.Substring(4))
+                if ((Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes($source)))) { throw 'Asset mismatch' }
+            }
+        }
+    } finally { $layer.Dispose() }
+}
+if ($seen.Count -ne $allowed.Count) { throw 'Incomplete application' }
+Write-Host 'OCI layers, metadata and assets verified'
+[pscustomobject]@{ Manifest=$manifestDigest; Config=$manifest.config.digest; Archive=(Get-FileHash $Archive).Hash }

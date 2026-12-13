@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Историческое исследование — Crypto Trading Agent</title>
+  <style>
+    html { color-scheme: dark; background: #0d1118; }
+    body { margin: 0 auto; padding: clamp(0px, 2vw, 24px); max-width: 1280px; }
+  </style>
+<link rel='stylesheet' href='site.css'>
+</head>
+<body>
+<div id="sol-research-ui" class="app-shell">
+  <header class="topbar">
+    <span class="brand">Crypto Trading Agent</span>
+    <span class="preview-label">Демо · синтетические данные</span>
+    <nav class="side-nav" aria-label="Разделы исследования">
+      <a class="side-nav-link" href="#sol-parameters">Настройка</a>
+      <a class="side-nav-link" href="#sol-progress">Ход работы</a>
+      <a class="side-nav-link" href="#sol-strategies">Стратегии</a>
+    </nav>
+  </header>
+
+  <main class="app-main">
+    <section class="page" id="sol-parameters" aria-labelledby="sol-page-title">
+      <div class="page-heading">
+        <h1 id="sol-page-title">Историческое исследование</h1>
+        <div class="run-actions">
+          <span class="chip neutral" id="sol-batch-status" aria-live="polite">Ожидает запуска</span>
+        </div>
+      </div>
+
+      <form id="sol-setup" class="panel settings" autocomplete="off">
+        <fieldset class="market-settings">
+          <legend>Рынок и капитал</legend>
+          <div class="market-fields">
+            <label>Инструмент<input name="symbol" value="SOLUSDT" required pattern="[a-zA-Z0-9]{3,20}"></label>
+            <label>Направление<select name="side"><option>LONG</option><option>SHORT</option></select></label>
+            <label>Плечо<select name="leverage"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select></label>
+          </div>
+          <div class="fields capital-fields">
+            <label>Депозит бота, USDT<input type="number" name="deposit" min="0.01" step="0.01" value="50" required></label>
+            <label>Капитал, USDT<input type="number" name="capital" min="0.01" step="0.01" value="500" required></label>
+            <input type="hidden" name="margin" value="Cross">
+            <label>Реинвест, %<input type="number" name="reinvest" min="0" max="100" value="50" required></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Период бэктеста <span class="quiet">МСК</span></legend>
+          <div class="fields periods">
+            <label>Начало<input name="start" type="datetime-local" value="2024-01-01T00:00" required></label>
+            <label>Конец<input name="end" type="datetime-local" value="2024-02-01T00:00" required></label>
+          </div>
+        </fieldset>
+        <div class="setup-actions">
+          <div class="setup-action-row">
+            <button class="prompt-toggle" id="sol-prompt-toggle" type="button" aria-expanded="false" aria-controls="sol-prompt"><span>Промпт запуска</span></button>
+            <button class="button" type="submit" form="sol-setup">Запустить локальный тест</button>
+          </div>
+          <p class="prompt-text" id="sol-prompt" hidden></p>
+        </div>
+      </form>
+    </section>
+
+    <section class="page" id="sol-progress" aria-labelledby="sol-progress-title">
+      <div class="page-heading">
+        <div><h2 id="sol-progress-title" tabindex="-1">Ход работы</h2><p id="sol-run-caption">Демонстрация очереди · SOLUSDT LONG</p></div>
+      </div>
+      <p class="quiet" id="sol-run-settings" hidden></p>
+      <ol class="stages" id="sol-stages" aria-label="Этапы запуска">
+        <li><span class="stage-mark" aria-hidden="true">○</span>Подготовка данных</li>
+        <li><span class="stage-mark" aria-hidden="true">○</span>Локальный бэктест</li>
+        <li><span class="stage-mark" aria-hidden="true">○</span>Расчёт метрик</li>
+        <li><span class="stage-mark" aria-hidden="true">○</span>Подготовка отчёта</li>
+        <li><span class="stage-mark" aria-hidden="true">○</span>Завершено</li>
+      </ol>
+      <article class="panel agents-panel">
+        <div class="section-heading"><h3>Агенты</h3><span class="quiet" id="sol-slots" aria-live="polite"></span></div>
+        <ul id="sol-agents" class="agent-list"><li class="quiet">Задачи появятся после запуска.</li></ul>
+      </article>
+    </section>
+
+    <section class="page" id="sol-strategies" aria-labelledby="sol-results-title">
+      <div class="page-heading">
+        <div><h2 id="sol-results-title">Результаты локальных бэктестов</h2><p id="sol-package-caption"></p></div>
+        <div class="run-actions">
+          <label class="sort-label">Пакет<select id="sol-package-select" aria-controls="sol-package-results sol-package-status"></select></label>
+          <button class="button button-secondary" type="button" data-open-catalog>Все стратегии</button>
+        </div>
+      </div>
+      <p class="panel package-status" id="sol-package-status" role="status" hidden></p>
+      <div id="sol-package-results">
+      <dl class="summary" aria-label="Сводка выбранного пакета">
+        <div class="stat"><dt>Локальные бэктесты</dt><dd id="sol-local-count">—</dd></div>
+        <div class="stat"><dt>Сделки за все тесты</dt><dd id="sol-deal-count">—</dd></div>
+        <div class="stat">
+          <dt>Максимальный закрытый P&amp;L</dt><dd><button class="stat-pnl loss" type="button" id="sol-net-max" data-open-catalog>—</button> <small>USDT</small></dd>
+        </div>
+        <div class="stat">
+          <dt>Минимальный закрытый P&amp;L</dt><dd><button class="stat-pnl loss" type="button" id="sol-net-min" data-open-catalog>—</button> <small>USDT</small></dd>
+        </div>
+        <div class="stat"><dt>Сверено с Veles</dt><dd><span id="sol-verified-count">—</span> <small>из <span id="sol-verified-total">—</span></small></dd></div>
+      </dl>
+      <article class="panel results-panel">
+        <div class="section-heading">
+          <div class="archive-heading"><h3>Локальный архив</h3><p class="quiet" id="sol-archive-count" role="status" aria-live="polite"></p></div>
+          <button class="button button-secondary" type="button" id="sol-archive-reset" hidden>Сбросить фильтры</button>
+        </div>
+        <div class="table-scroll" id="sol-archive-scroll" role="region" aria-label="Таблица стратегий, денежные показатели в USDT">
+          <table class="archive-table">
+            <thead>
+              <tr>
+                <th scope="col">Агент и стратегия</th>
+                <th scope="col">
+                  <div class="archive-column-controls">
+                    <button class="archive-filter-trigger" id="sol-archive-trades-trigger" type="button" aria-expanded="false" popovertarget="sol-archive-trades-filter"><span class="archive-filter-icon" aria-hidden="true"></span><span class="archive-filter-caption" hidden></span></button>
+                    <button class="archive-sort-button" type="button" data-archive-sort="trades">Сделки <span class="archive-sort-arrow" aria-hidden="true">↕</span></button>
+                  </div>
+                </th>
+                <th scope="col" aria-sort="descending">
+                  <div class="archive-column-controls">
+                    <button class="archive-filter-trigger" id="sol-archive-net-trigger" type="button" aria-expanded="false" popovertarget="sol-archive-net-filter"><span class="archive-filter-icon" aria-hidden="true"></span><span class="archive-filter-caption" hidden></span></button>
+                    <button class="archive-sort-button" type="button" data-archive-sort="net">Закрытый P&amp;L, USDT <span class="archive-sort-arrow" aria-hidden="true">↓</span></button>
+                  </div>
+                </th>
+                <th scope="col">
+                  <div class="archive-column-controls">
+                    <button class="archive-filter-trigger" id="sol-archive-dd-trigger" type="button" aria-expanded="false" popovertarget="sol-archive-dd-filter"><span class="archive-filter-icon" aria-hidden="true"></span><span class="archive-filter-caption" hidden></span></button>
+                    <button class="archive-sort-button" type="button" data-archive-sort="dd">Просадка, USDT <span class="archive-sort-arrow" aria-hidden="true">↕</span></button>
+                  </div>
+                </th>
+              </tr>
+            </thead>
+            <tbody id="sol-results"></tbody>
+          </table>
+        </div>
+        <div class="archive-filter-popover" id="sol-archive-trades-filter" popover aria-labelledby="sol-archive-trades-label">
+          <h4 id="sol-archive-trades-label">Число сделок</h4>
+          <div class="archive-filter-range">
+            <label>От<input id="sol-archive-trades-min" type="number" min="0" step="1" aria-controls="sol-results"></label>
+            <label>До<input id="sol-archive-trades-max" type="number" min="0" step="1" aria-controls="sol-results"></label>
+          </div>
+          <div class="archive-filter-actions">
+            <button class="button button-secondary" id="sol-archive-trades-clear" type="button">Очистить</button>
+            <button class="button" type="button" popovertarget="sol-archive-trades-filter" popovertargetaction="hide">Готово</button>
+          </div>
+        </div>
+        <div class="archive-filter-popover" id="sol-archive-net-filter" popover aria-labelledby="sol-archive-net-label">
+          <h4 id="sol-archive-net-label">Закрытый P&amp;L, USDT</h4>
+          <div class="archive-filter-range">
+            <label>От<input id="sol-archive-net-min" type="number" step="any" aria-controls="sol-results"></label>
+            <label>До<input id="sol-archive-net-max" type="number" step="any" aria-controls="sol-results"></label>
+          </div>
+          <div class="archive-filter-actions">
+            <button class="button button-secondary" id="sol-archive-net-clear" type="button">Очистить</button>
+            <button class="button" type="button" popovertarget="sol-archive-net-filter" popovertargetaction="hide">Готово</button>
+          </div>
+        </div>
+        <div class="archive-filter-popover" id="sol-archive-dd-filter" popover aria-labelledby="sol-archive-dd-label">
+          <h4 id="sol-archive-dd-label">Просадка, USDT</h4>
+          <div class="archive-filter-range">
+            <label>От<input id="sol-archive-dd-min" type="number" min="0" step="any" aria-controls="sol-results"></label>
+            <label>До<input id="sol-archive-dd-max" type="number" min="0" step="any" aria-controls="sol-results"></label>
+          </div>
+          <div class="archive-filter-actions">
+            <button class="button button-secondary" id="sol-archive-dd-clear" type="button">Очистить</button>
+            <button class="button" type="button" popovertarget="sol-archive-dd-filter" popovertargetaction="hide">Готово</button>
+          </div>
+        </div>
+      </article>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="catalog-dialog" id="sol-catalog" aria-labelledby="sol-catalog-title">
+    <div class="catalog-heading">
+      <div class="catalog-heading-main">
+        <button class="catalog-nav-button" type="button" id="sol-catalog-back" aria-label="Вернуться в каталог" title="Вернуться в каталог" hidden><span aria-hidden="true">←</span></button>
+        <div class="catalog-heading-text">
+          <h2 id="sol-catalog-title" tabindex="-1">Каталог стратегий</h2>
+          <p class="quiet" id="sol-catalog-meta" hidden></p>
+        </div>
+      </div>
+      <form method="dialog">
+        <button class="catalog-nav-button catalog-close" type="submit" aria-label="Закрыть окно" title="Закрыть окно"><span aria-hidden="true">×</span></button>
+      </form>
+    </div>
+    <div id="sol-catalog-list" class="catalog-view">
+      <form id="sol-catalog-filters" class="catalog-filters" aria-label="Фильтры каталога">
+        <label class="catalog-search">Поиск по названию или ID<input name="query" type="search" placeholder="Например, Свеча или 101-1" autocomplete="off"></label>
+        <label>Инструмент<select name="symbol"><option value="">Все инструменты</option><option>SOLUSDT</option><option>XRPUSDT</option></select></label>
+        <label>Направление<select name="side"><option value="">Все направления</option><option>LONG</option><option>SHORT</option></select></label>
+        <label>Период проверки<select name="period"><option value="">Все периоды</option></select></label>
+        <label>Режим Veles<select name="mode"><option value="">Все режимы</option><option>Простой</option><option>Свой</option><option>Сигнал</option></select></label>
+        <label>Сверка с Veles<select name="verification"><option value="">Все стратегии</option><option value="checked">Сверка выполнена</option><option value="unchecked">Без сверки</option></select></label>
+        <label>Сортировка<select name="sort"><option value="net" selected>Закрытый P&amp;L ↓</option><option value="dd">По меньшей просадке</option></select></label>
+      </form>
+      <div class="catalog-list-heading">
+        <p class="quiet" id="sol-catalog-count" aria-live="polite"></p>
+        <button class="button button-secondary" type="button" id="sol-catalog-reset">Сбросить фильтры</button>
+      </div>
+      <div class="table-scroll" id="sol-catalog-table" role="region" aria-label="Локальные бэктесты стратегий">
+        <table><thead><tr><th scope="col">Стратегия</th><th scope="col">Рынок</th><th scope="col">Сверка</th><th scope="col">Закрытый P&amp;L, USDT</th><th scope="col">Просадка, USDT</th></tr></thead><tbody id="sol-catalog-rows"></tbody></table>
+      </div>
+      <p class="catalog-empty" id="sol-catalog-empty" hidden>По этим фильтрам стратегий нет.</p>
+      <div class="catalog-pages">
+        <label class="sort-label">На странице<select id="sol-catalog-size"><option selected>10</option><option>25</option><option>50</option></select></label>
+        <p class="quiet" id="sol-catalog-page" aria-live="polite"></p>
+        <nav class="catalog-page-nav" id="sol-catalog-pages" aria-label="Страницы каталога">
+          <button class="button button-secondary" id="sol-catalog-prev" type="button">Назад</button>
+          <span class="catalog-page-nav" id="sol-catalog-page-links"></span>
+          <button class="button button-secondary" id="sol-catalog-next" type="button">Дальше</button>
+        </nav>
+      </div>
+    </div>
+    <div id="sol-catalog-strategy" class="catalog-view" hidden>
+      <div id="sol-catalog-detail"></div>
+    </div>
+  </dialog>
+</div>
+<script src='demo.js'></script>
+<script src='research.js'></script>
+</body>
+</html>
