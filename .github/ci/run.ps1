@@ -24,20 +24,17 @@ $project = 'tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj'
 $entry = if ($Target -eq 'solution') { 'Simulator.slnx' } else { $project }
 $testArgs = if ($Target -eq 'solution') { '--solution', $entry } else { '--project', $entry }
 $times = @{}
-function Read-NetworkCounter {
-    try {
-        $rows = @([IO.File]::ReadAllLines('/proc/net/dev') -match '^\s*(eth|en)[^:]*:')
-        if ($rows.Count -eq 1) {
-            $fields = $rows[0].Split(':')[1].Trim() -split '\s+'
-            return [long]$fields[0] + [long]$fields[8]
-        }
-    } catch { return $null }
+function Read-NetworkCounter([string]$Before = '') {
+    if ($IsLinux) {
+        try {
+            return (awk -v "before=$Before" -f "$PSScriptRoot/network.awk" /proc/net/route /proc/net/dev 2>$null)
+        } catch { return 'unavailable' }
+    }
+    return 'unavailable'
 }
 function Save-NetworkDelta($Name, $Before) {
-    $after = Read-NetworkCounter
-    if ($null -ne $Before -and $null -ne $after -and $after -ge $Before) {
-        $times[$Name] = $after - $Before
-    }
+    $delta = Read-NetworkCounter $Before
+    if ($delta -match '^[0-9]+$') { $times[$Name] = [long]$delta }
 }
 $networkStart = Read-NetworkCounter
 $timer = [Diagnostics.Stopwatch]::StartNew()

@@ -69,7 +69,7 @@ export async function main(runCommand = run) {
   }
   await admit('preflight', pending);
   stage = 'runner';
-  const before=networkBytes();
+  const before=spec.id ? networkBytes() : 'unavailable';
   const started=performance.now();
   let sdk;
   if (spec.id) {
@@ -79,7 +79,7 @@ export async function main(runCommand = run) {
     args.push('-SdkFile',sdk.file);
   }
   const transfer=spec.id ? Math.round(performance.now()-started) : 0;
-  const bytes=spec.id ? networkBytes()-before : 0;
+  const bytes=spec.id ? Number(networkBytes(before) || NaN) : 0;
   let temp, file, result, timing;
   try {
     temp = mkdtempSync(join(env.RUNNER_TEMP, 'metrics-'));
