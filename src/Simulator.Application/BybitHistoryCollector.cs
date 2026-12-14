@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Simulator.WebApi;
+namespace Simulator.Application;
 
 internal sealed class BybitHistoryCollector(HttpClient client, int candleLimit, int fundingLimit)
 {

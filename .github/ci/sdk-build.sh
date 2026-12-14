@@ -4,8 +4,7 @@ set -euo pipefail
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 test "$(git rev-parse HEAD:.github/ci/Dockerfile)" = 49694b95e010a90be284eaea1bb2bf0cd7c5149d
 
-net() { awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev; }
-before=$(net)
+before=$(awk -f .github/ci/network.awk /proc/net/route /proc/net/dev 2>/dev/null || echo unavailable)
 start=$(date +%s%3N)
 git show HEAD:.github/ci/Dockerfile | docker build --provenance=false --platform linux/amd64 -t simulator-ci-sdk:trial - > /dev/null
 base=$(git show HEAD:.github/ci/Dockerfile | awk 'NR==1 {print $2}')
@@ -31,7 +30,5 @@ id=$(docker image inspect --format '{{.Id}}' simulator-ci-sdk:trial)
 [[ "$id" == "$digest" || "$id" == "$(jq -er .config.digest "$RUNNER_TEMP/manifest.json")" ]]
 echo "digest=$(sha256sum "$RUNNER_TEMP/manifest.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 echo "hash=$(sha256sum sdk.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-after=$(net)
-traffic=unavailable
-if [[ "$before" != unavailable && "$after" != unavailable ]] && (( after >= before )); then traffic=$((after-before)); fi
+traffic=$(awk -v before="${before:-unavailable}" -f .github/ci/network.awk /proc/net/route /proc/net/dev 2>/dev/null || echo unavailable)
 echo "SDK network_bytes=$traffic build_ms=$((built-start)) export_ms=$(($(date +%s%3N)-built)) bytes=$(stat -c %s sdk.tar)"

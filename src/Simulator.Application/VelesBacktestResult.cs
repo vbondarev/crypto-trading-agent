@@ -1,5 +1,5 @@
 using Simulator.Core;
 
-namespace Simulator.WebApi;
+namespace Simulator.Application;
 
 public sealed record VelesBacktestResult(BacktestResult Backtest, VelesComparisonResult Comparison);

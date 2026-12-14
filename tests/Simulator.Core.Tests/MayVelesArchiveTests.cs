@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
-using Simulator.WebApi;
+using Simulator.Application;
 using Xunit;
 
 namespace Simulator.Core.Tests;

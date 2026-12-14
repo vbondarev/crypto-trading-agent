@@ -24,20 +24,17 @@ $project = 'tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj'
 $entry = if ($Target -eq 'solution') { 'Simulator.slnx' } else { $project }
 $testArgs = if ($Target -eq 'solution') { '--solution', $entry } else { '--project', $entry }
 $times = @{}
-function Read-NetworkCounter {
-    try {
-        $rows = @([IO.File]::ReadAllLines('/proc/net/dev') -match '^\s*(eth|en)[^:]*:')
-        if ($rows.Count -eq 1) {
-            $fields = $rows[0].Split(':')[1].Trim() -split '\s+'
-            return [long]$fields[0] + [long]$fields[8]
-        }
-    } catch { return $null }
+function Read-NetworkCounter([string]$Before = '') {
+    if ($IsLinux) {
+        try {
+            return (awk -v "before=$Before" -f "$PSScriptRoot/network.awk" /proc/net/route /proc/net/dev 2>$null)
+        } catch { return 'unavailable' }
+    }
+    return 'unavailable'
 }
 function Save-NetworkDelta($Name, $Before) {
-    $after = Read-NetworkCounter
-    if ($null -ne $Before -and $null -ne $after -and $after -ge $Before) {
-        $times[$Name] = $after - $Before
-    }
+    $delta = Read-NetworkCounter $Before
+    if ($delta -match '^[0-9]+$') { $times[$Name] = [long]$delta }
 }
 $networkStart = Read-NetworkCounter
 $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -80,6 +77,8 @@ try {
     # Only the tar stream crosses into the build. Never check out the candidate on the runner.
     Complete-Phase
     $phase = 'source'
+    $paths = git ls-tree -r --name-only $Head -- src
+    $layout = & "$PSScriptRoot/layout.ps1" -Paths $paths
     git archive --format=tar $Head | docker run @offline -i -v "$work`:/work" $image tar --no-same-owner -xf - *> $null
     Complete-Phase
     if (!$Archive) {
@@ -98,10 +97,10 @@ try {
     Complete-Phase
     $phase = 'assembly'
     docker run @offline -v "$work`:/work:ro" $image bash -ec '
-        for p in Analytics Simulator.Core Simulator.WebApi; do test -f "src/$p/bin/Release/net11.0/$p.dll"; done
-        web=src/Simulator.Web/bin/Release/net11.0/Simulator.Web.dll
-        if [ "$1" = solution ]; then test -f "$web"; else test ! -e "$web" && test ! -e src/Simulator.Web/obj/project.assets.json; fi
-    ' graph $Target *> $null
+        for p in Analytics Simulator.Core "$2"; do test -f "src/$p/bin/Release/net11.0/$p.dll"; done
+        web="src/$3/bin/Release/net11.0/$3.dll"
+        if [ "$1" = solution ]; then test -f "$web"; else test ! -e "$web" && test ! -e "src/$3/obj/project.assets.json"; fi
+    ' graph $Target $layout.Library $layout.HostProject *> $null
     $digest = docker run @offline -v "$work`:/work:ro" $image sha256sum -- $dll 2>$null
     if ($digest -cnotmatch '^([a-f0-9]{64})  /work/') { throw 'Invalid assembly' }
     $hash = $Matches[1]

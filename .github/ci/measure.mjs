@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 
 export function target(setting, input) {
@@ -20,13 +20,11 @@ export function metrics(values, mode, download) {
   return JSON.stringify(result);
 }
 
-export function networkBytes() {
+export function networkBytes(before = '') {
   try {
-    const rows=readFileSync('/proc/net/dev','utf8').split('\n').filter(row=>/^\s*(eth|en)[^:]*:/.test(row));
-    assert.equal(rows.length,1);
-    return rows.reduce((sum,row)=>{
-      const fields=row.split(':')[1].trim().split(/\s+/);
-      return sum+Number(fields[0])+Number(fields[8]);
-    },0);
-  } catch { return NaN; }
+    return execFileSync('awk', ['-v', 'before='+before, '-f', '.github/ci/network.awk',
+      '/proc/net/route', '/proc/net/dev'], {
+      env:{PATH:process.env.PATH}, encoding:'utf8', stdio:['ignore','pipe','ignore']
+    }).trim();
+  } catch { return 'unavailable'; }
 }

@@ -30,7 +30,7 @@ jobs:
         run: bash .github/ci/sdk-build.sh
       - name: Start transfer measurement
         run: |
-          echo "SDK_NET_START=$(awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev)" >> "$GITHUB_ENV"
+          awk -f .github/ci/network.awk /proc/net/route /proc/net/dev 2>/dev/null > "$RUNNER_TEMP/sdk-net-start" || echo unavailable > "$RUNNER_TEMP/sdk-net-start"
           echo "SDK_TIME_START=$(date +%s%3N)" >> "$GITHUB_ENV"
       - id: save
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -42,7 +42,6 @@ jobs:
           if-no-files-found: error
       - name: Measure upload
         run: |
-          after=$(awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev)
-          traffic=unavailable
-          if [[ "$SDK_NET_START" != unavailable && "$after" != unavailable ]] && (( after >= SDK_NET_START )); then traffic=$((after-SDK_NET_START)); fi
+          before=$(cat "$RUNNER_TEMP/sdk-net-start" 2>/dev/null || echo unavailable)
+          traffic=$(awk -v before="${before:-unavailable}" -f .github/ci/network.awk /proc/net/route /proc/net/dev 2>/dev/null || echo unavailable)
           echo "SDK upload_bytes=$traffic upload_ms=$(($(date +%s%3N)-SDK_TIME_START))"

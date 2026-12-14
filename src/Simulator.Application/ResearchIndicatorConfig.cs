@@ -1,5 +1,5 @@
 using System.Text.Json;
 
-namespace Simulator.WebApi;
+namespace Simulator.Application;
 
 internal sealed record ResearchIndicatorConfig(string Name, Dictionary<string, JsonElement>? Parameters = null);

@@ -21,11 +21,27 @@ function Test-Inventory($Expected, $Job=$test, [string[]]$AdditionalJobs=@()) {
 }
 try {
     Write-Fixture 'Directory.Build.props' '<Project><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>'
-    foreach ($name in 'Analytics','Simulator.Core','Simulator.WebApi','Simulator.Web') {
+    foreach ($name in 'Analytics','Simulator.Core') {
         Write-Fixture "src/$name/$name.csproj" $library
     }
     Write-Fixture $test $tests
     Test-Inventory $false 'missing'
+    $application = 'src/Simulator.Application/Simulator.Application.csproj'
+    $obsolete = 'src/Simulator.Web/Simulator.Web.csproj'
+    $api = 'src/Simulator.WebApi/Simulator.WebApi.csproj'
+    Write-Fixture $application $library
+    Test-Inventory $false
+    Remove-Item -LiteralPath (Join-Path $root $application)
+    Write-Fixture $api '<Project Sdk="Microsoft.NET.Sdk.Web" />'
+    Test-Inventory $false
+    Write-Fixture $obsolete $library
+    Test-Inventory $false
+    Write-Fixture $application $library
+    Test-Inventory $false
+    Remove-Item -LiteralPath (Join-Path $root $obsolete)
+    $layout = & "$PSScriptRoot/layout.ps1" -Paths @($application,$api)
+    if ($layout.Library -cne 'Simulator.Application' -or $layout.HostProject -cne 'Simulator.WebApi') { throw 'Incorrect project roles' }
+    Test-Inventory $true
     Write-Fixture 'src/Данные/Данные.csproj' $library
     Push-Location $root
     try {

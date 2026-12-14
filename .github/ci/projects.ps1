@@ -5,8 +5,6 @@ $PSNativeCommandUseErrorActionPreference = $true
 $known = @(
     'src/Analytics/Analytics.csproj'
     'src/Simulator.Core/Simulator.Core.csproj'
-    'src/Simulator.WebApi/Simulator.WebApi.csproj'
-    'src/Simulator.Web/Simulator.Web.csproj'
     'tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj'
 )
 if ($TestProject -cne $known[-1]) { throw 'Missing test job' }
@@ -15,6 +13,10 @@ $paths = [string[]]@(Get-ChildItem -LiteralPath $Root -File -Force -Recurse | Wh
 [Array]::Sort($paths, [StringComparer]::Ordinal)
 $actual = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($paths -join "|"))))
 if ($actual -cne $InventoryHash) { throw 'Source inventory mismatch' }
+$layout = & "$PSScriptRoot/layout.ps1" -Paths $paths
+foreach ($name in $layout.Library, $layout.HostProject) {
+    $known += "src/$name/$name.csproj"
+}
 foreach ($path in ($known + $AdditionalJobs)) {
     if ($paths -cnotcontains $path) { throw 'Missing project' }
 }

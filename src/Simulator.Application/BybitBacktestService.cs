@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Simulator.Core;
 
-namespace Simulator.WebApi;
+namespace Simulator.Application;
 
 public sealed class BybitBacktestService
 {

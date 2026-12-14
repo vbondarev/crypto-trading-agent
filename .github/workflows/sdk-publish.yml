@@ -17,7 +17,42 @@ jobs:
     steps:
       - name: Start download measurement
         run: |
-          echo "SDK_NET_START=$(awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev)" >> "$GITHUB_ENV"
+          # No checkout in the publishing job. Keep identical to .github/ci/network.awk.
+          cat > "$RUNNER_TEMP/network.awk" <<'AWK'
+          # Select one default IPv4 route. Never sum virtual and physical interfaces.
+          FILENAME == ARGV[1] {
+              if ($2 == "00000000" && $8 == "00000000") {
+                  routes++
+                  # Require RTF_UP (0x1) without RTF_REJECT (0x200).
+                  if ($4 ~ /^[0-9a-fA-F][014589cCdD][0-9a-fA-F][13579bBdDfF]$/) nic = $1
+              }
+              next
+          }
+          {
+              sub(/^[[:space:]]*/, "")
+              split($0, parts, ":")
+              if (parts[1] != nic) next
+              sub(/^[^:]*:/, "")
+              if (NF == 16 && $1 ~ /^[0-9]+$/ && $9 ~ /^[0-9]+$/) {
+                  matches++
+                  rx = $1
+                  tx = $9
+              }
+          }
+          END {
+              result = "unavailable"
+              if (routes == 1 && nic ~ /^[[:alpha:]][[:alnum:]_.-]*$/ && nic != "lo" && matches == 1 &&
+                  rx+0 < 4503599627370496 && tx+0 < 4503599627370496) {
+                  if (before == "") result = nic ":" rx ":" tx
+                  else if (split(before, start, ":") == 3 && start[1] == nic &&
+                           start[2] ~ /^[0-9]+$/ && start[3] ~ /^[0-9]+$/ &&
+                           rx+0 >= start[2]+0 && tx+0 >= start[3]+0)
+                      result = sprintf("%.0f", (rx-start[2]) + (tx-start[3]))
+              }
+              print result
+          }
+          AWK
+          awk -f "$RUNNER_TEMP/network.awk" /proc/net/route /proc/net/dev 2>/dev/null > "$RUNNER_TEMP/sdk-net-start" || echo unavailable > "$RUNNER_TEMP/sdk-net-start"
           echo "SDK_TIME_START=$(date +%s%3N)" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -25,9 +60,8 @@ jobs:
           merge-multiple: true
       - name: Measure download
         run: |
-          after=$(awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev)
-          traffic=unavailable
-          if [[ "$SDK_NET_START" != unavailable && "$after" != unavailable ]] && (( after >= SDK_NET_START )); then traffic=$((after-SDK_NET_START)); fi
+          before=$(cat "$RUNNER_TEMP/sdk-net-start" 2>/dev/null || echo unavailable)
+          traffic=$(awk -v before="${before:-unavailable}" -f "$RUNNER_TEMP/network.awk" /proc/net/route /proc/net/dev 2>/dev/null || echo unavailable)
           echo "SDK download_bytes=$traffic download_ms=$(($(date +%s%3N)-SDK_TIME_START))"
       - name: Verify the SDK archive
         env:
@@ -44,7 +78,7 @@ jobs:
           [[ "$id" == "sha256:$DIGEST" || "$id" == "$(jq -er .config.digest sdk.json)" ]]
       - name: Start publish measurement
         run: |
-          echo "SDK_NET_START=$(awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev)" >> "$GITHUB_ENV"
+          awk -f "$RUNNER_TEMP/network.awk" /proc/net/route /proc/net/dev 2>/dev/null > "$RUNNER_TEMP/sdk-net-start" || echo unavailable > "$RUNNER_TEMP/sdk-net-start"
           echo "SDK_TIME_START=$(date +%s%3N)" >> "$GITHUB_ENV"
       - name: Publish only SDK and XZ Utils
         env:
@@ -66,7 +100,6 @@ jobs:
           echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Measure publish
         run: |
-          after=$(awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {if(c==1) printf "%.0f", n; else print "unavailable"}' /proc/net/dev)
-          traffic=unavailable
-          if [[ "$SDK_NET_START" != unavailable && "$after" != unavailable ]] && (( after >= SDK_NET_START )); then traffic=$((after-SDK_NET_START)); fi
+          before=$(cat "$RUNNER_TEMP/sdk-net-start" 2>/dev/null || echo unavailable)
+          traffic=$(awk -v before="${before:-unavailable}" -f "$RUNNER_TEMP/network.awk" /proc/net/route /proc/net/dev 2>/dev/null || echo unavailable)
           echo "SDK publish_bytes=$traffic publish_ms=$(($(date +%s%3N)-SDK_TIME_START))"

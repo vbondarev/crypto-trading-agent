@@ -1,6 +1,6 @@
 using Simulator.Core;
 
-namespace Simulator.WebApi;
+namespace Simulator.Application;
 
 public sealed record BacktestRequest(string ManifestPath, string Symbol, DateTimeOffset Start, DateTimeOffset End,
     ReplayOptions Options, SignalStrategy Strategy)
