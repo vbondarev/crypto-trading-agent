@@ -269,3 +269,4 @@ internal static class ClosedIndicators
         private BigInteger AtScale(int scale) => Coefficient * BigInteger.Pow(10, Exponent - scale);
     }
 }
+// Контроль полного CI по задаче #157.
