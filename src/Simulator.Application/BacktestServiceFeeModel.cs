@@ -1,4 +1,4 @@
-namespace Simulator.WebApi;
+namespace Simulator.Application;
 
 public sealed record BacktestServiceFeeModel(double MonthlyCapUsdt, double PositiveGrossShare)
 {

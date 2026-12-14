@@ -1,8 +1,8 @@
 $staticFiles = 'index.html','site.css','demo.js','research.js'
 $inputsForBuild = @(
     'global.json','Directory.Build.props','Directory.Packages.props','.editorconfig'
-    'src/Simulator.Web/Simulator.Web.csproj','src/Simulator.Web/Dockerfile','src/Simulator.Web/Program.cs'
-    foreach ($asset in $staticFiles) { "src/Simulator.Web/wwwroot/$asset" }
+    'src/Simulator.WebApi/Simulator.WebApi.csproj','src/Simulator.WebApi/Dockerfile','src/Simulator.WebApi/Program.cs'
+    foreach ($asset in $staticFiles) { "src/Simulator.WebApi/wwwroot/$asset" }
 )
 
 function Assert-PublicText([string]$Text) {

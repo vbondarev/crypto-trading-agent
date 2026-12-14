@@ -8,7 +8,7 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" />
     <ProjectReference Include="../../src/Simulator.Core/Simulator.Core.csproj" />
-    <ProjectReference Include="../../src/Simulator.WebApi/Simulator.WebApi.csproj" />
+    <ProjectReference Include="../../src/Simulator.Application/Simulator.Application.csproj" />
     <None Include="../../tools/parallel_research/examples/*" Link="Examples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

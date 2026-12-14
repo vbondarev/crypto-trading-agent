@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Simulator.Core;
 
-namespace Simulator.WebApi;
+namespace Simulator.Application;
 
 internal sealed class ResearchIndicatorJsonConverter : JsonConverter<ResearchIndicator>
 {

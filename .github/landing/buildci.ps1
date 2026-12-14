@@ -10,7 +10,7 @@ $archive = Join-Path $dir 'landing.tar'
 function Invoke-ImageBuild([string[]]$CacheOptions) {
     $PSNativeCommandUseErrorActionPreference = $false
     $log = docker buildx build --platform linux/amd64 --provenance=false --progress=plain @CacheOptions `
-        --output "type=oci,dest=$archive" -f "$ctx/src/Simulator.Web/Dockerfile" $ctx 2>&1
+        --output "type=oci,dest=$archive" -f "$ctx/src/Simulator.WebApi/Dockerfile" $ctx 2>&1
     $code = $LASTEXITCODE
     $log | Where-Object { "$_" -match '^#\d+ (CACHED|DONE|.*RUN dotnet restore)' } | Write-Host
     if (!$code) { return $true }
