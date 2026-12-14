@@ -26,8 +26,37 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/sdk-trial.yml
+  documentation:
+    if: github.event_name == 'pull_request_target' && (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.check.outputs.mode }}
+      links: ${{ steps.check.outputs.links }}
+      pair: ${{ steps.check.outputs.pair }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check documentation from trusted base
+        id: check
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          npm ci --prefix .github/docs-ci --ignore-scripts --no-audit --no-fund
+          node .github/docs-ci/check.mjs
+
   request-references:
-    needs: prepare-sdk
+    needs: [prepare-sdk, documentation]
     if: always() && !cancelled() && github.repository_id == '1415953266' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name == 'pull_request_target' || github.actor_id == '3437698') && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-24.04
     timeout-minutes: 42
@@ -45,6 +74,10 @@ jobs:
           sparse-checkout: .github/ci
       - name: Register and monitor
         env:
+          DOC_RESULT: ${{ needs.documentation.result }}
+          DOC_PAIR: ${{ needs.documentation.outputs.pair }}
+          DOC_LINKS: ${{ needs.documentation.outputs.links }}
+          DOC_MODE: ${{ needs.documentation.outputs.mode }}
           GH_TOKEN: ${{ github.token }}
           STATUS_KEY: ${{ secrets.STATUS_KEY }}
           STATUS_ID: ${{ vars.STATUS_ID }}
