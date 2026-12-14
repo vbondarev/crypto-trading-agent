@@ -165,14 +165,7 @@
   }
   #sol-research-ui .disclosure summary .quiet { font-weight: 400; }
   #sol-research-ui .disclosure[open] summary { margin-bottom: var(--space-2); }
-  #sol-research-ui .prompt-text {
-    padding: var(--space-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-small);
-    background: var(--color-background);
-    white-space: pre-wrap;
-    font-size: var(--font-size-small);
-  }
+
   #sol-research-ui .run-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   #sol-research-ui .settings .periods { clear: both; }
   #sol-research-ui .setup-actions {
@@ -188,28 +181,36 @@
     gap: var(--space-2);
   }
   #sol-research-ui .setup-action-row > .button { min-width: 0; justify-self: end; text-align: center; }
-  #sol-research-ui .prompt-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-self: start;
+  #sol-research-ui .selection {
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--color-border);
+  }
+  #sol-research-ui .selection label { display: flex; flex-direction: column; justify-content: end; }
+  #sol-research-ui .selection output { color: var(--color-accent-text); font-size: var(--font-size-small); }
+  #sol-research-ui .conditions { white-space: pre-line; line-height: 1.8; overflow-wrap: anywhere; }
+  #sol-research-ui .error-example { display: flex; align-items: center; gap: var(--space-2); }
+  #sol-research-ui .error-example input { width: 1rem; height: 1rem; min-height: 0; }
+  #sol-research-ui .samples {
+    display: grid;
+    gap: var(--space-3);
+    margin-block: var(--space-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+  }
+  #sol-research-ui .sample { min-width: 0; overflow-wrap: anywhere; }
+  #sol-research-ui .sample dl > div {
+    display: flex;
+    justify-content: space-between;
     gap: var(--space-2);
-    min-width: 0;
-    min-height: 2.75rem;
-    padding: var(--space-1) 0;
-    border: 0;
-    background: transparent;
-    color: var(--color-accent-text);
-    font-weight: 600;
-    text-align: start;
+    padding-block: var(--space-2);
+    border-bottom: 1px solid var(--color-border);
   }
-  #sol-research-ui .prompt-toggle::before {
-    content: "";
-    flex: none;
-    border-block: 4px solid transparent;
-    border-inline-start: 5px solid currentColor;
-  }
-  #sol-research-ui .prompt-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
-  #sol-research-ui .setup-actions > .prompt-text { margin-top: var(--space-3); }
+  #sol-research-ui .sample dd { text-align: right; margin: 0; font-weight: 600; }
+  #sol-research-ui .sample .table-scroll { overflow-x: auto; }
+  #sol-research-ui .samples .sample table { min-width: 22rem; }
+  #sol-research-ui .net-amount { display: block; margin-top: var(--space-3); font-size: 1.5rem; }
+  #sol-research-ui .stability h3 + p, #sol-research-ui .sample p { margin-block: var(--space-2); }
+  #sol-research-ui .stability p + h3 { margin-top: var(--space-4); }
   #sol-research-ui .button {
     display: inline-flex;
     align-items: center;
@@ -294,7 +295,11 @@
   #sol-research-ui .sort-label select { width: auto; }
   #sol-research-ui .table-scroll { overflow-x: auto; margin-top: var(--space-3); }
   #sol-research-ui .archive-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-  #sol-research-ui .archive-table { min-width: 35rem; }
+  #sol-research-ui .archive-table { min-width: 43rem; }
+  #sol-research-ui .archive-table th:first-child { min-width: 12rem; }
+  #sol-research-ui .archive-table th:last-child { min-width: 8rem; }
+  #sol-research-ui #sol-catalog-table table { min-width: 45rem; }
+  #sol-research-ui #sol-catalog-table th:first-child { min-width: 13rem; }
   #sol-research-ui .package-status { color: var(--color-text-muted); }
   #sol-research-ui #sol-run-settings { margin-bottom: var(--space-3); }
   #sol-research-ui .archive-table thead th { vertical-align: middle; }

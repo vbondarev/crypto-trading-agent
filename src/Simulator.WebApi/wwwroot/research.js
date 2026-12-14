@@ -2,8 +2,6 @@
   const root = document.getElementById('sol-research-ui');
   const find = (selector) => root.querySelector(selector);
   const form = find('#sol-setup');
-  const promptToggle = find('#sol-prompt-toggle');
-  const promptText = find('#sol-prompt');
   const catalog = find('#sol-catalog');
   const filters = find('#sol-catalog-filters');
   const catalogTitle = find('#sol-catalog-title');
@@ -11,52 +9,58 @@
   const catalogBack = find('#sol-catalog-back');
   const researchSettings = { totalAgents: 4, maxConcurrentAgents: 3 };
   const archiveRanges = [
-    ['trades', 'Сделки', 'descending'], ['net', 'Закрытый P&L', 'descending'], ['dd', 'Просадка', 'ascending'],
+    ['trades', 'Сделки', 'descending'], ['net', 'Чистая прибыль', 'descending'], ['mpu', 'МПУ, %', 'ascending'],
   ].map(([metric, label, defaultDirection]) => ({
     metric, label, defaultDirection, sort: find(`[data-archive-sort="${metric}"]`),
     min: find(`#sol-archive-${metric}-min`), max: find(`#sol-archive-${metric}-max`),
     trigger: find(`#sol-archive-${metric}-trigger`), popover: find(`#sol-archive-${metric}-filter`),
     clear: find(`#sol-archive-${metric}-clear`),
   }));
-  let archiveSort = { metric: 'net', direction: 'descending' };
+  let archiveSort = { metric: 'mpu', direction: 'ascending' };
   let openArchiveRange = null;
   const stages = [...root.querySelectorAll('#sol-stages li')];
   const stageLabels = ['Подготовка данных', 'Локальный бэктест', 'Расчёт метрик', 'Подготовка отчёта'];
   const shortDate = (value) => value ? value.slice(0, 10).split('-').reverse().join('.') + ' ' + value.slice(11, 16) : '—';
   const snapshot = createDemo();
-  const velesChecks = new Map(Object.entries(snapshot.veles));
-  const storageKey = 'crypto-trading-agent:landing-demo:v1';
-  const packages = new Map(snapshot.packages.map((item) => [item.id, item]));
+  const storageKey = 'crypto-trading-agent:landing-demo:v2';
+  const packages = new Map(snapshot.map((item) => [item.id, item]));
   const stored = readBrowserState();
   for (const item of Array.isArray(stored.packages) ? stored.packages : []) {
-    if (item && /^\d{3,}$/.test(item.id) && !packages.has(item.id)) {
-      packages.set(item.id, { ...item, status: item.status === 'running' ? 'interrupted' : 'demo-complete' });
-    }
+    if (!item || !/^\d{3,12}$/.test(item.id) || packages.has(item.id) ||
+        !/^[A-Z0-9]{3,20}$/.test(item.symbol) || !['LONG','SHORT'].includes(item.side) ||
+        ![item.start, item.end].every(value => /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)) ||
+        !['deposit','capital','reinvest','gain','loss','sensitivity','leverage'].every(key =>
+          Number.isFinite(Number(item[key])))) continue;
+    packages.set(item.id, { ...item, status: item.status === 'running' ? 'interrupted' : item.status });
   }
-  let selectedPackageId = packages.has(stored.selectedPackageId) ? stored.selectedPackageId : snapshot.packages[0].id;
-  const verification = new Map(snapshot.initialVerification.map((id) => [id, 'checked']));
-  for (const [id, status] of Array.isArray(stored.verification) ? stored.verification : []) {
-    verification.set(id, status);
-  }
+  let selectedPackageId = packages.has(stored.selectedPackageId) ? stored.selectedPackageId : snapshot[0].id;
+  const verification = new Set(Array.isArray(stored.verification) ? stored.verification : ['701-101-1:local']);
   const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 12 });
   const feeDecimals = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 3, maximumFractionDigits: 12 });
   const percent = (value) => `${value < 0 ? '−' : ''}${decimal.format(Math.abs(value) * 100)}%`;
-  const results = snapshot.strategies.map((strategy) => {
-    const { grid, exit } = strategy.config;
-    const pkg = packages.get(strategy.packageId);
-    return {
-      ...strategy, runId: `${pkg.id}-${strategy.id}`, symbol: pkg.symbol, side: pkg.side, dates: periodLabel(pkg),
-      grid: `${strategy.mode} · ордеров: ${grid.offsets.length}`,
-      exit: exit.kind === 'fixed' ? `Фиксированный тейк ${percent(exit.pnl)}` : `Сигнальный тейк от ${percent(exit.pnl)}`,
-    };
-  });
-  const strategies = new Map(results.map((strategy) => [strategy.runId, strategy]));
+  const results = [];
+  const strategies = new Map();
+  function addResults(pkg) {
+    for (const strategy of demoCandidates(pkg)) {
+      const { grid, exit } = strategy.config;
+      const row = {
+        ...strategy, runId: `${pkg.id}-${strategy.id}`, symbol: pkg.symbol, side: pkg.side, dates: periodLabel(pkg),
+        grid: `${strategy.mode} · ордеров: ${grid.offsets.length}`,
+        exit: `Фиксированный тейк ${percent(exit.pnl)}`,
+      };
+      results.push(row);
+      strategies.set(row.runId, row);
+    }
+  }
+  for (const pkg of packages.values()) {
+    if (pkg.status === 'ready') addResults(pkg);
+  }
   const number = new Intl.NumberFormat('ru-RU', { minimumFractionDigits:2, maximumFractionDigits:2 });
   const money = (value) => (value < 0 ? '−' : '') + number.format(Math.abs(value));
   const resultSorters = {
     id: (a, b) => a.id.localeCompare(b.id),
     net: (a, b) => b.local.net - a.local.net,
-    dd: (a, b) => a.local.dd - b.local.dd,
+    mpu: (a, b) => a.local.mpu - b.local.mpu,
   };
   let catalogPage = 1;
   let lastCatalogStrategy = null;
@@ -73,7 +77,7 @@
     try {
       localStorage.setItem(storageKey, JSON.stringify({
         selectedPackageId, verification: [...verification],
-        packages: [...packages.values()].filter((item) => item.status !== 'ready'),
+        packages: [...packages.values()].filter((item) => !snapshot.includes(item)),
       }));
     } catch { /* The open page remains usable when browser storage is unavailable. */ }
   }
@@ -96,13 +100,13 @@
     selector.replaceChildren(...[...packages.values()].map((item) => new Option(
       `${item.id} · ${item.symbol} ${item.side}`, item.id, false, item.id === selectedPackageId,
     )));
-    find('#sol-package-caption').textContent = `${pkg.symbol} ${pkg.side} · Bybit USDT-M · ${periodLabel(pkg)}`;
+    find('#sol-package-caption').textContent = `${pkg.symbol} ${pkg.side} · Bybit USDT-M · ${periodLabel(pkg)} · депозит ${money(pkg.deposit)} USDT · от ${pkg.gain}%/мес. · МПУ до ${pkg.loss}%`;
     const status = find('#sol-package-status');
     status.hidden = pkg.status === 'ready';
     status.textContent = ({
-      running: 'Демонстрация расчёта идёт. Результаты этого пакета появятся после получения отчёта симулятора.',
-      'demo-complete': 'Демонстрация завершена. Для этого пакета локальный отчёт ещё не сформирован.',
-      interrupted: 'Сеанс демонстрации прерван при закрытии или обновлении страницы. Локального отчёта для этого пакета нет.',
+      running: 'Демо выполняется. Результат пока недоступен.',
+      failed: 'Ошибка агента. Отчёт не сформирован, результат недоступен.',
+      interrupted: 'Демо прервано. Отчёта нет, результат недоступен.',
     })[pkg.status] || '';
     find('#sol-package-results').hidden = pkg.status !== 'ready';
     drawArchiveSummary();
@@ -112,6 +116,7 @@
   function selectPackage(id) {
     if (!packages.has(id)) return;
     selectedPackageId = id;
+    archiveSort = { metric: 'mpu', direction: 'ascending' };
     expandedStrategy = null;
     archiveRanges.forEach(clearArchiveRange);
     showSelectedPackage();
@@ -126,7 +131,7 @@
     };
   }
 
-  function updatePrompt() {
+  function updateSummary() {
     const p = getValues();
     const slotCount = Math.min(Number(p.agents), Number(p.slots));
     form.elements.capital.setCustomValidity(Number(p.capital) < Number(p.deposit) ? 'Капитал должен покрывать депозит бота.' : '');
@@ -135,7 +140,22 @@
       find('#sol-run-caption').textContent = 'Демонстрация очереди · ' + (p.symbol.toUpperCase() || '—') + ' ' + p.side;
       find('#sol-slots').textContent = 'Агенты: ' + (p.agents || '—') + ' · одновременно до ' + slotCount;
     }
-    promptText.textContent = `${p.symbol.toUpperCase() || '—'} ${p.side} · Bybit Futures USDT-M\n\nДепозит ${p.deposit || '—'} USDT, капитал ${p.capital || '—'} USDT, плечо ${p.leverage}×, маржа ${p.margin}, реинвест ${p.reinvest || '—'}%.\n\nПериод локального бэктеста: ${shortDate(p.start)} → ${shortDate(p.end)} МСК. Профиль исполнения: Veles, «Полная свеча».\n\nАгентов: ${p.agents || '—'}. Одновременно: ${slotCount}. Сохрани настройки, сделки и метрики локального теста.`;
+    const valid = [...form.querySelectorAll('input,select')].every(input => input.validity.valid);
+    const months = valid ? calendarMonths(p.start, p.end) : NaN;
+    const goal = p.deposit * p.gain / 100 * months;
+    const limit = p.deposit * p.loss / 100;
+    const ready = valid && Number.isFinite(goal) && Number.isFinite(limit);
+    find('#gain-hint').textContent = ready ? `От ${money(goal)} USDT за период` : 'Проверьте значения и период';
+    find('#loss-hint').textContent = ready ? `До ${money(limit)} USDT` : 'Проверьте значения';
+    find('#change-hint').textContent = form.elements.sensitivity.validity.valid
+      ? `Пример · с 15% до ${decimal.format(15 * (1 - p.sensitivity / 100))}%` : 'Укажите от 0 до 100%';
+    find('#sol-summary').textContent = ready
+      ? `${p.symbol.toUpperCase()} ${p.side} · Bybit Futures USDT · Veles · Полная свеча
+${periodLabel(p)}
+Депозит ${p.deposit} USDT · капитал ${p.capital} USDT · плечо ${p.leverage}× · реинвест ${p.reinvest}%
+Доходность ≥ ${p.gain}% в месяц · МПУ ≤ ${p.loss}% · снижение ≤ ${p.sensitivity}%`
+      : 'Проверьте поля формы. Начало должно быть раньше конца. Критерии не могут быть отрицательными.';
+    form.querySelector('[type=submit]').disabled = !ready || Boolean(demo?.active);
   }
 
   function makeDemo(values) {
@@ -156,19 +176,20 @@
     const pkg = packages.get(packageId);
     const workTicks = Math.ceil(agents / slots) * 2;
     const phase = tick === 0 ? 0 : tick <= workTicks ? 1 : tick === workTicks + 1 ? 2 : tick === workTicks + 2 ? 3 : 4;
+    const failed = Boolean(pkg.failure) && tick >= 2;
     const finished = phase === 4;
-    const stateLabel = finished ? 'Демо завершено' : stageLabels[phase];
+    const stateLabel = failed ? 'Ошибка демо' : finished ? 'Демо завершено' : stageLabels[phase];
     find('#sol-run-caption').textContent = `Пакет ${packageId} · ${pkg.symbol} ${pkg.side} · ${periodLabel(pkg)}`;
     const settings = find('#sol-run-settings');
     settings.hidden = false;
-    settings.textContent = `Депозит ${pkg.deposit} USDT · капитал ${pkg.capital} USDT · плечо ${pkg.leverage}× · ${pkg.margin} · реинвест ${pkg.reinvest}%`;
+    settings.textContent = `Депозит ${pkg.deposit} USDT · капитал ${pkg.capital} USDT · плечо ${pkg.leverage}× · реинвест ${pkg.reinvest}%`;
     const batchStatus = find('#sol-batch-status');
     batchStatus.textContent = stateLabel;
     batchStatus.classList.remove('neutral');
     batchStatus.classList.toggle('done', finished);
     stages.forEach((item, index) => {
       const completed = finished || index < phase;
-      const current = !finished && index === phase;
+      const current = !failed && !finished && index === phase;
       item.classList.toggle('complete', completed);
       if (current) item.setAttribute('aria-current', 'step');
       else item.removeAttribute('aria-current');
@@ -179,7 +200,11 @@
     let running = 0;
     let queued = 0;
     const rows = Array.from({ length: agents }, (_, index) => {
-      const agent = String(12 + index).padStart(3, '0');
+      const agent = String(101 + index).padStart(3, '0');
+      if (failed) {
+        const message = index === 0 ? 'Ошибка · не удалось подготовить демоданные' : 'Остановлен';
+        return `<li><strong>Агент ${agent}</strong><span class="loss">${message}</span></li>`;
+      }
       const work = Math.floor(index / slots);
       const waiting = phase === 0 || (phase === 1 && work > wave);
       const runningTest = phase === 1 && work === wave;
@@ -191,9 +216,17 @@
     });
     find('#sol-agents').innerHTML = rows.join('');
     find('#sol-slots').textContent = phase <= 1 ? `${running} из ${slots} слотов занято · ${queued} в очереди` : `${agents} завершили расчёт`;
-    if (finished) {
+    if (failed || finished) {
       demo.active = false;
-      pkg.status = 'demo-complete';
+      pkg.status = failed ? 'failed' : 'ready';
+      if (finished) {
+        addResults(pkg);
+        if (catalog.open) {
+          updateCatalogOptions();
+          if (!find('#sol-catalog-list').hidden) drawCatalog();
+        }
+      } else find('#sol-slots').textContent = 'Демо остановлено';
+      updateSummary();
       if (selectedPackageId === packageId) showSelectedPackage();
       saveBrowserState();
     }
@@ -252,7 +285,7 @@
     const problems = ranges.map((r) => r.problem).filter(Boolean);
     const available = packageResults();
     const matched = problems.length ? [] : available.filter((result) => ranges.every(({ metric, lower, upper }) => {
-      const value = metric === 'trades' ? result.local.trades : Number(result.local[metric].toFixed(2));
+      const value = result.local[metric];
       return (Number.isNaN(lower) || value >= lower) && (Number.isNaN(upper) || value <= upper);
     }));
     const count = find('#sol-archive-count');
@@ -296,7 +329,7 @@
   }
 
   function archiveRecordLabel(strategy) {
-    return strategy.demo ? 'Демонстрационные данные' : strategy.archiveExample ? 'Проверочный прогон' : '';
+    return `Агент ${strategy.agent} · ${strategy.id} · демо`;
   }
 
   function drawArchiveSummary() {
@@ -331,7 +364,7 @@
     if (expandedStrategy && !matched.some((row) => row.runId === expandedStrategy)) expandedStrategy = null;
     const body = find('#sol-results');
     if (!matched.length) {
-      body.innerHTML = `<tr><td class="quiet" colspan="4">${invalid ? 'Проверьте диапазоны фильтров.' : 'По этим диапазонам стратегий нет.'}</td></tr>`;
+      body.innerHTML = `<tr><td class="quiet" colspan="4">${invalid ? 'Проверьте диапазоны фильтров.' : packageResults().length ? 'По этим диапазонам стратегий нет.' : 'Отчёт готов · 0 финалистов. Никто не прошёл отбор.'}</td></tr>`;
       return;
     }
     matched.sort((a, b) => order * (a.local[metric] - b.local[metric]) || resultSorters.id(a, b));
@@ -340,7 +373,7 @@
       return `
         <tr class="${expanded ? 'selected' : ''}">
           <td><button type="button" data-strategy="${r.runId}" aria-controls="sol-detail-${r.runId}" aria-expanded="${expanded}" aria-label="${r.demo || !r.agent ? r.title : `Агент ${r.agent}, вариант ${r.version}, ${r.title}`}"><span class="strategy-marker" aria-hidden="true"></span>${r.demo || !r.agent ? r.title : `${r.agent} · ${r.title}`}</button><div class="quiet">${archiveRecordLabel(r) || (r.agent ? `Вариант ${r.version}` : r.id)} · ${r.grid}</div></td>
-          <td>${r.local.trades}</td><td class="${r.local.net < 0 ? 'loss' : ''}">${money(r.local.net)}</td><td>${money(r.local.dd)}</td>
+          <td>${r.local.trades}</td><td class="${r.local.net < 0 ? 'loss' : ''}">${money(r.local.net)}<div class="quiet">${decimal.format(r.local.monthly)}%/мес.</div></td><td>${decimal.format(r.local.mpu)}%<div class="quiet">${money(r.local.floatingLoss)} USDT</div></td>
         </tr>
         <tr class="strategy-detail" id="sol-detail-${r.runId}"${expanded ? '' : ' hidden'}>
           <td colspan="4">
@@ -390,9 +423,9 @@
       <tr>
         <td><button type="button" data-catalog-strategy="${r.runId}" aria-label="${r.title} · ${r.id} · пакет ${r.packageId}">${r.title}</button><div class="quiet">${archiveRecordLabel(r) || r.id} · пакет ${r.packageId} · ${r.grid}</div><div class="quiet">${r.dates}</div></td>
         <td>${r.symbol} ${r.side}</td>
-        <td>${hasSavedVerification(r) ? 'Выполнена' : 'Без сверки'}</td>
-        <td class="${r.local.net < 0 ? 'loss' : ''}">${money(r.local.net)}</td>
-        <td>${money(r.local.dd)}</td>
+        <td>${hasSavedVerification(r) ? 'Есть демоотчёт' : 'Без сверки'}</td>
+        <td class="${r.local.net < 0 ? 'loss' : ''}">${money(r.local.net)}<div class="quiet">${decimal.format(r.local.monthly)}%/мес.</div></td>
+        <td>${decimal.format(r.local.mpu)}%<div class="quiet">${money(r.local.floatingLoss)} USDT</div></td>
       </tr>`).join('');
   }
 
@@ -798,211 +831,93 @@
     return rows.map(([label, value]) => `<div><dt>${escaped(label)}</dt><dd>${escaped(value)}</dd></div>`).join('');
   }
 
-  function matchingVelesCheck(strategy) {
-    const checked = velesChecks.get(strategy.runId);
-    if (!checked) return undefined;
-    const pkg = packages.get(strategy.packageId);
-    const { period, engine, strategy: replayRules } = checked.replay;
-    const { entry, grid, exit } = strategy.config;
-    const samePeriod = period.start_ms === Date.parse(`${pkg.start}+03:00`) && period.end_ms === Date.parse(`${pkg.end}+03:00`);
-    const market = checked.market || snapshot.comparison;
-    const sameMarket = market.pair === strategy.symbol && market.side === strategy.side;
-    const schedule = strategy.local.run?.strategy?.evaluation_schedule || 'per_group';
-    const sameSchedule = replayRules.evaluation_schedule === schedule;
-    const sameValues = (actual, saved) => JSON.stringify(actual) === JSON.stringify(saved);
-    const sameFilters = (stage, groups = [], interval) => sameValues(replayRules[`${stage}_groups`] || [], groups)
-      && (schedule === 'union_closes'
-        || sameValues(replayRules.group_schedules?.[stage] || [], groups.map(() => ({ mode: 'fixed_closes', intervals: [interval] }))));
-    const sameConfig = engine.mode === grid.mode && engine.exit === exit.kind && engine.pnl === exit.pnl && engine.stop === exit.stop
-      && sameValues(engine.offsets, grid.offsets) && sameValues(engine.weights, grid.weights)
-      && sameFilters('entry', entry.groups, entry.tf) && sameFilters('add', grid.add_groups, grid.add_tf)
-      && (exit.kind === 'fixed' || sameFilters('exit', exit.groups, exit.tf))
-      && sameFilters('stop', exit.stop_groups, exit.stop_tf) && engine.signal_stop?.offset === exit.early_offset;
-    return samePeriod && sameMarket && sameSchedule && sameConfig ? checked : undefined;
-  }
-
   function hasSavedVerification(strategy) {
-    return verification.get(strategy.runId) === 'checked' && Boolean(matchingVelesCheck(strategy));
+    return verification.has(strategy.runId + ':local');
   }
 
-  const hasDeposit = (deposit) => Number.isFinite(deposit) && deposit > 0;
-  const depositLabel = (deposit) => hasDeposit(deposit) ? `депозит ${decimal.format(deposit)} USDT` : 'Депозит не указан';
-
-  const indicatorStages = { entry: 'Вход', add: 'Добор', exit: 'Тейк', stop: 'Стоп' };
-  const indicatorSources = { veles_chart: 'График Veles', server_backtest: 'Серверный бэктест' };
-  const indicatorDate = new Intl.DateTimeFormat('ru-RU', {
-    timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  });
-
-  function evidenceTime(value) {
-    return typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : NaN;
+  function comparison(strategy, period) {
+    const key = strategy.runId + ':' + period;
+    const saved = verification.has(key);
+    const sample = strategy[period];
+    const selection = period === 'local';
+    const dates = selection ? strategy.dates : periodLabel(sample);
+    const difference = selection && strategy.version === 1;
+    const status = !saved ? 'Сверка не запускалась' : difference ? '1 расхождение' : 'Показатели совпали';
+    const rows = [
+      ['Чистая прибыль', sample.net, 0],
+      ['МПУ', sample.floatingLoss, difference ? 0.1 : 0],
+      ['Комиссии', sample.fees, 0],
+      ['Закрыто сделок', sample.trades, 0],
+    ].map(([label, value, delta], index) => {
+      const format = index === 3 ? String : money;
+      return `<tr class="${delta ? 'field-difference' : ''}"><th scope="row">${label}</th>
+        <td>${format(value)}</td><td>${format(value + delta)}</td><td>${format(delta ? -delta : 0)}</td></tr>`;
+    });
+    return `<p class="quiet" aria-live="polite">Veles · демо · <span data-status>${status}</span></p>
+      <button type="button" class="button button-secondary" data-verify-veles="${key}" aria-expanded="false"
+        aria-controls="report-${period}">${saved ? 'Открыть отчёт' : 'Сверить в демо'}</button>
+      <div id="report-${period}" hidden>
+        <p>Демо · ${selection ? 'Период подбора' : 'Вся история'} · ${dates}</p>
+        <div class="table-scroll" tabindex="0"><table>
+          <thead><tr><th>Метрика</th><th>Локально</th><th>Veles</th><th>Разница</th></tr></thead>
+          <tbody>${rows.join('')}</tbody>
+        </table></div>
+        <small>Суммы в USDT · разница = локальное значение − Veles. Условные данные без обращения к Veles и расхода квоты.</small>
+      </div>`;
   }
 
-  function reviewIndicator(check) {
-    if (!check) return null;
-    const { indicator, stage, evidence, values = {}, signalTimes = {} } = check;
-    const source = indicatorSources[evidence?.source];
-    if (!indicator?.name || !Number.isInteger(indicator.tf) || indicator.tf <= 0 || !indicatorStages[stage] || !source) return null;
-
-    const localCandle = evidenceTime(values.local?.candleAt);
-    const velesCandle = evidenceTime(values.veles?.candleAt);
-    const localValue = values.local?.value;
-    const velesValue = values.veles?.value;
-    const comparableValues = Boolean(check.unit) && Number.isFinite(localValue) && Number.isFinite(velesValue)
-      && Number.isFinite(localCandle) && localCandle === velesCandle;
-    const localSignal = evidenceTime(signalTimes.local);
-    const velesSignal = evidenceTime(signalTimes.veles);
-    const verifiedSignalTimes = evidence.source === 'server_backtest' ? evidence.isolatedFilter === true
-      : comparableValues && evidence.signalTimesConfirmed === true;
-    const comparableSignals = verifiedSignalTimes && Number.isFinite(localSignal) && Number.isFinite(velesSignal);
-    if (!comparableValues && !comparableSignals) return null;
-
-    const valueDifference = comparableValues ? Math.abs(localValue - velesValue) : null;
-    const timingDiffers = comparableSignals && localSignal !== velesSignal;
-    const first = Math.min(valueDifference > 0 ? localCandle : Infinity,
-      timingDiffers ? Math.min(localSignal, velesSignal) : Infinity);
-    return { check, source, first, valueDifference, timingDiffers, comparableValues };
-  }
-
-  function indicatorTimeMarkup(value) {
-    const timestamp = new Date(value);
-    return `<time datetime="${timestamp.toISOString()}">${indicatorDate.format(timestamp)} МСК (UTC+3)</time>`;
-  }
-
-  function renderIndicatorDifferences(rows, isDemo) {
-    if (!rows.length) return '';
-    return `<section class="indicator-differences" aria-labelledby="sol-indicator-title">
-      <h4 id="sol-indicator-title">Расхождения по индикаторам</h4>
-      <div class="table-scroll" role="region" aria-labelledby="sol-indicator-title" tabindex="0">
-        <table class="indicator-metrics">
-          <thead><tr><th scope="col">Индикатор</th><th scope="col">Первое расхождение</th>
-            <th scope="col">Локально</th><th scope="col">Veles</th><th scope="col">Абс. разница</th></tr></thead>
-          <tbody>${rows.map(({ check, source, first, valueDifference, timingDiffers, comparableValues }) => {
-            const { indicator, stage, unit, values, signalTimes } = check;
-            const settings = [timeframe(indicator.tf), Number.isFinite(indicator.period) ? `период ${decimal.format(indicator.period)}` : '',
-              indicator.settings].filter(Boolean).join(' · ');
-            const valueLabel = (value) => Number.isFinite(value) ? `${decimal.format(value)}${unit ? ` ${escaped(unit)}` : ''}` : '';
-            const side = (key) => {
-              const value = comparableValues || (key === 'local' && unit) ? valueLabel(values?.[key]?.value) : '';
-              const signal = timingDiffers ? `<span class="indicator-note">Сигнал ${indicatorTimeMarkup(signalTimes[key])}</span>` : '';
-              return `<td>${value}${signal}</td>`;
-            };
-            return `<tr>
-              <th scope="row">${escaped(indicator.name)}<span class="indicator-note">${escaped(settings)}</span>
-                <span class="indicator-note">${indicatorStages[stage]}</span></th>
-              <td>${indicatorTimeMarkup(first)}<span class="indicator-note">${source}${isDemo ? ' · демо' : ''}</span></td>
-              ${side('local')}${side('veles')}<td>${valueLabel(valueDifference)}</td>
-            </tr>`;
-          }).join('')}</tbody>
-        </table>
-      </div>
+  function periodPanel(strategy, period, pkg) {
+    const sample = strategy[period];
+    const selection = period === 'local';
+    const rateMiss = sample.monthly < pkg.gain;
+    const riskMiss = sample.mpu > pkg.loss;
+    const row = (name, value, warning = '') => `<div><dt>${name}</dt>
+      <dd class="${warning ? 'field-difference' : ''}">${value}${warning && ` · ${warning}`}</dd></div>`;
+    return `<section class="panel sample">
+      <h3>${selection ? 'Период подбора' : 'Вся доступная история'}</h3>
+      <p class="quiet">${selection ? strategy.dates : periodLabel(sample)}</p>
+      <b class="net-amount">${money(sample.net)} USDT</b>
+      <p class="quiet">Чистая реализованная прибыль</p>
+      <dl>
+        ${row(`В месяц · от ${decimal.format(pkg.gain)}%`, decimal.format(sample.monthly) + '%', rateMiss ? 'ниже порога' : '')}
+        ${row(`МПУ · до ${decimal.format(pkg.loss)}%`, `${money(sample.floatingLoss)} USDT · ${decimal.format(sample.mpu)}%`, riskMiss ? 'выше лимита' : '')}
+        ${row('Закрыто сделок', sample.trades)}
+        ${row('Плавающий результат остатка', sample.remainder === null ? 'Нет позиции' : money(sample.remainder) + ' USDT')}
+      </dl>
+      ${comparison(strategy, period)}
     </section>`;
   }
 
-  function verificationReport(strategy, checked) {
-    if (!checked) return '';
-    const journalNetHint = {
-      rounded_deal_journal_sum: 'Сумма строк журнала, округлённых до цента',
-      truncated_deal_journal_sum: 'Сумма строк журнала, усечённых до цента',
-    }[strategy.local.run?.conditions?.pnl?.metric];
-    const metrics = [
-      ['Число сделок', strategy.local.trades, checked.trades],
-      ['Чистый P&L закрытых сделок, USDT', money(strategy.local.net), money(checked.net),
-        journalNetHint],
-      ['Просадка по округлённому журналу закрытых сделок, USDT', money(strategy.local.dd), money(checked.dd)],
-    ];
-    const headerNet = checked.header_net;
-    if (Number.isFinite(headerNet?.local_usdt) && Number.isFinite(headerNet.veles_usdt)) {
-      metrics.splice(2, 0, ['Итоговый Net по правилам Veles', `${money(headerNet.local_usdt)} USDT`, `${money(headerNet.veles_usdt)} USDT`,
-        'Учитывает уже уплаченную биржевую комиссию по сделке, открытой на конец бэктеста']);
-    }
-    const minuteMpu = checked.minute_close_mpu;
-    if (Number.isFinite(minuteMpu?.local_usdt) && Number.isFinite(minuteMpu.veles_usdt)) {
-      metrics.push(['МПУ по закрытиям минутных свечей', `${money(minuteMpu.local_usdt)} USDT`,
-        `${money(minuteMpu.veles_usdt)} USDT`,
-        'Максимальный плавающий убыток по закрытиям минутных свечей, включая минуту срабатывания стопа',
-        minuteMpu.delta_usdt]);
-    }
-    const localDeposit = strategy.local.run?.engine?.deposit_usdt;
-    const velesDeposit = checked.deposit_usdt;
-    let verdict = '';
-    if (hasDeposit(localDeposit) && hasDeposit(velesDeposit)) {
-      if (localDeposit !== velesDeposit) {
-        verdict = '<p class="quiet">Стратегия совпадает. Прогоны рассчитаны с разными депозитами</p>';
-      } else {
-        const sameTotals = metrics.every(([, local, veles]) => local === veles);
-        verdict = `<p class="${sameTotals ? 'field-match' : 'field-difference'}">${sameTotals ? 'Показанные метрики совпали' : 'Есть расхождения в метриках'}</p>`;
-      }
-    }
-    const reviewedIndicators = (checked.indicatorChecks || []).map(reviewIndicator);
-    const indicatorDifferences = reviewedIndicators.filter((row) => row && Number.isFinite(row.first))
-      .sort((a, b) => a.first - b.first);
-    const checkedCount = reviewedIndicators.filter(Boolean).length;
-    const indicatorStatus = !checkedCount ? 'Индикаторы не проверены'
-      : checkedCount < reviewedIndicators.length ? 'Часть индикаторов не проверена' : '';
-    return `
-      <article class="panel history-check" id="sol-veles-report" aria-labelledby="sol-veles-title">
-        <h3 id="sol-veles-title" tabindex="-1">Сверка с Veles</h3>
-        ${verdict}
-        ${strategy.demo ? '<p class="quiet">Демонстрационные данные</p>' : ''}
-        ${indicatorStatus ? `<p class="quiet" id="sol-indicator-status">${indicatorStatus}</p>` : ''}
-        <div class="table-scroll" role="region" aria-label="Сравнение результатов локального бэктеста и Veles">
-          <table class="history-metrics">
-            <thead><tr>
-              <th scope="col">Метрика</th>
-              <th scope="col">Локальный бэктест <span class="quiet history-deposit">${depositLabel(localDeposit)}</span></th>
-              <th scope="col">Veles <span class="quiet history-deposit">${depositLabel(velesDeposit)}</span></th>
-            </tr></thead>
-            <tbody>${metrics.map(([label, local, veles, hint, delta]) => `
-              <tr><th scope="row">${escaped(label)}
-                ${hint ? `<span class="quiet history-metric-hint">${escaped(hint)}</span>` : ''}
-                ${Number.isFinite(delta) && delta !== 0
-                  ? `<span class="field-difference history-metric-hint">Расхождение ${money(Math.abs(delta))} USDT</span>` : ''}</th>
-                <td>${local}</td><td>${veles}</td></tr>`).join('')}
-            </tbody>
-          </table>
-        </div>
-        ${checked.matched_closed_deals ? `<p class="quiet">По всем ${checked.matched_closed_deals} закрытым сделкам совпали время входа и выхода, причина выхода, число исполненных ордеров сетки и чистый P&amp;L до цента.</p>` : ''}
-        ${checked.open_deals_at_end?.local === 1 && checked.open_deals_at_end.veles === 1
-          ? '<p class="quiet">На конец периода в обоих прогонах осталось по одной открытой сделке.</p>' : ''}
-        ${renderIndicatorDifferences(indicatorDifferences, strategy.demo)}
-      </article>`;
-  }
-
-  function drawStrategyCard(strategy, { conditionsOpen = false, exactOpen = false } = {}) {
-    const state = verification.get(strategy.runId);
-    const checked = state === 'checked' ? matchingVelesCheck(strategy) : undefined;
-    const { local } = strategy;
+  function drawStrategyCard(strategy) {
     const model = describeRun(strategy);
+    const pkg = packages.get(strategy.packageId);
+    const { later, drop, local } = strategy;
+    const changed = local.monthly * (1 - drop / 100);
+    const exceeded = drop > pkg.sensitivity;
     find('#sol-catalog-detail').innerHTML = `
-      <div class="strategy-history">
-        <article class="panel history-check backtest-summary${checked ? '' : ' with-action'}" aria-labelledby="sol-local-title">
-          <div class="backtest-heading">
-            <h3 id="sol-local-title">Локальный бэктест</h3>
-            <p class="quiet">${strategy.dates}</p>
-          </div>
-          ${checked ? '' : `<div class="backtest-action">
-            <button class="button button-secondary" type="button" data-verify-veles="${strategy.runId}">Сверить с Veles</button>
-            ${state === 'missing' ? '<p class="field-difference" id="sol-veles-status" tabindex="-1" role="status">Для этого прогона в архиве нет результата Veles с таким периодом и настройками. <span class="indicator-note">Индикаторы не проверены</span></p>' : ''}
-          </div>`}
-          <dl class="detail-fields backtest-metrics">
-            <div><dt>Закрытый P&amp;L</dt><dd class="backtest-pnl${local.net < 0 ? ' loss' : ''}">${money(local.net)} USDT</dd></div>
-            <div><dt>Просадка по закрытым сделкам</dt><dd>${money(local.dd)} USDT</dd></div>
-            <div><dt>Сделки</dt><dd>${local.trades}</dd></div>
-          </dl>
-          <details class="disclosure backtest-conditions" id="sol-conditions"${conditionsOpen ? ' open' : ''}>
-            <summary>Условия расчёта</summary>
-            <dl class="detail-fields backtest-assumptions">
-              ${calculationConditions(model.run)}
-            </dl>
-          </details>
-        </article>
-        ${verificationReport(strategy, checked)}
+      <p>Демо · Veles · Полная свеча · пакет ${pkg.id} · депозит ${money(pkg.deposit)} USDT · капитал ${money(pkg.capital)} USDT · плечо ${Number(pkg.leverage)}× · реинвест ${Number(pkg.reinvest)}%</p>
+      <p class="quiet">История контракта включает подбор на тех же настройках. Нарушения за историю не исключают финалиста.
+        МПУ учитывает открытую позицию. Остаток не закрыт и не входит в реализованную прибыль.</p>
+      <div class="samples">
+        ${periodPanel(strategy, 'local', pkg)}
+        ${periodPanel(strategy, 'history', pkg)}
       </div>
+      <section class="panel stability">
+        <h3>Устойчивость настроек</h3>
+        <p>Изменение одного параметра на датах подбора · ${strategy.dates}</p>
+        <p>${decimal.format(local.monthly)}% → ${decimal.format(changed)}% в месяц · снижение ${money(drop)}%
+          при допуске ${decimal.format(pkg.sensitivity)}% · <b class="${exceeded ? 'field-difference' : 'profit'}">${exceeded ? 'выше допуска' : 'в пределах допуска'}</b></p>
+        <h3>Независимая проверка</h3>
+        <p>${later ? `После подбора, без перенастройки · ${periodLabel(later)} · ${later.monthly}% в месяц · МПУ ${later.mpu}%`
+          : 'Для независимой проверки на более поздних неиспользованных данных результата нет'}</p>
+      </section>
+      <details class="disclosure backtest-conditions" id="sol-conditions">
+        <summary>Условия расчёта</summary>
+        <dl class="detail-fields backtest-assumptions">${calculationConditions(model.run)}</dl>
+      </details>
       <section class="catalog-strategy-profile" aria-labelledby="sol-parameters-title">
         <h2 id="sol-parameters-title">Параметры стратегии</h2>
-        ${strategyParameters(strategy, model, exactOpen)}
+        ${strategyParameters(strategy, model, false)}
       </section>`;
   }
 
@@ -1033,10 +948,20 @@
     catalogTitle.focus();
   }
 
+  function updateCatalogOptions() {
+    const { period, symbol } = filters.elements;
+    const prior = { period: period.value, symbol: symbol.value };
+    const ready = [...packages.values()].filter(item => item.status === 'ready');
+    period.replaceChildren(new Option('Все периоды', ''), ...ready.map(item => new Option(`${item.id} · ${periodLabel(item)}`, item.id)));
+    const symbols = new Set(ready.map(item => item.symbol));
+    symbol.replaceChildren(new Option('Все инструменты', ''), ...[...symbols].map(s => new Option(s, s)));
+    period.value = prior.period;
+    symbol.value = prior.symbol;
+  }
+
   function openCatalog(id) {
     filters.reset();
-    const period = filters.elements.period;
-    period.replaceChildren(new Option('Все периоды', ''), ...snapshot.packages.map((item) => new Option(periodLabel(item), item.id)));
+    updateCatalogOptions();
     catalogPage = 1;
     lastCatalogStrategy = null;
     showCatalogList();
@@ -1047,18 +972,16 @@
     else filters.elements.query.focus();
   }
 
-  promptToggle.addEventListener('click', () => {
-    const expanded = promptText.hidden;
-    promptText.hidden = !expanded;
-    promptToggle.setAttribute('aria-expanded', String(expanded));
-  });
-  form.addEventListener('input', updatePrompt);
+  form.addEventListener('input', updateSummary);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     find('#sol-progress-title').focus({ preventScroll: true });
     find('#sol-progress').scrollIntoView({ block: 'start' });
     if (demo?.active) return;
+    updateSummary();
+    if (form.querySelector('[type=submit]').disabled) return;
     demo = makeDemo(getValues());
+    updateSummary();
     selectPackage(demo.packageId);
     showProgress();
     timer = window.setInterval(() => {
@@ -1131,17 +1054,18 @@
   root.addEventListener('click', (event) => {
     const verify = event.target.closest('[data-verify-veles]');
     if (verify) {
-      const strategy = strategies.get(verify.dataset.verifyVeles);
-      if (!strategy) return;
-      const state = matchingVelesCheck(strategy) ? 'checked' : 'missing';
-      verification.set(strategy.runId, state);
-      saveBrowserState();
-      drawArchiveSummary();
-      drawStrategyCard(strategy, {
-        conditionsOpen: find('#sol-conditions')?.open,
-        exactOpen: find('#sol-exact-parameters')?.open,
-      });
-      find(state === 'checked' ? '#sol-veles-title' : '#sol-veles-status').focus();
+      const key = verify.dataset.verifyVeles;
+      const report = find('#' + verify.getAttribute('aria-controls'));
+      if (!verification.has(key)) {
+        verification.add(key);
+        saveBrowserState();
+        drawArchiveSummary();
+        verify.parentElement.querySelector('[data-status]').textContent =
+          report.querySelector('.field-difference') ? '1 расхождение' : 'Показатели совпали';
+      }
+      report.hidden = !report.hidden;
+      verify.setAttribute('aria-expanded', String(!report.hidden));
+      verify.textContent = report.hidden ? 'Открыть отчёт' : 'Скрыть отчёт';
       return;
     }
     const pageButton = event.target.closest('[data-catalog-page]');
@@ -1169,6 +1093,6 @@
     if (expandedStrategy) setStrategyExpansion(expandedStrategy, true);
   });
 
-  updatePrompt();
+  updateSummary();
   showSelectedPackage();
 })();
