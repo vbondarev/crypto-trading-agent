@@ -45,20 +45,42 @@
             <input type="hidden" name="margin" value="Cross">
             <label>Реинвест, %<input type="number" name="reinvest" min="0" max="100" value="50" required></label>
           </div>
+          <section class="selection" aria-labelledby="criteria-title">
+            <h3 id="criteria-title">Критерии отбора стратегий</h3>
+            <p class="quiet">От начального депозита бота · границы включительно</p>
+            <div class="fields capital-fields">
+              <label>Минимальная среднемесячная чистая доходность, %
+                <input type="number" name="gain" value="10" min="0" step="any" required>
+                <output id="gain-hint"></output>
+              </label>
+              <label>Максимальный плавающий убыток по позиции (МПУ), %
+                <input type="number" name="loss" value="10" min="0" step="any" required>
+                <output id="loss-hint"></output>
+              </label>
+              <label>Допустимое снижение доходности при изменении настроек, %
+                <input type="number" name="sensitivity" value="20" min="0" max="100" step="any" required>
+                <output id="change-hint"></output>
+              </label>
+            </div>
+            <p class="quiet">Снижение считается относительно исходной доходности.</p>
+          </section>
         </fieldset>
         <fieldset>
           <legend>Период бэктеста <span class="quiet">МСК</span></legend>
           <div class="fields periods">
-            <label>Начало<input name="start" type="datetime-local" value="2024-01-01T00:00" required></label>
-            <label>Конец<input name="end" type="datetime-local" value="2024-02-01T00:00" required></label>
+            <label>Начало<input name="start" type="datetime-local" max="9999-12-31T23:59" value="2024-01-01T00:00" required></label>
+            <label>Конец<input name="end" type="datetime-local" max="9999-12-31T23:59" value="2024-02-01T00:00" required></label>
           </div>
+          <section class="selection">
+            <h3>Сводка условий</h3>
+            <p class="conditions" id="sol-summary" aria-live="polite"></p>
+          </section>
         </fieldset>
         <div class="setup-actions">
           <div class="setup-action-row">
-            <button class="prompt-toggle" id="sol-prompt-toggle" type="button" aria-expanded="false" aria-controls="sol-prompt"><span>Промпт запуска</span></button>
-            <button class="button" type="submit" form="sol-setup">Запустить локальный тест</button>
+            <label class="error-example"><input type="checkbox" name="failure"> Демо ошибки агента</label>
+            <button class="button" type="submit">Запустить демотест</button>
           </div>
-          <p class="prompt-text" id="sol-prompt" hidden></p>
         </div>
       </form>
     </section>
@@ -92,19 +114,19 @@
       <p class="panel package-status" id="sol-package-status" role="status" hidden></p>
       <div id="sol-package-results">
       <dl class="summary" aria-label="Сводка выбранного пакета">
-        <div class="stat"><dt>Локальные бэктесты</dt><dd id="sol-local-count">—</dd></div>
-        <div class="stat"><dt>Сделки за все тесты</dt><dd id="sol-deal-count">—</dd></div>
+        <div class="stat"><dt>Финалисты</dt><dd id="sol-local-count">—</dd></div>
+        <div class="stat"><dt>Закрытые сделки</dt><dd id="sol-deal-count">—</dd></div>
         <div class="stat">
-          <dt>Максимальный закрытый P&amp;L</dt><dd><button class="stat-pnl loss" type="button" id="sol-net-max" data-open-catalog>—</button> <small>USDT</small></dd>
+          <dt>Максимальный чистый результат</dt><dd><button class="stat-pnl loss" type="button" id="sol-net-max" data-open-catalog>—</button> <small>USDT</small></dd>
         </div>
         <div class="stat">
-          <dt>Минимальный закрытый P&amp;L</dt><dd><button class="stat-pnl loss" type="button" id="sol-net-min" data-open-catalog>—</button> <small>USDT</small></dd>
+          <dt>Минимальный чистый результат</dt><dd><button class="stat-pnl loss" type="button" id="sol-net-min" data-open-catalog>—</button> <small>USDT</small></dd>
         </div>
-        <div class="stat"><dt>Сверено с Veles</dt><dd><span id="sol-verified-count">—</span> <small>из <span id="sol-verified-total">—</span></small></dd></div>
+        <div class="stat"><dt>Демо сверки · подбор</dt><dd><span id="sol-verified-count">—</span> <small>из <span id="sol-verified-total">—</span></small></dd></div>
       </dl>
       <article class="panel results-panel">
         <div class="section-heading">
-          <div class="archive-heading"><h3>Локальный архив</h3><p class="quiet" id="sol-archive-count" role="status" aria-live="polite"></p></div>
+          <div class="archive-heading"><h3>Локальный архив</h3><span class="quiet">Чистая реализованная прибыль · доходность в среднем за месяц</span><p class="quiet" id="sol-archive-count" role="status" aria-live="polite"></p></div>
           <button class="button button-secondary" type="button" id="sol-archive-reset" hidden>Сбросить фильтры</button>
         </div>
         <div class="table-scroll" id="sol-archive-scroll" role="region" aria-label="Таблица стратегий, денежные показатели в USDT">
@@ -121,13 +143,13 @@
                 <th scope="col" aria-sort="descending">
                   <div class="archive-column-controls">
                     <button class="archive-filter-trigger" id="sol-archive-net-trigger" type="button" aria-expanded="false" popovertarget="sol-archive-net-filter"><span class="archive-filter-icon" aria-hidden="true"></span><span class="archive-filter-caption" hidden></span></button>
-                    <button class="archive-sort-button" type="button" data-archive-sort="net">Закрытый P&amp;L, USDT <span class="archive-sort-arrow" aria-hidden="true">↓</span></button>
+                    <button class="archive-sort-button" type="button" data-archive-sort="net">Чистая прибыль, USDT · %/мес. <span class="archive-sort-arrow" aria-hidden="true">↓</span></button>
                   </div>
                 </th>
                 <th scope="col">
                   <div class="archive-column-controls">
-                    <button class="archive-filter-trigger" id="sol-archive-dd-trigger" type="button" aria-expanded="false" popovertarget="sol-archive-dd-filter"><span class="archive-filter-icon" aria-hidden="true"></span><span class="archive-filter-caption" hidden></span></button>
-                    <button class="archive-sort-button" type="button" data-archive-sort="dd">Просадка, USDT <span class="archive-sort-arrow" aria-hidden="true">↕</span></button>
+                    <button class="archive-filter-trigger" id="sol-archive-mpu-trigger" type="button" aria-expanded="false" popovertarget="sol-archive-mpu-filter"><span class="archive-filter-icon" aria-hidden="true"></span><span class="archive-filter-caption" hidden></span></button>
+                    <button class="archive-sort-button" type="button" data-archive-sort="mpu">МПУ, % <span class="archive-sort-arrow" aria-hidden="true">↕</span></button>
                   </div>
                 </th>
               </tr>
@@ -147,7 +169,7 @@
           </div>
         </div>
         <div class="archive-filter-popover" id="sol-archive-net-filter" popover aria-labelledby="sol-archive-net-label">
-          <h4 id="sol-archive-net-label">Закрытый P&amp;L, USDT</h4>
+          <h4 id="sol-archive-net-label">Чистая прибыль, USDT</h4>
           <div class="archive-filter-range">
             <label>От<input id="sol-archive-net-min" type="number" step="any" aria-controls="sol-results"></label>
             <label>До<input id="sol-archive-net-max" type="number" step="any" aria-controls="sol-results"></label>
@@ -157,15 +179,15 @@
             <button class="button" type="button" popovertarget="sol-archive-net-filter" popovertargetaction="hide">Готово</button>
           </div>
         </div>
-        <div class="archive-filter-popover" id="sol-archive-dd-filter" popover aria-labelledby="sol-archive-dd-label">
-          <h4 id="sol-archive-dd-label">Просадка, USDT</h4>
+        <div class="archive-filter-popover" id="sol-archive-mpu-filter" popover aria-labelledby="sol-archive-mpu-label">
+          <h4 id="sol-archive-mpu-label">МПУ, %</h4>
           <div class="archive-filter-range">
-            <label>От<input id="sol-archive-dd-min" type="number" min="0" step="any" aria-controls="sol-results"></label>
-            <label>До<input id="sol-archive-dd-max" type="number" min="0" step="any" aria-controls="sol-results"></label>
+            <label>От<input id="sol-archive-mpu-min" type="number" min="0" step="any" aria-controls="sol-results"></label>
+            <label>До<input id="sol-archive-mpu-max" type="number" min="0" step="any" aria-controls="sol-results"></label>
           </div>
           <div class="archive-filter-actions">
-            <button class="button button-secondary" id="sol-archive-dd-clear" type="button">Очистить</button>
-            <button class="button" type="button" popovertarget="sol-archive-dd-filter" popovertargetaction="hide">Готово</button>
+            <button class="button button-secondary" id="sol-archive-mpu-clear" type="button">Очистить</button>
+            <button class="button" type="button" popovertarget="sol-archive-mpu-filter" popovertargetaction="hide">Готово</button>
           </div>
         </div>
       </article>
@@ -193,15 +215,15 @@
         <label>Направление<select name="side"><option value="">Все направления</option><option>LONG</option><option>SHORT</option></select></label>
         <label>Период проверки<select name="period"><option value="">Все периоды</option></select></label>
         <label>Режим Veles<select name="mode"><option value="">Все режимы</option><option>Простой</option><option>Свой</option><option>Сигнал</option></select></label>
-        <label>Сверка с Veles<select name="verification"><option value="">Все стратегии</option><option value="checked">Сверка выполнена</option><option value="unchecked">Без сверки</option></select></label>
-        <label>Сортировка<select name="sort"><option value="net" selected>Закрытый P&amp;L ↓</option><option value="dd">По меньшей просадке</option></select></label>
+        <label>Демо сверки · подбор<select name="verification"><option value="">Все стратегии</option><option value="checked">Есть демоотчёт</option><option value="unchecked">Без сверки</option></select></label>
+        <label>Сортировка<select name="sort"><option value="mpu" selected>МПУ, % ↑</option><option value="net">Чистая прибыль ↓</option></select></label>
       </form>
       <div class="catalog-list-heading">
         <p class="quiet" id="sol-catalog-count" aria-live="polite"></p>
         <button class="button button-secondary" type="button" id="sol-catalog-reset">Сбросить фильтры</button>
       </div>
       <div class="table-scroll" id="sol-catalog-table" role="region" aria-label="Локальные бэктесты стратегий">
-        <table><thead><tr><th scope="col">Стратегия</th><th scope="col">Рынок</th><th scope="col">Сверка</th><th scope="col">Закрытый P&amp;L, USDT</th><th scope="col">Просадка, USDT</th></tr></thead><tbody id="sol-catalog-rows"></tbody></table>
+        <table><thead><tr><th scope="col">Стратегия</th><th scope="col">Рынок</th><th scope="col">Демо сверки · подбор</th><th scope="col">Чистая прибыль, USDT · %/мес.</th><th scope="col">МПУ, %</th></tr></thead><tbody id="sol-catalog-rows"></tbody></table>
       </div>
       <p class="catalog-empty" id="sol-catalog-empty" hidden>По этим фильтрам стратегий нет.</p>
       <div class="catalog-pages">
