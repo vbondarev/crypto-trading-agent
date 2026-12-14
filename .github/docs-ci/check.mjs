@@ -83,16 +83,20 @@ export function verify(base, head) {
   for (const path of delta.changed) assert(blobs.has(path), 'Expected regular document');
   const errors = checkLinks(files, path => git('cat-file','blob',blobs.get(path)), delta, blobs.keys());
   for (const error of errors) console.error('Missing local target ' + error);
-  assert.equal(errors.length, 0, 'Broken documentation links');
+  const linksOK = errors.length === 0;
   const mode = delta.only && ancestor === base ? 'docs' : 'full';
   console.log('BASE %s HEAD %s changed documents %d removed paths %d',base,head,delta.changed.size,delta.removed.size);
-  console.log(mode === 'docs' ? 'Documentation only. Links OK. Skip builds and private references.' :
+  console.log(mode === 'docs' ? 'Documentation only. Skip builds and private references.' :
     'Full pipeline required. Documentation checked.');
-  return mode;
+  return {mode,linksOK};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const {BASE_SHA,HEAD_SHA,GITHUB_OUTPUT} = process.env;
-  const mode = verify(BASE_SHA,HEAD_SHA);
-  if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, 'mode=' + mode + '\npair=' + BASE_SHA + ':' + HEAD_SHA + '\n');
+  const {mode,linksOK} = verify(BASE_SHA,HEAD_SHA);
+  if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, 'links=' + linksOK + '\nmode=' + mode + '\npair=' + BASE_SHA + ':' + HEAD_SHA + '\n');
+  // Mixed PRs must finish their normal build before reporting broken links.
+  if (!GITHUB_OUTPUT || !['pull_request','pull_request_target'].includes(process.env.GITHUB_EVENT_NAME)) {
+    assert(linksOK, 'Broken documentation links');
+  }
 }

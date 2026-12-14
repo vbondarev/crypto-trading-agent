@@ -55,3 +55,8 @@ jobs:
         env:
           CACHE_MODE: ${{ steps.runtime.outcome == 'success' && 'read' || 'off' }}
         run: ./.github/landing/buildci.ps1 $env:CACHE_MODE
+      - name: Require valid documentation
+        if: always() && steps.docs.outputs.links != 'true'
+        run: |
+          echo "Documentation failed. See Check documentation."
+          exit 1

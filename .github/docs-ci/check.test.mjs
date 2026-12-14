@@ -54,10 +54,10 @@ test('AC-2: links, images, references, escapes, anchors, code and incoming links
 
 test('Only a successful trusted job for this pair can suppress dispatch', async () => {
   const input = {base:'B',head:'H'};
-  const env = {GITHUB_EVENT_NAME:'pull_request_target', DOC_RESULT:'success',DOC_MODE:'docs',DOC_PAIR:'B:H'};
+  const env = {GITHUB_EVENT_NAME:'pull_request_target', DOC_RESULT:'success',DOC_MODE:'docs',DOC_LINKS:'true',DOC_PAIR:'B:H'};
   assert.equal(route(env,input),'docs');
   assert.equal(route({...env,GITHUB_EVENT_NAME:'workflow_dispatch'},input),'full');
-  for (const patch of [{DOC_PAIR:'B:X'},{DOC_RESULT:'failure'},{DOC_RESULT:'skipped'},{DOC_MODE:''}]) {
+  for (const patch of [{DOC_LINKS:'false'},{DOC_PAIR:'B:X'},{DOC_RESULT:'failure'},{DOC_RESULT:'skipped'},{DOC_MODE:''}]) {
     assert.equal(route({...env,...patch},input),'failed');
   }
   const states = [];
@@ -76,8 +76,24 @@ test('Landing still reports its job but gates all build steps and the release ch
   const release = workflow('landing-release');
   assert.match(pr,/landing-image:\n    runs-on:/);
   const steps = pr.split('node .github/docs-ci/check.mjs')[1].split('\n      - ').slice(1);
+  assert.match(steps.pop(), /Require valid documentation[\s\S]*steps.docs.outputs.links != 'true'[\s\S]*exit 1/);
   assert(steps.length >= 5 && steps.every(s => s.includes("if: steps.docs.outputs.mode == 'full'")));
   assert.match(release,/candidate:\n    needs: route\n    if: needs.route.outputs.mode == 'full'/);
   assert.match(release,/publish:\n    needs: candidate/);
   assert.match(release,/anonymous:\n    needs: \[candidate, publish\]/);
+});
+
+test('AC-3: a broken link blocks merge only after mixed PR profiles run', async () => {
+  const delta = changes(edit('AGENTS.md') + edit('src/Simulator.Core/ExitMatrix.cs'));
+  const errors = checkLinks(new Set(['AGENTS.md']), () => '[broken](lost.md)', delta);
+  assert.equal(errors.length,1);
+  const mode = route({GITHUB_EVENT_NAME:'pull_request_target', DOC_RESULT:'success', DOC_PAIR:'B:H',
+    DOC_MODE:delta.only ? 'docs' : 'full', DOC_LINKS:String(errors.length === 0)}, {base:'B',head:'H'});
+  const events = [];
+  await assert.rejects(execute({
+    validate:async()=>true, blocked:async()=>{}, latest:async()=>{},
+    publish:async (_,state)=>events.push(state),
+    test:async strict=>{events.push(strict ? 'archive' : 'ordinary'); return true;}
+  },mode));
+  assert.deepEqual(events,['pending','pending','ordinary','archive','failure','failure']);
 });

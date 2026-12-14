@@ -13,6 +13,7 @@ export function route(env, input) {
   if (env.GITHUB_EVENT_NAME === 'workflow_dispatch') return 'full';
   if (env.GITHUB_EVENT_NAME !== 'pull_request_target' || env.DOC_RESULT !== 'success' ||
       env.DOC_PAIR !== input.base + ':' + input.head || !['docs','full'].includes(env.DOC_MODE)) return 'failed';
+  if (env.DOC_LINKS !== 'true') return env.DOC_MODE === 'full' ? 'broken-mixed' : 'failed';
   return env.DOC_MODE;
 }
 
@@ -22,7 +23,7 @@ export async function execute(io, mode = 'full') {
   for (const context of contexts) ids.push(await io.publish(context, 'pending'));
   await io.blocked(ids);
   const allow = await io.validate();
-  if (mode !== 'full') {
+  if (mode !== 'full' && mode !== 'broken-mixed') {
     const ok = mode === 'docs';
     for (const [index, context] of contexts.entries()) {
       await io.validate();
@@ -42,7 +43,7 @@ export async function execute(io, mode = 'full') {
   // A failed dispatch or a lost response must not be interpreted as a completed test.
   for (const [index, context] of contexts.entries()) {
     const admitted = await io.validate();
-    if (index && !admitted) passed[index] = false;
+    if (mode === 'broken-mixed' || (index && !admitted)) passed[index] = false;
     await io.latest(context, ids[index]);
     await io.publish(context, passed[index] ? 'success' : 'failure');
   }

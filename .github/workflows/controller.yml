@@ -34,6 +34,7 @@ jobs:
       contents: read
     outputs:
       mode: ${{ steps.check.outputs.mode }}
+      links: ${{ steps.check.outputs.links }}
       pair: ${{ steps.check.outputs.pair }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -75,6 +76,7 @@ jobs:
         env:
           DOC_RESULT: ${{ needs.documentation.result }}
           DOC_PAIR: ${{ needs.documentation.outputs.pair }}
+          DOC_LINKS: ${{ needs.documentation.outputs.links }}
           DOC_MODE: ${{ needs.documentation.outputs.mode }}
           GH_TOKEN: ${{ github.token }}
           STATUS_KEY: ${{ secrets.STATUS_KEY }}
