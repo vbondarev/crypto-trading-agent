@@ -1,7 +1,7 @@
 using System.Collections.Frozen;
 using Simulator.Core;
 
-namespace Simulator.WebApi;
+namespace Simulator.Application;
 
 public sealed record BacktestResult(string Symbol, SignalStrategy Strategy, ReplayReport Report,
     IReadOnlyDictionary<string, string> InputSha256)

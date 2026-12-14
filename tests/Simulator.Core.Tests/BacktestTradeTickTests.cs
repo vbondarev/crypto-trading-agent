@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Simulator.WebApi;
+using Simulator.Application;
 using Xunit;
 
 namespace Simulator.Core.Tests;

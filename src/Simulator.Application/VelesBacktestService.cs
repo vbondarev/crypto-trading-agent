@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Simulator.Core;
 
-namespace Simulator.WebApi;
+namespace Simulator.Application;
 
 public sealed class VelesBacktestService
 {

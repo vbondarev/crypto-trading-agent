@@ -52,12 +52,14 @@ $manifestDigest = $index.manifests[0].digest
 $manifest = Read-Json $blobs[$manifestDigest]
 $config = Read-Json $blobs[$manifest.config.digest]
 if ($config.os -ne 'linux' -or $config.architecture -ne 'amd64' -or
+    $config.config.Entrypoint.Count -ne 2 -or $config.config.Entrypoint[0] -cne 'dotnet' -or
+    $config.config.Entrypoint[1] -cne 'Simulator.WebApi.dll' -or
     $config.config.User -ne '1654' -or $manifest.layers.Count -lt ($base.Count + 1) -or
     $config.rootfs.diff_ids.Count -ne $manifest.layers.Count -or
     $blobs.Count -ne ($manifest.layers.Count + 2)) { throw 'Invalid image layout' }
 
-$expected = @('Simulator.Web','Simulator.Web.dll','Simulator.Web.runtimeconfig.json',
-    'Simulator.Web.deps.json','Simulator.Web.staticwebassets.endpoints.json','web.config')
+$expected = @('Simulator.WebApi','Simulator.WebApi.dll','Simulator.WebApi.runtimeconfig.json',
+    'Simulator.WebApi.deps.json','Simulator.WebApi.staticwebassets.endpoints.json','web.config')
 $allowed = @($expected | ForEach-Object { "app/$_" }) + @($staticFiles | ForEach-Object { "app/wwwroot/$_" })
 $seen = @{}
 for ($i=0; $i -lt $manifest.layers.Count; $i++) {
@@ -87,7 +89,7 @@ for ($i=0; $i -lt $manifest.layers.Count; $i++) {
             Assert-PublicText ([Text.Encoding]::UTF8.GetString($data))
             Assert-PublicText ([Text.Encoding]::Unicode.GetString($data))
             if ($name.StartsWith('app/wwwroot/')) {
-                $source = Join-Path $Context ('src/Simulator.Web/' + $name.Substring(4))
+                $source = Join-Path $Context ('src/Simulator.WebApi/' + $name.Substring(4))
                 if ((Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes($source)))) { throw 'Asset mismatch' }
             }
         }
