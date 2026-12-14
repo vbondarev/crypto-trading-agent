@@ -49,3 +49,4 @@
 | `optimizing-ef-core-queries` | [dotnet/skills, `7ce04b1`](https://github.com/dotnet/skills/tree/7ce04b13cb1f1b44663fcfe271f3b4a347a719f1) |
 
 [Лицензия Aaronontheweb/dotnet-skills](LICENSE-aaronontheweb-dotnet-skills) · [Лицензия dotnet/skills](LICENSE-dotnet-skills)
+<!-- Контроль CI по задаче #157. -->
