@@ -12,79 +12,59 @@
 </head>
 <body>
 <div id="sol-research-ui" class="app-shell">
-  <header class="topbar">
-    <span class="brand">Crypto Trading Agent</span>
-    <span class="preview-label">Демо · синтетические данные</span>
-    <nav class="side-nav" aria-label="Разделы исследования">
-      <a class="side-nav-link" href="#sol-parameters">Настройка</a>
-      <a class="side-nav-link" href="#sol-progress">Ход работы</a>
-      <a class="side-nav-link" href="#sol-strategies">Стратегии</a>
-    </nav>
-  </header>
-
-  <main class="app-main">
-    <section class="page" id="sol-parameters" aria-labelledby="sol-page-title">
-      <div class="page-heading">
-        <h1 id="sol-page-title">Историческое исследование</h1>
-        <div class="run-actions">
-          <span class="chip neutral" id="sol-batch-status" aria-live="polite">Ожидает запуска</span>
+  <div id="research-entry">
+    <header>
+      <div class="flex"><b>Crypto Trading Agent</b><small>Демо · синтетические данные</small></div>
+      <nav aria-label="Разделы исследования">
+        <a href="#sol-parameters">Настройка</a>
+        <a href="#sol-progress">Ход работы</a>
+        <a href="#sol-strategies">Стратегии</a>
+      </nav>
+    </header>
+    <section id="sol-parameters" aria-labelledby="sol-page-title">
+      <div class="heading"><h1 id="sol-page-title">Историческое исследование</h1><span class="badge" id="sol-batch-status" aria-live="polite">Ожидает запуска</span></div>
+      <form id="sol-setup" class="form" autocomplete="off">
+        <input type="hidden" name="margin" value="Cross">
+        <div class="flex"><h2>Рынок и капитал</h2></div>
+        <div class="legend">Bybit Futures · Бессрочный контракт USDT · Veles</div>
+        <div class="entry-fields">
+          <label>Инструмент<span class="control"><input name="symbol" value="SOLUSDT" required pattern="[a-zA-Z0-9]{3,20}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></label>
+          <label>Направление<span class="control"><select name="side"><option>LONG</option><option>SHORT</option></select><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></label>
+          <label>Депозит бота<span class="control"><input type="number" name="deposit" min="0.01" step="0.01" value="50" required>USDT</span></label>
+          <label>Общий капитал<span class="control"><input type="number" name="capital" min="0.01" step="0.01" value="500" required>USDT</span></label>
+          <label>Плечо<span class="control"><select name="leverage"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select>×</span></label>
+          <label>Реинвестирование<span class="control"><input type="number" name="reinvest" min="0" max="100" value="50" required>%</span></label>
         </div>
-      </div>
-
-      <form id="sol-setup" class="panel settings" autocomplete="off">
-        <fieldset class="market-settings">
-          <legend>Рынок и капитал</legend>
-          <div class="market-fields">
-            <label>Инструмент<input name="symbol" value="SOLUSDT" required pattern="[a-zA-Z0-9]{3,20}"></label>
-            <label>Направление<select name="side"><option>LONG</option><option>SHORT</option></select></label>
-            <label>Плечо<select name="leverage"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select></label>
+        <section class="criteria">
+          <h3>Критерии отбора стратегий</h3>
+          <small>Расчёт от начального депозита бота · Границы включительно</small>
+          <div class="entry-fields">
+            <label><span>Минимальная среднемесячная доходность</span><span class="control"><input type="number" name="gain" value="10" min="0" step="any" required>%</span><output class="hint" id="gain-hint"></output></label>
+            <label><span>Максимальный плавающий убыток (МПУ) к депозиту бота</span><span class="control"><input type="number" name="loss" value="10" min="0" step="any" required>%</span><output class="hint" id="loss-hint"></output></label>
+            <label><span>Допустимое снижение доходности при изменении настроек</span><span class="control"><input type="number" name="sensitivity" value="20" min="0" max="100" step="any" required>%</span><output class="hint" id="change-hint"></output></label>
           </div>
-          <div class="fields capital-fields">
-            <label>Депозит бота, USDT<input type="number" name="deposit" min="0.01" step="0.01" value="50" required></label>
-            <label>Капитал, USDT<input type="number" name="capital" min="0.01" step="0.01" value="500" required></label>
-            <input type="hidden" name="margin" value="Cross">
-            <label>Реинвест, %<input type="number" name="reinvest" min="0" max="100" value="50" required></label>
-          </div>
-          <section class="selection" aria-labelledby="criteria-title">
-            <h3 id="criteria-title">Критерии отбора стратегий</h3>
-            <p class="quiet">От начального депозита бота · границы включительно</p>
-            <div class="fields capital-fields">
-              <label>Минимальная среднемесячная чистая доходность, %
-                <input type="number" name="gain" value="10" min="0" step="any" required>
-                <output id="gain-hint"></output>
-              </label>
-              <label>Максимальный плавающий убыток по позиции (МПУ), %
-                <input type="number" name="loss" value="10" min="0" step="any" required>
-                <output id="loss-hint"></output>
-              </label>
-              <label>Допустимое снижение доходности при изменении настроек, %
-                <input type="number" name="sensitivity" value="20" min="0" max="100" step="any" required>
-                <output id="change-hint"></output>
-              </label>
-            </div>
-            <p class="quiet">Снижение считается относительно исходной доходности.</p>
-          </section>
-        </fieldset>
-        <fieldset>
-          <legend>Период бэктеста <span class="quiet">МСК</span></legend>
-          <div class="fields periods">
-            <label>Начало<input name="start" type="datetime-local" max="9999-12-31T23:59" value="2024-01-01T00:00" required></label>
-            <label>Конец<input name="end" type="datetime-local" max="9999-12-31T23:59" value="2024-02-01T00:00" required></label>
-          </div>
-          <section class="selection">
-            <h3>Сводка условий</h3>
-            <p class="conditions" id="sol-summary" aria-live="polite"></p>
-          </section>
-        </fieldset>
-        <div class="setup-actions">
-          <div class="setup-action-row">
-            <label class="error-example"><input type="checkbox" name="failure"> Демо ошибки агента</label>
-            <button class="button" type="submit">Запустить демотест</button>
-          </div>
+          <small>МПУ — самый большой плавающий убыток по позиции за тест. Снижение доходности считается относительно исходного результата.</small>
+        </section>
+        <div class="flex"><h3>Период бэктеста</h3><small>Московское время</small></div>
+        <div class="dates">
+          <label>Начало<span class="control"><input name="start" type="datetime-local" max="9999-12-31T23:59" value="2024-01-01T00:00" required><span class="date-value" aria-hidden="true"></span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 2v4m8-4v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></svg></span></label>
+          <label>Конец<span class="control"><input name="end" type="datetime-local" max="9999-12-31T23:59" value="2024-02-01T00:00" required><span class="date-value" aria-hidden="true"></span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 2v4m8-4v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></svg></span></label>
         </div>
+        <section aria-live="polite" class="conditions-summary">
+          <h3>Сводка условий</h3>
+          <div id="sol-summary" class="strip">
+            <div><div class="flex"><strong id="summary-symbol"></strong><em id="summary-side"></em></div><small>Bybit Futures · Veles</small></div>
+            <div><small>Доходность в месяц</small><strong><i>≥</i> <span id="summary-gain"></span> %</strong></div>
+            <div><small>МПУ к депозиту</small><strong><i>≤</i> <span id="summary-loss"></span> %</strong></div>
+            <div><small>Снижение доходности</small><strong><i>≤</i> <span id="summary-sensitivity"></span> %</strong></div>
+          </div>
+          <p id="summary-error" hidden>Проверьте поля формы. Начало должно быть раньше конца. Критерии не могут быть отрицательными.</p>
+        </section>
+        <footer><button type="submit"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5a2 2 0 0 1 3-1.73l12 7a2 2 0 0 1 0 3.46l-12 7A2 2 0 0 1 5 19Z"/></svg>Подобрать стратегии</button></footer>
       </form>
     </section>
-
+  </div>
+  <main class="app-main">
     <section class="page" id="sol-progress" aria-labelledby="sol-progress-title">
       <div class="page-heading">
         <div><h2 id="sol-progress-title" tabindex="-1">Ход работы</h2><p id="sol-run-caption">Демонстрация очереди · SOLUSDT LONG</p></div>
@@ -104,26 +84,21 @@
     </section>
 
     <section class="page" id="sol-strategies" aria-labelledby="sol-results-title">
-      <div class="page-heading">
-        <div><h2 id="sol-results-title">Результаты локальных бэктестов</h2><p id="sol-package-caption"></p></div>
-        <div class="run-actions">
-          <label class="sort-label">Пакет<select id="sol-package-select" aria-controls="sol-package-results sol-package-status"></select></label>
-          <button class="button button-secondary" type="button" data-open-catalog>Все стратегии</button>
+      <div id="results-heading">
+        <header>
+          <h2 id="sol-results-title">Результаты локальных бэктестов</h2>
+          <div class="bar"><label for="sol-package-select">Пакет</label><select aria-controls="sol-package-results sol-package-status sol-metrics" id="sol-package-select"></select><button type="button" data-open-catalog>Все стратегии</button></div>
+        </header>
+        <div class="metrics" id="sol-metrics" aria-live="polite">
+          <div><small>Стратегии</small><strong id="sol-local-count"></strong></div>
+          <div><small>Закрытые сделки</small><strong id="sol-deal-count"></strong></div>
+          <div><small>Максимальный чистый результат</small><strong class="cash"><button type="button" class="stat-pnl" id="sol-net-max" data-open-catalog></button> <small>USDT</small></strong></div>
+          <div><small>Минимальный чистый результат</small><strong class="cash"><button type="button" class="stat-pnl" id="sol-net-min" data-open-catalog></button> <small>USDT</small></strong></div>
+          <div><small>Сверено с Veles</small><strong id="sol-verified-count"><small id="sol-verified-total"></small></strong></div>
         </div>
       </div>
       <p class="panel package-status" id="sol-package-status" role="status" hidden></p>
       <div id="sol-package-results">
-      <dl class="summary" aria-label="Сводка выбранного пакета">
-        <div class="stat"><dt>Финалисты</dt><dd id="sol-local-count">—</dd></div>
-        <div class="stat"><dt>Закрытые сделки</dt><dd id="sol-deal-count">—</dd></div>
-        <div class="stat">
-          <dt>Максимальный чистый результат</dt><dd><button class="stat-pnl loss" type="button" id="sol-net-max" data-open-catalog>—</button> <small>USDT</small></dd>
-        </div>
-        <div class="stat">
-          <dt>Минимальный чистый результат</dt><dd><button class="stat-pnl loss" type="button" id="sol-net-min" data-open-catalog>—</button> <small>USDT</small></dd>
-        </div>
-        <div class="stat"><dt>Демо сверки · подбор</dt><dd><span id="sol-verified-count">—</span> <small>из <span id="sol-verified-total">—</span></small></dd></div>
-      </dl>
       <article class="panel results-panel">
         <div class="section-heading">
           <div class="archive-heading"><h3>Локальный архив</h3><span class="quiet">Чистая реализованная прибыль · доходность в среднем за месяц</span><p class="quiet" id="sol-archive-count" role="status" aria-live="polite"></p></div>

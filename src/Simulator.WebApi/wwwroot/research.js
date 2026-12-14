@@ -36,7 +36,6 @@
   let selectedPackageId = packages.has(stored.selectedPackageId) ? stored.selectedPackageId : snapshot[0].id;
   const verification = new Set(Array.isArray(stored.verification) ? stored.verification : ['701-101-1:local']);
   const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 12 });
-  const feeDecimals = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 3, maximumFractionDigits: 12 });
   const percent = (value) => `${value < 0 ? '−' : ''}${decimal.format(Math.abs(value) * 100)}%`;
   const results = [];
   const strategies = new Map();
@@ -94,13 +93,19 @@
     return results.filter((result) => result.packageId === selectedPackageId);
   }
 
+  function packageDates({ start, end }) {
+    const from = shortDate(start).slice(0, 10);
+    const to = shortDate(end).slice(0, 10);
+    return (from.slice(6) === to.slice(6) ? from.slice(0, 5) : from) + '–' + to;
+  }
+
   function showSelectedPackage() {
     const pkg = packages.get(selectedPackageId);
     const selector = find('#sol-package-select');
     selector.replaceChildren(...[...packages.values()].map((item) => new Option(
-      `${item.id} · ${item.symbol} ${item.side}`, item.id, false, item.id === selectedPackageId,
+      `${item.id} · ${item.symbol} ${item.side} · ${packageDates(item)}`, item.id, false, item.id === selectedPackageId,
     )));
-    find('#sol-package-caption').textContent = `${pkg.symbol} ${pkg.side} · Bybit USDT-M · ${periodLabel(pkg)} · депозит ${money(pkg.deposit)} USDT · от ${pkg.gain}%/мес. · МПУ до ${pkg.loss}%`;
+    find('#sol-metrics').hidden = pkg.status !== 'ready';
     const status = find('#sol-package-status');
     status.hidden = pkg.status === 'ready';
     status.textContent = ({
@@ -148,13 +153,19 @@
     find('#gain-hint').textContent = ready ? `От ${money(goal)} USDT за период` : 'Проверьте значения и период';
     find('#loss-hint').textContent = ready ? `До ${money(limit)} USDT` : 'Проверьте значения';
     find('#change-hint').textContent = form.elements.sensitivity.validity.valid
-      ? `Пример · с 15% до ${decimal.format(15 * (1 - p.sensitivity / 100))}%` : 'Укажите от 0 до 100%';
-    find('#sol-summary').textContent = ready
-      ? `${p.symbol.toUpperCase()} ${p.side} · Bybit Futures USDT · Veles · Полная свеча
-${periodLabel(p)}
-Депозит ${p.deposit} USDT · капитал ${p.capital} USDT · плечо ${p.leverage}× · реинвест ${p.reinvest}%
-Доходность ≥ ${p.gain}% в месяц · МПУ ≤ ${p.loss}% · снижение ≤ ${p.sensitivity}%`
-      : 'Проверьте поля формы. Начало должно быть раньше конца. Критерии не могут быть отрицательными.';
+      ? `Пример · с 15 % до ${decimal.format(15 * (1 - p.sensitivity / 100))} %` : 'Укажите от 0 до 100%';
+    for (const name of ['start', 'end']) {
+      const input = form.elements[name];
+      input.nextElementSibling.textContent = shortDate(input.value).replace(' ', '   ');
+    }
+    find('#sol-summary').hidden = !ready;
+    find('#summary-error').hidden = ready;
+    if (ready) {
+      find('#summary-symbol').textContent = p.symbol.toUpperCase();
+      for (const name of ['side', 'gain', 'loss', 'sensitivity']) {
+        find('#summary-' + name).textContent = p[name];
+      }
+    }
     form.querySelector('[type=submit]').disabled = !ready || Boolean(demo?.active);
   }
 
@@ -337,8 +348,8 @@ ${periodLabel(p)}
     const ranked = available.slice().sort((a, b) => resultSorters.net(a, b) || resultSorters.id(a, b));
     find('#sol-local-count').textContent = available.length;
     find('#sol-deal-count').textContent = available.reduce((total, result) => total + result.local.trades, 0);
-    find('#sol-verified-total').textContent = available.length;
-    find('#sol-verified-count').textContent = available.filter(hasSavedVerification).length;
+    find('#sol-verified-total').textContent = 'из ' + available.length;
+    find('#sol-verified-count').replaceChildren(available.filter(hasSavedVerification).length + ' ', find('#sol-verified-total'));
     [['max', ranked[0]], ['min', ranked.at(-1)]].forEach(([key, strategy]) => {
       const button = find(`#sol-net-${key}`);
       const net = strategy?.local.net;
@@ -804,33 +815,6 @@ ${periodLabel(p)}
     </details>`;
   }
 
-  function calculationConditions(run) {
-    const { engine = {}, conditions = {} } = run;
-    const { pnl = {} } = conditions;
-    const serviceFee = run.service_fee_model;
-    const fee = (value) => Number.isFinite(value) ? `${feeDecimals.format(value * 100)}%` : noRunData;
-    const feeText = Number.isFinite(engine.maker_fee) || Number.isFinite(engine.taker_fee)
-      ? `Maker ${fee(engine.maker_fee)} · Taker ${fee(engine.taker_fee)}` : noRunData;
-    const inclusion = (value) => value === true ? 'Учтено' : value === false ? 'Исключено' : noRunData;
-    const calculated = (value) => value === true ? 'Рассчитывался' : value === false ? 'Не рассчитывался' : noRunData;
-    const serviceText = serviceFee === null ? 'Не рассчитывался'
-      : serviceFee ? `${numberPercent(serviceFee.positive_gross_share)} от положительного ценового P&L · лимит ${Number.isFinite(serviceFee.monthly_cap_usdt) ? `${decimal.format(serviceFee.monthly_cap_usdt)} USDT/мес.` : noRunData}`
-      : noRunData;
-    const blocks = conditions.additional_risk_blocks;
-    const rows = [
-      ['Профиль', conditions.profile || noRunData],
-      ['Биржевые комиссии', feeText],
-      ['Проскальзывание', engine.slippage === 0 ? '0% · отключено' : numberPercent(engine.slippage)],
-      ['Расчёт фандинга', calculated(conditions.funding_calculated)],
-      ['Расчёт сбора Veles', serviceText],
-      ['Дополнительные блокировки', blocks === true ? 'Включены' : blocks === false ? 'Отключены' : noRunData],
-      ['Биржевые комиссии в P&L', inclusion(pnl.exchange_fees)],
-      ['Фандинг в P&L', inclusion(pnl.funding)],
-      ['Сбор Veles в P&L', inclusion(pnl.veles_fee)],
-    ];
-    return rows.map(([label, value]) => `<div><dt>${escaped(label)}</dt><dd>${escaped(value)}</dd></div>`).join('');
-  }
-
   function hasSavedVerification(strategy) {
     return verification.has(strategy.runId + ':local');
   }
@@ -895,7 +879,7 @@ ${periodLabel(p)}
     const changed = local.monthly * (1 - drop / 100);
     const exceeded = drop > pkg.sensitivity;
     find('#sol-catalog-detail').innerHTML = `
-      <p>Демо · Veles · Полная свеча · пакет ${pkg.id} · депозит ${money(pkg.deposit)} USDT · капитал ${money(pkg.capital)} USDT · плечо ${Number(pkg.leverage)}× · реинвест ${Number(pkg.reinvest)}%</p>
+      <p>Демо · Veles · Cross · Полная свеча · пакет ${pkg.id} · депозит ${money(pkg.deposit)} USDT · капитал ${money(pkg.capital)} USDT · плечо ${Number(pkg.leverage)}× · реинвест ${Number(pkg.reinvest)}%</p>
       <p class="quiet">История контракта включает подбор на тех же настройках. Нарушения за историю не исключают финалиста.
         МПУ учитывает открытую позицию. Остаток не закрыт и не входит в реализованную прибыль.</p>
       <div class="samples">
@@ -911,10 +895,6 @@ ${periodLabel(p)}
         <p>${later ? `После подбора, без перенастройки · ${periodLabel(later)} · ${later.monthly}% в месяц · МПУ ${later.mpu}%`
           : 'Для независимой проверки на более поздних неиспользованных данных результата нет'}</p>
       </section>
-      <details class="disclosure backtest-conditions" id="sol-conditions">
-        <summary>Условия расчёта</summary>
-        <dl class="detail-fields backtest-assumptions">${calculationConditions(model.run)}</dl>
-      </details>
       <section class="catalog-strategy-profile" aria-labelledby="sol-parameters-title">
         <h2 id="sol-parameters-title">Параметры стратегии</h2>
         ${strategyParameters(strategy, model, false)}
