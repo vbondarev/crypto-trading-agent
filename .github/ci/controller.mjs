@@ -9,12 +9,29 @@ import { api, installation, current, controller, registration, publicApi, waitFo
 import { contexts, runIdentity, protection, jobsPassed, number, runUrl, project, store,
   controllerSource, sha, title, issuer, dispatcher, pending } from './policy.mjs';
 
-export async function execute(io) {
+export function route(env, input) {
+  if (env.GITHUB_EVENT_NAME === 'workflow_dispatch') return 'full';
+  if (env.GITHUB_EVENT_NAME !== 'pull_request_target' || env.DOC_RESULT !== 'success' ||
+      env.DOC_PAIR !== input.base + ':' + input.head || !['docs','full'].includes(env.DOC_MODE)) return 'failed';
+  return env.DOC_MODE;
+}
+
+export async function execute(io, mode = 'full') {
   await io.validate();
   const ids = [];
   for (const context of contexts) ids.push(await io.publish(context, 'pending'));
   await io.blocked(ids);
   const allow = await io.validate();
+  if (mode !== 'full') {
+    const ok = mode === 'docs';
+    for (const [index, context] of contexts.entries()) {
+      await io.validate();
+      await io.latest(context, ids[index]);
+      await io.publish(context, ok ? 'success' : 'failure');
+    }
+    assert(ok, 'Documentation check failed or incomplete');
+    return;
+  }
   const results = await Promise.allSettled([
     io.test(false), allow ? io.test(true) : Promise.resolve(false)
   ]);
@@ -52,6 +69,7 @@ async function main() {
   let build;
   try { build = selection(env, input, target(env.CI_BUILD_SCOPE, input)); }
   catch { build = 'invalid'; }
+  const mode = route(env, input);
   const evidence = await controller(input, token);
   const validate = async () => {
     const current = await controller(input, token);
@@ -59,7 +77,8 @@ async function main() {
   };
   const write = await installation('STATUS');
   const publish = async (context, state) => {
-    const description = state === 'success' && context === contexts[1] ?
+    const description = state === 'success' && mode === 'docs' ? 'Documentation OK | builds and references not applicable' :
+      state === 'success' && context === contexts[1] ?
       'v1.0 | integrity OK | 32/32' :
       state === 'pending' && context === contexts[0] ? build :
       state === 'pending' && context === contexts[1] && evidence ? evidence : state;
@@ -108,7 +127,7 @@ async function main() {
     jobsPassed(run, result.jobs, required);
     return !strict || mode === 'live';
   }
-  await execute({validate, publish, blocked, latest, test});
+  await execute({validate, publish, blocked, latest, test}, mode);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
