@@ -1,0 +1,33 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Landing · v1</title><body style="margin:0;background:#0d1219"><div id="local-bt" lang="ru" aria-label="Шапка результатов">
+<style>
+#local-bt{background:#0d1219;color:#edf3fd;font:14px/1.45 system-ui;font-variant-numeric:tabular-nums;container-type:inline-size;padding:22px;color-scheme:dark;--gap:16px}
+#local-bt *{box-sizing:border-box}
+#local-bt h2,#local-bt h3{color:#f1f5fb;margin:0;letter-spacing:-.35px;font:650 20px/1.3 system-ui}
+#local-bt h3{font-size:16px}
+#local-bt header,#local-bt .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#local-bt header{margin-bottom:16px;justify-content:space-between;gap:16px}
+#local-bt button,#local-bt select{border:1px solid #455265;border-radius:7px;color:#eff5ff;background:#101721;font:500 14px system-ui;padding:0 12px;height:42px;max-width:100%;cursor:pointer}
+#local-bt button:hover,#local-bt select:hover{background:#1b293c}
+#local-bt .bar{gap:9px;min-width:0}
+#local-bt label,#local-bt small{color:#aab9ce;font:400 13px/1.4 system-ui}
+#local-bt .metrics{display:grid;grid-template-columns:.8fr .98fr 1.2fr 1.2fr 1fr;gap:var(--gap);border-block:1px solid #263141;padding:18px 0}
+#local-bt .metrics>div{display:flex;flex-direction:column;justify-content:space-between;gap:7px}
+#local-bt strong{font:650 23px system-ui;white-space:nowrap}
+#local-bt .cash{color:#68d8b1}
+#local-bt .archive{background:#151e29;border:1px solid #283343;padding:16px;border-radius:12px;margin-top:16px}
+#local-bt .archive small{display:block;margin-top:5px}
+#local-bt .sample{display:flex;justify-content:space-between;gap:10px;border-top:1px solid #293548;padding:11px 0;margin-top:10px;flex-wrap:wrap}
+@container(max-width:720px){#local-bt .metrics{grid-template-columns:1fr 1fr}#local-bt .metrics>div:last-child{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:start}#local-bt .bar{width:100%}#local-bt select{flex:1}}
+@container(max-width:520px){#local-bt .bar{display:grid;grid-template-columns:1fr}#local-bt select{width:100%;font-size:13px;padding:0 5px}#local-bt button{width:100%}#local-bt .metrics{gap:12px}#local-bt strong{font-size:19px}}
+@container(max-width:395px){#local-bt .bar{grid-template-columns:minmax(0,1fr)}#local-bt select{font-size:12px}#local-bt strong small{font-size:11px}}
+</style>
+<header><h2>Результаты локальных бэктестов</h2>
+<div class="bar"><label for="bt-pkg">Пакет</label><select id="bt-pkg"><option>701 · SOLUSDT LONG · 01.06–01.07.2026</option><option>700 · SOLUSDT LONG · 01.05–01.06.2026</option></select><button type="button" aria-expanded="false">Все стратегии</button></div></header>
+<div class="metrics" aria-live="polite">
+<div><small>Стратегии</small><strong>12</strong></div>
+<div><small>Закрытые сделки</small><strong>252</strong></div>
+<div><small>Максимальный чистый результат</small><strong class="cash">7,50 <small>USDT</small></strong></div>
+<div><small>Минимальный чистый результат</small><strong class="cash">5,00 <small>USDT</small></strong></div>
+<div><small>Сверено с Veles</small><strong>1 <small>из 12</small></strong></div>
+</div>
+</div></body></html>

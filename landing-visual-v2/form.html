@@ -1,0 +1,94 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Landing · v1</title><body style="margin:0;background:#0d1219"><div id="hist-view" lang="ru" aria-label="Историческое исследование">
+<style>
+#hist-view{--line:#2a3749;--dim:#aabbd1;--panel:#151e29;--pad:20px;background:#0d1219;color:#f1f5fc;font:14px/1.42 system-ui,sans-serif;font-variant-numeric:tabular-nums;container-type:inline-size;color-scheme:dark}
+#hist-view *{box-sizing:border-box}
+#hist-view :is(header,nav,.heading,.flex,footer,.amounts,.strip,.legend,.meta){display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#hist-view :is(header,.heading,footer){justify-content:space-between}
+#hist-view header{background:var(--panel);border-bottom:1px solid var(--line);padding:15px 4%}
+#hist-view b{font-weight:600}
+#hist-view small,#hist-view nav{font-size:12px;color:var(--dim)}
+#hist-view nav{gap:20px}
+#hist-view nav span:first-child{color:#94b7ff}
+#hist-view main{width:92%;margin:auto;padding:24px 0}
+#hist-view .heading{margin-bottom:15px}
+#hist-view h1,#hist-view h2,#hist-view h3{margin:0;letter-spacing:-.35px;font-weight:650;color:#f4f7fd}
+#hist-view h1{font-size:25px}
+#hist-view h2{font-size:21px}
+#hist-view h3{font-size:16px}
+#hist-view .badge{font:500 12px system-ui;border-radius:6px;padding:5px 9px;background:#202d40;color:#b9c9e0}
+#hist-view .form{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:var(--pad)}
+#hist-view .legend{margin:4px 0 15px;color:var(--dim);font-size:13px}
+#hist-view .fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+#hist-view label{display:flex;flex-direction:column;gap:6px;justify-content:end;font-size:13px;color:#c6d3e5;font-weight:500}
+#hist-view .control{background:#0e151f;border:1px solid #40516a;border-radius:8px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;height:44px;gap:6px;color:var(--dim)}
+#hist-view input[readonly]{border:0;background:none;box-shadow:none;border-radius:0;min-width:0;width:100%;padding:0;color:#f2f6ff;font:500 16px system-ui}
+#hist-view svg{width:16px;height:16px;flex-shrink:0}
+#hist-view .criteria{margin:18px 0;background:#1c2b40;border-radius:12px;padding:16px}
+#hist-view .criteria .fields{margin:12px 0 10px}
+#hist-view .criteria label{justify-content:space-between}
+#hist-view .criteria label>span:first-child{flex:1}
+#hist-view .hint{color:#9bc0ff;font-size:13px}
+#hist-view .dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:10px 0 20px}
+#hist-view .summary{border-top:1px solid var(--line);padding-top:16px}
+#hist-view .strip{margin:10px 0;display:grid;grid-template-columns:1.45fr repeat(3,1fr);gap:0;padding:16px 0;background:linear-gradient(110deg,#20344f,#192737);border:1px solid #344b68;border-radius:11px}
+#hist-view .strip>div{padding:0 16px;display:grid;gap:4px}
+#hist-view .strip>div+div{border-left:1px solid #3c4e66}
+#hist-view .strip strong{font-size:21px;line-height:1.3;letter-spacing:-.5px;font-weight:600}
+#hist-view .strip em{font:600 11px system-ui;color:#79e9bf;background:#154137;border-radius:5px;padding:4px 7px}
+#hist-view .strip i{color:#96bbff;font-style:normal}
+#hist-view .strip small{color:#c3d0e5;font-size:13px}
+#hist-view .meta{gap:8px 18px;color:#c5d4e9;font-size:13px}
+#hist-view .meta span{display:inline-flex;align-items:center;gap:6px}
+#hist-view details{margin:12px 0 16px;color:#c5d4e9;font-size:13px}
+#hist-view summary{color:#96bcff;cursor:pointer}
+#hist-view details div{padding-top:8px}
+#hist-view footer{padding-top:15px;border-top:1px solid var(--line)}
+#hist-view footer label{flex-direction:row;align-items:center;color:var(--dim)}
+#hist-view button{display:flex;align-items:center;justify-content:center;gap:9px;background:#345fd9;color:white;border:1px solid #557deb;font:550 14px system-ui;border-radius:8px;min-height:44px;padding:0 18px}
+#hist-view .next{border-top:1px solid var(--line);margin-top:22px;padding-top:17px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+@container(max-width:760px){#hist-view .strip{grid-template-columns:repeat(3,1fr);row-gap:14px}#hist-view .strip>div:first-child{grid-column:1/-1}#hist-view .strip>div:nth-child(2){border:0}#hist-view .strip>div{padding:0 10px}#hist-view main{width:96%}}
+@container(max-width:600px){#hist-view .fields{grid-template-columns:repeat(2,minmax(0,1fr))}#hist-view .criteria .fields,#hist-view .dates{grid-template-columns:1fr}#hist-view .form{padding:13px}#hist-view .criteria{padding:12px}#hist-view h1{font-size:21px}#hist-view .strip{grid-template-columns:1fr;gap:8px}#hist-view .strip>div+div{display:flex;align-items:center;justify-content:space-between;border:0;gap:8px}#hist-view .strip strong{font-size:18px}#hist-view footer button{width:100%}}
+@container(max-width:395px){#hist-view .fields{grid-template-columns:1fr}}
+</style>
+<header><div class="flex"><b>Crypto Trading Agent</b><small>Демо · синтетические данные</small></div><nav><span>Настройка</span><span>Ход работы</span><span>Стратегии</span></nav></header>
+<main>
+<div class="heading"><h1>Историческое исследование</h1><span class="badge">Ожидает запуска</span></div>
+<div class="form">
+<div class="flex"><h2>Рынок и капитал</h2></div>
+<div class="legend">Bybit Futures · Бессрочный контракт USDT · Veles</div>
+<div class="fields">
+<label>Инструмент<span class="control"><input readonly value="SOLUSDT"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></label>
+<label>Направление<span class="control"><input readonly value="LONG"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></label>
+<label>Депозит бота<span class="control"><input readonly value="50">USDT</span></label>
+<label>Общий капитал<span class="control"><input readonly value="500">USDT</span></label>
+<label>Плечо<span class="control"><input readonly value="5">×</span></label>
+<label>Реинвестирование<span class="control"><input readonly value="50">%</span></label>
+</div>
+<section class="criteria">
+<h3>Критерии отбора стратегий</h3>
+<small>Расчёт от начального депозита бота · Границы включительно</small>
+<div class="fields">
+<label><span>Минимальная среднемесячная доходность</span><span class="control"><input readonly value="10">%</span><span class="hint">От 5,00 USDT за период</span></label>
+<label><span>Максимальный плавающий убыток (МПУ) к депозиту бота</span><span class="control"><input readonly value="10">%</span><span class="hint">До 5,00 USDT</span></label>
+<label><span>Допустимое снижение доходности при изменении настроек</span><span class="control"><input readonly value="20">%</span><span class="hint">Пример · с 15 % до 12 %</span></label>
+</div>
+<small>МПУ — самый большой плавающий убыток по позиции за тест. Снижение доходности считается относительно исходного результата.</small>
+</section>
+<div class="flex"><h3>Период бэктеста</h3><small>Московское время</small></div>
+<div class="dates">
+<label>Начало<span class="control"><input readonly value="01.01.2024   00:00"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 2v4m8-4v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></svg></span></label>
+<label>Конец<span class="control"><input readonly value="01.02.2024   00:00"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 2v4m8-4v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></svg></span></label>
+</div>
+<section class="summary">
+<h3>Сводка условий</h3>
+<div class="strip">
+<div><div class="flex"><strong>SOLUSDT</strong><em>LONG</em></div><small>Bybit Futures · Veles</small></div>
+<div><small>Доходность в месяц</small><strong><i>≥</i> 10 %</strong></div>
+<div><small>МПУ к депозиту</small><strong><i>≤</i> 10 %</strong></div>
+<div><small>Снижение доходности</small><strong><i>≤</i> 20 %</strong></div>
+</div>
+
+</section>
+<footer style="justify-content:flex-end"><button type="button" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5a2 2 0 0 1 3-1.73l12 7a2 2 0 0 1 0 3.46l-12 7A2 2 0 0 1 5 19Z"/></svg>Подобрать стратегии</button></footer>
+</div>
+</main></div></body></html>
