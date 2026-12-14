@@ -26,6 +26,24 @@ try {
     }
     Write-Fixture $test $tests
     Test-Inventory $false 'missing'
+    Test-Inventory $true
+    $old = 'src/Simulator.Web/Simulator.Web.csproj'
+    $new = 'src/Simulator.Application/Simulator.Application.csproj'
+    $api = 'src/Simulator.WebApi/Simulator.WebApi.csproj'
+    $layout = & "$PSScriptRoot/layout.ps1" -Paths @($old,$api)
+    if ($layout.Library -cne 'Simulator.WebApi' -or $layout.HostProject -cne 'Simulator.Web') { throw 'Old roles' }
+    Remove-Item -LiteralPath (Join-Path $root $old)
+    Test-Inventory $false
+    Write-Fixture $new $library
+    Write-Fixture $old $library
+    Test-Inventory $false
+    Remove-Item -LiteralPath (Join-Path $root $old)
+    Remove-Item -LiteralPath (Join-Path $root $api)
+    Test-Inventory $false
+    Write-Fixture $api '<Project Sdk="Microsoft.NET.Sdk.Web" />'
+    $layout = & "$PSScriptRoot/layout.ps1" -Paths @($new,$api)
+    if ($layout.Library -cne 'Simulator.Application' -or $layout.HostProject -cne 'Simulator.WebApi') { throw 'New roles' }
+    Test-Inventory $true
     Write-Fixture 'src/Данные/Данные.csproj' $library
     Push-Location $root
     try {
