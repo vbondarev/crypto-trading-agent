@@ -909,7 +909,7 @@ ${periodLabel(p)}
           при допуске ${decimal.format(pkg.sensitivity)}% · <b class="${exceeded ? 'field-difference' : 'profit'}">${exceeded ? 'выше допуска' : 'в пределах допуска'}</b></p>
         <h3>Независимая проверка</h3>
         <p>${later ? `После подбора, без перенастройки · ${periodLabel(later)} · ${later.monthly}% в месяц · МПУ ${later.mpu}%`
-          : 'Более поздних неиспользованных данных нет'}</p>
+          : 'Для независимой проверки на более поздних неиспользованных данных результата нет'}</p>
       </section>
       <details class="disclosure backtest-conditions" id="sol-conditions">
         <summary>Условия расчёта</summary>

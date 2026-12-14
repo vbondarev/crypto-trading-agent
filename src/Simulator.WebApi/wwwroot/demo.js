@@ -30,6 +30,7 @@ function demoCandidates(pkg) {
   const year = Number(pkg.start.slice(0, 4));
   const start = year > 2 ? String(year - 2).padStart(4, '0') + '-07-01T00:00' : '0001-01-01T00:00';
   const end = pkg.end < '2026-08-01T00:00' ? '2026-08-01T00:00' : pkg.end;
+  const historyMonths = calendarMonths(start, end);
   const candidates = [
     [[12, 8], [15, 8.5], [10, 10], [11, 10]],
     [[15, 8.1], [11, 9], [10, 9.5], [9.999, 9]],
@@ -63,11 +64,10 @@ function demoCandidates(pkg) {
         floatingLoss: deposit * risk / 100, trades, remainder, fees,
       });
       const local = metrics(monthly, mpu, months, 14 + i, i % 2 ? null : -deposit * 0.012, 0.36);
-      const historyEnd = i % 2 ? end : pkg.end;
-      const history = metrics(8, 14, calendarMonths(start, historyEnd), 286 + i, null, 8.24);
+      const history = metrics(8, 14, historyMonths, 286 + i, null, 8.24);
       strategies.push({ id, agent, version, packageId: pkg.id, demo: true,
         title: 'Свеча ' + tf + ' мин · пример ' + (i + 1), mode: ['Простой', 'Свой', 'Сигнал'][index % 3],
-        config: { entry, grid, exit }, local: { ...local, run }, history: { ...history, start, end: historyEnd },
+        config: { entry, grid, exit }, local: { ...local, run }, history: { ...history, start, end },
         later: i % 2 && end > pkg.end ? { start: pkg.end, end, monthly: 9, mpu: 7 } : null,
         drop: monthly === 15 ? (i % 2 ? 4 / 15 * 100 : 20) : 16,
       });
