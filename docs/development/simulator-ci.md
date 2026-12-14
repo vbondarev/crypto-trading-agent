@@ -12,6 +12,14 @@
 
 Локально из корня репозитория с полными объектами Git выполните `npm ci --prefix .github/docs-ci --ignore-scripts`, задайте `BASE_SHA` и `HEAD_SHA` полными идентификаторами коммитов и запустите `node .github/docs-ci/check.mjs`. Тесты доступны через `node --test .github/docs-ci/check.test.mjs`.
 
+### Как читать результаты проверки документов
+
+В PR откройте `landing-image` и найдите шаг `Check documentation`. Сверьте HEAD и BASE с PR. В режиме `Documentation only` шаг `Build, audit and smoke test` должен иметь результат `skipped`. По ссылкам обоих статусов симулятора откройте один и тот же запуск контроллера. В нём проверьте шаг `Check documentation from trusted base` и отсутствие запуска профилей для этой пары. Не используйте такой результат как доказательство сборки или сверки 32 эталонов.
+
+Примеры проверок без сборки на одной базе — [корневой AGENTS.md](https://github.com/vbondarev/crypto-trading-agent/pull/159), [отдельный навык](https://github.com/vbondarev/crypto-trading-agent/pull/160) и [несколько документов](https://github.com/vbondarev/crypto-trading-agent/pull/162). В [отрицательной проверке README](https://github.com/vbondarev/crypto-trading-agent/actions/runs/49312505949) журнал указал файл и отсутствующую цель. После исправления сверяйте результаты именно для нового HEAD.
+
+После слияния откройте `Landing release` на SHA в main. Для документов ожидается успешный `route` и три пропущенных задания выпуска. Для сравнения [выпуск с изменениями CI](https://github.com/vbondarev/crypto-trading-agent/actions/runs/49312109060) выполнил все четыре задания.
+
 ## Полная проверка PR
 
 Контроллер request-references из main регистрирует на HEAD два статуса. Он запускает dotnet-tests для обычного профиля и при наличии допуска запрашивает verify-references в приватном хранилище. Отдельный report-result подтверждает итог по результату задания. Контроллер сверяет запуски и шаги через API. Только он публикует результаты. Пропущенное задание и отсутствие ответа не дают успеха.
