@@ -1,0 +1,45 @@
+name: Interface counters once 04cc
+on:
+  push:
+    branches: ['codex/143-net-once-04cc-fc04d4af']
+permissions: {}
+jobs:
+  counters:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - shell: pwsh
+        run: |
+          $lines = [IO.File]::ReadAllLines('/proc/net/dev')
+          $routes = @(ip -j -4 route show default | ConvertFrom-Json | ForEach-Object { $_.dev } | Sort-Object -Unique)
+          $external = if ($routes.Count -eq 1) { $routes[0] } else { 'ambiguous' }
+          Write-Output "diag default=$external count=$($routes.Count)"
+          foreach ($line in $lines) {
+            if ($line -notmatch '^\s*([a-zA-Z0-9_.-]+):') { continue }
+            $nic = $Matches[1]
+            $kind = [IO.File]::ReadAllText("/sys/class/net/$nic/type").Trim()
+            $virtual = Test-Path "/sys/devices/virtual/net/$nic"
+            $old = $line -match '^\s*(eth|en)[^:]*:'
+            $fields = $line.Split(':')[1].Trim() -split '\s+'
+            $rx = [long]$fields[0]
+            $tx = [long]$fields[8]
+            Write-Output "diag nic=$nic type=$kind virtual=$virtual old=$old default=$($nic -eq $external) fields=$($fields.Count) rx=$rx tx=$tx total=$($rx+$tx)"
+          }
+          $rows = @([IO.File]::ReadAllLines('/proc/net/dev') -match '^\s*(eth|en)[^:]*:')
+          $value = 'unavailable'
+          if ($rows.Count -eq 1) {
+            try {
+              $fields = $rows[0].Split(':')[1].Trim() -split '\s+'
+              $value = [long]$fields[0] + [long]$fields[8]
+            } catch { $value = 'parse-error' }
+          }
+          Write-Output "diag pwsh count=$($rows.Count) bytes=$value"
+      - shell: bash
+        run: |
+          node <<'JS'
+          const rows=require('fs').readFileSync('/proc/net/dev','utf8').split('\n').filter(row=>/^\s*(eth|en)[^:]*:/.test(row));
+          const values=rows.map(row=>{const f=row.split(':')[1].trim().split(/\s+/);return Number(f[0])+Number(f[8])});
+          console.log('diag node count='+rows.length+' bytes='+(rows.length===1?values[0]:'unavailable'));
+          JS
+          awk '/^ *(eth|en)[^:]*:/ {c++; n+=$2+$10} END {printf "diag awk count=%d bytes=",c; if(c==1) printf "%.0f\n", n; else print "unavailable"}' /proc/net/dev
