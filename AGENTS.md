@@ -71,3 +71,4 @@
 Для аналитики используй [инструкцию выпуска](docs/v2/pilots/stage-09-portfolio-risk-verification.md#шаг-3-инструкция-аналитического-выпуска-v2) и [команды .NET 11](README.md#аналитика-и-исходный-снимок). Для офлайн-симулятора используй Simulator.Core и Simulator.Core.Tests. Сохраняй независимые ожидания и различай результаты Veles и сохранённый расчёт.
 
 Историю первоначального MVP смотри в [дорожной карте MVP](docs/development-roadmap.md) и в [предыдущей редакции AGENTS.md](https://github.com/vbondarev/crypto-trading-agent/blob/bae184d4b84be2cdca42d1c9f14ac0eac766ad78/AGENTS.md). Исходный снимок MVP до перехода на v2 зафиксирован в [коммите `0333a6a`](https://github.com/vbondarev/crypto-trading-agent/commit/0333a6a34f2c9d0537ed080ebaf91af4261fc63c). Контрольная точка до переключения — `a07c216a28f67a9b5de785a5dc343868d2887b94`. Откат точки входа оформляй новым коммитом с сохранением истории и результатов тестов.
+<!-- Контроль CI по задаче #157. -->
