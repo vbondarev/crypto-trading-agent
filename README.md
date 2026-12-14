@@ -440,4 +440,4 @@ dotnet test --solution Simulator.slnx -c Release
 ## Лицензия
 
 [Apache License 2.0](LICENSE).
-[Контроль отсутствующей цели](missing-157.md)
+[Проверка документации](docs/development/simulator-ci.md)
