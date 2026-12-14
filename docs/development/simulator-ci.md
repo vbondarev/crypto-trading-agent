@@ -20,7 +20,7 @@
 
 При изменении только документов контроллер публикует для `dotnet-tests` и `references/strict` описание `Documentation OK | builds and references not applicable`. Оно подтверждает проверку документации для указанной пары HEAD и BASE. Сборки, тесты .NET и запрос и чтение приватных эталонов отсутствуют. [Landing](landing.md) отдельно подтверждает этот режим. Для смешанных изменений проверка материалов дополняет обычный CI. Битая ссылка блокирует слияние, при этом применимые профили и сборка Landing выполняются. Ручной запуск контроллера всегда использует полный маршрут и прежние условия допуска.
 
-Локально из корня репозитория с полными объектами Git выполните `npm ci --prefix .github/docs-ci --ignore-scripts`, задайте `BASE_SHA` и `HEAD_SHA` полными идентификаторами коммитов и запустите `node .github/docs-ci/check.mjs`. Тесты доступны через `node --test .github/docs-ci/check.test.mjs`.
+Локально из корня репозитория с полными объектами Git выполните `npm ci --prefix .github/docs-ci --ignore-scripts`, задайте `BASE_SHA` и `HEAD_SHA` полными идентификаторами коммитов и запустите `node .github/docs-ci/check.mjs`. Тесты доступны через `node --test .github/docs-ci/check.test.mjs .github/docs-ci/materials.test.mjs`.
 
 ### Как читать результаты проверки документов
 

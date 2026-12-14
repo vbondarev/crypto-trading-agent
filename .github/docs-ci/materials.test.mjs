@@ -81,6 +81,18 @@ test('#177 AC-3: structural mistakes, missing instructions and guide links', () 
     data.set(path,original);
     assert.deepEqual(check(),[]);
   }
+  for (const [path,pattern,hidden] of [
+    [issue,/^Условия завершения задачи .+$/m,'<!--\n$&\n-->'],
+    [pull,/^Approved Implementation Plan:.+$/m,'<!--\n$&\n-->'],
+    [issue,/^name:.+$/m,'name: ""'],
+    [issue,/^about:.+$/m,"about: ' '"]
+  ]) {
+    const original = data.get(path);
+    data.set(path,Buffer.from(original.toString().replace(pattern,hidden)));
+    assert(check().some(error=>error.includes(path)),String(pattern));
+    data.set(path,original);
+    assert.deepEqual(check(),[]);
+  }
   for (const [source,target] of [[copilot,'.agents/skills/dev-delivery/SKILL.md'],[guide,manifest]]) {
     files.delete(target);
     assert(check().some(error=>error.includes(source) && error.includes(target.split('/').at(-1))));

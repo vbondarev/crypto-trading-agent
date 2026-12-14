@@ -101,21 +101,27 @@ export function checkMaterials(files, read) {
         break;
       }
     }
-    return source.replaceAll('\r\n','\n');
+    // Ignore comments and code blocks, even when a field occupies its own line inside them.
+    const lines = tokens.filter(token => token.type === 'inline')
+      .flatMap(token => token.children.filter(child => child.type === 'text').map(child => child.content));
+    return {source:source.replaceAll('\r\n','\n'), lines};
   }
 
-  const source = template(issue, ['Цель','Контекст','Требования и границы','Критерии приёмки','Проверки','Документация']);
+  const {source, lines} = template(issue, ['Цель','Контекст','Требования и границы','Критерии приёмки','Проверки','Документация']);
   const metadata = /^---\n([\s\S]*?)\n---\n/.exec(source)?.[1] ?? '';
   for (const key of ['name', 'about', 'title', 'labels', 'assignees']) {
-    if (!new RegExp('^' + key + ':[ \\t]+\\S', 'm').test(metadata)) errors.push(issue + ': missing metadata ' + key);
+    const value = new RegExp('^' + key + ':[ \\t]+(.+)$', 'm').exec(metadata)?.[1].trim();
+    if (!value || (['name','about'].includes(key) && /^(?:#.*|"\s*"|'\s*')$/.test(value))) {
+      errors.push(issue + ': missing metadata ' + key);
+    }
   }
-  if (!/^Условия завершения задачи — <ссылка на процесс>\.$/m.test(source)) {
+  if (!lines.includes('Условия завершения задачи — <ссылка на процесс>.')) {
     errors.push(issue + ': missing completion link placeholder');
   }
   const pr = template(pull, ['Основание реализации','Реализация','Проверки','Self-review','Ожидаемый результат слияния']);
 
   for (const field of ['Refs #N','Approved Implementation Plan:', 'Approved Plan Amendments:']) {
-    if (!pr.split('\n').some(line => line.startsWith(field))) errors.push(pull + ': missing ' + field);
+    if (!pr.lines.some(line => line.startsWith(field))) errors.push(pull + ': missing ' + field);
   }
 
   for (const path of instructions) {
