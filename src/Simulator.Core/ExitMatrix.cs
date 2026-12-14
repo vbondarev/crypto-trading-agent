@@ -292,3 +292,4 @@ public static partial class ExitResearch
         return new("PASSED", ["profit_risk_and_retention_passed"]);
     }
 }
+// #177 AC-5. Контроль полного маршрута без изменения поведения.

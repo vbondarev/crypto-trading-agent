@@ -111,3 +111,5 @@ pwsh -NoProfile -File .github/ci/run.ps1 -Head (git rev-parse HEAD) -Archive $ab
 ```
 
 При смене SDK проверь digest и пакет XZ Utils в Dockerfile, пересобери образ и повтори оба профиля. При обновлении [эталонов](reference-releases.md) пересмотри обе привязки и перечень cases.json по независимому утверждённому набору.
+
+[Контроль AC-5](missing-177-mixed.md)
