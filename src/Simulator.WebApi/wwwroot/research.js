@@ -105,6 +105,7 @@
     selector.replaceChildren(...[...packages.values()].map((item) => new Option(
       `${item.id} · ${item.symbol} ${item.side} · ${packageDates(item)}`, item.id, false, item.id === selectedPackageId,
     )));
+    find('#package-value').textContent = selector.selectedOptions[0].textContent;
     find('#sol-metrics').hidden = pkg.status !== 'ready';
     const status = find('#sol-package-status');
     status.hidden = pkg.status === 'ready';
