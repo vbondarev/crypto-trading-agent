@@ -25,10 +25,14 @@
       <div class="heading"><h1 id="sol-page-title">Историческое исследование</h1><span class="badge" id="sol-batch-status" aria-live="polite">Ожидает запуска</span></div>
       <form id="sol-setup" class="form" autocomplete="off">
         <input type="hidden" name="margin" value="Cross">
-        <div class="flex"><h2>Рынок и капитал</h2></div>
-        <div class="legend">Bybit Futures · Бессрочный контракт USDT · Veles</div>
+        <div class="flex market-title"><h2>Рынок и капитал</h2><small>Bybit Futures · Бессрочный контракт USDT</small></div>
+        <div class="flex"><h3>Период бэктеста</h3><small>Московское время</small></div>
+        <div class="dates">
+          <label>Начало<span class="control"><input name="start" type="datetime-local" max="9999-12-31T23:59" value="2024-01-01T00:00" required><span class="date-value" aria-hidden="true"></span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 2v4m8-4v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></svg></span></label>
+          <label>Конец<span class="control"><input name="end" type="datetime-local" max="9999-12-31T23:59" value="2024-02-01T00:00" required><span class="date-value" aria-hidden="true"></span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 2v4m8-4v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></svg></span></label>
+        </div>
         <div class="entry-fields">
-          <label>Инструмент<span class="control"><input name="symbol" value="SOLUSDT" required pattern="[a-zA-Z0-9]{3,20}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></label>
+          <label>Инструмент<span class="control"><input name="symbol" value="SOLUSDT" required pattern="[a-zA-Z0-9]{3,20}"></span></label>
           <label>Направление<span class="control"><select name="side"><option>LONG</option><option>SHORT</option></select><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></label>
           <label>Депозит бота<span class="control"><input type="number" name="deposit" min="0.01" step="0.01" value="50" required>USDT</span></label>
           <label>Общий капитал<span class="control"><input type="number" name="capital" min="0.01" step="0.01" value="500" required>USDT</span></label>
@@ -45,15 +49,10 @@
           </div>
           <small>МПУ — самый большой плавающий убыток по позиции за тест. Снижение доходности считается относительно исходного результата.</small>
         </section>
-        <div class="flex"><h3>Период бэктеста</h3><small>Московское время</small></div>
-        <div class="dates">
-          <label>Начало<span class="control"><input name="start" type="datetime-local" max="9999-12-31T23:59" value="2024-01-01T00:00" required><span class="date-value" aria-hidden="true"></span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 2v4m8-4v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></svg></span></label>
-          <label>Конец<span class="control"><input name="end" type="datetime-local" max="9999-12-31T23:59" value="2024-02-01T00:00" required><span class="date-value" aria-hidden="true"></span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 2v4m8-4v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></svg></span></label>
-        </div>
         <section aria-live="polite" class="conditions-summary">
           <h3>Сводка условий</h3>
           <div id="sol-summary" class="strip">
-            <div><div class="flex"><strong id="summary-symbol"></strong><em id="summary-side"></em></div><small>Bybit Futures · Veles</small></div>
+            <div><div class="flex"><strong id="summary-symbol"></strong><em id="summary-side"></em></div><small>Bybit Futures</small></div>
             <div><small>Доходность в месяц</small><strong><i>≥</i> <span id="summary-gain"></span> %</strong></div>
             <div><small>МПУ к депозиту</small><strong><i>≤</i> <span id="summary-loss"></span> %</strong></div>
             <div><small>Снижение доходности</small><strong><i>≤</i> <span id="summary-sensitivity"></span> %</strong></div>
@@ -87,7 +86,14 @@
       <div id="results-heading">
         <header>
           <h2 id="sol-results-title">Результаты локальных бэктестов</h2>
-          <div class="bar"><label for="sol-package-select">Пакет</label><select aria-controls="sol-package-results sol-package-status sol-metrics" id="sol-package-select"></select><button type="button" data-open-catalog>Все стратегии</button></div>
+          <div class="bar">
+            <label for="sol-package-select">Пакет</label>
+            <span class="package-control">
+              <select aria-controls="sol-package-results sol-package-status sol-metrics" id="sol-package-select"></select>
+              <span id="package-value" aria-hidden="true"></span>
+            </span>
+            <button type="button" data-open-catalog>Все стратегии</button>
+          </div>
         </header>
         <div class="metrics" id="sol-metrics" aria-live="polite">
           <div><small>Стратегии</small><strong id="sol-local-count"></strong></div>
