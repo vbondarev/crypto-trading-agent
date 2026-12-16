@@ -112,6 +112,8 @@ For each mode, record the minimum and the counts formed, passed screening after 
 
 ### Historical finalist selection
 
+For background on the proposed validation scenarios, see [clean start and state carryover](../../../docs/historical-research/methodology.md#5-заморозка-и-независимая-проверка).
+
 Use this rule for complete Veles configurations (entry, order mode, grid, exit and protection) after the intermediate comparisons above. For parallel research follow the [coordinator](../../../docs/prompts/historical-research/coordinator.md) and [worker](../../../docs/prompts/historical-research/worker.md) instructions. Record the effective thresholds before selection. Defaults are inclusive and configurable. Compare unrounded values, including month fractions.
 
 1. **Window and base.** Use the entire requested Moscow interval for tuning. Do not carve out validation time. For each calendar month divide the minutes of elapsed overlap by all minutes in that month (MSK). Sum these fractions as M, including idle time. For 12 full months M = 12. D is the original bot allocation in USDT, distinct from account capital. Reinvestment changes order sizes only for purposes of this denominator. Stop if D or M is nonpositive or missing. Never silently shorten the window to the available observations.
