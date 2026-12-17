@@ -2,28 +2,6 @@ using System.Collections.Concurrent;
 
 namespace Simulator.Core;
 
-public enum ClosedValueKind
-{
-    Constant,
-    Candle,
-    ExponentialMovingAverage,
-    RelativeStrengthIndex,
-    MoneyFlowIndex,
-    MacdTrend,
-    ParabolicSar,
-    Research,
-}
-
-public enum CandleField
-{
-    Open,
-    High,
-    Low,
-    Close,
-    Volume,
-    Turnover,
-}
-
 public sealed record ClosedIndicatorSpec(ClosedValueKind Kind, int IntervalMinutes = 0)
 {
     public CandleField Field { get; init; } = CandleField.Close;

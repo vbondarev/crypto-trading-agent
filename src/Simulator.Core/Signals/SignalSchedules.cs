@@ -1,34 +1,5 @@
 namespace Simulator.Core;
 
-public enum SignalOperator
-{
-    LessThan,
-    GreaterThan,
-    CrossUp,
-    CrossDown,
-}
-
-public enum SignalScheduleMode
-{
-    UnionCloses,
-    PerGroup,
-    LegacyTriggerOnly,
-}
-
-public enum SignalGroupClockMode
-{
-    ArgumentCloses,
-    FixedCloses,
-}
-
-public enum ReplaySignalStage
-{
-    Entry,
-    Exit,
-    Add,
-    Stop,
-}
-
 public sealed record SignalOperand(ClosedIndicatorSpec Spec, int Shift = 0);
 public sealed record SignalCondition(SignalOperand Left, SignalOperator Operator, SignalOperand Right);
 public sealed record SignalGroupClock(SignalGroupClockMode Mode, IReadOnlyList<int>? Intervals = null);

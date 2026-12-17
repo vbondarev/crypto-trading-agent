@@ -2,8 +2,6 @@ namespace Simulator.Core;
 
 internal static partial class ResearchIndicators
 {
-    private enum Band { Lower, Middle, Upper, Width }
-
     private delegate double WindowValue(ReadOnlySpan<double?> window);
 
     private static double?[] Rolling(double?[] values, int period, WindowValue operation)

@@ -1,7 +1,5 @@
 namespace Simulator.Core;
 
-public enum ClosedBalanceRounding { Truncate, HalfUp }
-
 public sealed record ReplayReportOptions(double MonthlyCapUsdt = 0, double PositiveGrossShare = 0,
     ClosedBalanceRounding Rounding = ClosedBalanceRounding.Truncate, bool TrackReferenceMpu = false);
 

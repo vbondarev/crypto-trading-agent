@@ -4,8 +4,6 @@ using System.Text.Json;
 
 namespace Simulator.Core;
 
-public enum VelesRounding { Auto, HalfUp, Truncate }
-
 public sealed record VelesComparisonOptions(string? Calculation = null, string? ExitKind = null, bool LimitEntry = false,
     VelesRounding BalanceRounding = VelesRounding.Auto, VelesRounding HeaderRounding = VelesRounding.Auto,
     VelesRounding MpuRounding = VelesRounding.Auto);
