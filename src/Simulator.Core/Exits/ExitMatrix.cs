@@ -25,7 +25,7 @@ public sealed record ExitCandidateSummary(string Case, string Take, string Prote
 public sealed record ExitResearchValidation(string Status, IReadOnlyList<string> Reasons)
 {
     public string Reason => Reasons[0];
-    public bool Passed => Status == "PASSED";
+    public bool Passed => Status == ValidationCode.Passed;
 }
 
 public sealed record ExitPairReport(string Id, string EntryId, string? SelectedOnTraining, ExitResearchValidation Validation,
@@ -140,7 +140,7 @@ public static partial class ExitResearch
                 {
                     if (summaries.Length == 0)
                     {
-                        validation = new("UNVERIFIED", ["no_entry_signals"]);
+                        validation = new(ValidationCode.Unverified, ["no_entry_signals"]);
                         matrix.Add(new(pair.Id, window.Label, selected.Id, selected.Take.Id, selected.Protection!.Id, 0, null,
                             validation)
                         {
@@ -266,29 +266,29 @@ public static partial class ExitResearch
 
         if (candidate.RiskBreaches.Count != 0)
         {
-            return new("REJECTED", ["risk_limits_failed", .. candidate.RiskBreaches, .. gaps]);
+            return new(ValidationCode.Rejected, ["risk_limits_failed", .. candidate.RiskBreaches, .. gaps]);
         }
 
         if (gaps.Count != 0)
         {
-            return new("UNVERIFIED", gaps.AsReadOnly());
+            return new(ValidationCode.Unverified, gaps.AsReadOnly());
         }
 
         if (!candidate.RiskPass)
         {
-            return new("REJECTED", ["risk_limits_failed"]);
+            return new(ValidationCode.Rejected, ["risk_limits_failed"]);
         }
 
         if (candidate.NetUsdt <= 0)
         {
-            return new("REJECTED", ["nonpositive_net"]);
+            return new(ValidationCode.Rejected, ["nonpositive_net"]);
         }
 
         if (!candidate.RetentionPass)
         {
-            return new("REJECTED", ["profit_retention_failed"]);
+            return new(ValidationCode.Rejected, ["profit_retention_failed"]);
         }
 
-        return new("PASSED", ["profit_risk_and_retention_passed"]);
+        return new(ValidationCode.Passed, ["profit_risk_and_retention_passed"]);
     }
 }

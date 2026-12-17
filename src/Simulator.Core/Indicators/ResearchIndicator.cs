@@ -85,7 +85,7 @@ public sealed class ResearchIndicator : IEquatable<ResearchIndicator>
             "offset" when name == Alma => number is >= 0 and <= 1,
             "offset" => input is int and >= 0,
             "k" or "sigma" or "inner_amp" => number > 0 && double.IsFinite(number),
-            "period" when name == LeastSquares => input is int and >= 2,
+            IndicatorKey.Period when name == LeastSquares => input is int and >= 2,
             _ => input is int and > 0,
         };
         return valid ? number : throw new ArgumentException($"Invalid {name} parameter: {parameter}", "parameters");
@@ -123,28 +123,28 @@ internal static partial class ResearchIndicators
         void Add(string name, Func<Input, ResearchIndicator, double?[]> calculate,
             params (string Name, object? Default)[] parameters) => catalog.Add(name, new(calculate, parameters));
 
-        Add("Average True Range", (s, p) => Atr(s.Bars, p.Length("period"), false), ("period", 14));
-        Add("Average True Range (%)", (s, p) => Atr(s.Bars, p.Length("period"), true), ("period", 14));
-        Add("SuperTrend", (s, p) => SuperTrend(s.Bars, p.Length("period"), p.Number("k")), ("period", 10), ("k", 3));
-        Add("Average Directional Index", (s, p) => Adx(s.Bars, p.Length("period"), p.Length("smoothing")),
-            ("period", 14), ("smoothing", 14));
-        Add("Vortex (+)", (s, p) => Vortex(s.Bars, p.Length("period"), true), ("period", 14));
-        Add("Vortex (-)", (s, p) => Vortex(s.Bars, p.Length("period"), false), ("period", 14));
-        Add("Simple Moving Average", (s, p) => Rolling(s.Closes, p.Length("period"), Mean), ("period", 9));
-        Add("Weighted Moving Average", (s, p) => Wma(s.Closes, p.Length("period")), ("period", 9));
-        Add("Smoothed Moving Average", (s, p) => Wilder(s.Closes, p.Length("period")), ("period", 7));
-        Add("Hull Moving Average", (s, p) => Hull(s.Closes, p.Length("period")), ("period", 9));
-        Add("Hull Volume Moving Average", (s, p) => Hull(Volumes(s.Bars), p.Length("period")), ("period", 9));
-        Add("Volume Weighted Moving Average", (s, p) => Vwma(s.Bars, s.Close, p.Length("period")), ("period", 20));
-        Add("Arnaud Legoux Moving Average", (s, p) => Alma(s.Closes, p.Length("period"), p.Number("offset"), p.Number("sigma")),
-            ("period", 9), ("offset", 0.85), ("sigma", 6));
-        Add("Least Squares Moving Average", (s, p) => Lsma(s.Closes, p.Length("period"), p.Length("offset")),
-            ("period", 25), ("offset", 0));
-        Add("Ichimoku Conversion Line", (s, p) => Donchian(s.Bars, p.Length("period"), Band.Middle), ("period", 9));
-        Add("Ichimoku Base Line", (s, p) => Donchian(s.Bars, p.Length("period"), Band.Middle), ("period", 26));
-        Add("Commodity Channel Index", (s, p) => Cci(s.Bars, p.Length("period")), ("period", 20));
-        Add("Chande Momentum Oscillator", (s, p) => Cmo(s.Close, p.Length("period")), ("period", 9));
-        Add("Williams %R", (s, p) => Williams(s.Bars, s.Closes, p.Length("period")), ("period", 14));
+        Add("Average True Range", (s, p) => Atr(s.Bars, p.Length(IndicatorKey.Period), false), (IndicatorKey.Period, 14));
+        Add("Average True Range (%)", (s, p) => Atr(s.Bars, p.Length(IndicatorKey.Period), true), (IndicatorKey.Period, 14));
+        Add("SuperTrend", (s, p) => SuperTrend(s.Bars, p.Length(IndicatorKey.Period), p.Number("k")), (IndicatorKey.Period, 10), ("k", 3));
+        Add("Average Directional Index", (s, p) => Adx(s.Bars, p.Length(IndicatorKey.Period), p.Length("smoothing")),
+            (IndicatorKey.Period, 14), ("smoothing", 14));
+        Add("Vortex (+)", (s, p) => Vortex(s.Bars, p.Length(IndicatorKey.Period), true), (IndicatorKey.Period, 14));
+        Add("Vortex (-)", (s, p) => Vortex(s.Bars, p.Length(IndicatorKey.Period), false), (IndicatorKey.Period, 14));
+        Add("Simple Moving Average", (s, p) => Rolling(s.Closes, p.Length(IndicatorKey.Period), Mean), (IndicatorKey.Period, 9));
+        Add("Weighted Moving Average", (s, p) => Wma(s.Closes, p.Length(IndicatorKey.Period)), (IndicatorKey.Period, 9));
+        Add("Smoothed Moving Average", (s, p) => Wilder(s.Closes, p.Length(IndicatorKey.Period)), (IndicatorKey.Period, 7));
+        Add("Hull Moving Average", (s, p) => Hull(s.Closes, p.Length(IndicatorKey.Period)), (IndicatorKey.Period, 9));
+        Add("Hull Volume Moving Average", (s, p) => Hull(Volumes(s.Bars), p.Length(IndicatorKey.Period)), (IndicatorKey.Period, 9));
+        Add("Volume Weighted Moving Average", (s, p) => Vwma(s.Bars, s.Close, p.Length(IndicatorKey.Period)), (IndicatorKey.Period, 20));
+        Add("Arnaud Legoux Moving Average", (s, p) => Alma(s.Closes, p.Length(IndicatorKey.Period), p.Number("offset"), p.Number("sigma")),
+            (IndicatorKey.Period, 9), ("offset", 0.85), ("sigma", 6));
+        Add("Least Squares Moving Average", (s, p) => Lsma(s.Closes, p.Length(IndicatorKey.Period), p.Length("offset")),
+            (IndicatorKey.Period, 25), ("offset", 0));
+        Add("Ichimoku Conversion Line", (s, p) => Donchian(s.Bars, p.Length(IndicatorKey.Period), Band.Middle), (IndicatorKey.Period, 9));
+        Add("Ichimoku Base Line", (s, p) => Donchian(s.Bars, p.Length(IndicatorKey.Period), Band.Middle), (IndicatorKey.Period, 26));
+        Add("Commodity Channel Index", (s, p) => Cci(s.Bars, p.Length(IndicatorKey.Period)), (IndicatorKey.Period, 20));
+        Add("Chande Momentum Oscillator", (s, p) => Cmo(s.Close, p.Length(IndicatorKey.Period)), (IndicatorKey.Period, 9));
+        Add("Williams %R", (s, p) => Williams(s.Bars, s.Closes, p.Length(IndicatorKey.Period)), (IndicatorKey.Period, 14));
         Add("Awesome Oscillator", (s, _) => Awesome(s.Bars));
         Add("Balance of Power", (s, _) => s.Bars.Select(bar =>
         {
@@ -153,31 +153,31 @@ internal static partial class ResearchIndicators
         }).ToArray());
         Add("Chaikin Oscillator", (s, p) => Chaikin(s.Bars, p.Length("fast"), p.Length("slow")), ("fast", 3), ("slow", 10));
         Add("MACD", (s, p) => Macd(s.Close, p.Length("fast"), p.Length("slow")), ("fast", 12), ("slow", 26));
-        Add("MACD (Signal)", (s, p) => MacdSignal(s.Close, p.Length("fast"), p.Length("slow"), p.Length("period")),
-            ("fast", 12), ("slow", 26), ("period", 9));
-        Add("Stochastic (%K)", (s, p) => Stochastic(s.Bars, s.Closes, p.Length("period"), p.Length("smooth_k"), null),
-            ("period", 14), ("smooth_k", 1));
-        Add("Stochastic (%D)", (s, p) => Stochastic(s.Bars, s.Closes, p.Length("period"), p.Length("smooth_k"), p.Length("smooth_d")),
-            ("period", 14), ("smooth_k", 1), ("smooth_d", 3));
-        Add("Stochastic RSI (%K)", (s, p) => StochasticRsi(s.Close, p.Length("rsi_period"), p.Length("stoch_period"), p.Length("smooth_k"), null),
-            ("rsi_period", 14), ("stoch_period", 14), ("smooth_k", 3));
-        Add("Stochastic RSI (%D)", (s, p) => StochasticRsi(s.Close, p.Length("rsi_period"), p.Length("stoch_period"), p.Length("smooth_k"), p.Length("smooth_d")),
-            ("rsi_period", 14), ("stoch_period", 14), ("smooth_k", 3), ("smooth_d", 3));
-        Add("Rate of Change", (s, p) => RateOfChange(s.Close, p.Length("period")), ("period", 9));
+        Add("MACD (Signal)", (s, p) => MacdSignal(s.Close, p.Length("fast"), p.Length("slow"), p.Length(IndicatorKey.Period)),
+            ("fast", 12), ("slow", 26), (IndicatorKey.Period, 9));
+        Add("Stochastic (%K)", (s, p) => Stochastic(s.Bars, s.Closes, p.Length(IndicatorKey.Period), p.Length(IndicatorKey.SmoothK), null),
+            (IndicatorKey.Period, 14), (IndicatorKey.SmoothK, 1));
+        Add("Stochastic (%D)", (s, p) => Stochastic(s.Bars, s.Closes, p.Length(IndicatorKey.Period), p.Length(IndicatorKey.SmoothK), p.Length(IndicatorKey.SmoothD)),
+            (IndicatorKey.Period, 14), (IndicatorKey.SmoothK, 1), (IndicatorKey.SmoothD, 3));
+        Add("Stochastic RSI (%K)", (s, p) => StochasticRsi(s.Close, p.Length("rsi_period"), p.Length("stoch_period"), p.Length(IndicatorKey.SmoothK), null),
+            ("rsi_period", 14), ("stoch_period", 14), (IndicatorKey.SmoothK, 3));
+        Add("Stochastic RSI (%D)", (s, p) => StochasticRsi(s.Close, p.Length("rsi_period"), p.Length("stoch_period"), p.Length(IndicatorKey.SmoothK), p.Length(IndicatorKey.SmoothD)),
+            ("rsi_period", 14), ("stoch_period", 14), (IndicatorKey.SmoothK, 3), (IndicatorKey.SmoothD, 3));
+        Add("Rate of Change", (s, p) => RateOfChange(s.Close, p.Length(IndicatorKey.Period)), (IndicatorKey.Period, 9));
         Add("Price Change (% Open to Close)", (s, _) => s.Bars.Select(bar => (double?)(100 * (bar.Prices.Close / bar.Prices.Open - 1))).ToArray());
         Add("Nominal Volume", (s, _) => s.Bars.Select(bar => (double?)bar.Turnover).ToArray());
-        Add("Volume Ratio (SMA)", (s, p) => VolumeRatio(s.Bars, p.Length("period"), false, false), ("period", 21));
-        Add("Volume Ratio (Previous SMA)", (s, p) => VolumeRatio(s.Bars, p.Length("period"), true, false), ("period", 21));
-        Add("Relative Volume (Previous Median)", (s, p) => VolumeRatio(s.Bars, p.Length("period"), true, true), ("period", 20));
-        Add("Volume Spike Detector", (s, p) => VolumeRatio(s.Bars, p.Length("period"), false, false), ("period", 21));
+        Add("Volume Ratio (SMA)", (s, p) => VolumeRatio(s.Bars, p.Length(IndicatorKey.Period), false, false), (IndicatorKey.Period, 21));
+        Add("Volume Ratio (Previous SMA)", (s, p) => VolumeRatio(s.Bars, p.Length(IndicatorKey.Period), true, false), (IndicatorKey.Period, 21));
+        Add("Relative Volume (Previous Median)", (s, p) => VolumeRatio(s.Bars, p.Length(IndicatorKey.Period), true, true), (IndicatorKey.Period, 20));
+        Add("Volume Spike Detector", (s, p) => VolumeRatio(s.Bars, p.Length(IndicatorKey.Period), false, false), (IndicatorKey.Period, 21));
         Add("Connors RSI", (s, p) => ConnorsRsi(s.Close, p.Length("rsi_length"), p.Length("up_down_length"), p.Length("roc_length")),
             ("rsi_length", 3), ("up_down_length", 2), ("roc_length", 100));
-        Add("Relative Volatility Index", (s, p) => RelativeVolatility(s.Close, s.Closes, p.Length("period")), ("period", 10));
-        Add("Ehlers SuperSmoother", (s, p) => SuperSmoother(s.Close, p.Length("period")).Select(value => (double?)value).ToArray(),
-            ("period", 10));
+        Add("Relative Volatility Index", (s, p) => RelativeVolatility(s.Close, s.Closes, p.Length(IndicatorKey.Period)), (IndicatorKey.Period, 10));
+        Add("Ehlers SuperSmoother", (s, p) => SuperSmoother(s.Close, p.Length(IndicatorKey.Period)).Select(value => (double?)value).ToArray(),
+            (IndicatorKey.Period, 10));
         Add("Ichimoku Leading Span A", (s, p) => IchimokuSpanA(s.Bars, p.Length("conversion_period"), p.Length("base_period")),
             ("conversion_period", 9), ("base_period", 26));
-        Add("Ichimoku Leading Span B", (s, p) => Delay(Donchian(s.Bars, p.Length("period"), Band.Middle), 26), ("period", 52));
+        Add("Ichimoku Leading Span B", (s, p) => Delay(Donchian(s.Bars, p.Length(IndicatorKey.Period), Band.Middle), 26), (IndicatorKey.Period, 52));
         Add("Ichimoku Lagging Span", (s, p) => Delay(s.Closes, p.Length("lag_shift")), ("lag_shift", 26));
         Add("Day of the Month", (s, _) => Calendar(s, date => date.Day));
         Add("Day of the Week", (s, _) => Calendar(s, date => date.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)date.DayOfWeek));
@@ -185,19 +185,19 @@ internal static partial class ResearchIndicators
 
         foreach (var band in new[] { Band.Lower, Band.Middle, Band.Upper })
         {
-            Add($"Bollinger Bands ({band})", (s, p) => Bollinger(s.Closes, p.Length("period"), p.Number("k"), band),
-                ("period", 20), ("k", 2));
-            Add($"Donchian Channel ({band})", (s, p) => Donchian(s.Bars, p.Length("period"), band), ("period", 20));
-            Add($"Keltner Channel ({band})", (s, p) => Keltner(s, p.Length("period"), p.Number("k"), p.Value("atr_period"), band),
-                ("period", 20), ("k", 2), ("atr_period", null));
-            Add($"Mean Reversion Channel ({band})", (s, p) => MeanReversion(s.Bars, p.Length("period"), p.Number("k"), band),
-                ("period", 200), ("k", 2.415));
-            Add($"Turtle Zone ({band})", (s, p) => Turtle(s.Bars, p.Length("period"), p.Number("inner_amp"), band),
-                ("period", 200), ("inner_amp", 5.6));
+            Add($"Bollinger Bands ({band})", (s, p) => Bollinger(s.Closes, p.Length(IndicatorKey.Period), p.Number("k"), band),
+                (IndicatorKey.Period, 20), ("k", 2));
+            Add($"Donchian Channel ({band})", (s, p) => Donchian(s.Bars, p.Length(IndicatorKey.Period), band), (IndicatorKey.Period, 20));
+            Add($"Keltner Channel ({band})", (s, p) => Keltner(s, p.Length(IndicatorKey.Period), p.Number("k"), p.Value("atr_period"), band),
+                (IndicatorKey.Period, 20), ("k", 2), ("atr_period", null));
+            Add($"Mean Reversion Channel ({band})", (s, p) => MeanReversion(s.Bars, p.Length(IndicatorKey.Period), p.Number("k"), band),
+                (IndicatorKey.Period, 200), ("k", 2.415));
+            Add($"Turtle Zone ({band})", (s, p) => Turtle(s.Bars, p.Length(IndicatorKey.Period), p.Number("inner_amp"), band),
+                (IndicatorKey.Period, 200), ("inner_amp", 5.6));
         }
 
-        Add("Bollinger Bands (Width)", (s, p) => Bollinger(s.Closes, p.Length("period"), p.Number("k"), Band.Width),
-            ("period", 20), ("k", 2));
+        Add("Bollinger Bands (Width)", (s, p) => Bollinger(s.Closes, p.Length(IndicatorKey.Period), p.Number("k"), Band.Width),
+            (IndicatorKey.Period, 20), ("k", 2));
         return catalog;
     }
 

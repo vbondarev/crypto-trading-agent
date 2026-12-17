@@ -193,7 +193,7 @@ internal sealed class ReplayStatisticsCollector
             wins += trade.Net > 0 ? 1 : 0;
             streak = trade.Net < 0 ? streak + 1 : 0;
             maxStreak = Math.Max(streak, maxStreak);
-            stops += trade.Reason is "STOP" or "BREAK_EVEN" or "SIGNAL_STOP" ? 1 : 0;
+            stops += trade.Reason is ExitCode.Stop or ExitCode.BreakEven or ExitCode.SignalStop ? 1 : 0;
             maxHours = Math.Max(maxHours, (trade.ExitMs - trade.EntryMs) / 3_600_000.0);
             var utc = DateTimeOffset.FromUnixTimeMilliseconds(trade.ExitMs);
             var month = (utc.Year, utc.Month);

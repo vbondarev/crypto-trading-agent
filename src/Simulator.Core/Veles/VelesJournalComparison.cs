@@ -31,7 +31,7 @@ public static partial class VelesComparison
             }
 
             var exit = row.ExitMsk.ToUniversalTime();
-            if (fullCandle && rules.ExitKind is "fixed" or "partial" && row.Reason == "TP")
+            if (fullCandle && rules.ExitKind is "fixed" or "partial" && row.Reason == ExitCode.Tp)
             {
                 exit = exit.AddMinutes(1);
             }
@@ -157,7 +157,7 @@ public static partial class VelesComparison
     }
 
     private static string? NormalizedReason(string external, string? local) =>
-        external == "STOP" && local is "SIGNAL_STOP" or "BREAK_EVEN" ? "STOP" : local;
+        external == ExitCode.Stop && local is ExitCode.SignalStop or ExitCode.BreakEven ? ExitCode.Stop : local;
 
     private static Difference? FirstDifference(Dictionary<DateTimeOffset, PlatformDeal> platform,
         Dictionary<DateTimeOffset, ClosedTrade> local, OpenPosition? position, bool missingFills)

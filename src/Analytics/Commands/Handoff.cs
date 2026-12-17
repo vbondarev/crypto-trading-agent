@@ -141,7 +141,7 @@ public static class Handoff
                 issues.Add("COMPUTED_DEPENDENCY_MISSING");
             }
         }
-        if (Items(technical?["indicators"]).Any(i => Text(i?["validation"]) == "VERIFIED" && (!Any(i?["source_ids"]) || i?["value"] is null)))
+        if (Items(technical?["indicators"]).Any(i => Text(i?["validation"]) == DecisionText.Verified && (!Any(i?["source_ids"]) || i?["value"] is null)))
         {
             issues.Add("INDICATOR_WITHOUT_DATA");
         }
@@ -176,12 +176,12 @@ public static class Handoff
         }
 
         var posture = Text(strategy?["posture"]);
-        var wait = posture == "WAIT" || Text(strategy?["decision_status"]) is "WAIT" or "NEEDS_DATA" or "NOT_RECOMMENDED";
-        var recommendation = veto ? "NOT_RECOMMENDED" : issues.Count != 0 ? "NEEDS_DATA" : wait ? "WAIT" : posture ?? "WAIT";
+        var wait = posture == DecisionText.Wait || Text(strategy?["decision_status"]) is DecisionText.Wait or DecisionText.NeedsData or DecisionText.NotRecommended;
+        var recommendation = veto ? DecisionText.NotRecommended : issues.Count != 0 ? DecisionText.NeedsData : wait ? DecisionText.Wait : posture ?? DecisionText.Wait;
         var ready = false;
         if (bot is not null)
         {
-            if (veto && Text(bot["readiness"]) != "NOT_RECOMMENDED")
+            if (veto && Text(bot["readiness"]) != DecisionText.NotRecommended)
             {
                 issues.Add("HARD_VETO_WITH_BOT_PROPOSAL");
             }
@@ -232,7 +232,7 @@ public static class Handoff
                     issues.Add("RISK_UNVERIFIED");
                 }
 
-                if (!Any(bot["mapping"]) || Items(bot["mapping"]).Any(f => Text(f?["verified_status"]) != "VERIFIED" || Missing(f?["source_ref"])))
+                if (!Any(bot["mapping"]) || Items(bot["mapping"]).Any(f => Text(f?["verified_status"]) != DecisionText.Verified || Missing(f?["source_ref"])))
                 {
                     issues.Add("UI_FIELDS_UNVERIFIED");
                 }
@@ -243,7 +243,7 @@ public static class Handoff
                 }
 
                 if (ids.Count == 0 || !Any(market?["evidence_ids"]) || !Items(technical?["candles_by_timeframe"])
-                    .Any(c => Text(c?["candle_completeness"]) == "VERIFIED" && c?["count_closed"]?.GetValue<double>() > 0))
+                    .Any(c => Text(c?["candle_completeness"]) == DecisionText.Verified && c?["count_closed"]?.GetValue<double>() > 0))
                 {
                     issues.Add("REAL_MARKET_EVIDENCE_INSUFFICIENT");
                 }

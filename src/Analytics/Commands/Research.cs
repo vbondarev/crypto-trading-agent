@@ -43,7 +43,7 @@ public static class Research
 
         return new JsonObject
         {
-            ["status"] = "CONTEXT_VERIFIED", ["agent_start_stage"] = 4,
+            ["status"] = ResearchState.ContextVerified, ["agent_start_stage"] = 4,
             ["context_sha256"] = Convert.ToHexStringLower(SHA256.HashData(bytes)),
             ["engine_commit"] = context["engine_commit"]!.DeepClone(), ["window"] = window.DeepClone(),
             ["verified_artifacts"] = count, ["verified_archive_manifests"] = manifests,
@@ -121,14 +121,14 @@ public static class Research
             case "controls":
                 result["schema_version"] = 1;
                 result["controls"] = Controls(snapshot)["controls"]!.DeepClone();
-                return Status("CONTROLS");
+                return Status(ResearchState.Controls);
             case "close-batch":
                 Publish(closed, new JsonObject { ["batch"] = batch, ["closed_at_utc"] = Now() });
-                return Status("CLOSED");
+                return Status(ResearchState.Closed);
             case "start-batch":
                 if (File.Exists(closed))
                 {
-                    return Status("BATCH_CLOSED");
+                    return Status(ResearchState.BatchClosed);
                 }
 
                 var controls = Controls(File.Exists(snapshot) ? snapshot : Path.Combine(root, "shared-controls.json"));
@@ -139,7 +139,7 @@ public static class Research
 
                 Publish(snapshot, controls);
                 result["controls_file"] = Path.GetRelativePath(root, snapshot).Replace('\\', '/');
-                return Status("PREPARED");
+                return Status(ResearchState.Prepared);
             case "reserve":
                 break;
             default:
@@ -155,7 +155,7 @@ public static class Research
 
         if (File.Exists(closed))
         {
-            return Status("BATCH_CLOSED");
+            return Status(ResearchState.BatchClosed);
         }
 
         var parameters = Parameters.Normalize(stage, Read(flags["parameters"]));
@@ -183,7 +183,7 @@ public static class Research
                 {
                     result["control_id"] = row["id"]!.DeepClone();
                     result["parameters"] = parameters;
-                    return Status(File.Exists(closed) ? "BATCH_CLOSED" : control ? "SHARED_CONTROL" : "CONTROL_ONLY");
+                    return Status(File.Exists(closed) ? ResearchState.BatchClosed : control ? ResearchState.SharedControl : "CONTROL_ONLY");
                 }
             }
         }
@@ -199,7 +199,7 @@ public static class Research
         claim["reserved_at_utc"] = Now();
         var reserved = existing is null && Publish(path, claim);
         result["reservation_file"] = Path.GetRelativePath(root, existing ?? path).Replace('\\', '/');
-        return Status(File.Exists(closed) ? "BATCH_CLOSED" : reserved ? "RESERVED" : "ALREADY_RESERVED");
+        return Status(File.Exists(closed) ? ResearchState.BatchClosed : reserved ? ResearchState.Reserved : "ALREADY_RESERVED");
     }
 
     private static string Now() => DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
@@ -237,7 +237,7 @@ public static class Research
     public static JsonObject Check(string root, string stage, JsonObject parameters)
     {
         var digest = Parameters.Digest(Parameters.Normalize(stage, parameters));
-        var result = new JsonObject { ["stage"] = stage, ["sha256"] = digest, ["status"] = "AVAILABLE" };
+        var result = new JsonObject { ["stage"] = stage, ["sha256"] = digest, ["status"] = ResearchState.Available };
         Excluded(root, stage, digest, result);
         return result;
     }

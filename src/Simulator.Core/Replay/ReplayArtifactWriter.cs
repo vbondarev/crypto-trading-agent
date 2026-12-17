@@ -187,7 +187,7 @@ public static class ReplayArtifactWriter
 
         fields["order_rejections_observed"] = rejectionReasons.Count != 0;
 
-        if (options.Grid?.Mode == "SIGNAL")
+        if (options.Grid?.Mode == GridCode.Signal)
         {
             fields["rejected_adds"] = replay.RejectedAdds.Select((order, i) => RejectedAdd(report, order, i)).ToArray();
         }

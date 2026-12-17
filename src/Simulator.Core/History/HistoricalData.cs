@@ -129,7 +129,7 @@ public sealed class HistoricalData
         var observed = fundingTimes.Where(t => t >= start && t < end).Distinct().ToArray();
         if (fundingInterval is not > 0)
         {
-            return new("UNVERIFIED", observed.Length);
+            return new(CoverageCode.Unverified, observed.Length);
         }
 
         var cadence = fundingInterval.Value * Minute;
@@ -137,6 +137,6 @@ public sealed class HistoricalData
         var expected = checked((int)(Ceiling(end) - Ceiling(start)));
         var extra = observed.Count(t => t % cadence != 0);
         var missing = expected - (observed.Length - extra);
-        return new(missing == 0 && extra == 0 ? "COMPLETE" : "INCOMPLETE", observed.Length, expected, missing, extra);
+        return new(missing == 0 && extra == 0 ? CoverageCode.Complete : CoverageCode.Incomplete, observed.Length, expected, missing, extra);
     }
 }

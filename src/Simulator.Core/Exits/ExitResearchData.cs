@@ -38,7 +38,7 @@ public sealed class ExitResearchData
             PreparedReplay.ValidateCandle(mark[i], expected, nameof(mark));
         }
         var coverage = HistoricalData.MeasureFundingCoverage(funding.Keys, fundingIntervalMinutes, startMs, endMs);
-        if (coverage.Status != "COMPLETE" || coverage.Observed != funding.Count || funding.Values.Any(value => !double.IsFinite(value)))
+        if (coverage.Status != CoverageCode.Complete || coverage.Observed != funding.Count || funding.Values.Any(value => !double.IsFinite(value)))
         {
             throw new InvalidDataException("Funding timestamps do not match the instrument cadence in the research window.");
         }

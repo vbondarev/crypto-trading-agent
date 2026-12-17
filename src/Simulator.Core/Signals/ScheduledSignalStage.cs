@@ -30,7 +30,7 @@ public sealed class ScheduledSignalStage
         }
 
         Events = Array.AsReadOnly(events.ToArray());
-        var status = coverage.Any(group => group.Checked == 0 || group.Undefined > 0) ? "INCOMPLETE" : "COMPLETE";
+        var status = coverage.Any(group => group.Checked == 0 || group.Undefined > 0) ? CoverageCode.Incomplete : CoverageCode.Complete;
         Coverage = new(status, Array.AsReadOnly(coverage));
     }
 

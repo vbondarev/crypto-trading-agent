@@ -179,7 +179,7 @@ public sealed class PreparedReplay
             && (options.Side != "LONG" || options.Exit != "partial" || !options.NextOpen
                 || options.FirstOrderOffset != 0 || options.Stop is not null || options.SignalStop is not null
                 || options.StopClose || options.PartialExit?.BreakEven is not null
-                || options.Grid is not { Mode: "CUSTOM", OneFill: false }))
+                || options.Grid is not { Mode: GridCode.Custom, OneFill: false }))
         {
             throw new NotSupportedException("Tick Data требует LONG, рыночный вход, CUSTOM и частичный выход без стопов.");
         }
@@ -300,7 +300,7 @@ public sealed class PreparedReplay
 
     private static void ValidateGrid(GridOptions grid)
     {
-        if (grid.Mode is not ("SIMPLE" or "CUSTOM" or "SIGNAL") || grid.MaxRestingLimits is < 1
+        if (grid.Mode is not (GridCode.Simple or GridCode.Custom or GridCode.Signal) || grid.MaxRestingLimits is < 1
             || grid.PullUp is { } pullUp && !Positive(pullUp)
             || grid.LimitEntryPriority is not ("fill" or "pull_up")
             || grid.Offsets is not { Length: > 0 } || grid.Weights is null

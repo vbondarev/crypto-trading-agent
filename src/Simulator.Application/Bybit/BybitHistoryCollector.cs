@@ -16,14 +16,14 @@ internal sealed class BybitHistoryCollector(HttpClient client, int candleLimit, 
         var first = request.HistoryStart.ToUnixTimeMilliseconds();
         var market = new JsonObject
         {
-            ["symbol"] = request.Symbol, ["category"] = "linear",
-            ["contractType"] = "LinearPerpetual", ["settleCoin"] = "USDT",
+            [BybitContract.Symbol] = request.Symbol, ["category"] = "linear",
+            [BybitContract.ContractType] = BybitContract.LinearPerpetual, [BybitContract.SettleCoin] = BybitContract.Usdt,
         };
         var instrument = await FetchAsync("instruments-info", request.Symbol, start, end, "", cancellation);
         var contract = instrument.Rows.GetArrayLength() == 1 ? instrument.Rows[0] : default;
         if (contract.ValueKind != JsonValueKind.Object
-            || !Matches(contract, "symbol", request.Symbol) || !Matches(contract, "contractType", "LinearPerpetual")
-            || !Matches(contract, "settleCoin", "USDT"))
+            || !Matches(contract, BybitContract.Symbol, request.Symbol) || !Matches(contract, BybitContract.ContractType, BybitContract.LinearPerpetual)
+            || !Matches(contract, BybitContract.SettleCoin, BybitContract.Usdt))
         {
             throw Failure("instruments-info", request.Symbol, start, end, "unexpected contract");
         }
@@ -94,7 +94,7 @@ internal sealed class BybitHistoryCollector(HttpClient client, int candleLimit, 
             var times = new HashSet<long>();
             foreach (var row in page.Rows.EnumerateArray())
             {
-                if (row.ValueKind != JsonValueKind.Object || !Matches(row, "symbol", symbol)
+                if (row.ValueKind != JsonValueKind.Object || !Matches(row, BybitContract.Symbol, symbol)
                     || !row.TryGetProperty("fundingRateTimestamp", out var timeValue)
                     || !TryTimestamp(timeValue, out var time) || time < start || time >= exclusive || !times.Add(time))
                 {
@@ -134,7 +134,7 @@ internal sealed class BybitHistoryCollector(HttpClient client, int candleLimit, 
 
             var result = root.GetProperty("result");
             if ((result.TryGetProperty("category", out var category) && category.GetString() != "linear")
-                || (result.TryGetProperty("symbol", out var market) && market.GetString() != symbol))
+                || (result.TryGetProperty(BybitContract.Symbol, out var market) && market.GetString() != symbol))
             {
                 throw Failure(endpoint, symbol, start, end, "market mismatch");
             }

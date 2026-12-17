@@ -211,7 +211,7 @@ public static partial class ExitResearch
 
     private static double Hours(ClosedTrade trade) => (trade.ExitMs - trade.EntryMs) / 3_600_000.0;
 
-    private static bool IsStop(string reason) => reason is "STOP" or "BREAK_EVEN" or "SIGNAL_STOP";
+    private static bool IsStop(string reason) => reason is ExitCode.Stop or ExitCode.BreakEven or ExitCode.SignalStop;
 
     private static void ValidateReference(int horizonMinutes, double threshold)
     {
@@ -224,7 +224,7 @@ public static partial class ExitResearch
     private static void ValidateEngine(ReplayOptions options)
     {
         if (options.NextOpen || options.Reinvest != 0 || options.Calculation != "Candle" || options.SignalStop is not null
-            || options.Grid is { Mode: not ("SIMPLE" or "CUSTOM") })
+            || options.Grid is { Mode: not (GridCode.Simple or GridCode.Custom) })
         {
             throw new ArgumentException("Research requires Candle, a fixed-budget static grid, signal-close prices and ordinary protection.");
         }

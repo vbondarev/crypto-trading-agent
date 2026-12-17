@@ -7,7 +7,7 @@ public sealed record InstrumentRules(decimal PriceTick, double QuantityStep, dou
     public int? PriceScale { get; init; }
 }
 
-public sealed record GridOptions(double[] Offsets, double[] Weights, string Mode = "SIMPLE",
+public sealed record GridOptions(double[] Offsets, double[] Weights, string Mode = GridCode.Simple,
     bool OneFill = false, int? MaxRestingLimits = null, double? PullUp = null,
     string LimitEntryPriority = "pull_up", string? LimitRounding = null, bool AllowEntryOnExitBar = false);
 

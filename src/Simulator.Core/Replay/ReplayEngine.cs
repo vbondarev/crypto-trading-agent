@@ -113,7 +113,7 @@ public static class ReplayEngine
         }
 
         var limitEntry = options.FirstOrderOffset > 0;
-        var signalGrid = grid.Mode == "SIGNAL";
+        var signalGrid = grid.Mode == GridCode.Signal;
         var fixedTake = options.Exit == "fixed";
         var partial = input.Partial;
         var hasTake = fixedTake || partial is not null;
@@ -338,7 +338,7 @@ public static class ReplayEngine
             return true;
         }
 
-        void Exit(Position active, double target, long close, long barStart, string phase, string reason = "TP",
+        void Exit(Position active, double target, long close, long barStart, string phase, string reason = ExitCode.Tp,
             double? takeQuantity = null, decimal? tickTime = null, double? tickPrice = null)
         {
             var quantity = takeQuantity ?? active.Quantity;
@@ -346,7 +346,7 @@ public static class ReplayEngine
             var cost = active.Cost * fraction;
             var entryFee = active.EntryFee * fraction;
             var exitFunding = active.Funding * fraction;
-            var exitFee = quantity * target * (reason == "TP" ? options.MakerFee : options.TakerFee);
+            var exitFee = quantity * target * (reason == ExitCode.Tp ? options.MakerFee : options.TakerFee);
             var pricePnl = side * (quantity * target - cost);
             var totalFee = entryFee + exitFee;
             var netBeforeFunding = pricePnl - totalFee;
@@ -355,9 +355,9 @@ public static class ReplayEngine
             fees += exitFee;
             var leg = partial is null ? null : new ExitLeg(close, reason, target, quantity,
                 cost, pricePnl, entryFee, exitFee, exitFunding, net) { TradeTickTimeSeconds = tickTime };
-            observe?.Invoke(new(reason == "TP" ? "take" : "exit", close, Price: target, Quantity: quantity, Fee: exitFee,
-                Reference: tickPrice, Decision: reason == "TP" ? phase : reason, SignalMs: active.Plan.SignalMs,
-                BarStartMs: options.NextOpen && reason is "SIGNAL" or "SIGNAL_STOP" ? close : barStart) { Leg = leg, TradeTickTimeSeconds = tickTime });
+            observe?.Invoke(new(reason == ExitCode.Tp ? "take" : "exit", close, Price: target, Quantity: quantity, Fee: exitFee,
+                Reference: tickPrice, Decision: reason == ExitCode.Tp ? phase : reason, SignalMs: active.Plan.SignalMs,
+                BarStartMs: options.NextOpen && reason is ExitCode.Signal or ExitCode.SignalStop ? close : barStart) { Leg = leg, TradeTickTimeSeconds = tickTime });
 
             if (quantity < active.Quantity)
             {
@@ -425,17 +425,17 @@ public static class ReplayEngine
             research?.OnClose(close, net);
             budget += Math.Max(0, netBeforeFunding) * options.Reinvest;
             position = null;
-            if (reason == "SIGNAL_STOP")
+            if (reason == ExitCode.SignalStop)
             {
                 signalStopExits++;
             }
 
-            if (reason == "BREAK_EVEN")
+            if (reason == ExitCode.BreakEven)
             {
                 breakEvenExits++;
             }
 
-            if ((reason is "STOP" or "SIGNAL_STOP" or "BREAK_EVEN") && active.TakeSignalBlocked)
+            if ((reason is ExitCode.Stop or ExitCode.SignalStop or ExitCode.BreakEven) && active.TakeSignalBlocked)
             {
                 stopsAfterBlockedTake++;
             }
@@ -683,7 +683,7 @@ public static class ReplayEngine
                     }
 
                     Exit(atOpen, target, close, candle.StartMs, "open", takeQuantity: openingQuantity);
-                    exitReason = position is null ? "TP" : null;
+                    exitReason = position is null ? ExitCode.Tp : null;
                     RecordPeak(mark[i].Open);
                 }
             }
@@ -776,25 +776,25 @@ public static class ReplayEngine
                 {
                     fill = Target(active);
                     exitQuantity = restingQuantity;
-                    exitReason = "TP";
+                    exitReason = ExitCode.Tp;
                 }
                 else if (breakEvenHit && (!stopHit || side * (breakEven!.Value - stop!.Value) >= 0))
                 {
                     var breakEvenFillLevel = breakEven!.Value;
                     fill = (side == 1 ? Math.Min(candle.Open, breakEvenFillLevel) : Math.Max(candle.Open, breakEvenFillLevel)) * exitFactor;
-                    exitReason = "BREAK_EVEN";
+                    exitReason = ExitCode.BreakEven;
                 }
                 else if (stopHit && !ticksPreferTake)
                 {
                     var raw = options.StopClose ? candle.Close : side == 1
                         ? Math.Min(candle.Open, stop!.Value) : Math.Max(candle.Open, stop!.Value);
                     fill = raw * exitFactor;
-                    exitReason = "STOP";
+                    exitReason = ExitCode.Stop;
                 }
                 else if (signalStopHit && market is { } stopMarket)
                 {
                     fill = stopMarket * exitFactor;
-                    exitReason = "SIGNAL_STOP";
+                    exitReason = ExitCode.SignalStop;
                 }
                 else if (hasTake)
                 {
@@ -807,7 +807,7 @@ public static class ReplayEngine
                         {
                             fill = target;
                             exitQuantity = targetQuantity;
-                            exitReason = "TP";
+                            exitReason = ExitCode.Tp;
                         }
                     }
                 }
@@ -821,7 +821,7 @@ public static class ReplayEngine
                     else if (market is { } exitMarket)
                     {
                         fill = exitMarket * exitFactor;
-                        exitReason = "SIGNAL";
+                        exitReason = ExitCode.Signal;
                     }
                     else
                     {
@@ -834,38 +834,38 @@ public static class ReplayEngine
                 {
                     var tradeRisk = adverse;
                     var markRisk = side == 1 ? mark[i].Low : mark[i].High;
-                    if (fill is { } stopExecution && exitReason is "STOP" or "BREAK_EVEN" or "SIGNAL_STOP")
+                    if (fill is { } stopExecution && exitReason is ExitCode.Stop or ExitCode.BreakEven or ExitCode.SignalStop)
                     {
-                        if (exitReason == "SIGNAL_STOP" || (exitReason == "STOP" && options.StopClose))
+                        if (exitReason == ExitCode.SignalStop || (exitReason == ExitCode.Stop && options.StopClose))
                         {
                             tradeRisk = side == 1 ? Math.Min(adverse, stopExecution) : Math.Max(adverse, stopExecution);
                         }
                         else
                         {
                             tradeRisk = stopExecution;
-                            var trigger = exitReason == "BREAK_EVEN" ? breakEven!.Value : stop!.Value;
+                            var trigger = exitReason == ExitCode.BreakEven ? breakEven!.Value : stop!.Value;
                             markRisk = side * (candle.Open - trigger) <= 0 ? mark[i].Open : tradeRisk;
                         }
                     }
                     RecordRisk(tradeRisk, markRisk);
-                    RecordMinuteClose(active, candle.Close, fullCandle && side == -1 && exitReason == "BREAK_EVEN");
+                    RecordMinuteClose(active, candle.Close, fullCandle && side == -1 && exitReason == ExitCode.BreakEven);
                 }
 
                 if (fill is { } execution)
                 {
-                    if (options.NextOpen && exitReason is "SIGNAL" or "SIGNAL_STOP")
+                    if (options.NextOpen && exitReason is ExitCode.Signal or ExitCode.SignalStop)
                     {
                         ObserveNextOpen(close, mark[i].Close, trade[i + 1].Open, mark[i + 1].Open);
                     }
 
                     Exit(position!.Value, execution, close, candle.StartMs, "range", exitReason!, exitQuantity);
-                    if (fullCandle && exitReason == "TP" && position is { CompletedTakes: 1 } remainder)
+                    if (fullCandle && exitReason == ExitCode.Tp && position is { CompletedTakes: 1 } remainder)
                     {
                         if (remainder.BreakEven is { } armed && side * (adverse - armed) <= 0)
                         {
                             var price = (side == 1 ? Math.Min(execution, armed) : Math.Max(execution, armed)) * exitFactor;
-                            Exit(remainder, price, close, candle.StartMs, "range", "BREAK_EVEN");
-                            exitReason = "BREAK_EVEN";
+                            Exit(remainder, price, close, candle.StartMs, "range", ExitCode.BreakEven);
+                            exitReason = ExitCode.BreakEven;
                         }
                         else if (shortFullPartial && !signalStopHit && favorable <= Target(remainder)
                             && TakeQuantity(remainder, close, candle.StartMs) is { } nextQuantity)
@@ -923,9 +923,9 @@ public static class ReplayEngine
             {
                 signalIndex++;
                 statistics?.OnEntrySignal();
-                var restingStop = exitReason == "STOP" && !options.StopClose;
-                var marketReentry = !limitEntry && (fixedTake && exitReason == "TP" || side == 1 && restingStop);
-                var shortLimitReentry = limitEntry && side == -1 && grid.Mode == "CUSTOM" && (restingStop || exitReason == "BREAK_EVEN");
+                var restingStop = exitReason == ExitCode.Stop && !options.StopClose;
+                var marketReentry = !limitEntry && (fixedTake && exitReason == ExitCode.Tp || side == 1 && restingStop);
+                var shortLimitReentry = limitEntry && side == -1 && grid.Mode == GridCode.Custom && (restingStop || exitReason == ExitCode.BreakEven);
                 var entryAfterExit = fullCandle && options.NextOpen && hasNextOpen && (marketReentry || shortLimitReentry);
                 if (position is not null || pending is not null)
                 {

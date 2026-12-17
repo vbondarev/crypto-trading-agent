@@ -12,7 +12,7 @@ internal sealed record ReplayGrid(long SignalMs, double Reference, double? PullU
         ReplayOptions options, GridOptions grid, InstrumentRules instrument)
     {
         var limit = options.FirstOrderOffset > 0;
-        var customLimitGrid = fullCandle && grid.Mode == "CUSTOM" && limit;
+        var customLimitGrid = fullCandle && grid.Mode == GridCode.Custom && limit;
         var roundUp = side == -1 && !customLimitGrid && grid.LimitRounding != "floor";
         var firstRaw = reference * (limit ? 1 - side * options.FirstOrderOffset : 1 + side * options.Slippage);
         var firstPrice = limit ? RoundPrice(firstRaw, instrument.PriceTick, roundUp) : firstRaw;

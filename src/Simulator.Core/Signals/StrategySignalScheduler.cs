@@ -39,7 +39,7 @@ public static class StrategySignalScheduler
 
         if (strategy.Add is { } add)
         {
-            if (options.Grid?.Mode != "SIGNAL")
+            if (options.Grid?.Mode != GridCode.Signal)
             {
                 throw new ArgumentException("Add groups require SIGNAL order mode.", nameof(strategy));
             }
@@ -261,7 +261,7 @@ public sealed class ScheduledReplaySignals
 
     private ReplayActionStreams Actions()
     {
-        var add = !Stages.ContainsKey(ReplaySignalStage.Add) && legacyAddUsesExitSignals && options.Grid?.Mode == "SIGNAL"
+        var add = !Stages.ContainsKey(ReplaySignalStage.Add) && legacyAddUsesExitSignals && options.Grid?.Mode == GridCode.Signal
             ? ReplaySignalStage.Exit : ReplaySignalStage.Add;
         return new(StageEvents(add).ToArray(), StageEvents(ReplaySignalStage.Exit).ToArray(),
             StageEvents(ReplaySignalStage.Stop).ToArray());
