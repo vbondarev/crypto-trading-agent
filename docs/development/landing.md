@@ -107,4 +107,6 @@ Information web OriginalTraceId=<A> ResearchId=<B> SignalRSent Version=9
 Information web OriginalTraceId=<A> ResearchId=<B> SignalRReceived Version=9
 ```
 
+При восстановлении поле CoordinatorStatus отличает Login (нужен вход), Limit (ожидание лимита), Lost (потеря сессии) и Retry (повтор). Событие CoordinatorUnavailable с Failure=Transport указывает на разрыв связи с контейнером. Не путайте его с ожиданием входа в работающей службе.
+
 Information показывает штатные операции и отмену, Warning — отклонение или повтор, Error — неудачную операцию, Fatal соответствует Critical при отказе службы. Для подробностей опроса передайте контейнеру `RESEARCH_DEBUG=true`. Путь задаётся через `RESEARCH_LOGS` в доступном для записи постоянном каталоге вне wwwroot. Для дополнительного JSONL в том же каталоге передайте `RESEARCH_JSON=true`. Модуль JsonOutput получает структурированные события без чтения текстового журнала. Для другого приёмника зарегистрируйте реализацию ILogEventSink в точке сборки Program через параметр additional. Вызовы журнала не меняются. Приёмники получают только разрешённые поля и коды ошибок. Не публикуйте журналы личного стенда.

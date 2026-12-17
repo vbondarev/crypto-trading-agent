@@ -115,7 +115,7 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
             CoordinatorStatus.Failed => LogEventLevel.Error,
             CoordinatorStatus.Done or CoordinatorStatus.Stopped => LogEventLevel.Information,
             _ => LogEventLevel.Warning,
-        });
+        }, coordinatorStatus: result.Status);
         return result;
     }
 

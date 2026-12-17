@@ -123,6 +123,11 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
                 status = await response.Content.ReadFromJsonAsync<CoordinatorState>(token);
             }
 
+            if (status?.Status is CoordinatorStatus.Login or CoordinatorStatus.Limit or CoordinatorStatus.Retry or CoordinatorStatus.Lost)
+            {
+                log.Write(Operation.CodexUnavailable, run, LogEventLevel.Warning, coordinatorStatus: status.Status);
+            }
+
             return ResearchTransitions.Transition(run, status!);
         }
         catch (Exception e) when (!token.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)

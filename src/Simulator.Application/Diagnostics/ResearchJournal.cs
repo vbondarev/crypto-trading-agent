@@ -49,7 +49,8 @@ internal sealed class ResearchJournal : IDisposable
 
     public void Write(Operation operation, Studies.Research? run = null, LogEventLevel level = LogEventLevel.Information,
         string? original = null, string? id = null, long? version = null, string? method = null,
-        string? route = null, int? status = null, long? elapsed = null, Exception? error = null)
+        string? route = null, int? status = null, long? elapsed = null, Exception? error = null,
+        Studies.CoordinatorStatus? coordinatorStatus = null)
     {
         if (!logger.IsEnabled(level))
         {
@@ -78,6 +79,7 @@ internal sealed class ResearchJournal : IDisposable
             ["Version"] = version ?? run?.Version,
             ["Generation"] = run?.Generation,
             ["State"] = run?.State.ToString(),
+            ["CoordinatorStatus"] = coordinatorStatus?.ToString(),
             ["Method"] = method is "GET" or "POST" or "DELETE" ? method : null,
             ["Route"] = route is "api/v1/research" or "api/v1/research/{id}" or "api/v1/research/{id}/cancel"
                 or "api/v1/research/{id}/received" or "sessions/{id}/{generation:int}/{session}"
@@ -112,7 +114,7 @@ internal sealed class ResearchJournal : IDisposable
             "{Timestamp:O} {Level} {Service:l} OriginalTraceId={OriginalTraceId:l} ResearchId={ResearchId:l} " +
             "TraceId={TraceId:l} SpanId={SpanId:l} ParentSpanId={ParentSpanId:l} {Message:lj} " +
             "Version={Version} Generation={Generation} State={State:l} Method={Method:l} Route={Route:l} " +
-            "Status={Status} ElapsedMs={ElapsedMs} Failure={Failure:l}", CultureInfo.InvariantCulture);
+            "Status={Status} ElapsedMs={ElapsedMs} Failure={Failure:l} CoordinatorStatus={CoordinatorStatus:l}", CultureInfo.InvariantCulture);
 
         public void Emit(LogEvent logEvent)
         {

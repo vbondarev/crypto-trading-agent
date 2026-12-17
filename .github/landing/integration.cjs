@@ -9,23 +9,49 @@ const file = 'evidence/run.json';
 const form = {symbol:'SOLUSDT',side:'LONG',start:'2024-01-01T00:00+03:00',end:'2024-01-01T00:01+03:00',
   margin:'Cross',deposit:50,capital:500,leverage:5,reinvest:50,gain:10,loss:10,sensitivity:20};
 const sleep = n => new Promise(resolve=>setTimeout(resolve,n));
-const compose = (...args) => execFileSync('docker',['compose',...args],{encoding:'utf8'});
+const compose = (...args) => execFileSync('docker',['compose',...args],{encoding:'utf8',maxBuffer:16*1024*1024});
+const logFile = service=>compose('exec','-T',service,'bash','-ec','cat /data/logs/*.log');
 function journal(service,run) {
+  const before=logFile(service);
   const output=compose('logs','--no-color','--no-log-prefix',service);
-  const file=compose('exec','-T',service,'bash','-ec','cat /data/logs/*.log');
-  const lines=text=>text.split(/\r?\n/).filter(line=>line.includes(' ResearchId='+run.id+' '));
+  const file=logFile(service);
+  const lines=text=>text.split(/\r?\n/).filter(line=>line.includes(' ResearchId='+run.id+' ') ||
+    line.includes(' OriginalTraceId='+run.originalTraceId+' '));
   for (const text of [output,file]) {
     assert(!text.includes('PRIVATE-MARKER') && !text.includes('\x1b'));
     assert(!run.session || !text.includes(run.session));
   }
   const rows=lines(output);
   assert(rows.length>0);
+  assert.equal(new Set(rows).size,rows.length);
+  const saved=lines(file);
+  assert.equal(new Set(saved).size,saved.length);
+  // Reads can overlap a poll. Bracket the console snapshot with file reads.
+  for (const line of lines(before)) assert(rows.includes(line));
   for (const line of rows) {
     assert(line.includes(' OriginalTraceId='+run.originalTraceId+' '));
+    if (!line.includes(' RequestReceived ') || !line.includes(' Method=POST Route=api/v1/research Status='))
+      assert(line.includes(' ResearchId='+run.id+' '));
     assert(/ TraceId=[a-f0-9]{32} SpanId=[a-f0-9]{16} /.test(line));
-    assert.equal(lines(file).filter(other=>other===line).length,1);
+    assert(saved.includes(line));
   }
   return rows;
+}
+async function recreatePair() {
+  assert.equal(process.env.CODEX_SIMULATION,'1');
+  assert(['research-ci','research195tests','research197-check'].includes(process.env.COMPOSE_PROJECT_NAME));
+  assert.notEqual(process.env.RESEARCH_PORT,'58195');
+  const snapshots=['web','coordinator'].map(service=>[service,logFile(service)]);
+  compose('up','-d','--force-recreate','--no-build','--pull','never');
+  for (let i=0;i<60;i++) {
+    if (await fetch(origin+'/health').then(r=>r.ok).catch(()=>false)) break;
+    await sleep(500);
+  }
+  for (const [service,old] of snapshots) {
+    const current=logFile(service);
+    assert(current.startsWith(old));
+    assert(current.slice(old.length).includes(' ServiceStarted '));
+  }
 }
 function scenario(name) {
   compose('exec','-T','coordinator','sh','-c','echo '+name+' > /tmp/scenario');
@@ -139,6 +165,11 @@ async function run() {
       Authorization:'Bearer PRIVATE-MARKER'},body:'{"symbol":"PRIVATE-MARKER"}'});
     assert.equal(invalid.status,422);
     assert.match(invalid.headers.get('X-Research-Trace'),/^[a-f0-9]{32}$/);
+    const reason=logFile('web').split('\n').filter(line=>line.includes(' OriginalTraceId='+invalid.headers.get('X-Research-Trace')+' '));
+    assert(reason.some(line=>line.includes(' RequestReceived ')));
+    assert(reason.some(line=>line.includes(' InvalidConditions ')));
+    assert(reason.some(line=>line.includes(' Status=422 ElapsedMs=')));
+    assert(reason.every(line=>line.includes(' ResearchId=null ')));
     assert.equal((await fetch(origin+'/data/logs/')).status,404);
     assert((await submit('invalid',{},422)).errors.symbol);
     assert.equal((await overview()).current,null);
@@ -247,8 +278,15 @@ async function run() {
   }
   if(step===10) {
     const cancelled=(await overview()).current;
-    await stop();
+    await withBrowser(async browser=>{
+      const {page}=await open(browser);
+      const response=page.waitForResponse(r=>r.url()===url+'/'+cancelled.id+'/cancel');
+      await page.locator('#cancel').click();
+      assert.equal((await response).headers()['x-research-trace'],cancelled.originalTraceId);
+      await wait(r=>!r.active && r.state==='Отменено');
+    });
     const rows=journal('web',cancelled);
+    assert(rows.some(line=>line.includes(' RequestReceived ') && line.includes(' Route=api/v1/research/{id}/cancel ')));
     assert(rows.some(line=>line.includes(' Method=POST Route=api/v1/research/{id}/cancel Status=202 ')));
     assert(rows.some(line=>line.includes(' Cancel ')));
     scenario('interrupt-failure');
@@ -296,11 +334,23 @@ async function run() {
     await wait(r=>r.reason==='Требуется вход в ChatGPT');
     scenario('ok');
     assert.equal((await wait(r=>r.state==='Проверка пройдена')).id,waiting.id);
+    for (const service of ['web','coordinator']) {
+      const rows=journal(service,waiting);
+      for (const code of ['Login','Limit'])
+        assert(rows.some(line=>line.includes(' Warning ') && line.includes(' CoordinatorStatus='+code)));
+      if (service==='web') assert(rows.some(line=>line.includes(' Recovery ')));
+    }
   }
   if(step===13){
     scenario('mismatch');
-    await submit();
+    const failed=await submit();
     assert.equal((await wait(r=>r.state==='Ошибка')).sequence,0);
+    for (const service of ['web','coordinator']) {
+      const rows=journal(service,failed);
+      assert.equal(rows.filter(line=>line.includes(' Error ')).length,1);
+      assert(rows.some(line=>line.includes(' Information ')));
+    }
+    await recreatePair();
     scenario('ok');
     await submit();
     const success=await wait(r=>!r.active);
