@@ -1,6 +1,7 @@
 using System.Globalization;
+using Simulator.Core.Replay;
 
-namespace Simulator.Core;
+namespace Simulator.Core.Veles;
 
 public static partial class VelesComparison
 {

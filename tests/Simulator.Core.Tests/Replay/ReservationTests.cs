@@ -1,8 +1,9 @@
 using System.Text.Json.Nodes;
-using Analytics;
+using Analytics.Commands;
+using Simulator.Core.Tests.Application;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Replay;
 
 public sealed class ReservationTests : IDisposable
 {

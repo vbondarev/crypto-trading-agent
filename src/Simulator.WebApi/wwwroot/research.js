@@ -1066,12 +1066,18 @@
     renderHistory();
     find('#history [data-row="'+row.dataset.row+'"] button').focus({preventScroll:true});
   };
+  function receive(run,ticket,signal) {
+    accept(run);
+    if (!ticket || !run || current?.id!==run.id || current.version!==run.version) return;
+    void fetch(api+'/'+run.id+'/received',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ticket,version:run.version,signal})}).catch(()=>{});
+  }
   async function refresh() {
     try {
       const response = await fetch(api,{cache:'no-store'});
       if (!response.ok) throw Error();
       const state = await response.json();
-      accept(state.current);
+      receive(state.current,response.headers.get('X-Delivery'),false);
       if (JSON.stringify(rows)!==JSON.stringify(state.archive)) {
         rows = state.archive;
         renderHistory();
@@ -1095,7 +1101,7 @@
       for (const raw of event.data.split('\x1e').filter(Boolean)) {
         const frame = JSON.parse(raw);
         if (frame.type===1 && frame.target==='snapshot') {
-          accept(frame.arguments[0]);
+          receive(frame.arguments[0],frame.arguments[1],true);
           if (frame.arguments[0]?.active===false) refresh();
         }
       }

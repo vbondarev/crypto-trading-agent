@@ -6,7 +6,9 @@ try {
     $hash = (Get-FileHash $assembly).Hash
     $catalog = Get-Content -Raw "$PSScriptRoot/cases.json" | ConvertFrom-Json
     $now = [DateTimeOffset]::UtcNow
-    $names = $catalog.archive + $catalog.manual
+    $names = foreach ($id in $catalog.archive + $catalog.manual) {
+        $id -creplace '^Simulator\.Core\.Tests\.\w+\.', 'Simulator.Core.Tests.'
+    }
     # Independent oracle for the migration. Only tests read the source tree.
     $testRoot = Get-Item "$PSScriptRoot/../../tests/Simulator.Core.Tests"
     $files = Get-ChildItem $testRoot -Recurse -File -Filter '*.cs'
@@ -19,6 +21,7 @@ try {
         $folder = [IO.Path]::GetRelativePath($testRoot.FullName, $source[0].DirectoryName).Replace([IO.Path]::DirectorySeparatorChar, [char]'.')
         $name.Replace(".$className.", ".$folder.$className.")
     }
+    if ([string]::Join(';', $nextNames) -cne [string]::Join(';', ($catalog.archive + $catalog.manual))) { throw 'Catalog paths' }
     function New-Rows($names) {
         foreach ($name in $names) {
             $method, $variant = $name.Split('|')
@@ -58,7 +61,7 @@ try {
     $archive = "$root/sample"
     $run = New-Item -ItemType Directory -Path "$archive/reports/archive-$([guid]::NewGuid().ToString('N'))" -Force
     $report = "$((Get-ChildItem -LiteralPath "$archive/reports").FullName)/archive-results.xml"
-    $items = @(foreach ($name in $catalog.archive) {
+    $items = @(foreach ($name in $names[0..31]) {
         $method, $variant = $name.Split('|')
         @{test=$method;variant=$variant;result='Pass'}
     })

@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Simulator.Application;
+namespace Simulator.Application.Research;
 
 internal static class ResearchReportDirectory
 {

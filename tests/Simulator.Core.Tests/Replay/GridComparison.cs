@@ -1,7 +1,8 @@
 using System.Text.Json;
-using Simulator.Core;
+using Simulator.Core.Replay;
+using Simulator.Core.Tests.Fixtures;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Replay;
 
 internal sealed record GridExpectation(SeriesResult Series, GridEvent[] Events)
 {

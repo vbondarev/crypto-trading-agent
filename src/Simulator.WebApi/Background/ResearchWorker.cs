@@ -3,16 +3,18 @@ using Microsoft.AspNetCore.SignalR;
 namespace Simulator.WebApi.Background;
 
 internal sealed class ResearchWorker(ResearchStore store, History history, Instructions instructions,
-    IHubContext<ResearchHub> hub, IHttpClientFactory clients, ILogger<ResearchWorker> log) : BackgroundService
+    IHubContext<ResearchHub> hub, IHttpClientFactory clients, ResearchJournal log, DeliveryReceipts receipts) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         long sent = 0;
+        var resumed = store.Read() is { Active: true } pending ? pending.Id : null;
         using var client = clients.CreateClient("coordinator");
         while (!stoppingToken.IsCancellationRequested)
         {
             await Task.Delay(500, stoppingToken);
-            string? researchId = null;
+            Research? current = null;
+            using var span = log.Begin(Operation.Poll);
             try
             {
                 if (store.Read() is not { } run)
@@ -20,10 +22,18 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
                     continue;
                 }
 
-                researchId = run.Id;
+                current = run;
+                client.DefaultRequestHeaders.Remove(JournalExtensions.Header);
+                client.DefaultRequestHeaders.Add(JournalExtensions.Header, run.OriginalTraceId ?? run.Id);
+                log.Write(Operation.Poll, run, LogEventLevel.Debug);
                 if (sent < run.Version)
                 {
-                    await hub.Clients.All.SendAsync(ResearchContract.Snapshot, run, stoppingToken);
+                    if (sent == 0 && run.Id == resumed)
+                    {
+                        log.Write(Operation.Restored, run);
+                    }
+
+                    await receipts.SendAsync(hub.Clients.All, run, stoppingToken);
                     sent = run.Version;
                 }
 
@@ -32,13 +42,27 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
                     var next = await Step(run, client, stoppingToken);
                     if (next != run && store.Change(run, next) is { } saved)
                     {
-                        log.LogInformation("Research {Id} v{Version} {State}", saved.Id, saved.Version, saved.State);
+                        var operation = saved.State switch
+                        {
+                            ResearchStatus.Error or ResearchStatus.MissingData => Operation.Failed,
+                            ResearchStatus.Cancelled => Operation.Cancel,
+                            ResearchStatus.Recovery => Operation.Retry,
+                            _ when run.State == ResearchStatus.Recovery => Operation.Recovery,
+                            _ when run.DataVersion == null && saved.DataVersion != null => Operation.HistoryReady,
+                            _ => Operation.Transition,
+                        };
+                        log.Write(operation, saved, operation switch
+                        {
+                            Operation.Failed => LogEventLevel.Error,
+                            Operation.Retry => LogEventLevel.Warning,
+                            _ => LogEventLevel.Information,
+                        });
                     }
                 }
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                log.LogError("Research {Id} poll failed: {Type}", researchId, ex.GetType().Name);
+                log.Write(Operation.Retry, current, LogEventLevel.Warning, error: ex);
             }
         }
     }
@@ -52,7 +76,13 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
                 return run.Finish(ResearchStatus.Cancelled);
             }
 
-            return run.DataVersion == null ? history.Prepare(run, token) : run with { Session = Guid.NewGuid().ToString("N") };
+            if (run.DataVersion != null)
+            {
+                return run with { Session = Guid.NewGuid().ToString("N") };
+            }
+
+            log.Write(Operation.PrepareHistory, run);
+            return history.Prepare(run, token);
         }
 
         try
@@ -82,6 +112,7 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
                     return run.Finish(ResearchStatus.Error, "Комплект инструкций недоступен. Начните новый запуск.");
                 }
 
+                log.Write(Operation.CoordinatorRequested, run);
                 using var start = await client.PostAsJsonAsync(path, new { run, bundle }, token);
                 start.EnsureSuccessStatusCode();
                 status = await start.Content.ReadFromJsonAsync<CoordinatorState>(token);
@@ -96,7 +127,7 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
         }
         catch (Exception e) when (!token.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            log.LogWarning("Research {Id} coordinator poll failed: {Type}", run.Id, e.GetType().Name);
+            log.Write(Operation.CoordinatorUnavailable, run, LogEventLevel.Warning, error: e);
             return run with { State = ResearchStatus.Recovery, Reason = "Нет связи со службой Codex" };
         }
     }

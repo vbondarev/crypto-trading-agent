@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Numerics;
+using Simulator.Core.History;
+using Simulator.Core.Replay;
 
-namespace Simulator.Core;
+namespace Simulator.Core.Indicators;
 
 internal static class ClosedIndicators
 {

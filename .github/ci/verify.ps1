@@ -10,16 +10,16 @@ function Get-IdentitySet($Actual) {
 }
 function Assert-Profile($Expected, $Actual) {
     # Both inputs to the migration are pinned in BASE, never inferred from the report.
-    $next = foreach ($id in $Expected) {
-        if ($id -cnotmatch '^Simulator\.Core\.Tests\.(\w+)\.(\w+\|[^|]*)$') { throw 'Catalog' }
-        $className = $Matches[1]
-        $suffix = $Matches[2]
-        $folder = $folders[$className]
-        if (!$folder -or $folder -cnotmatch '^[A-Za-z]+$') { throw 'Folder' }
-        "Simulator.Core.Tests.$folder.$className.$suffix"
+    $previous = foreach ($id in $Expected) {
+        if ($id -cnotmatch '^Simulator\.Core\.Tests\.(\w+)\.(\w+)\.(\w+\|[^|]*)$') { throw 'Catalog' }
+        $folder = $Matches[1]
+        $className = $Matches[2]
+        $suffix = $Matches[3]
+        if ($folders[$className] -cne $folder) { throw 'Folder' }
+        "Simulator.Core.Tests.$className.$suffix"
     }
-    $oldSet = Get-IdentitySet $Expected
-    $newSet = Get-IdentitySet $next
+    $oldSet = Get-IdentitySet $previous
+    $newSet = Get-IdentitySet $Expected
     $actualSet = Get-IdentitySet $Actual
     if (!$oldSet.SetEquals($actualSet) -and !$newSet.SetEquals($actualSet)) { throw 'Unexpected cases' }
 }

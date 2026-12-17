@@ -1,4 +1,6 @@
-namespace Simulator.Core;
+using Simulator.Core.Replay;
+
+namespace Simulator.Core.Indicators;
 
 public enum ClosedValueKind
 {

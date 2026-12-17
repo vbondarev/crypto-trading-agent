@@ -1,4 +1,6 @@
-namespace Simulator.Core;
+using Simulator.Core.Indicators;
+
+namespace Simulator.Core.Signals;
 
 public sealed record SignalOperand(ClosedIndicatorSpec Spec, int Shift = 0);
 public sealed record SignalCondition(SignalOperand Left, SignalOperator Operator, SignalOperand Right);

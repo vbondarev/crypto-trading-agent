@@ -2,10 +2,14 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Simulator.Application;
+using Simulator.Application.Backtests;
+using Simulator.Core.Indicators;
+using Simulator.Core.Replay;
+using Simulator.Core.Signals;
+using Simulator.Core.Tests.Fixtures;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Replay;
 
 public sealed class BacktestTradeTickTests
 {

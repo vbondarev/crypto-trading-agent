@@ -1,9 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
-using Simulator.Core;
+using Simulator.Core.Exits;
+using Simulator.Core.Tests.Veles;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Replay;
 
 internal static class ExitResearchComparison
 {

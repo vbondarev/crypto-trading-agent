@@ -1,6 +1,7 @@
 using System.Text.Json;
+using Simulator.Core.Replay;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Archive;
 
 internal static class ArchiveProfileCases
 {
@@ -8,57 +9,61 @@ internal static class ArchiveProfileCases
 
     public static IReadOnlyList<ArchiveCaseId> All { get; } =
     [
-        Id("LandingReplayTests.ArchivedAdaWindow"),
-        Id("S01ReplayTests.ArchivedSolWindow"),
-        Id("HistoryTests.ArchiveMatchesOracle"),
-        Id("MoneyTests.HistoryMatchesReference"),
-        Id("GridTests.HistoryMatchesReference"),
-        Id("SignalTests.HistoricalActionsMatchReference"),
-        Id("PartialExitTests.HistoricalPartialExitsMatchReference"),
-        Id("TradeTickTests.HistoricalMinutesMatchReferenceWithAndWithoutTrades"),
-        Id("ClosedSeriesTests.HistoricalContinuousAndSplitSeriesMatchReferenceAndKeepTheirPrefix"),
-        Id("SignalScheduleTests.HistoricalSignalsAndExecutionsMatchReference"),
-        Id("ResearchIndicatorTests.HistoricalCatalogAndSignalsMatchPinnedReference"),
-        Id("ReplayStatisticsTests.BothSolUsdtReportsMatchReferenceAndCanBeExportedTogether"),
-        Id("ReplayReuseTests.HistoricalBatchAndDiskHitMatchPinnedReference"),
-        Id("VelesComparisonTests.FrozenXrpComparisonsMatchPinnedReference", "xrp-long"),
-        Id("VelesComparisonTests.FrozenXrpComparisonsMatchPinnedReference", "xrp-short"),
-        Id("LandingReplayTests.AnnualFullCandle", "ADAUSDT-LONG"),
-        Id("LandingReplayTests.AnnualFullCandle", "ADAUSDT-SHORT"),
-        Id("LandingReplayTests.AnnualFullCandle", "SUIUSDT-LONG"),
-        Id("LandingReplayTests.AnnualFullCandle", "SUIUSDT-SHORT"),
-        Id("ExitResearchTests.AnnualAndShortenedSolUsdtStudiesMatchPinnedReference", "annual"),
-        Id("ExitResearchTests.AnnualAndShortenedSolUsdtStudiesMatchPinnedReference", "seven-days"),
-        Id("ExitResearchTests.AnnualAndShortenedSolUsdtStudiesMatchPinnedReference", "two-days"),
-        Id("ExitResearchServiceTests.AnnualSolUsdtMatrixUsesVerifiedOriginalInputs"),
-        Id("VelesBacktestServiceTests.OriginalXrpReportsMatchPinnedReference", "XRPUSDT-LONG-418c6afbdfbf"),
-        Id("VelesBacktestServiceTests.OriginalXrpReportsMatchPinnedReference", "XRPUSDT-SHORT-55df830bda27"),
-        Id("MayVelesArchiveTests.FullCandleMatchesVeles", "2013681691"),
-        Id("MayVelesArchiveTests.FullCandleMatchesVeles", "2013681860"),
-        Id("TickDataVelesArchiveTests.Veles2012654587ReplaysPartialTakeFromBybitTicks"),
-        Id("FullCandlePartialVelesArchiveTests.Veles2013674506MatchesPartialExitsAndOpenPosition"),
-        Id("FullCandlePartialVelesArchiveTests.Veles2013947762MatchesShortEntryAndTwoPartialTakes"),
-        Id("FullCandleVelesMpuArchiveTests.Veles2013686512MatchesMpuAfterTwoFillsAndTakeAtOpen"),
-        Id("TickDataVelesArchiveTests.Veles2014252380ReplaysAddAndTwoTakesToClose"),
+        Id("Application.LandingReplayTests.ArchivedAdaWindow"),
+        Id("Replay.S01ReplayTests.ArchivedSolWindow"),
+        Id("History.HistoryTests.ArchiveMatchesOracle"),
+        Id("Replay.MoneyTests.HistoryMatchesReference"),
+        Id("Replay.GridTests.HistoryMatchesReference"),
+        Id("Signals.SignalTests.HistoricalActionsMatchReference"),
+        Id("Replay.PartialExitTests.HistoricalPartialExitsMatchReference"),
+        Id("Replay.TradeTickTests.HistoricalMinutesMatchReferenceWithAndWithoutTrades"),
+        Id("Indicators.ClosedSeriesTests.HistoricalContinuousAndSplitSeriesMatchReferenceAndKeepTheirPrefix"),
+        Id("Signals.SignalScheduleTests.HistoricalSignalsAndExecutionsMatchReference"),
+        Id("Indicators.ResearchIndicatorTests.HistoricalCatalogAndSignalsMatchPinnedReference"),
+        Id("Replay.ReplayStatisticsTests.BothSolUsdtReportsMatchReferenceAndCanBeExportedTogether"),
+        Id("Replay.ReplayReuseTests.HistoricalBatchAndDiskHitMatchPinnedReference"),
+        Id("Veles.VelesComparisonTests.FrozenXrpComparisonsMatchPinnedReference", "xrp-long"),
+        Id("Veles.VelesComparisonTests.FrozenXrpComparisonsMatchPinnedReference", "xrp-short"),
+        Id("Application.LandingReplayTests.AnnualFullCandle", "ADAUSDT-LONG"),
+        Id("Application.LandingReplayTests.AnnualFullCandle", "ADAUSDT-SHORT"),
+        Id("Application.LandingReplayTests.AnnualFullCandle", "SUIUSDT-LONG"),
+        Id("Application.LandingReplayTests.AnnualFullCandle", "SUIUSDT-SHORT"),
+        Id("Replay.ExitResearchTests.AnnualAndShortenedSolUsdtStudiesMatchPinnedReference", "annual"),
+        Id("Replay.ExitResearchTests.AnnualAndShortenedSolUsdtStudiesMatchPinnedReference", "seven-days"),
+        Id("Replay.ExitResearchTests.AnnualAndShortenedSolUsdtStudiesMatchPinnedReference", "two-days"),
+        Id("Application.ExitResearchServiceTests.AnnualSolUsdtMatrixUsesVerifiedOriginalInputs"),
+        Id("Application.VelesBacktestServiceTests.OriginalXrpReportsMatchPinnedReference", "XRPUSDT-LONG-418c6afbdfbf"),
+        Id("Application.VelesBacktestServiceTests.OriginalXrpReportsMatchPinnedReference", "XRPUSDT-SHORT-55df830bda27"),
+        Id("Archive.MayVelesArchiveTests.FullCandleMatchesVeles", "2013681691"),
+        Id("Archive.MayVelesArchiveTests.FullCandleMatchesVeles", "2013681860"),
+        Id("Archive.TickDataVelesArchiveTests.Veles2012654587ReplaysPartialTakeFromBybitTicks"),
+        Id("Archive.FullCandlePartialVelesArchiveTests.Veles2013674506MatchesPartialExitsAndOpenPosition"),
+        Id("Archive.FullCandlePartialVelesArchiveTests.Veles2013947762MatchesShortEntryAndTwoPartialTakes"),
+        Id("Archive.FullCandleVelesMpuArchiveTests.Veles2013686512MatchesMpuAfterTwoFillsAndTakeAtOpen"),
+        Id("Archive.TickDataVelesArchiveTests.Veles2014252380ReplaysAddAndTwoTakesToClose"),
     ];
+
+    // The immutable v1.0 inventory predates the folder namespaces. Keep its names for hashing only.
+    public static IReadOnlyDictionary<ArchiveCaseId, ArchiveCaseId> RegistryCases { get; } =
+        All.ToDictionary(id => id with { Test = Prefix + id.Test[(id.Test.IndexOf('.', Prefix.Length) + 1)..] });
 
     private static readonly Dictionary<ArchiveCaseId, (string[] Reports, string Mode, string[] Groups)> controls = new()
     {
-        [Id("LandingReplayTests.ArchivedAdaWindow")] =
+        [Id("Application.LandingReplayTests.ArchivedAdaWindow")] =
             (["2014004008"], "Full Candle", ["SIMULATOR_ADA_WINDOW"]),
-        [Id("MayVelesArchiveTests.FullCandleMatchesVeles", "2013681691")] =
+        [Id("Archive.MayVelesArchiveTests.FullCandleMatchesVeles", "2013681691")] =
             (["2013681691"], "Full Candle", ["SIMULATOR_VELES_MAY_ARCHIVE"]),
-        [Id("MayVelesArchiveTests.FullCandleMatchesVeles", "2013681860")] =
+        [Id("Archive.MayVelesArchiveTests.FullCandleMatchesVeles", "2013681860")] =
             (["2013681860"], "Full Candle", ["SIMULATOR_VELES_MAY_ARCHIVE"]),
-        [Id("TickDataVelesArchiveTests.Veles2012654587ReplaysPartialTakeFromBybitTicks")] =
+        [Id("Archive.TickDataVelesArchiveTests.Veles2012654587ReplaysPartialTakeFromBybitTicks")] =
             (["2012654587", "2014222720"], "Tick Data", ["SIMULATOR_VELES_TICK_DATA_ARCHIVE"]),
-        [Id("TickDataVelesArchiveTests.Veles2014252380ReplaysAddAndTwoTakesToClose")] =
+        [Id("Archive.TickDataVelesArchiveTests.Veles2014252380ReplaysAddAndTwoTakesToClose")] =
             (["2014252380"], "Tick Data", ["SIMULATOR_VELES_TICK_DATA_ARCHIVE", "SIMULATOR_VELES_TICK_CLOSED_ARCHIVE"]),
-        [Id("FullCandlePartialVelesArchiveTests.Veles2013674506MatchesPartialExitsAndOpenPosition")] =
+        [Id("Archive.FullCandlePartialVelesArchiveTests.Veles2013674506MatchesPartialExitsAndOpenPosition")] =
             (["2013674506"], "Full Candle", ["SIMULATOR_VELES_FULL_CANDLE_PARTIAL_ARCHIVE"]),
-        [Id("FullCandlePartialVelesArchiveTests.Veles2013947762MatchesShortEntryAndTwoPartialTakes")] =
+        [Id("Archive.FullCandlePartialVelesArchiveTests.Veles2013947762MatchesShortEntryAndTwoPartialTakes")] =
             (["2013947762"], "Full Candle", ["SIMULATOR_VELES_LINK_SHORT_ARCHIVE"]),
-        [Id("FullCandleVelesMpuArchiveTests.Veles2013686512MatchesMpuAfterTwoFillsAndTakeAtOpen")] =
+        [Id("Archive.FullCandleVelesMpuArchiveTests.Veles2013686512MatchesMpuAfterTwoFillsAndTakeAtOpen")] =
             (["2013686512"], "Full Candle", ["SIMULATOR_VELES_OPENING_TAKE_ARCHIVE"]),
     };
 

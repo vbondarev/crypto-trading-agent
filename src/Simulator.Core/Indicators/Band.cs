@@ -1,4 +1,4 @@
-namespace Simulator.Core;
+namespace Simulator.Core.Indicators;
 
 internal static partial class ResearchIndicators
 {

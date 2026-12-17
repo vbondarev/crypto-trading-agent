@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using Json.Schema;
 using Contract = Json.Schema.JsonSchema;
 
-namespace Analytics;
+namespace Analytics.Commands;
 
 public static class Handoff
 {

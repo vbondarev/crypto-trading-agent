@@ -1,4 +1,4 @@
-namespace Simulator.Application;
+namespace Simulator.Application.Bybit;
 
 internal static class BybitContract
 {

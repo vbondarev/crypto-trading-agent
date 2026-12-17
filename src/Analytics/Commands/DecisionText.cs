@@ -1,4 +1,4 @@
-namespace Analytics;
+namespace Analytics.Commands;
 
 internal static class DecisionText
 {

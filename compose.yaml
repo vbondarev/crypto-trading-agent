@@ -15,7 +15,9 @@ services:
       CODEX_SIMULATION: ${CODEX_SIMULATION:-0}
     volumes:
       - codex:/home/app/.codex
+      - coordinator-logs:/data
 volumes:
+  coordinator-logs:
   data:
   archive:
   codex:

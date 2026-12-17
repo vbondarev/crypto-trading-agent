@@ -1,4 +1,4 @@
-namespace Simulator.Core;
+namespace Simulator.Core.Signals;
 
 public enum SignalScheduleMode
 {

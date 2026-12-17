@@ -2,11 +2,11 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class ResearchHub(ResearchStore store) : Hub
+internal sealed class ResearchHub(ResearchStore store, DeliveryReceipts receipts) : Hub
 {
     public override async Task OnConnectedAsync()
     {
-        await Clients.Caller.SendAsync(ResearchContract.Snapshot, store.Read(), Context.ConnectionAborted);
+        await receipts.SendAsync(Clients.Caller, store.Read(), Context.ConnectionAborted);
         await base.OnConnectedAsync();
     }
 }

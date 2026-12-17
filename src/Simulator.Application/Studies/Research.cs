@@ -2,6 +2,7 @@ namespace Simulator.Application.Studies;
 
 internal sealed record Research(string Id, Conditions Conditions, string InstructionVersion, long Version)
 {
+    public string? OriginalTraceId { get; init; }
     public string ApiVersion { get; init; } = ResearchContract.ApiVersion;
     public string MethodologyVersion { get; init; } = "1.1";
     public ResearchStatus State { get; init; } = ResearchStatus.Preparing;

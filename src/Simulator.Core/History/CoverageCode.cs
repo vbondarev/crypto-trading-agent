@@ -1,4 +1,4 @@
-namespace Simulator.Core;
+namespace Simulator.Core.History;
 
 internal static class CoverageCode
 {

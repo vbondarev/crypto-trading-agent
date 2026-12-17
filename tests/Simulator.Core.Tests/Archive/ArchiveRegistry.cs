@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Simulator.Core.Tests.Benchmarks;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Archive;
 
 internal sealed class ArchiveRegistry
 {
@@ -37,7 +38,8 @@ internal sealed class ArchiveRegistry
             var id = new ArchiveCaseId(item.GetProperty("test").GetString()!, item.GetProperty("variant").GetString());
             var groupNames = item.GetProperty("archive_groups").EnumerateArray().Select(group => group.GetString()!).ToArray();
             if (!cases.TryAdd(id, groupNames) || groupNames.Length == 0 || groupNames.Distinct(StringComparer.Ordinal).Count() != groupNames.Length ||
-                !ArchiveProfileCases.HasApprovedVelesMetadata(id, item, groupNames))
+                !ArchiveProfileCases.RegistryCases.TryGetValue(id, out var current) ||
+                !ArchiveProfileCases.HasApprovedVelesMetadata(current, item, groupNames))
             {
                 throw new InvalidDataException($"Некорректные данные реестра для {id}.");
             }
@@ -45,7 +47,7 @@ internal sealed class ArchiveRegistry
             usedGroups.UnionWith(groupNames);
         }
 
-        if (!cases.Keys.ToHashSet().SetEquals(ArchiveProfileCases.All) || !usedGroups.SetEquals(declaredGroups.Keys))
+        if (!cases.Keys.ToHashSet().SetEquals(ArchiveProfileCases.RegistryCases.Keys) || !usedGroups.SetEquals(declaredGroups.Keys))
         {
             throw new InvalidDataException("Состав архивных случаев или групп отличается от утверждённого профиля.");
         }

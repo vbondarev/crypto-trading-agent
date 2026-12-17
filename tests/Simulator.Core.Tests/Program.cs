@@ -1,3 +1,7 @@
+using Analytics;
+using Simulator.Core.Tests.Archive;
+using Simulator.Core.Tests.Benchmarks;
+using Simulator.Core.Tests.References;
 using Xunit.MicrosoftTestingPlatform;
 using Xunit.Runner.InProc.SystemConsole;
 

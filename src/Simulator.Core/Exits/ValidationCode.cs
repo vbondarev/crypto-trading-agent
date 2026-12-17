@@ -1,4 +1,4 @@
-namespace Simulator.Core;
+namespace Simulator.Core.Exits;
 
 internal static class ValidationCode
 {

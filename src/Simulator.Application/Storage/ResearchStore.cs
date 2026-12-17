@@ -1,10 +1,12 @@
-using Simulator.Application.Studies;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using Simulator.Application.Studies;
 
 namespace Simulator.Application.Storage;
+
+using Research = Simulator.Application.Studies.Research;
 
 internal sealed class ResearchStore
 {
@@ -39,7 +41,16 @@ internal sealed class ResearchStore
         return db;
     }
 
-    public (int Status, Research? Run) Create(string key, JsonElement body, Conditions? conditions, Func<string> archive)
+    public Research? FindRequest(string key)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT record FROM research WHERE requestKey=$key";
+        cmd.Parameters.AddWithValue("$key", key);
+        return cmd.ExecuteScalar() is string json ? Decode(json) : null;
+    }
+
+    public (int Status, Research? Run) Create(string key, JsonElement body, Conditions? conditions, Func<string> archive, string? trace = null)
     {
         using var db = Open();
         using var tx = db.BeginTransaction();
@@ -67,7 +78,7 @@ internal sealed class ResearchStore
             return (409, null);
         }
 
-        var run = new Research(Guid.NewGuid().ToString("N"), conditions, archive(), 0);
+        var run = new Research(Guid.NewGuid().ToString("N"), conditions, archive(), 0) { OriginalTraceId = trace };
         cmd.CommandText = "INSERT INTO research VALUES($id,$key,$hash,1,'')";
         cmd.Parameters.AddWithValue("$hash", hash);
         cmd.Parameters.AddWithValue("$id", run.Id);

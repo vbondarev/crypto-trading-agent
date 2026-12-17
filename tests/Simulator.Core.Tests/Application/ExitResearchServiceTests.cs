@@ -1,10 +1,15 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Simulator.Application;
+using Simulator.Application.Research;
+using Simulator.Application.Storage;
+using Simulator.Core.Exits;
+using Simulator.Core.Tests.Fixtures;
+using Simulator.Core.Tests.Replay;
+using Simulator.Core.Tests.Veles;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Application;
 
 public sealed class ExitResearchServiceTests : IDisposable
 {

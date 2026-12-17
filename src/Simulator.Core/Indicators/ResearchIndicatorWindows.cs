@@ -1,4 +1,7 @@
-namespace Simulator.Core;
+using Simulator.Core.History;
+using Simulator.Core.Replay;
+
+namespace Simulator.Core.Indicators;
 
 internal static partial class ResearchIndicators
 {

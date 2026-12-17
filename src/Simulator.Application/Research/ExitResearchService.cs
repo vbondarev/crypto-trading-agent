@@ -1,8 +1,9 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Simulator.Core;
+using Simulator.Core.Exits;
+using Simulator.Core.Replay;
 
-namespace Simulator.Application;
+namespace Simulator.Application.Research;
 
 public sealed class ExitResearchService
 {

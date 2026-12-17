@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Simulator.Core.Tests.Fixtures;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Benchmarks;
 
 internal sealed record BenchmarkInput(string Location, string[] RequiredFiles, string Manifest = "manifest.json", bool SourceInventory = false)
 {

@@ -1,9 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Simulator.Application;
+using Simulator.Application.Backtests;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Application;
 
 public sealed partial class LandingReplayTests
 {

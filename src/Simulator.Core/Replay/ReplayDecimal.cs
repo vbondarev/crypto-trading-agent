@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 
-namespace Simulator.Core;
+namespace Simulator.Core.Replay;
 
 internal readonly record struct ReplayDecimal(BigInteger Coefficient, int Exponent) : IComparable<ReplayDecimal>
 {

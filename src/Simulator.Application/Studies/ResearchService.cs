@@ -1,5 +1,5 @@
-using Simulator.Application.Storage;
 using System.Text.Json;
+using Simulator.Application.Storage;
 
 namespace Simulator.Application.Studies;
 
@@ -9,7 +9,7 @@ internal sealed class ResearchService(ResearchStore store, Instructions instruct
 
     public Research? Read(string id) => store.Read(id);
 
-    public (int Status, Research? Run) Start(string key, JsonElement body, Dictionary<string, string[]> errors)
+    public (int Status, Research? Run) Start(string key, JsonElement body, Dictionary<string, string[]> errors, string? trace = null)
     {
         if (string.IsNullOrWhiteSpace(key) || key.Length > 128)
         {
@@ -17,7 +17,7 @@ internal sealed class ResearchService(ResearchStore store, Instructions instruct
         }
 
         var conditions = Conditions.Parse(body, errors);
-        return store.Create(key, body, errors.Count == 0 ? conditions : null, instructions.Pin);
+        return store.Create(key, body, errors.Count == 0 ? conditions : null, instructions.Pin, trace);
     }
 
     public Research? Cancel(string id)

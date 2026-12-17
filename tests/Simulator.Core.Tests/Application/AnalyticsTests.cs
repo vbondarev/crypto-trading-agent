@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
-using Analytics;
+using Analytics.Commands;
+using Simulator.Core.Replay;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Application;
+
+using Indicators = Analytics.Commands.Indicators;
 
 public sealed class AnalyticsTests
 {

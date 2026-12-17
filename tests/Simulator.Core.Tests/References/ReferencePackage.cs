@@ -2,8 +2,9 @@ using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Simulator.Core.Tests.Archive;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.References;
 
 internal static class ReferencePackage
 {

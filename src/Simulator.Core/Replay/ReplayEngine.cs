@@ -1,4 +1,7 @@
-namespace Simulator.Core;
+using Simulator.Core.History;
+using Simulator.Core.Veles;
+
+namespace Simulator.Core.Replay;
 
 public static class ReplayEngine
 {

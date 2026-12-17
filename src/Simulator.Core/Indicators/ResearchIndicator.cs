@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using Simulator.Core.History;
+using Simulator.Core.Replay;
 
-namespace Simulator.Core;
+namespace Simulator.Core.Indicators;
 
 /// <summary>A named, immutable set of parameters for a closed research indicator.</summary>
 public sealed class ResearchIndicator : IEquatable<ResearchIndicator>

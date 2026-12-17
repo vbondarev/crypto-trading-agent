@@ -1,6 +1,11 @@
+using Analytics.Commands;
+using Simulator.Core.History;
+using Simulator.Core.Indicators;
+using Simulator.Core.Replay;
+using Simulator.Core.Signals;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.History;
 
 public sealed class WeeklyCandleTests
 {
@@ -38,7 +43,7 @@ public sealed class WeeklyCandleTests
 
         var csv = "start_ms,open,high,low,close,volume_base\n" +
             "1734912000000,100,103,98,101,20160\n1735516800000,200,203,198,201,20160\n";
-        var result = Analytics.Indicators.Read(System.Text.Encoding.UTF8.GetBytes(csv),
+        var result = Analytics.Commands.Indicators.Read(System.Text.Encoding.UTF8.GetBytes(csv),
             "--interval", "1w", "--as-of", "2025-01-06T00:00:00.001Z", "--require-latest");
         Assert.Equal(2, result["candle_count"]!.GetValue<int>());
         Assert.Equal("2024-12-23T00:00:00.000Z", result["first_open_utc"]!.ToString());

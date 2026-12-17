@@ -1,4 +1,4 @@
-namespace Simulator.Application;
+namespace Simulator.Application.Backtests;
 
 public sealed record BacktestServiceFeeModel(double MonthlyCapUsdt, double PositiveGrossShare)
 {

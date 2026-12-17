@@ -1,9 +1,12 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Simulator.Core;
+using Simulator.Application.Backtests;
+using Simulator.Core.History;
+using Simulator.Core.Replay;
+using Simulator.Core.Signals;
 
-namespace Simulator.Application;
+namespace Simulator.Application.Bybit;
 
 public sealed class BybitBacktestService
 {

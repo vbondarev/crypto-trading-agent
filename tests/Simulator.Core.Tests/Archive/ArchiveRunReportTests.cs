@@ -1,12 +1,28 @@
 using System.Text.Json;
 using System.Xml.Linq;
+using Simulator.Core.Tests.Application;
+using Simulator.Core.Tests.Benchmarks;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Archive;
 
 public sealed class ArchiveRunReportTests
 {
     private static readonly string assembly = typeof(ArchiveRunReportTests).Assembly.Location;
+
+    [Fact]
+    public void FrozenRegistryHasExactlyOneCurrentIdentityPerMethodAndVariant()
+    {
+        var mapping = ArchiveProfileCases.RegistryCases;
+        Assert.Equal(32, mapping.Count);
+        Assert.True(mapping.Values.ToHashSet().SetEquals(ArchiveProfileCases.All));
+        foreach (var (original, current) in mapping)
+        {
+            Assert.Equal(original.Variant, current.Variant);
+            Assert.Equal(original.Test.Split('.')[3..], current.Test.Split('.')[4..]);
+            Assert.DoesNotContain(original, ArchiveProfileCases.All);
+        }
+    }
 
     [Fact]
     public void AcceptsExactlyTheApprovedCases()
@@ -99,7 +115,7 @@ public sealed class ArchiveRunReportTests
                 },
             }));
             var bybit = Path.Combine(directory.FullName, "bybit.xml");
-            XElement[] bybitRows = status == "NotRun" ? [] : [Row(new("Simulator.Core.Tests.BybitBacktestTests.PublicBybitBacktest", null), status)];
+            XElement[] bybitRows = status == "NotRun" ? [] : [Row(new("Simulator.Core.Tests.Application.BybitBacktestTests.PublicBybitBacktest", null), status)];
             Document(bybitRows).Save(bybit);
 
             var archive = ArchiveRunReport.VerifyStrict(FullReport(), 0, assembly, ArchiveProfileCases.All);
@@ -144,7 +160,7 @@ public sealed class ArchiveRunReportTests
                 },
             }));
             var bybit = Path.Combine(directory.FullName, "bybit.xml");
-            new XElement("unexpected", Row(new("Simulator.Core.Tests.BybitBacktestTests.PublicBybitBacktest", null))).Save(bybit);
+            new XElement("unexpected", Row(new("Simulator.Core.Tests.Application.BybitBacktestTests.PublicBybitBacktest", null))).Save(bybit);
 
             var report = JsonSerializer.SerializeToElement(ArchiveOnDemandReport.Read(benchmarks, bybit, hash, assembly));
 

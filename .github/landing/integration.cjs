@@ -10,6 +10,23 @@ const form = {symbol:'SOLUSDT',side:'LONG',start:'2024-01-01T00:00+03:00',end:'2
   margin:'Cross',deposit:50,capital:500,leverage:5,reinvest:50,gain:10,loss:10,sensitivity:20};
 const sleep = n => new Promise(resolve=>setTimeout(resolve,n));
 const compose = (...args) => execFileSync('docker',['compose',...args],{encoding:'utf8'});
+function journal(service,run) {
+  const output=compose('logs','--no-color','--no-log-prefix',service);
+  const file=compose('exec','-T',service,'bash','-ec','cat /data/logs/*.log');
+  const lines=text=>text.split(/\r?\n/).filter(line=>line.includes(' ResearchId='+run.id+' '));
+  for (const text of [output,file]) {
+    assert(!text.includes('PRIVATE-MARKER') && !text.includes('\x1b'));
+    assert(!run.session || !text.includes(run.session));
+  }
+  const rows=lines(output);
+  assert(rows.length>0);
+  for (const line of rows) {
+    assert(line.includes(' OriginalTraceId='+run.originalTraceId+' '));
+    assert(/ TraceId=[a-f0-9]{32} SpanId=[a-f0-9]{16} /.test(line));
+    assert.equal(lines(file).filter(other=>other===line).length,1);
+  }
+  return rows;
+}
 function scenario(name) {
   compose('exec','-T','coordinator','sh','-c','echo '+name+' > /tmp/scenario');
 }
@@ -117,6 +134,12 @@ async function archiveFaults() {
 
 async function run() {
   if(step===5){
+    const invalid=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',
+      'Idempotency-Key':'PRIVATE-MARKER','X-Research-Trace':'PRIVATE-MARKER','Cookie':'session=PRIVATE-MARKER',
+      Authorization:'Bearer PRIVATE-MARKER'},body:'{"symbol":"PRIVATE-MARKER"}'});
+    assert.equal(invalid.status,422);
+    assert.match(invalid.headers.get('X-Research-Trace'),/^[a-f0-9]{32}$/);
+    assert.equal((await fetch(origin+'/data/logs/')).status,404);
     assert((await submit('invalid',{},422)).errors.symbol);
     assert.equal((await overview()).current,null);
     for(const path of ['/mcp/a/1/b','/sessions/a/1/b','/bundle.json'])
@@ -158,22 +181,52 @@ async function run() {
     }
     assert.match(mcp(run,'progress',1),/-32602/);
     assert.equal((await overview()).current.sequence,0);
+    const sent=journal('web',run);
+    assert(sent.some(row=>row.includes(' SignalRSent ')));
+    assert(!sent.some(row=>row.includes(' SignalRReceived ')));
     await stop();
   }
   if(step===7) await withBrowser(async browser=>{
     scenario('ok');
     const {page,frames}=await open(browser);
+    let lost;
+    await page.route('**/api/v1/research',async route=>{
+      if (route.request().method()!=='POST' || lost) return route.continue();
+      const response=await route.fetch();
+      assert.equal(response.status(),202);
+      lost=await response.json();
+      assert.equal(response.headers()['x-research-trace'],lost.originalTraceId);
+      await route.abort('failed');
+    });
     await page.locator('[name=end]').fill('2024-01-01T00:01');
     await page.locator(submitButton).click();
+    for (let attempt=0;attempt<150 && !frames.some(r=>r?.id===lost?.id && r?.sequence===1);attempt++)
+      await sleep(100);
     await page.getByText('Условия и покрытие проверены',{exact:true}).waitFor();
-    const frame=frames.find(r=>r?.sequence===1);
+    const frame=frames.find(r=>r?.id===lost?.id && r?.sequence===1);
     assert(frame && (await overview()).current.version>=frame.version);
     await page.screenshot({path:'evidence/status.png'});
-    await wait(r=>r.state==='Проверка пройдена');
+    const done=await wait(r=>r.state==='Проверка пройдена');
+    assert.equal(done.id,lost.id);
+    assert.equal(done.originalTraceId,lost.originalTraceId);
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('#progress-output').textContent.length>0);
+    await sleep(600);
+    const rows=journal('web',done);
+    assert.equal(rows.filter(row=>row.includes(' Accepted ')).length,2);
+    assert(rows.some(line=>line.includes(' Method=POST Route=api/v1/research Status=202 ElapsedMs=')));
+    assert(rows.some(line=>line.includes(' Method=GET Route=api/v1/research Status=200 ElapsedMs=')));
+    for (const op of ['Accepted','PrepareHistory','HistoryReady','CoordinatorRequested','McpContext','McpProgress','HttpReceived'])
+      assert(rows.some(line=>line.includes(' '+op+' ')),op);
+    assert(rows.some(line=>line.includes(' SignalRReceived Version='+frame.version+' ')));
+    assert(rows.some(line=>line.includes(' SignalRSent Version='+frame.version+' ')));
+    assert(new Set(rows.map(line=>line.match(/ TraceId=(\w+)/)[1])).size>1);
+    assert(journal('coordinator',done).some(line=>line.includes(' CodexStarted ')));
   });
   if(step===8) await withBrowser(async browser=>{
     scenario('hold');
     const job=await submit('reconnect');
+    assert.notEqual(job.originalTraceId,job.id);
     await wait(r=>r.contextRead);
     const {page,frames}=await open(browser);
     await page.context().setOffline(true);
@@ -193,7 +246,11 @@ async function run() {
     assert.equal((await overview()).current.id,current.id);
   }
   if(step===10) {
+    const cancelled=(await overview()).current;
     await stop();
+    const rows=journal('web',cancelled);
+    assert(rows.some(line=>line.includes(' Method=POST Route=api/v1/research/{id}/cancel Status=202 ')));
+    assert(rows.some(line=>line.includes(' Cancel ')));
     scenario('interrupt-failure');
     await submit();
     await wait(r=>r.contextRead);
@@ -213,8 +270,12 @@ async function run() {
     const resumed=await wait(r=>r.state==='Проверка пройдена');
     assert.equal(resumed.id,job.id);
     assert.equal(resumed.sequence,1);
+    assert.equal(resumed.originalTraceId,job.originalTraceId);
+    assert(journal('web',resumed).some(line=>line.includes(' CoordinatorUnavailable ')));
+    journal('coordinator',resumed);
     scenario('lost');
     const old=await submit();
+    assert.notEqual(old.originalTraceId,resumed.originalTraceId);
     const replacement=await wait(r=>r.contextRead && r.generation===2);
     assert.equal(replacement.id,old.id);
     for(const tool of ['context','progress']) assert.match(mcp(replacement,tool,1),/404/);

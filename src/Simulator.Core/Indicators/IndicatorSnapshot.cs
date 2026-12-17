@@ -1,4 +1,6 @@
-namespace Simulator.Core;
+using Simulator.Core.History;
+
+namespace Simulator.Core.Indicators;
 
 /// <summary>Latest values on a chronological, gap-free series of closed candles.</summary>
 public sealed record IndicatorSnapshot(

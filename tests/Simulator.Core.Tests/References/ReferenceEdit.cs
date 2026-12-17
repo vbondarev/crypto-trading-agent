@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
+using Simulator.Core.Tests.Archive;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.References;
 
 internal static class ReferenceEdit
 {

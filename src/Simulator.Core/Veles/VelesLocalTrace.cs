@@ -1,4 +1,7 @@
-namespace Simulator.Core;
+using Simulator.Core.Replay;
+using Simulator.Core.Signals;
+
+namespace Simulator.Core.Veles;
 
 public sealed record VelesLocalTrace(long TimeMs, Candle Trade, Candle Mark, MinuteState State,
     IReadOnlyList<GridEvent> Executions, IReadOnlyDictionary<ReplaySignalStage, SignalStageSnapshot>? Signals)

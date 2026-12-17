@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Benchmarks;
 
 internal static class BenchmarkColdEvidence
 {

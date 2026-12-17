@@ -1,4 +1,6 @@
-namespace Simulator.Core;
+using Simulator.Core.History;
+
+namespace Simulator.Core.Replay;
 
 public sealed class PreparedReplay
 {

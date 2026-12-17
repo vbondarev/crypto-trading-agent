@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Simulator.Core.Replay;
+using Simulator.Core.Tests.Fixtures;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Benchmarks;
 
 internal static class SimulatorBenchmarks
 {
@@ -99,7 +101,7 @@ internal static class SimulatorBenchmarks
 
         if (scenario.Method == typeof(ReplayReuseTimingTests).FullName + ".Measure" && scenario.Name == "disk")
         {
-            _ = new Simulator.Core.HistoricalReplayManifest(Path.Combine(scenario.Input.Directory, "full.json")).Load();
+            _ = new Simulator.Core.Replay.HistoricalReplayManifest(Path.Combine(scenario.Input.Directory, "full.json")).Load();
         }
 
         var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")

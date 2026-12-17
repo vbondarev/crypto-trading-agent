@@ -1,7 +1,8 @@
 using System.Text.Json;
-using Simulator.Core;
+using Simulator.Core.Replay;
+using Simulator.Core.Signals;
 
-namespace Simulator.Application;
+namespace Simulator.Application.Backtests;
 
 internal sealed record BacktestConfigDocument(string Format, int SchemaVersion, JsonElement Market, JsonElement Period,
     JsonElement Data, ReplayOptions Options, SignalStrategy Strategy, BacktestServiceFeeModel? ServiceFeeModel = null);
