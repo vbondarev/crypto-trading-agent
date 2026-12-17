@@ -37,7 +37,8 @@ jobs:
       links: ${{ steps.check.outputs.links }}
       pair: ${{ steps.check.outputs.pair }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Получить доверенную версию проверяющего кода
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -49,6 +50,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          echo "documentation · Проверить документацию из доверенной ветки" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Проверить изменения документации без исполнения кода PR" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$(git rev-parse HEAD)" = "$BASE_SHA"
           git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
@@ -67,7 +70,8 @@ jobs:
       pull-requests: read
       statuses: read
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Получить код контроллера из основной ветки
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -95,4 +99,11 @@ jobs:
           CI_BUILD_SCOPE: ${{ vars.CI_BUILD_SCOPE }}
           ARCHIVE_MODE: ${{ vars.ARCHIVE_MODE }}
           BOOTSTRAP: ${{ vars.BOOTSTRAP }}
-        run: node .github/ci/controller.mjs
+        run: |
+          echo "request-references · Запустить проверки и собрать результаты" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Зарегистрировать обязательные статусы" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Проверить условия допуска к приватным эталонам" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Запустить тесты .NET и разрешённую сверку Veles параллельно" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Дождаться результатов и проверить актуальность ревизий" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Опубликовать итоговые статусы в PR" | tee -a "$GITHUB_STEP_SUMMARY"
+          node .github/ci/controller.mjs

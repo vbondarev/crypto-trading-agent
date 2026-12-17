@@ -19,3 +19,5 @@ foreach ($path in $inputsForBuild) {
     Copy-Item -LiteralPath $path -Destination $dest
 }
 Write-Host 'Landing context checked'
+node .github/docs-ci/bundle.mjs (Join-Path $Context 'bundle.json')
+if ($LASTEXITCODE) { throw 'Invalid instruction bundle' }

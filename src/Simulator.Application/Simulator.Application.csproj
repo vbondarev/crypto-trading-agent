@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Simulator.WebApi" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
     <ProjectReference Include="../Simulator.Core/Simulator.Core.csproj" />
     <InternalsVisibleTo Include="Simulator.Core.Tests" />
   </ItemGroup>

@@ -12,9 +12,15 @@ concurrency:
 jobs:
   landing-image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    outputs:
+      mode: ${{ steps.docs.outputs.mode }}
+      artifact: ${{ steps.save.outputs.artifact-id }}
+      web: ${{ steps.build.outputs.hash }}
+      service: ${{ steps.build.outputs.codex_hash }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Получить код из PR
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -24,9 +30,13 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          echo "landing-image · Собрать и проверить оба образа" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Сверить ревизии PR и основной ветки" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Собрать образы Web API и службы Codex параллельно" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Проверить содержимое и запуск обоих образов" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           echo "HEAD $HEAD_SHA BASE $BASE_SHA event $GITHUB_SHA tree $(git rev-parse HEAD^{tree})"
-      - name: Check documentation
+      - name: Проверить документацию и определить объём проверок
         id: docs
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -34,29 +44,132 @@ jobs:
         run: |
           npm ci --prefix .github/docs-ci --ignore-scripts --no-audit --no-fund
           node .github/docs-ci/check.mjs
-      - name: Test release decisions
+      - name: Проверить правила выпуска приложения
         if: steps.docs.outputs.mode == 'full'
         shell: pwsh
         run: ./.github/landing/test.ps1
-      - name: Test registry decisions and prepare OCI transport
+      - name: Проверить правила публикации и подготовить передачу образов
         if: steps.docs.outputs.mode == 'full'
         run: |
           bash .github/landing/test-release.sh
           command -v skopeo || sudo apt-get install -y skopeo
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Настроить Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
         if: steps.docs.outputs.mode == 'full'
-      - id: runtime
+      - name: Подключить кэш сборки
+        id: runtime
         if: steps.docs.outputs.mode == 'full'
         continue-on-error: true
         uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
+      - name: Проверить комплект инструкций и внутренние ссылки
+        if: steps.docs.outputs.mode == 'full'
+        run: node .github/docs-ci/bundle.test.mjs
       - name: Build, audit and smoke test
+        id: build
         if: steps.docs.outputs.mode == 'full'
         shell: pwsh
         env:
           CACHE_MODE: ${{ steps.runtime.outcome == 'success' && 'read' || 'off' }}
         run: ./.github/landing/buildci.ps1 $env:CACHE_MODE
-      - name: Require valid documentation
+      - name: Сохранить проверенные образы и контрольные суммы
+        id: save
+        if: steps.docs.outputs.mode == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pair-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: ${{ steps.build.outputs.archive }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Подтвердить результат проверки документации
         if: always() && steps.docs.outputs.links != 'true'
         run: |
           echo "Documentation failed. See Check documentation."
           exit 1
+
+  research-integration:
+    name: Проверить запуск исследования в двух контейнерах
+    needs: landing-image
+    if: needs.landing-image.outputs.mode == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CODEX_SIMULATION: '1'
+      COMPOSE_PROJECT_NAME: research-ci
+      RESEARCH_PORT: '58095'
+      WEB_IMAGE: research-ci-web
+      COORDINATOR_IMAGE: research-ci-coordinator
+    steps:
+      - name: Получить сценарии проверки из той же ревизии PR
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Скачать оба образа и сверить контрольные суммы
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.landing-image.outputs.artifact }}
+          merge-multiple: true
+      - name: Контроль SHA-256 и импорт без сборки
+        env:
+          WEB: ${{ needs.landing-image.outputs.web }}
+          SERVICE: ${{ needs.landing-image.outputs.service }}
+        run: |
+          echo "$WEB  landing.tar" | sha256sum --check
+          echo "$SERVICE  coordinator.tar" | sha256sum --check
+          command -v skopeo || sudo apt-get install -y skopeo
+          skopeo copy oci-archive:landing.tar docker-daemon:$WEB_IMAGE:latest
+          skopeo copy oci-archive:coordinator.tar docker-daemon:$COORDINATOR_IMAGE:latest
+      - name: Подготовить тестовую историю и имитацию Codex
+        run: |
+          mkdir -p evidence
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
+          echo "NODE_PATH=$RUNNER_TEMP/browser/node_modules" >> "$GITHUB_ENV"
+          node .github/landing/history.cjs > "$RUNNER_TEMP/history.jsonl"
+      - name: Запустить Docker Compose и дождаться готовности служб
+        run: |
+          docker compose up -d --no-build --pull never
+          pwsh -File .github/landing/ready.ps1
+          docker compose exec -T web dotnet Simulator.WebApi.dll import < "$RUNNER_TEMP/history.jsonl"
+      - name: Отправить форму и проверить сохранение условий в SQLite
+        run: node .github/landing/integration.cjs 5
+      - name: Получить условия исследования через MCP
+        run: node .github/landing/integration.cjs 6
+      - name: Передать первый статус и проверить его на лендинге через SignalR
+        run: node .github/landing/integration.cjs 7
+      - name: Обновить страницу и проверить восстановление подписки
+        run: node .github/landing/integration.cjs 8
+      - name: Проверить блокировку второго запуска и повторную отправку формы
+        run: node .github/landing/integration.cjs 9
+      - name: Отменить исследование и дождаться остановки
+        run: node .github/landing/integration.cjs 10
+      - name: Восстановить сессию после обрыва связи
+        run: node .github/landing/integration.cjs 11
+      - name: Проверить ожидание лимита и необходимость входа пользователя
+        run: node .github/landing/integration.cjs 12
+      - name: Проверить завершение тестового запуска без записи в архив
+        run: node .github/landing/integration.cjs 13
+      - name: Проверить вкладки архива, сводки, фильтры и раскрытие ошибок
+        run: node .github/landing/integration.cjs 14
+      - name: Сравнить снимки всей страницы на контрольных ширинах
+        run: node .github/landing/integration.cjs 15
+      - name: Диагностика
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker compose logs --no-color > evidence/compose.log
+      - name: Сохранить отчёт, снимки и диагностику без секретов
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: research-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/*.png
+            evidence/*.json
+            evidence/*.jsonl
+            evidence/*.txt
+            evidence/compose.log
+          retention-days: 7
+      - name: Остановить контейнеры и удалить тестовые данные
+        if: always()
+        run: docker compose down -v --remove-orphans

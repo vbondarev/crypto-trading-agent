@@ -1,7 +1,7 @@
 using namespace System.IO
 using namespace System.Security.Cryptography
 using namespace System.Formats.Tar
-param([Parameter(Mandatory)][string]$Archive, [Parameter(Mandatory)][string]$Context)
+param([Parameter(Mandatory)][string]$Archive, [Parameter(Mandatory)][string]$Context, [switch]$Coordinator)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/policy.ps1"
 
@@ -59,8 +59,16 @@ if ($config.os -ne 'linux' -or $config.architecture -ne 'amd64' -or
     $blobs.Count -ne ($manifest.layers.Count + 2)) { throw 'Invalid image layout' }
 
 $expected = @('Simulator.WebApi','Simulator.WebApi.dll','Simulator.WebApi.runtimeconfig.json',
-    'Simulator.WebApi.deps.json','Simulator.WebApi.staticwebassets.endpoints.json','web.config')
-$allowed = @($expected | ForEach-Object { "app/$_" }) + @($staticFiles | ForEach-Object { "app/wwwroot/$_" })
+    'Simulator.Application.dll','Simulator.Core.dll','Simulator.WebApi.deps.json','Simulator.WebApi.staticwebassets.endpoints.json','Microsoft.Data.Sqlite.dll', 'libe_sqlite3.so',
+    'SQLitePCLRaw.batteries_v2.dll','SQLitePCLRaw.core.dll','SQLitePCLRaw.provider.e_sqlite3.dll','Incursa.OpenAI.Codex.dll')
+$allowed = @($expected | ForEach-Object { "app/$_" })
+if ($Coordinator) {
+    $allowed += 'usr/local/bin/codex','usr/local/bin/codex-code-mode-host'
+    if ($config.config.Cmd.Count -ne 1 -or $config.config.Cmd[0] -cne 'coordinator') { throw 'Unexpected service command' }
+} else {
+    $allowed += 'app/bundle.json'
+    $allowed += @($staticFiles | ForEach-Object { "app/wwwroot/$_" })
+}
 $seen = @{}
 for ($i=0; $i -lt $manifest.layers.Count; $i++) {
     $compressed = [MemoryStream]::new($blobs[$manifest.layers[$i].digest])
@@ -80,12 +88,21 @@ for ($i=0; $i -lt $manifest.layers.Count; $i++) {
     try {
         while ($file = $layer.GetNextEntry()) {
             $name = $file.Name.TrimEnd('/')
-            if ($file.EntryType -eq 'Directory' -and $name -cin 'app','app/wwwroot') { continue }
+            if ($file.EntryType -eq 'Directory' -and $name -cin 'app','app/wwwroot','data','archive','usr','usr/local','usr/local/bin','home','home/app','home/app/.codex') { continue }
             if ($file.EntryType -notin 'RegularFile','V7RegularFile' -or $name -cnotin $allowed) {
-                throw 'Unexpected application file'
+                throw "Unexpected application file $name"
             }
             $data = Read-Entry $file
             $seen.Add($name,$true)
+            if ($name -eq 'usr/local/bin/codex-code-mode-host') {
+                if ((Get-Digest $data) -cne 'sha256:f49bd4f0c0cc73cf1ec3a719009e07ce5b6e100520d023c760cc203fb37e5c6f') { throw 'Code mode host digest mismatch' }
+                continue
+            }
+            if ($name -eq 'usr/local/bin/codex') {
+                if ((Get-Digest $data) -cne 'sha256:b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0') { throw 'Codex digest mismatch' }
+                continue
+            }
+            if ($name -eq 'app/bundle.json' -and (Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes((Join-Path $Context 'bundle.json'))))) { throw 'Instruction mismatch' }
             Assert-PublicText ([Text.Encoding]::UTF8.GetString($data))
             Assert-PublicText ([Text.Encoding]::Unicode.GetString($data))
             if ($name.StartsWith('app/wwwroot/')) {

@@ -65,7 +65,7 @@ test('#177 AC-2: plain text targets and inbound links on moves', () => {
 
 function fixture() {
   const data = new Map(paths.map(path => [path,readFileSync(path)]));
-  const files = new Set([...paths,'AGENTS.md','docs/development/README.md',dir.slice(0,-1),
+  const files = new Set([...paths,'docs/historical-research/methodology.md','AGENTS.md','docs/development/README.md',dir.slice(0,-1),
     ...['dev-discovery','dev-delivery','dev-pr-review','simulator-parity'].map(s => '.agents/skills/'+s+'/SKILL.md')]);
   return {data,files,check:()=>checkMaterials(files,path=>data.get(path))};
 }

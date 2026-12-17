@@ -25,24 +25,20 @@
 
 ## Landing на localhost
 
-В [успешном выпуске Landing](https://github.com/vbondarev/crypto-trading-agent/actions/workflows/landing-release.yml) найдите полный SHA нужной ревизии и строку `Verified` в сводке задания `anonymous`. До первой такой проверки выпуск не подтверждён. Для готового образа нужен Docker Engine 28+ с Linux-контейнерами и поддержкой `linux/amd64`. Исходники, SDK и вход в GHCR не требуются.
-
-В PowerShell подставьте SHA и digest из одной сводки.
+Используйте [compose.yaml](compose.yaml) из того же коммита, что и оба образа. В сводке anonymous [выпуска Landing](https://github.com/vbondarev/crypto-trading-agent/actions/workflows/landing-release.yml) проверьте SHA и возьмите оба digest. Нужен Docker Engine 28+ с Compose и Linux amd64.
 
 ```powershell
 $image = 'ghcr.io/vbondarev/crypto-trading-agent/landing'
-$sha = '<полный SHA коммита>'
-$digest = 'sha256:<хеш манифеста>'
-docker buildx imagetools inspect "${image}:$sha" # сравните Digest со сводкой
-docker pull --platform linux/amd64 "$image@$digest"
-docker run --rm --name landing -p 127.0.0.1:8080:8080 "$image@$digest"
+$env:WEB_IMAGE = "$image@sha256:<хеш веб-приложения>"
+$env:COORDINATOR_IMAGE = "$image@sha256:<хеш координатора>"
+$env:COMPOSE_PROJECT_NAME = 'research195'
+$env:RESEARCH_PORT = '58195'
+$env:CODEX_SIMULATION = '0'
+docker compose pull
+docker compose up -d --force-recreate --no-build
 ```
 
-Откройте [страницу исследования](http://localhost:8080). Для остановки нажмите Ctrl+C или выполните `docker stop landing` в другом терминале. Сохраняйте привязку к 127.0.0.1.
-
-Сводка формы показывает условия отбора. После успешного демозапуска откройте пакет в архиве или выберите «Все стратегии». Финалисты упорядочены по максимальному плавающему убытку позиции (МПУ) в процентах начального депозита бота. В карточке сравните подбор и всю историю, включая подбор. Для каждого периода можно раскрыть свой демоотчёт Veles.
-
-Все показатели синтетические. Страница работает в браузере без реальных расчётов, торговли и обращений к Veles. Выбор пакета, демозапуски и отметки сверки остаются в локальном хранилище этого адреса. Не вводите реальные данные. [Самостоятельная сборка, проверки и выпуск](docs/development/landing.md).
+[Локальная страница](http://127.0.0.1:58195) проверяет старт координатора с подготовленными данными. Для работы нужны [вход через ChatGPT и импорт истории](docs/development/landing.md). Проверка заканчивается после первого сообщения. Подбора стратегий и торговли нет. Карточки стратегий демонстрационные. При обновлении сохраняйте имя проекта, порт и тома.
 
 ## Как начать
 

@@ -1,7 +1,25 @@
 $staticFiles = 'index.html','site.css','demo.js','research.js'
 $inputsForBuild = @(
     'global.json','Directory.Build.props','Directory.Packages.props','.editorconfig'
-    'src/Simulator.WebApi/Simulator.WebApi.csproj','src/Simulator.WebApi/Dockerfile','src/Simulator.WebApi/Program.cs'
+    'src/Simulator.WebApi/Simulator.WebApi.csproj','src/Simulator.WebApi/Dockerfile','src/Simulator.WebApi/Codex.Dockerfile'
+    "src/Simulator.WebApi/Program.cs","src/Simulator.WebApi/GlobalUsings.cs"
+    "src/Simulator.WebApi/Controllers/HealthController.cs"
+    "src/Simulator.WebApi/Controllers/ResearchController.cs"
+    "src/Simulator.WebApi/Controllers/SessionsController.cs"
+    "src/Simulator.WebApi/Extensions/HttpExtensions.cs"
+    "src/Simulator.WebApi/Extensions/CodexExtensions.cs"
+    "src/Simulator.WebApi/Extensions/ResearchExtensions.cs"
+    "src/Simulator.WebApi/Integrations/CodexService.cs"
+    "src/Simulator.WebApi/Integrations/Launch.cs"
+    "src/Simulator.WebApi/Integrations/ResearchMcp.cs"
+    "src/Simulator.WebApi/Integrations/ResearchHub.cs"
+    "src/Simulator.WebApi/Background/ResearchWorker.cs"
+    foreach ($project in "Simulator.Application","Simulator.Core") {
+        "src/$project/$project.csproj"
+        foreach ($file in git ls-files -- "src/$project/*/*.cs") {
+            if ($file -cmatch "^src/$project/[A-Za-z0-9]+/[A-Za-z0-9.]+\.cs$") { $file }
+        }
+    }
     foreach ($asset in $staticFiles) { "src/Simulator.WebApi/wwwroot/$asset" }
 )
 
