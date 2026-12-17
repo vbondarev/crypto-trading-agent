@@ -1,21 +1,38 @@
 param($Mode, $Out, $Dll, $Hash, [long]$Start, [switch]$Fingerprint)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-function Assert-Identities($Expected, $Actual) {
+function Get-IdentitySet($Actual) {
     $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($item in $Actual) {
         if (!$ids.Add($item)) { throw 'Duplicate' }
     }
-    if ($ids.Count -ne $Expected.Count -or !$ids.SetEquals([string[]]$Expected)) { throw 'Unexpected cases' }
+    return ,$ids
 }
-function Assert-ReceiptCases($Results) {
+function Assert-Profile($Expected, $Actual) {
+    # Both inputs to the migration are pinned in BASE, never inferred from the report.
+    $next = foreach ($id in $Expected) {
+        if ($id -cnotmatch '^Simulator\.Core\.Tests\.(\w+)\.(\w+\|[^|]*)$') { throw 'Catalog' }
+        $className = $Matches[1]
+        $suffix = $Matches[2]
+        $folder = $folders[$className]
+        if (!$folder -or $folder -cnotmatch '^[A-Za-z]+$') { throw 'Folder' }
+        "Simulator.Core.Tests.$folder.$className.$suffix"
+    }
+    $oldSet = Get-IdentitySet $Expected
+    $newSet = Get-IdentitySet $next
+    $actualSet = Get-IdentitySet $Actual
+    if (!$oldSet.SetEquals($actualSet) -and !$newSet.SetEquals($actualSet)) { throw 'Unexpected cases' }
+}
+function Assert-ReceiptCases($Results, $Expected) {
     $ids = foreach ($row in $Results) {
-        if ($row.result -cne 'Pass') { throw 'Incomplete' }
+        if ($row.result -cne 'Pass' -or $row.test -isnot [string] -or
+            ($null -ne $row.variant -and $row.variant -isnot [string])) { throw 'Incomplete' }
         "$($row.test)|$($row.variant)"
     }
-    Assert-Identities $catalog.archive $ids
+    if (!(Get-IdentitySet $ids).SetEquals([string[]]$Expected)) { throw 'Receipt cases' }
 }
 $catalog = Get-Content -Raw "$PSScriptRoot/cases.json" | ConvertFrom-Json
+$folders = Get-Content -Raw "$PSScriptRoot/case-folders.json" | ConvertFrom-Json -AsHashtable
 if ($catalog.archive.Count -ne 32 -or $catalog.manual.Count -ne 12) { throw 'Catalog' }
 if ((Get-FileHash -LiteralPath $Dll).Hash -ne $Hash) { throw 'Assembly changed' }
 $root = Get-Item -LiteralPath $Out -Force
@@ -30,8 +47,6 @@ if ($Mode -eq 'archive') {
     $summary = $receipt.archive_profile
     if ($receipt.report -cne $path -or $receipt.assembly_sha256 -cne $Hash -or
         $summary.total -ne 32 -or $summary.passed -ne 32 -or $summary.failed -or $summary.skipped -or $summary.not_run) { throw 'Receipt' }
-    Assert-ReceiptCases $receipt.results
-    Assert-ReceiptCases $summary.results
 }
 elseif ($Mode -eq 'ordinary') {
     $path = "$Out/ordinary.xml"
@@ -80,10 +95,12 @@ $ids = @(foreach ($test in $tests) {
 })
 if ($passed -lt 1 -or $passed -ne [int]$module.passed -or $tests.Count - $passed -ne [int]$module.skipped) { throw 'Counters' }
 if ($Mode -eq 'archive') {
-    Assert-Identities $catalog.archive $ids
+    Assert-Profile $catalog.archive $ids
+    Assert-ReceiptCases $receipt.results $ids
+    Assert-ReceiptCases $summary.results $ids
     Assert-Inventory
 }
-else { Assert-Identities ($catalog.archive + $catalog.manual) $ids }
+else { Assert-Profile ($catalog.archive + $catalog.manual) $ids }
 # Local only. Never copy individual test names or reports out of the volume.
 if ($Fingerprint -and $Mode -eq 'ordinary') {
     $rows = [string[]]@(foreach ($case in $tests) {
