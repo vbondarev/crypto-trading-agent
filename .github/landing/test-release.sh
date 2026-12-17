@@ -49,9 +49,10 @@ expect unchanged success 2
 # The anonymous retry must succeed without invoking the publishing job.
 export GITHUB_STEP_SUMMARY="$tmp/summary" ID=fixture
 DIGEST="sha256:$(sha256sum candidate.json | cut -d' ' -f1)"
+export SERVICE_DIGEST="$DIGEST" SERVICE_ID=fixture
 docker() {
   case "$1" in
-    pull|rm) return 0 ;;
+    pull|rm|network|exec) return 0 ;;
     image) echo fixture ;;
     run) echo container ;;
     port) echo 127.0.0.1:8080 ;;

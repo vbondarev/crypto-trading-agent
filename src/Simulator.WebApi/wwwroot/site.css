@@ -816,3 +816,38 @@ body { --landing-width: 100cqw; }
 #results-heading .bar :is(button, select) { min-height: 0; }
 #results-heading .stat-pnl { font: inherit; color: inherit; }
 #results-heading .stat-pnl.loss { color: var(--color-danger); }
+#sol-research-ui .preview td,#sol-research-ui .preview th{text-align:left;padding:13px 10px;vertical-align:middle;white-space:nowrap}
+#sol-research-ui .preview .detail td{white-space:normal;background:#1a2433;padding:18px 24px;line-height:1.75}
+#sol-research-ui .preview tr[data-row]{cursor:pointer}
+#sol-research-ui .preview tr[data-row]:hover{background:#1d293b}
+.pill{color:#72d9a8;background:#16332d;padding:5px 10px;border-radius:24px;font-weight:600;font-size:13px}
+.bad{color:#ff98a7;background:#40222e}.arrow{display:inline-block;width:18px;font-size:18px}
+
+#sol-research-ui #results-heading {background:transparent;padding:16px 0}
+#sol-research-ui .archive-heading h3{display:none}
+#sol-research-ui .tabs2{display:flex;gap:22px;align-items:center}
+#sol-research-ui .tabs2 button{border:0;border-bottom:3px solid transparent;background:none;border-radius:0;color:#a2aec3;font:600 15px system-ui;padding:12px 0;cursor:pointer}
+#sol-research-ui .tabs2 button.on{border-color:#779aff;color:#9eb8ff}
+#sol-research-ui .tabs2 button:hover{color:white}
+#sol-research-ui #results-heading .history-metrics{grid-template-columns:repeat(3,1fr)}
+#sol-research-ui .history-metrics>div:last-child{grid-column:auto}
+#sol-research-ui [hidden]{display:none!important}
+#sol-research-ui .scroll{overflow-x:auto}
+#sol-research-ui .preview{font:14px system-ui;min-width:800px}
+#sol-research-ui .preview .pill{font:600 13px system-ui}
+#sol-research-ui .archive-title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+#sol-research-ui .cap{font:13px system-ui;color:#aab9ce}
+#sol-research-ui .preview button{align-items:center}
+#sol-research-ui .preview .detail td{font:14px/1.8 system-ui}
+#sol-research-ui .preview tr[data-row]:has(button[aria-expanded=true]){background:#1a2433}
+#sol-research-ui .preview .detail td{border-top:0}
+#sol-research-ui .preview th{font-weight:500}
+@media(max-width:700px){#sol-research-ui .history-metrics>div:last-child{border:0;padding:0}#sol-research-ui .history-metrics{gap:8px}}
+#sol-progress .pxrow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#sol-progress .pxgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:10px;margin:20px 0 14px}
+#sol-progress .pxbox{border:1px solid #293547;background:#141c28;border-radius:13px;padding:17px;color:#a2aec3;font-size:14px}
+#sol-progress .pxbox strong{display:block;color:#f1f5fc;font-size:16px;margin-bottom:10px}
+#sol-progress .pxflag{border-radius:24px;padding:6px 13px;background:#1c2636;font-size:14px;font-weight:600}
+#sol-progress .pxbar{height:6px;background:#293547;border-radius:6px;margin-top:16px}
+#sol-progress .pxbar div{height:100%;border-radius:6px;background:#92adff}
+#sol-progress .pxsub{font-size:14px;color:#a2aec3;margin-top:6px}

@@ -75,8 +75,9 @@ test('Landing still reports its job but gates all build steps and the release ch
   const pr = workflow('landing');
   const release = workflow('landing-release');
   assert.match(pr,/landing-image:\n    runs-on:/);
-  const steps = pr.split('node .github/docs-ci/check.mjs')[1].split('\n      - ').slice(1);
-  assert.match(steps.pop(), /Require valid documentation[\s\S]*steps.docs.outputs.links != 'true'[\s\S]*exit 1/);
+  assert.match(pr,/research-integration:\n    name: .+\n    needs: landing-image\n    if: needs.landing-image.outputs.mode == 'full'/);
+  const steps = pr.split('  research-integration:')[0].split('node .github/docs-ci/check.mjs')[1].split('\n      - ').slice(1);
+  assert.match(steps.pop(), /Подтвердить результат проверки документации[\s\S]*steps.docs.outputs.links != 'true'[\s\S]*exit 1/);
   assert(steps.length >= 5 && steps.every(s => s.includes("if: steps.docs.outputs.mode == 'full'")));
   assert.match(release,/candidate:\n    needs: route\n    if: needs.route.outputs.mode == 'full'/);
   assert.match(release,/publish:\n    needs: candidate/);

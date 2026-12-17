@@ -18,8 +18,6 @@
   }));
   let archiveSort = { metric: 'mpu', direction: 'ascending' };
   let openArchiveRange = null;
-  const stages = [...root.querySelectorAll('#sol-stages li')];
-  const stageLabels = ['Подготовка данных', 'Локальный бэктест', 'Расчёт метрик', 'Подготовка отчёта'];
   const shortDate = (value) => value ? value.slice(0, 10).split('-').reverse().join('.') + ' ' + value.slice(11, 16) : '—';
   const snapshot = createDemo();
   const storageKey = 'crypto-trading-agent:landing-demo:v2';
@@ -64,9 +62,7 @@
   let catalogPage = 1;
   let lastCatalogStrategy = null;
   let expandedStrategy = null;
-  let demo = null;
-  let timer;
-
+  let current = null, pending = false, synchronized = false;
   function readBrowserState() {
     try { return JSON.parse(localStorage.getItem(storageKey)) || {}; }
     catch { return {}; }
@@ -139,13 +135,8 @@
 
   function updateSummary() {
     const p = getValues();
-    const slotCount = Math.min(Number(p.agents), Number(p.slots));
     form.elements.capital.setCustomValidity(Number(p.capital) < Number(p.deposit) ? 'Капитал должен покрывать депозит бота.' : '');
     form.elements.end.setCustomValidity(p.start && p.end && p.start >= p.end ? 'Окончание должно быть позже начала бэктеста.' : '');
-    if (!demo) {
-      find('#sol-run-caption').textContent = 'Демонстрация очереди · ' + (p.symbol.toUpperCase() || '—') + ' ' + p.side;
-      find('#sol-slots').textContent = 'Агенты: ' + (p.agents || '—') + ' · одновременно до ' + slotCount;
-    }
     const valid = [...form.querySelectorAll('input,select')].every(input => input.validity.valid);
     const months = valid ? calendarMonths(p.start, p.end) : NaN;
     const goal = p.deposit * p.gain / 100 * months;
@@ -167,81 +158,7 @@
         find('#summary-' + name).textContent = p[name];
       }
     }
-    form.querySelector('[type=submit]').disabled = !ready || Boolean(demo?.active);
-  }
-
-  function makeDemo(values) {
-    const id = String(Math.max(...Array.from(packages.keys(), Number)) + 1).padStart(3, '0');
-    const pkg = { ...values, id, symbol: values.symbol.toUpperCase(), status: 'running' };
-    packages.set(id, pkg);
-    return {
-      packageId: id,
-      agents: Number(values.agents),
-      slots: Math.min(Number(values.slots), Number(values.agents)),
-      tick: 0,
-      active: true,
-    };
-  }
-
-  function showProgress() {
-    const { packageId, agents, slots, tick } = demo;
-    const pkg = packages.get(packageId);
-    const workTicks = Math.ceil(agents / slots) * 2;
-    const phase = tick === 0 ? 0 : tick <= workTicks ? 1 : tick === workTicks + 1 ? 2 : tick === workTicks + 2 ? 3 : 4;
-    const failed = Boolean(pkg.failure) && tick >= 2;
-    const finished = phase === 4;
-    const stateLabel = failed ? 'Ошибка демо' : finished ? 'Демо завершено' : stageLabels[phase];
-    find('#sol-run-caption').textContent = `Пакет ${packageId} · ${pkg.symbol} ${pkg.side} · ${periodLabel(pkg)}`;
-    const settings = find('#sol-run-settings');
-    settings.hidden = false;
-    settings.textContent = `Депозит ${pkg.deposit} USDT · капитал ${pkg.capital} USDT · плечо ${pkg.leverage}× · реинвест ${pkg.reinvest}%`;
-    const batchStatus = find('#sol-batch-status');
-    batchStatus.textContent = stateLabel;
-    batchStatus.classList.remove('neutral');
-    batchStatus.classList.toggle('done', finished);
-    stages.forEach((item, index) => {
-      const completed = finished || index < phase;
-      const current = !failed && !finished && index === phase;
-      item.classList.toggle('complete', completed);
-      if (current) item.setAttribute('aria-current', 'step');
-      else item.removeAttribute('aria-current');
-      item.firstElementChild.textContent = completed ? '✓' : current ? '●' : '○';
-    });
-
-    const wave = Math.floor(Math.max(0, tick - 1) / 2);
-    let running = 0;
-    let queued = 0;
-    const rows = Array.from({ length: agents }, (_, index) => {
-      const agent = String(101 + index).padStart(3, '0');
-      if (failed) {
-        const message = index === 0 ? 'Ошибка · не удалось подготовить демоданные' : 'Остановлен';
-        return `<li><strong>Агент ${agent}</strong><span class="loss">${message}</span></li>`;
-      }
-      const work = Math.floor(index / slots);
-      const waiting = phase === 0 || (phase === 1 && work > wave);
-      const runningTest = phase === 1 && work === wave;
-      const status = waiting ? 'В очереди' : runningTest ? 'В работе' : finished ? 'Готово' : 'Рассчитано';
-      const detail = waiting ? 'Ожидает свободного слота' : runningTest ? (tick % 2 === 1 ? 'Проверка настроек' : 'Расчёт сделок') : finished ? 'Демонстрация завершена' : 'Этап расчёта завершён';
-      if (waiting) queued += 1;
-      if (runningTest) running += 1;
-      return `<li><div><strong>Агент ${agent}</strong><span class="quiet">${detail}</span></div><span class="chip ${waiting ? 'neutral' : runningTest ? '' : 'done'}">${status}</span></li>`;
-    });
-    find('#sol-agents').innerHTML = rows.join('');
-    find('#sol-slots').textContent = phase <= 1 ? `${running} из ${slots} слотов занято · ${queued} в очереди` : `${agents} завершили расчёт`;
-    if (failed || finished) {
-      demo.active = false;
-      pkg.status = failed ? 'failed' : 'ready';
-      if (finished) {
-        addResults(pkg);
-        if (catalog.open) {
-          updateCatalogOptions();
-          if (!find('#sol-catalog-list').hidden) drawCatalog();
-        }
-      } else find('#sol-slots').textContent = 'Демо остановлено';
-      updateSummary();
-      if (selectedPackageId === packageId) showSelectedPackage();
-      saveBrowserState();
-    }
+    form.querySelector('[type=submit]').disabled = !ready || current?.active || pending || !synchronized;
   }
 
   const oppositeDirection = (direction) => direction === 'ascending' ? 'descending' : 'ascending';
@@ -954,23 +871,6 @@
   }
 
   form.addEventListener('input', updateSummary);
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    find('#sol-progress-title').focus({ preventScroll: true });
-    find('#sol-progress').scrollIntoView({ block: 'start' });
-    if (demo?.active) return;
-    updateSummary();
-    if (form.querySelector('[type=submit]').disabled) return;
-    demo = makeDemo(getValues());
-    updateSummary();
-    selectPackage(demo.packageId);
-    showProgress();
-    timer = window.setInterval(() => {
-      demo.tick += 1;
-      showProgress();
-      if (!demo.active) window.clearInterval(timer);
-    }, 950);
-  });
   find('#sol-package-select').addEventListener('change', (event) => selectPackage(event.target.value));
   archiveRanges.forEach((range) => {
     const { metric, sort, trigger, popover, min, clear } = range;
@@ -1074,6 +974,175 @@
     if (expandedStrategy) setStrategyExpansion(expandedStrategy, true);
   });
 
+  const states = Object.freeze({"Preparing":"Подготовка данных","MissingData":"Недостаточно данных","Starting":"Запуск координатора","Analysis":"Анализ","Recovery":"Восстановление","Completed":"Завершено","Error":"Ошибка","Cancelled":"Отменено","Checked":"Проверка пройдена"});
+  const api = '/api/v1/research';
+  const cancel = find('#cancel');
+  const progress = find('#progress-output');
+  const stageNames = ['Анализ рынка','Анализ событий','Технический анализ','Итоговые выводы'];
+  const colors = ['#a2aec3','#72d9a8','#92adff','#ff98a7','#fcd34d'];
+  const labels = ['○　Ожидает','✓　Завершён','●　Выполняется','!　Ошибка','Ⅱ　Выполняется · пауза'];
+  const date = value => new Date(value).toLocaleString('ru-RU', {
+    timeZone:'Europe/Moscow', dateStyle:'short', timeStyle:'short'
+  });
+  const period = p => date(p.start) + ' — ' + date(p.end);
+  const title = find('#sol-progress-title');
+  const message = document.createElement('p');
+  message.setAttribute('role','alert');
+  form.append(message);
+  function accept(run) {
+    if (!run || run.version <= (current?.version || 0)) return;
+    current = run;
+    const p = run.conditions;
+    const preparing = [states.Preparing,states.MissingData].includes(run.state);
+    const status = run.cancelling ? 'Ожидание остановки' : run.state;
+    const color = [states.Error,states.MissingData].includes(status) ? 3 :
+      status === states.Recovery ? 4 : status === states.Cancelled ? 0 : run.active ? 2 : 1;
+    const known = run.total > 0 && run.done != null && run.done >= 0 && run.done <= run.total;
+    const percent = known ? Math.round(run.done * 100 / run.total) : null;
+    const stages = run.stage >= 0 ? '<div class="pxgrid">' + stageNames.map((name,i) => {
+      const k = i < run.stage || status === states.Completed ? 1 : i === run.stage ? color : 0;
+      return `<div class="pxbox" style="border-color:${k>1?colors[k]:'#293547'}"><strong>${name}</strong><span style="color:${colors[k]}">${labels[k]}</span></div>`;
+    }).join('') + '</div>' : '';
+    const action = run.cancelling ? 'Останавливаем работу' : run.reason || run.action ||
+      (preparing ? 'Проверяем свечи и объёмы' : 'Сверяет условия исследования с сохранённой формой');
+    const info = status === states.Error && run.action ? run.action : run.retryAt ? 'Повторная проверка ' + date(run.retryAt) + ' МСК' :
+      status === states.Checked ? 'Тестовый запуск окончен. В архиве он не появится.' :
+      status === states.Starting && !run.sequence ? 'Данные подготовлены. Ждём первое сообщение координатора.' : '';
+    progress.innerHTML = `<div class="pxrow"><div><div class="pxsub">${escaped(p.symbol)} · ${escaped(p.side)} &nbsp; / &nbsp; ${period(p)} · МСК</div></div>
+      <span class="pxflag" style="color:${colors[color]}">${escaped(status)}</span></div>
+      ${stages}<div class="pxbox" style="margin-top:16px"><div class="pxrow"><strong>${preparing?'Подготовка истории':'Координатор'}</strong>
+      <span>${known ? run.done+' из '+run.total+' эпизодов · '+percent+'%' : ''}</span></div>
+      <div style="font-size:16px;color:${color===3?colors[3]:'#f1f5fc'}">${escaped(action)}</div>
+      ${info ? '<div class="pxsub">'+info+'</div>' : ''}
+      ${known ? '<div class="pxbar"><div style="width:'+percent+'%"></div></div>' : ''}
+      ${run.warning ? '<div class="pxsub" style="color:#fcd34d">'+escaped(run.warning)+'</div>' : ''}</div>`;
+    progress.firstElementChild.firstElementChild.prepend(title);
+    cancel.hidden = !run.active;
+    cancel.disabled = run.cancelling;
+    updateSummary();
+  }
+
+  const heading = find('#results-heading');
+  const header = heading.querySelector('header');
+  heading.insertAdjacentHTML('afterbegin','<div class="archive-title"><span class="cap">Стратегии · демонстрационные данные</span></div>');
+  heading.firstChild.prepend(find('#sol-results-title'));
+  header.insertAdjacentHTML('afterbegin','<nav class="tabs2"><button>Стратегии</button><button>Исследования</button></nav>');
+  heading.insertAdjacentHTML('beforeend','<div class="metrics history-metrics"></div>');
+  find('#sol-strategies').insertAdjacentHTML('beforeend','<article class="panel results-panel" id="history-card"><div class="scroll"><table class="preview" id="history"></table></div></article>');
+  function tab(index) {
+    heading.querySelectorAll('.tabs2 button').forEach((el,i) => {
+      el.classList.toggle('on',i===index);
+      el.setAttribute('aria-pressed',String(i===index));
+      el.onclick = () => tab(i);
+    });
+    find('#history-card').hidden = find('.history-metrics').hidden = !index;
+    for (const el of [find('#sol-package-results'),find('#sol-metrics'),header.querySelector('.bar'),find('#sol-package-status')])
+      el.style.display = index ? 'none' : '';
+  }
+  tab(0);
+  let rows = [], opened = null;
+  function renderHistory() {
+    const success = rows.filter(r=>r.state===states.Completed).length;
+    find('.history-metrics').innerHTML = ['Всего исследований','Завершено успешно','С ошибкой'].map((label,i)=>
+      `<div><small>${label}</small><strong style="color:${['inherit',colors[1],colors[3]][i]}">${[rows.length,success,rows.length-success][i]}</strong></div>`).join('');
+    const columns = ['Инструмент','Направление','Период бэктеста','Завершено, МСК ↓','Стратегии','Статус'];
+    find('#history').innerHTML = '<thead><tr>'+columns.map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>{
+      const p=r.conditions, fail=r.state===states.Error, open=opened===r.id;
+      const partial = r.results.map(escaped).join(', ');
+      const details = fail ? '<b>Этап — '+(stageNames[r.stage] || 'запуск координатора')+'</b><br><span style="color:#ffb1bd">'+escaped(r.reason)+'</span>' + (partial ? '<br>'+partial : '') :
+        partial || 'Ни одна стратегия не прошла отбор.';
+      return `<tr data-row="${i}"><td><button aria-expanded="${open}"><span class="arrow">${open?'⌄':'›'}</span>${escaped(p.symbol)}</button></td>
+        <td>${escaped(p.side)}</td><td>${period(p)}</td><td>${date(r.finished)}</td><td>${fail?'—':r.results.length}</td>
+        <td><span class="pill ${fail?'bad':''}">${escaped(r.state)}</span></td></tr>` +
+        (open ? `<tr class="detail"><td colspan="6">${details}<br>Депозит бота ${p.deposit} USDT · Капитал ${p.capital} USDT · Плечо ${p.leverage}× · Реинвестирование ${p.reinvest}%<br>
+        Доходность ${p.gain}% в месяц · МПУ ${p.loss}% · Чувствительность ${p.sensitivity}% · Cross · Полная свеча</td></tr>` : '');
+    }).join('')+'</tbody>';
+  }
+  find('#history').onclick = event => {
+    const row = event.target.closest('[data-row]');
+    if (!row) return;
+    const id = rows[row.dataset.row].id;
+    opened = opened===id ? null : id;
+    renderHistory();
+    find('#history [data-row="'+row.dataset.row+'"] button').focus({preventScroll:true});
+  };
+  async function refresh() {
+    try {
+      const response = await fetch(api,{cache:'no-store'});
+      if (!response.ok) throw Error();
+      const state = await response.json();
+      accept(state.current);
+      if (JSON.stringify(rows)!==JSON.stringify(state.archive)) {
+        rows = state.archive;
+        renderHistory();
+      }
+      synchronized = true;
+    } catch { synchronized = false; }
+    updateSummary();
+  }
+  function connect() {
+    const url = new URL('/updates',location.href);
+    url.protocol = location.protocol==='https:'?'wss:':'ws:';
+    const socket = new WebSocket(url);
+    const send = frame => socket.send(JSON.stringify(frame)+'\x1e');
+    let heartbeat;
+    socket.onopen = () => {
+      send({protocol:'json',version:1});
+      heartbeat = setInterval(()=>send({type:6}),12000);
+      refresh();
+    };
+    socket.onmessage = event => {
+      for (const raw of event.data.split('\x1e').filter(Boolean)) {
+        const frame = JSON.parse(raw);
+        if (frame.type===1 && frame.target==='snapshot') {
+          accept(frame.arguments[0]);
+          if (frame.arguments[0]?.active===false) refresh();
+        }
+      }
+    };
+    socket.onclose = () => {
+      clearInterval(heartbeat);
+      refresh();
+      setTimeout(connect,2000);
+    };
+  }
+  let delivery;
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if (pending || current?.active || !synchronized) return;
+    pending = true;
+    message.textContent = '';
+    updateSummary();
+    const values = Object.fromEntries(new FormData(form));
+    for (const field of ['start','end']) values[field] += '+03:00';
+    const body = JSON.stringify(values);
+    if (delivery?.body!==body) delivery = {body,key:crypto.randomUUID()};
+    try {
+      const request = () => fetch(api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':delivery.key},body});
+      const response = await request().catch(request);
+      if (response.status===422) message.textContent = Object.entries((await response.json()).errors)
+        .map(([field,errors])=>field+' — '+errors.join(' ')).join(' ');
+      else if (response.status===409) message.textContent = 'Уже идёт исследование или изменены условия повторного запроса.';
+      else if (response.status===202) {
+        accept(await response.json());
+        title.focus({preventScroll:true});
+        find('#sol-progress').scrollIntoView();
+      } else throw Error();
+      delivery = null;
+    } catch { message.textContent = 'Не удалось получить ответ. Повторите отправку.'; }
+    finally { pending = false; await refresh(); }
+  });
+  cancel.onclick = async () => {
+    try {
+      const response = await fetch(api+'/'+current.id+'/cancel',{method:'POST'});
+      if (!response.ok) throw Error();
+      accept(await response.json());
+    } catch { message.textContent = 'Отмена не подтверждена. Повторите запрос.'; }
+  };
   updateSummary();
   showSelectedPackage();
+  renderHistory();
+  refresh();
+  connect();
+  setInterval(refresh,15000);
 })();

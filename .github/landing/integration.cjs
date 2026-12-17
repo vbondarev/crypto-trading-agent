@@ -1,0 +1,363 @@
+const {chromium} = require('playwright-core');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const {execFileSync} = require('node:child_process');
+const step = Number(process.argv[2]);
+const origin = 'http://127.0.0.1:' + (process.env.RESEARCH_PORT || '58095');
+const url = origin + '/api/v1/research';
+const file = 'evidence/run.json';
+const form = {symbol:'SOLUSDT',side:'LONG',start:'2024-01-01T00:00+03:00',end:'2024-01-01T00:01+03:00',
+  margin:'Cross',deposit:50,capital:500,leverage:5,reinvest:50,gain:10,loss:10,sensitivity:20};
+const sleep = n => new Promise(resolve=>setTimeout(resolve,n));
+const compose = (...args) => execFileSync('docker',['compose',...args],{encoding:'utf8'});
+function scenario(name) {
+  compose('exec','-T','coordinator','sh','-c','echo '+name+' > /tmp/scenario');
+}
+async function submit(key=crypto.randomUUID(),body=form,code=202) {
+  const r = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(body)});
+  assert.equal(r.status,code);
+  return r.json();
+}
+const overview = async () => (await fetch(url)).json();
+async function wait(predicate) {
+  for (let i=0;i<120;i++) {
+    const {current}=await overview();
+    if (predicate(current)) return current;
+    await sleep(250);
+  }
+  throw Error('Timed out at step '+step);
+}
+async function stop() {
+  const {current}=await overview();
+  const cancel = ()=>fetch(url+'/'+current.id+'/cancel',{method:'POST'});
+  for(const response of await Promise.all([cancel(),cancel()])) assert(response.ok);
+  await wait(r=>r.state==='Отменено' && !r.active);
+}
+function mcp(run,tool,generation) {
+  const body=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:tool,arguments:{}}});
+  return compose('exec','-T','web','bash','-c',
+    `exec 3<>/dev/tcp/localhost/8081; printf 'POST /mcp/${run.id}/${generation}/${run.session} HTTP/1.1\\r\\nHost: web\\r\\nContent-Type: application/json\\r\\nContent-Length: ${body.length}\\r\\nConnection: close\\r\\n\\r\\n${body}' >&3; cat <&3`);
+}
+async function withBrowser(test) {
+  const browser=await chromium.launch({channel:'chrome',headless:true});
+  try { await test(browser); } finally { await browser.close(); }
+}
+async function open(browser,width=1120,height=790,fixture=null,deviceScaleFactor=1) {
+  const page=await browser.newPage({deviceScaleFactor,viewport:{width,height},locale:'ru-RU',timezoneId:'Europe/Moscow'});
+  const frames=[], errors=[];
+  let replay;
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('websocket',s=>s.on('framereceived',event=>{
+    for(const raw of String(event.payload).split('\x1e').filter(Boolean)) {
+      const frame=JSON.parse(raw);
+      if(frame.target==='snapshot') frames.push(frame.arguments[0]);
+    }
+  }));
+  if(fixture){
+    await page.route('**/api/v1/research',route=>route.fulfill({json:fixture}));
+    await page.routeWebSocket('**/updates',socket=>{
+      replay=run=>socket.send(JSON.stringify({type:1,target:'snapshot',arguments:[run]})+'\x1e');
+    });
+  }
+  await page.goto(origin);
+  await page.waitForSelector('.tabs2');
+  await page.waitForFunction(()=>document.querySelector('#progress-output').textContent.length>0);
+  assert.deepEqual(errors,[]);
+  return {page,frames,replay};
+}
+const submitButton='#sol-setup button[type=submit]';
+async function fixtureDatabase(mode, rows=[]) {
+  assert.equal(process.env.CODEX_SIMULATION,'1');
+  assert(['research-ci','research195tests'].includes(process.env.COMPOSE_PROJECT_NAME));
+  assert.notEqual(process.env.RESEARCH_PORT,'58195');
+  const path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'synthetic-'));
+  const db=path.join(dir,'research.db');
+  compose('stop','web');
+  try {
+    compose('cp','web:/data/.',dir);
+    execFileSync('python',[path.join(__dirname,'fixture.py'),mode,db],{input:JSON.stringify(rows)});
+    execFileSync('docker',['compose','run','--rm','--no-deps','-T','--entrypoint','bash','web',
+      '-ec','cat > /data/research.db && rm -f /data/research.db-wal /data/research.db-shm'],
+      {input:fs.readFileSync(db)});
+  } finally {
+    fs.rmSync(dir,{recursive:true,force:true});
+    compose('start','web');
+  }
+  for(let n=0;n<60;n++) {
+    if(await fetch(origin+'/health').then(r=>r.ok).catch(()=>false)) return;
+    await sleep(500);
+  }
+  throw Error('Web did not recover');
+}
+
+async function archiveFaults() {
+  for(const mode of ['incompatible','obsolete','repair']){
+    scenario('hold');
+    await submit();
+    const run=await wait(r=>r.contextRead);
+    compose('stop','-t','1','coordinator');
+    await wait(r=>r.state==='Восстановление');
+    if(mode==='repair'){
+      assert.match(run.instructionVersion,/^[0-9A-F]{64}$/);
+      compose('exec','-T','web','bash','-c','echo bad > /archive/'+run.instructionVersion);
+    } else await fixtureDatabase(mode);
+    compose('start','coordinator');
+    if(mode==='repair'){
+      await wait(r=>r.state==='Запуск координатора');
+      const hash=compose('exec','-T','web','sha256sum','/archive/'+run.instructionVersion);
+      assert.equal(hash.slice(0,64).toUpperCase(),run.instructionVersion);
+      await stop();
+    } else {
+      const error=await wait(r=>!r.active);
+      assert.match(error.reason,mode==='incompatible'?/Несовместимая версия/:/Комплект инструкций/);
+    }
+  }
+}
+
+async function run() {
+  if(step===5){
+    assert((await submit('invalid',{},422)).errors.symbol);
+    assert.equal((await overview()).current,null);
+    for(const path of ['/mcp/a/1/b','/sessions/a/1/b','/bundle.json'])
+      assert.equal((await fetch(origin+path)).status,404);
+    scenario('hold');
+    await fixtureDatabase('history');
+    for(const symbol of ['BADUSDT','EMPTYUSDT']){
+      await submit(crypto.randomUUID(),{...form,symbol});
+      const missing=await wait(r=>!r.active);
+      assert.equal(missing.state,'Недостаточно данных');
+      assert(missing.reason.includes(symbol));
+      assert.equal(missing.session,null);
+    }
+    await submit(crypto.randomUUID(),{...form,symbol:'EARLYUSDT'});
+    assert.match((await wait(r=>r.contextRead)).warning,/EARLYUSDT/);
+    await stop();
+    const sent=await submit('first');
+    const saved=await wait(r=>r.contextRead);
+    assert.equal(sent.id,saved.id);
+    assert.equal(saved.conditions.margin,'Cross');
+    assert.equal(saved.conditions.profile,'Veles Полная свеча');
+    assert.match(saved.dataVersion,/^\d+-[A-F0-9]{64}$/);
+    fs.writeFileSync(file,JSON.stringify(saved));
+
+    for (const ext of ['','-wal']) compose('cp','web:/data/research.db'+ext,'evidence/research.db'+ext);
+
+    const record=JSON.parse(execFileSync('python',['-c',
+      "import sqlite3; print(sqlite3.connect('evidence/research.db').execute(\"select record from research where requestKey='first'\").fetchone()[0])"],
+      {encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}}));
+    assert.deepEqual(record,saved);
+
+  }
+  if(step===6){
+    const run=JSON.parse(fs.readFileSync(file));
+    assert.match(mcp(run,'context',1),/contextHash/);
+    for(const tool of ['context','progress']){
+      assert.match(mcp(run,tool,2),/404/);
+      assert.match(mcp({...run,session:'other'},tool,1),/404/);
+    }
+    assert.match(mcp(run,'progress',1),/-32602/);
+    assert.equal((await overview()).current.sequence,0);
+    await stop();
+  }
+  if(step===7) await withBrowser(async browser=>{
+    scenario('ok');
+    const {page,frames}=await open(browser);
+    await page.locator('[name=end]').fill('2024-01-01T00:01');
+    await page.locator(submitButton).click();
+    await page.getByText('Условия и покрытие проверены',{exact:true}).waitFor();
+    const frame=frames.find(r=>r?.sequence===1);
+    assert(frame && (await overview()).current.version>=frame.version);
+    await page.screenshot({path:'evidence/status.png'});
+    await wait(r=>r.state==='Проверка пройдена');
+  });
+  if(step===8) await withBrowser(async browser=>{
+    scenario('hold');
+    const job=await submit('reconnect');
+    await wait(r=>r.contextRead);
+    const {page,frames}=await open(browser);
+    await page.context().setOffline(true);
+    await page.context().setOffline(false);
+    await page.reload();
+    await page.getByText('Запуск координатора',{exact:true}).waitFor();
+    assert(await page.locator(submitButton).isDisabled());
+    await sleep(500);
+    assert(frames.some(r=>r?.id===job.id));
+  });
+  if(step===9){
+    const {current}=await overview();
+    assert.equal((await submit('reconnect')).id,current.id);
+    await submit('reconnect',{...form,capital:600},409);
+    await submit('reconnect',{},409);
+    await submit('blocked',form,409);
+    assert.equal((await overview()).current.id,current.id);
+  }
+  if(step===10) {
+    await stop();
+    scenario('interrupt-failure');
+    await submit();
+    await wait(r=>r.contextRead);
+    const before=compose('exec','-T','coordinator','cat','/proc/1/stat');
+    await stop();
+    assert.notEqual(compose('exec','-T','coordinator','cat','/proc/1/stat').split(' ')[21],before.split(' ')[21]);
+  }
+  if(step===11){
+    scenario('hold');
+    const job=await submit();
+    await wait(r=>r.contextRead);
+    scenario('ok');
+    compose('stop','-t','2','coordinator');
+    await wait(r=>r.state==='Восстановление');
+    await submit('blocked-recovery',form,409);
+    compose('start','coordinator');
+    const resumed=await wait(r=>r.state==='Проверка пройдена');
+    assert.equal(resumed.id,job.id);
+    assert.equal(resumed.sequence,1);
+    scenario('lost');
+    const old=await submit();
+    const replacement=await wait(r=>r.contextRead && r.generation===2);
+    assert.equal(replacement.id,old.id);
+    for(const tool of ['context','progress']) assert.match(mcp(replacement,tool,1),/404/);
+    await stop();
+    await archiveFaults();
+  }
+  if(step===12){
+    scenario('forecast');
+    await submit();
+    const forecast=await wait(r=>r.retryAt!=null);
+    assert(Date.parse(forecast.retryAt)>Date.now());
+    await stop();
+    scenario('limit');
+    await submit();
+    const waiting=await wait(r=>r.reason==='Ожидание лимита ChatGPT');
+    assert.equal(waiting.retryAt,null);
+    scenario('login');
+    await wait(r=>r.reason==='Требуется вход в ChatGPT');
+    scenario('ok');
+    assert.equal((await wait(r=>r.state==='Проверка пройдена')).id,waiting.id);
+  }
+  if(step===13){
+    scenario('mismatch');
+    await submit();
+    assert.equal((await wait(r=>r.state==='Ошибка')).sequence,0);
+    scenario('ok');
+    await submit();
+    const success=await wait(r=>!r.active);
+    assert.equal(success.state,'Проверка пройдена');
+    assert.equal(success.sequence,1);
+    assert.deepEqual((await overview()).archive,[]);
+    const stats=compose('exec','-T','web','dotnet','Simulator.WebApi.dll','measure-storage');
+    assert.equal(JSON.parse(stats).samples,50);
+    console.log(stats);
+    fs.writeFileSync('evidence/sqlite.json',stats);
+  }
+  if(step===14 || step===15) await withBrowser(visual);
+  fs.appendFileSync('evidence/report.txt','Step '+step+' OK\n');
+}
+async function visual(browser) {
+  const conditions={...form,start:'2026-03-01T00:00+03:00',end:'2026-07-01T00:00+03:00'};
+  const archive=['SOLUSDT','ETHUSDT','BTCUSDT','XRPUSDT'].map((symbol,i)=>({
+    id:String(i),conditions:{...conditions,symbol,side:i%2?'SHORT':'LONG'},
+    state:i===1?'Ошибка':'Завершено',results:Array([12,0,0,1][i]).fill('Стратегия'),
+    stage:-1,reason:'Не удалось восстановить соединение с Codex.',finished:'2026-12-17T14:32+03:00'
+  }));
+  const current={conditions,stage:2,state:'Анализ',version:99,active:true,done:80,total:100,
+    action:'Проверяет пробои уровней и последующее движение цены'};
+  const fixture={current,archive};
+  if(step===14){
+    archive[1].results=['Сохранённый частичный результат'];
+    await fixtureDatabase('archive',[...archive].reverse());
+    const actual=await overview();
+    assert.deepEqual(actual.archive.map(r=>r.id),archive.map(r=>r.id));
+    await submit(crypto.randomUUID(),{...form,symbol:'EMPTYUSDT'});
+    await wait(r=>!r.active);
+    const {page}=await open(browser);
+    const selected=await page.locator('#sol-package-select').inputValue();
+    await page.locator('[data-archive-sort=trades]').click();
+    const sort=await page.locator('[data-archive-sort=trades]').innerText();
+    const summary=await page.locator('#sol-metrics').innerText();
+    await page.locator('#sol-archive-trades-trigger').click();
+    await page.locator('#sol-archive-trades-min').fill('99999');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#sol-metrics').innerText(),summary);
+    await page.locator('.tabs2 button').last().click();
+    assert.deepEqual(await page.locator('.history-metrics strong').allTextContents(),['4','3','1']);
+    await page.locator('#history button').nth(1).click();
+    await page.getByText('Не удалось восстановить соединение с Codex.').waitFor();
+    assert((await page.locator('#history').innerText()).includes('Сохранённый частичный результат'));
+    await page.locator('#sol-strategies').screenshot({path:'evidence/history.png'});
+    await page.locator('.tabs2 button').first().click();
+    assert.equal(await page.locator('#sol-package-select').inputValue(),selected);
+    assert.equal(await page.locator('[data-archive-sort=trades]').innerText(),sort);
+    assert.equal(await page.locator('#sol-archive-trades-min').inputValue(),'99999');
+    await page.locator('#sol-archive-trades-trigger').click();
+    await page.locator('#sol-archive-trades-min').fill('');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-strategy]').first().click();
+    await page.locator('.strategy-detail:not([hidden])').first().waitFor();
+    await page.screenshot({fullPage:true,path:'evidence/strategies.png'});
+    return;
+  }
+  // 1280 physical pixels at double scale, 640 CSS pixels.
+  const scaled=await open(browser,640,400,fixture,2);
+  assert(await scaled.page.evaluate(()=>devicePixelRatio===2 && document.documentElement.scrollWidth<=innerWidth));
+  await scaled.page.screenshot({path:"evidence/double-scale.png",fullPage:true});
+  await scaled.page.close();
+  // Delay, duplicate and reorder snapshots on the actual browser handler.
+  const routed=await open(browser,1120,790,fixture);
+  const visible={...current,version:100,action:'Контроль версии'};
+  routed.replay(visible);
+  await routed.page.getByText(visible.action,{exact:true}).waitFor();
+  routed.replay({...visible,action:'Повтор'});
+  routed.replay(current);
+  await routed.page.waitForTimeout(200);
+  assert.equal(await routed.page.getByText(visible.action,{exact:true}).count(),1);
+  await routed.page.close();
+  // Form widths in CSS pixels on c51f66e, measured in Chrome at 100%.
+  const baseline={"320":273.21875,"375":326,"394":344.25,"395":345.21875,"396":346.1875,"438":386.5,"439":387.46875,"440":388.40625,"519":464.25,"520":465.21875,"521":466.1875,"564":507.46875,"599":541.0625,"600":542,"601":542.96875,"643":583.28125,"644":584.25,"645":585.21875,"719":656.25,"720":657.21875,"721":658.1875,"759":694.65625,"760":695.625,"761":696.5625,"764":699.46875,"767":702.34375,"768":671.28125,"769":672.25,"800":702,"803":704.90625,"804":705.84375,"805":706.8125,"1280":1024,"1707":1024};
+  for(const [name,run] of Object.entries({
+    launch:{...current,stage:-1,state:'Запуск координатора',total:null,action:'Сверяет условия исследования с сохранённой формой'},
+    analysis:current,
+    error:{...current,state:'Ошибка',active:false,total:null,reason:'Не удалось завершить технический анализ',
+      action:'Расчёт пробоев не удался после трёх попыток. Результаты предыдущих этапов сохранены.'}
+  })){
+    const {page}=await open(browser,1120,790,{current:run,archive});
+    assert.equal(await page.locator('.pxgrid .pxbox').count(),name==='launch'?0:4);
+    assert.equal(await page.locator('.pxbar').count(),name==='analysis'?1:0);
+    await page.locator('#sol-progress').screenshot({path:'evidence/'+name+'.png'});
+    await page.close();
+  }
+  for(const width of new Set([320,375,800,1280,1707,764,564,...[395,520,600,720,760,768,439,644,804].flatMap(x=>[x-1,x,x+1])])){
+    const {page}=await open(browser,width,width===375?812:width===1280?720:900,fixture);
+    const geometry=await page.evaluate(()=>[document.documentElement.scrollWidth,
+      ...['#sol-parameters','#sol-progress','#sol-strategies'].map(s=>document.querySelector(s).getBoundingClientRect().toJSON())]);
+    assert(Math.abs(geometry[1].width-baseline[width])<=1,'form width '+width);
+    assert(geometry[0]<=width,'overflow '+width);
+    assert(geometry[1].bottom<=geometry[2].top && geometry[2].bottom<=geometry[3].top);
+    if(width===1707) assert(Math.abs(geometry[1].width-1024)<=1);
+    fs.appendFileSync('evidence/geometry.jsonl',JSON.stringify([width,...geometry])+'\n');
+    await page.screenshot({fullPage:true,path:'evidence/page-'+width+'.png'});
+    if([320,375,800,1280,1707].includes(width)){
+      for(const target of ['sol-parameters','sol-progress','sol-strategies']){
+        await page.locator('header nav a[href="#'+target+'"]').click();
+        assert(page.url().endsWith('#'+target));
+      }
+      for(const name of ['start','end','symbol','deposit','capital','leverage']){
+        const input=page.locator('#sol-setup [name='+name+']');
+        await input.focus();
+        assert.deepEqual(await input.evaluate(el=>[getComputedStyle(el).outlineStyle,
+          getComputedStyle(el.closest('.control')).outlineWidth]),['none','2px']);
+      }
+      for(const name of ['deposit','capital']) await page.locator('#sol-setup [name='+name+']').fill('123456789012.34');
+      assert(await page.locator('.date-value').evaluateAll(dates=>dates.length===2 &&
+        dates.every(el=>el.scrollWidth<=el.clientWidth && el.textContent.includes('2024'))));
+    }
+    await page.locator('.tabs2 button').last().click();
+    await page.locator('#history button').nth(1).click();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.locator('#history button').first().click();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.close();
+  }
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});

@@ -21,7 +21,8 @@ jobs:
       pull-requests: read
       statuses: read
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Получить код проверяющего процесса
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: vbondarev/crypto-trading-agent
           ref: refs/heads/main
@@ -30,4 +31,12 @@ jobs:
       - name: Verify profile
         env:
           PUBLIC_READ_TOKEN: ${{ github.token }}
-        run: node .github/ci/worker.mjs
+        run: |
+          echo "dotnet-tests · Проверить симулятор и приложение" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Проверить ревизию и состав проектов" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Подготовить .NET SDK и восстановить зависимости" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Собрать проекты и запустить тесты симулятора" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Проверить форму, SQLite и защиту от повторного запуска" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Проверить отмену, восстановление и лимит попыток" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Сформировать итог тестов .NET" | tee -a "$GITHUB_STEP_SUMMARY"
+          node .github/ci/worker.mjs

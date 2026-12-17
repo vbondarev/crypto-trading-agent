@@ -26,17 +26,19 @@ jobs:
     outputs:
       mode: ${{ steps.docs.outputs.mode }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Получить код основной ветки
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: github.event_name == 'push'
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check documentation
+      - name: Проверить документацию и определить состав изменений
         id: docs
         env:
           BASE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: |
+          echo "route · Определить, нужен ли выпуск" | tee -a "$GITHUB_STEP_SUMMARY"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             echo "mode=full" >> "$GITHUB_OUTPUT"
             exit 0
@@ -57,42 +59,56 @@ jobs:
       checks: read
       pull-requests: read
     outputs:
+      codex_hash: ${{ steps.build.outputs.codex_hash }}
+      codex_digest: ${{ steps.build.outputs.codex_digest }}
+      codex_image: ${{ steps.build.outputs.codex_image }}
       hash: ${{ steps.build.outputs.hash }}
       digest: ${{ steps.build.outputs.digest }}
       image: ${{ steps.build.outputs.image }}
       artifact: ${{ steps.save.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Получить код выпускаемой ревизии
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require exact merged revision and current checks
+      - name: Подтвердить слияние и обязательные проверки
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          echo "candidate · Подготовить и проверить пару образов" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Собрать оба образа из основной ветки параллельно" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Проверить содержимое образов и совместный запуск" | tee -a "$GITHUB_STEP_SUMMARY"
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
           pwsh -File .github/landing/verify.ps1 "$REVISION"
           git checkout --detach "$REVISION"
           test "$(git rev-parse HEAD)" = "$REVISION"
-      - name: Test release decisions
+      - name: Проверить правила выпуска
         shell: pwsh
         run: ./.github/landing/test.ps1
-      - name: Test registry decisions and prepare OCI transport
+      - name: Проверить правила публикации и подготовить передачу образов
         run: |
           bash .github/landing/test-release.sh
           command -v skopeo || sudo apt-get install -y skopeo
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
-      - id: runtime
+      - name: Настроить Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Подключить кэш сборки
+        id: runtime
         continue-on-error: true
         uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
+      - name: Проверить комплект инструкций
+        run: |
+          npm ci --prefix .github/docs-ci --ignore-scripts --no-audit --no-fund
+          node .github/docs-ci/bundle.mjs "$RUNNER_TEMP/checked.json"
       - name: Build, audit and smoke test
         id: build
         shell: pwsh
         env:
           CACHE_MODE: ${{ steps.runtime.outcome == 'success' && 'write' || 'off' }}
         run: ./.github/landing/buildci.ps1 $env:CACHE_MODE
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - name: Сохранить оба образа и контрольные суммы для публикации
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: save
         with:
           name: landing-${{ github.run_id }}-${{ github.run_attempt }}
@@ -103,21 +119,27 @@ jobs:
 
   publish:
     needs: candidate
+    env:
+      SERVICE_DIGEST: ${{ needs.candidate.outputs.codex_digest }}
+      SERVICE_ID: ${{ needs.candidate.outputs.codex_image }}
+      SERVICE_HASH: ${{ needs.candidate.outputs.codex_hash }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       packages: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Скачать подготовленные образы
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.candidate.outputs.artifact }}
           merge-multiple: true
-      - name: Verify transfer
+      - name: Проверить целостность переданных файлов
         env:
           HASH: ${{ needs.candidate.outputs.hash }}
           DIGEST: ${{ needs.candidate.outputs.digest }}
           ID: ${{ needs.candidate.outputs.image }}
         run: |
+          echo "publish · Опубликовать проверенные образы" | tee -a "$GITHUB_STEP_SUMMARY"
           set -euo pipefail
           [[ "$HASH" =~ ^[A-F0-9]{64}$ && "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "$HASH  landing.tar" | sha256sum --check
@@ -125,7 +147,13 @@ jobs:
           skopeo inspect --raw oci-archive:landing.tar > candidate.json
           test "sha256:$(sha256sum candidate.json | cut -d' ' -f1)" = "$DIGEST"
           [[ "$ID" == "$DIGEST" || "$ID" == "$(jq -er .config.digest candidate.json)" ]]
-      - name: Publish once, preserving manifest bytes
+          [[ "$SERVICE_HASH" =~ ^[A-F0-9]{64}$ && "$SERVICE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "$SERVICE_HASH  coordinator.tar" | sha256sum --check
+          command -v skopeo || sudo apt-get install -y skopeo
+          skopeo inspect --raw oci-archive:coordinator.tar > service.json
+          test "sha256:$(sha256sum service.json | cut -d' ' -f1)" = "$SERVICE_DIGEST"
+          [[ "$SERVICE_ID" == "$SERVICE_DIGEST" || "$SERVICE_ID" == "$(jq -er .config.digest service.json)" ]]
+      - name: Опубликовать оба образа без пересборки
         env:
           TOKEN: ${{ github.token }}
           DIGEST: ${{ needs.candidate.outputs.digest }}
@@ -145,6 +173,18 @@ jobs:
           skopeo inspect --raw "$destination" > remote.json
           cmp candidate.json remote.json
           echo "Pending anonymous verification: $REVISION $DIGEST"
+          destination="docker://$IMAGE:${REVISION}-codex"
+          if skopeo inspect --raw "$destination" > remote.json 2> lookup.log; then
+            cmp service.json remote.json || { echo 'Existing SHA has different content'; exit 1; }
+          else
+            grep -Eiq 'manifest unknown|name unknown|manifest_unknown|name_unknown' lookup.log || { echo 'Cannot establish tag absence'; exit 1; }
+            skopeo copy --preserve-digests oci-archive:coordinator.tar "$destination"
+          fi
+          skopeo inspect --raw "$destination" > remote.json
+          cmp service.json remote.json
+          echo "Pending anonymous verification: ${REVISION}-codex $SERVICE_DIGEST"
+      - name: Зафиксировать точные идентификаторы опубликованной пары
+        run: echo "Pair $REVISION ${{ needs.candidate.outputs.digest }} $SERVICE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
   anonymous:
     needs: [candidate, publish]
@@ -154,9 +194,13 @@ jobs:
     env:
       DIGEST: ${{ needs.candidate.outputs.digest }}
       ID: ${{ needs.candidate.outputs.image }}
+      SERVICE_DIGEST: ${{ needs.candidate.outputs.codex_digest }}
+      SERVICE_ID: ${{ needs.candidate.outputs.codex_image }}
     steps:
-      - name: Verify without credentials or checkout
+      - name: Скачать опубликованные образы без учётных данных
         run: |
+          echo "anonymous · Проверить выпуск без авторизации в реестре" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "При ошибке показать причину и порядок повторной проверки" | tee -a "$GITHUB_STEP_SUMMARY"
           set -euo pipefail
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d)
@@ -166,11 +210,24 @@ jobs:
           test "sha256:$(sha256sum anonymous.json | cut -d' ' -f1)" = "$DIGEST"
           docker pull --platform linux/amd64 "$IMAGE@$DIGEST"
           test "$(docker image inspect "$IMAGE@$DIGEST" --format '{{.Id}}')" = "$ID"
-          cid=$(docker run --pull=never -d -p 127.0.0.1:8080:8080 "$IMAGE@$DIGEST")
-          trap 'docker rm -f "$cid"' EXIT
+          skopeo inspect --no-creds --raw "docker://$IMAGE:${REVISION}-codex" > anonymous.json
+          test "sha256:$(sha256sum anonymous.json | cut -d' ' -f1)" = "$SERVICE_DIGEST"
+          docker pull --platform linux/amd64 "$IMAGE@$SERVICE_DIGEST"
+          test "$(docker image inspect "$IMAGE@$SERVICE_DIGEST" --format '{{.Id}}')" = "$SERVICE_ID"
+          echo 'Сверить идентификаторы и проверить совместный запуск'
+          docker network create research
+          service=$(docker run --pull=never -d --network research --network-alias coordinator -e CODEX_SIMULATION=1 "$IMAGE@$SERVICE_DIGEST")
+          trap 'docker rm -f "$service" ${cid:-} || true; docker network rm research' EXIT
+          cid=$(docker run --network research --network-alias web --pull=never -d -p 127.0.0.1:8080:8080 "$IMAGE@$DIGEST")
+          for i in {1..30}; do
+            if docker exec "$service" bash -c 'exec 3<>/dev/tcp/localhost/8080; printf "GET /health HTTP/1.0\r\n\r\n" >&3; head -1 <&3 | grep 200'; then break; fi
+            test "$i" -lt 30 && sleep 1 || exit 1
+          done
           test "$(docker port "$cid" 8080/tcp)" = 127.0.0.1:8080
           test "$(curl -sS --retry 8 --retry-connrefused --retry-all-errors --retry-delay 1 --max-time 4 -o page.html -w '%{http_code}' http://127.0.0.1:8080/)" = 200
           grep -Fq 'id="sol-research-ui"' page.html
           echo "Verified $REVISION $IMAGE@$DIGEST ID $ID" >> "$GITHUB_STEP_SUMMARY"
-      - if: failure()
+          echo "Verified coordinator $IMAGE@$SERVICE_DIGEST ID $SERVICE_ID" >> "$GITHUB_STEP_SUMMARY"
+      - name: При ошибке показать причину и порядок повторной проверки
+        if: failure()
         run: echo 'Unconfirmed. Check GHCR visibility and re-run only failed jobs for this digest. See runbook.' >> "$GITHUB_STEP_SUMMARY"

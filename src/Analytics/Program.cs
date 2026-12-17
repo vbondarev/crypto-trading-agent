@@ -27,7 +27,7 @@ public static class Program
 
             return result["status"]?.ToString() switch
             {
-                null or "AVAILABLE" or "PREPARED" or "RESERVED" or "CLOSED" or "CONTROLS" or "SHARED_CONTROL" or "CONTEXT_VERIFIED" => 0,
+                null or ResearchState.Available or ResearchState.Prepared or ResearchState.Reserved or ResearchState.Closed or ResearchState.Controls or ResearchState.SharedControl or ResearchState.ContextVerified => 0,
                 _ => 1,
             };
         }

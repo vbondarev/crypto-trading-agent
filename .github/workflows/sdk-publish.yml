@@ -15,8 +15,9 @@ jobs:
     permissions:
       packages: write
     steps:
-      - name: Start download measurement
+      - name: Начать измерение загрузки
         run: |
+          echo "publish · Проверить архив и измерить публикацию SDK" | tee -a "$GITHUB_STEP_SUMMARY"
           # No checkout in the publishing job. Keep identical to .github/ci/network.awk.
           cat > "$RUNNER_TEMP/network.awk" <<'AWK'
           # Select one default IPv4 route. Never sum virtual and physical interfaces.
@@ -54,16 +55,17 @@ jobs:
           AWK
           awk -f "$RUNNER_TEMP/network.awk" /proc/net/route /proc/net/dev 2>/dev/null > "$RUNNER_TEMP/sdk-net-start" || echo unavailable > "$RUNNER_TEMP/sdk-net-start"
           echo "SDK_TIME_START=$(date +%s%3N)" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Скачать архив SDK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.prepare.outputs.artifact }}
           merge-multiple: true
-      - name: Measure download
+      - name: Зафиксировать показатели загрузки
         run: |
           before=$(cat "$RUNNER_TEMP/sdk-net-start" 2>/dev/null || echo unavailable)
           traffic=$(awk -v before="${before:-unavailable}" -f "$RUNNER_TEMP/network.awk" /proc/net/route /proc/net/dev 2>/dev/null || echo unavailable)
           echo "SDK download_bytes=$traffic download_ms=$(($(date +%s%3N)-SDK_TIME_START))"
-      - name: Verify the SDK archive
+      - name: Проверить содержимое архива
         env:
           HASH: ${{ needs.prepare.outputs.hash }}
           DIGEST: ${{ needs.prepare.outputs.digest }}
@@ -76,11 +78,11 @@ jobs:
           docker load -i sdk.tar
           id=$(docker image inspect --format '{{.Id}}' simulator-ci-sdk:trial)
           [[ "$id" == "sha256:$DIGEST" || "$id" == "$(jq -er .config.digest sdk.json)" ]]
-      - name: Start publish measurement
+      - name: Начать измерение публикации
         run: |
           awk -f "$RUNNER_TEMP/network.awk" /proc/net/route /proc/net/dev 2>/dev/null > "$RUNNER_TEMP/sdk-net-start" || echo unavailable > "$RUNNER_TEMP/sdk-net-start"
           echo "SDK_TIME_START=$(date +%s%3N)" >> "$GITHUB_ENV"
-      - name: Publish only SDK and XZ Utils
+      - name: Опубликовать только SDK и XZ Utils
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -98,7 +100,7 @@ jobs:
           test "sha256:$(sha256sum remote.json | cut -d' ' -f1)" = "$digest"
           test "$(jq -er .config.digest remote.json)" = "$(jq -er .config.digest sdk.json)"
           echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
-      - name: Measure publish
+      - name: Зафиксировать показатели публикации
         run: |
           before=$(cat "$RUNNER_TEMP/sdk-net-start" 2>/dev/null || echo unavailable)
           traffic=$(awk -v before="${before:-unavailable}" -f "$RUNNER_TEMP/network.awk" /proc/net/route /proc/net/dev 2>/dev/null || echo unavailable)

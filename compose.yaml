@@ -1,0 +1,21 @@
+services:
+  web:
+    image: ${WEB_IMAGE:-research195-web}
+    ports:
+      - "127.0.0.1:${RESEARCH_PORT:-58195}:8080"
+    volumes:
+      - data:/data
+      - archive:/archive
+    depends_on:
+      - coordinator
+  coordinator:
+    restart: "on-failure:3"
+    image: ${COORDINATOR_IMAGE:-research195-coordinator}
+    environment:
+      CODEX_SIMULATION: ${CODEX_SIMULATION:-0}
+    volumes:
+      - codex:/home/app/.codex
+volumes:
+  data:
+  archive:
+  codex:

@@ -9,6 +9,8 @@
   <ItemGroup>
     <GlobalPackageReference Include="StyleCop.Analyzers" Version="1.3.180" />
     <PackageVersion Include="JsonSchema.Net" Version="9.7.2" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageVersion Include="Incursa.OpenAI.Codex" Version="2.6.0" />
     <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
   </ItemGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Simulator.Core.Tests'">
