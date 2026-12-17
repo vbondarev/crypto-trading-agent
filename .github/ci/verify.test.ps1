@@ -7,12 +7,28 @@ try {
     $catalog = Get-Content -Raw "$PSScriptRoot/cases.json" | ConvertFrom-Json
     $now = [DateTimeOffset]::UtcNow
     $names = $catalog.archive + $catalog.manual
-    $rows = foreach ($name in $names) {
-        $method, $variant = $name.Split('|')
-        $type, $member = $method -split '\.(?=[^.]+$)'
-        $label = if ($variant) { $method + '(id: &quot;' + $variant + '&quot;)' } else { $method }
-        '<test name="{0}" type="{1}" method="{2}" result="Skip"/>' -f $label,$type,$member
+    # Independent oracle for the migration. Only tests read the source tree.
+    $testRoot = Get-Item "$PSScriptRoot/../../tests/Simulator.Core.Tests"
+    $files = Get-ChildItem $testRoot -Recurse -File -Filter '*.cs'
+    $nextNames = foreach ($name in $names) {
+        $className = $name.Split('.')[3]
+        $source = @($files | Where-Object Name -CEQ "$className.cs")
+        if ($source.Count -ne 1 -or !(Select-String -LiteralPath $source[0] -Pattern "\bclass $className\b" -CaseSensitive -Quiet)) {
+            throw "Ambiguous class $className"
+        }
+        $folder = [IO.Path]::GetRelativePath($testRoot.FullName, $source[0].DirectoryName).Replace([IO.Path]::DirectorySeparatorChar, [char]'.')
+        $name.Replace(".$className.", ".$folder.$className.")
     }
+    function New-Rows($names) {
+        foreach ($name in $names) {
+            $method, $variant = $name.Split('|')
+            $type, $member = $method -split '\.(?=[^.]+$)'
+            $label = if ($variant) { $method + '(id: &quot;' + $variant + '&quot;)' } else { $method }
+            '<test name="{0}" type="{1}" method="{2}" result="Skip"/>' -f $label,$type,$member
+        }
+    }
+    $rows = New-Rows $names
+    $nextRows = New-Rows $nextNames
     $xml = '<assemblies><assembly name="{0}" failed="0" errors="0" not-run="0" passed="1" skipped="44" total="45" start-rtf="{1}"><test result="Pass"/>{2}</assembly></assemblies>' -f $assembly,$now.ToString('o'),($rows -join '')
     function Test-Report($Text, $Expected, $Digest = $hash) {
         Set-Content "$root/ordinary.xml" $Text
@@ -22,6 +38,13 @@ try {
         if ($passed -ne $Expected) { throw 'Incorrect report verdict' }
     }
     Test-Report $xml $true
+    $nextXml = $xml.Replace(($rows -join ''), ($nextRows -join ''))
+    Test-Report $nextXml $true
+    Test-Report ($nextXml.Replace($nextRows[43], $rows[43])) $false
+    Test-Report ($nextXml.Replace($nextRows[0], $nextRows[1])) $false
+    Test-Report ($nextXml.Replace('xrp-long','wrong')) $false
+    Test-Report ($nextXml.Replace('ArchivedAdaWindow','Other')) $false
+    Test-Report ($nextXml.Replace($nextRows[0],'').Replace('skipped="44" total="45"','skipped="43" total="44"')) $false
     Test-Report $xml $false 'wrong'
     Test-Report ($xml.Replace($rows[0],$rows[1])) $false
     Test-Report ($xml.Replace($rows[0],'')) $false
@@ -68,6 +91,33 @@ try {
     $receipt.results = @($items[1]) + $items[1..31]
     Test-ArchiveReport 'Duplicate'
     $receipt.results = $items
+    $nextItems = @(foreach ($name in $nextNames[0..31]) {
+        $method, $variant = $name.Split('|')
+        @{test=$method;variant=$variant;result='Pass'}
+    })
+    $nextStrict = $strict.Replace(($rows[0..31] -join '').Replace('Skip','Pass'), ($nextRows[0..31] -join '').Replace('Skip','Pass'))
+    Set-Content $report $nextStrict
+    Test-ArchiveReport 'Receipt cases'
+    $receipt.results = $nextItems
+    Test-ArchiveReport 'Receipt cases'
+    $receipt.archive_profile.results = $nextItems
+    Test-ArchiveReport 'Missing inventory'
+    $receipt.results = $items
+    Test-ArchiveReport 'Receipt cases'
+    $receipt.results = $nextItems[1..31]
+    Test-ArchiveReport 'Receipt cases'
+    $receipt.results = $nextItems
+    foreach ($bad in @(
+        $nextStrict.Replace('xrp-long','wrong')
+        $nextStrict.Replace('ArchivedAdaWindow','Other')
+        $nextStrict.Replace($nextRows[0].Replace('Skip','Pass'),$rows[0].Replace('Skip','Pass'))
+        $nextStrict.Replace($nextRows[0].Replace('Skip','Pass'),'').Replace('passed="32" skipped="0" total="32"','passed="31" skipped="0" total="31"')
+    )) {
+        Set-Content $report $bad
+        Test-ArchiveReport 'Unexpected cases'
+    }
+    Set-Content $report $strict
+    Test-ArchiveReport 'Receipt cases'
     Set-Content "$run/extra.xml" $strict
     Test-ArchiveReport 'XML count'
     Write-Output 'Report contracts passed'
