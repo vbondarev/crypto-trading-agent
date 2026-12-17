@@ -12,6 +12,7 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
         while (!stoppingToken.IsCancellationRequested)
         {
             await Task.Delay(500, stoppingToken);
+            string? researchId = null;
             try
             {
                 if (store.Read() is not { } run)
@@ -19,6 +20,7 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
                     continue;
                 }
 
+                researchId = run.Id;
                 if (sent < run.Version)
                 {
                     await hub.Clients.All.SendAsync(ResearchContract.Snapshot, run, stoppingToken);
@@ -36,7 +38,7 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                log.LogError("Research poll failed: {Type}", ex.GetType().Name);
+                log.LogError("Research {Id} poll failed: {Type}", researchId, ex.GetType().Name);
             }
         }
     }
@@ -55,8 +57,13 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
 
         try
         {
+            if (!run.Cancelling && run.ApiVersion != ResearchContract.ApiVersion)
+            {
+                return run.Finish(ResearchStatus.Error, "Несовместимая версия API. Начните новый запуск.");
+            }
+
             var path = $"sessions/{run.Id}/{run.Generation}/{run.Session}";
-            using var response = run.Cancelling ? await client.DeleteAsync(path, token) : await client.GetAsync(path, token);
+            using var response = run.Cancelling ? await client.DeleteAsync(path, token) : await client.GetAsync($"{path}?confirmed={run.Sequence == 1}", token);
             CoordinatorState? status;
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound && !run.Cancelling)
             {
@@ -75,11 +82,6 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
                     return run.Finish(ResearchStatus.Error, "Комплект инструкций недоступен. Начните новый запуск.");
                 }
 
-                if (run.ApiVersion != ResearchContract.ApiVersion)
-                {
-                    return run.Finish(ResearchStatus.Error, "Несовместимая версия API. Начните новый запуск.");
-                }
-
                 using var start = await client.PostAsJsonAsync(path, new { run, bundle }, token);
                 start.EnsureSuccessStatusCode();
                 status = await start.Content.ReadFromJsonAsync<CoordinatorState>(token);
@@ -94,6 +96,7 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
         }
         catch (Exception e) when (!token.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
+            log.LogWarning("Research {Id} coordinator poll failed: {Type}", run.Id, e.GetType().Name);
             return run with { State = ResearchStatus.Recovery, Reason = "Нет связи со службой Codex" };
         }
     }

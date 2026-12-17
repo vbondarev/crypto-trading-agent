@@ -9,6 +9,7 @@ services:
     depends_on:
       - coordinator
   coordinator:
+    restart: "on-failure:3"
     image: ${COORDINATOR_IMAGE:-research195-coordinator}
     environment:
       CODEX_SIMULATION: ${CODEX_SIMULATION:-0}

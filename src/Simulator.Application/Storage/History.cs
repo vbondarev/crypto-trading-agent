@@ -52,7 +52,7 @@ internal sealed class History(ResearchStore store)
             cmd.Parameters.AddWithValue("$end", end);
             cmd.Parameters.AddWithValue("$revision", revision);
             cmd.CommandText = """
-                SELECT body FROM candles WHERE id IN
+                SELECT body, opened FROM candles WHERE id IN
                   (SELECT max(id) FROM candles WHERE symbol=$symbol AND opened<$end AND id<=$revision GROUP BY opened)
                 ORDER BY opened
                 """;
@@ -65,7 +65,27 @@ internal sealed class History(ResearchStore store)
                 token.ThrowIfCancellationRequested();
                 var raw = reader.GetString(0);
                 digest.AppendData(Encoding.UTF8.GetBytes(raw + "\n"));
-                var bar = JsonSerializer.Deserialize<Minute>(raw, ResearchStore.Json)!;
+                var opened = reader.GetInt64(1);
+                Minute? bar;
+                try
+                {
+                    bar = JsonSerializer.Deserialize<Minute>(raw, ResearchStore.Json);
+                }
+                catch (JsonException)
+                {
+                    bar = null;
+                }
+
+                if (bar == null || opened != bar.Opened)
+                {
+                    if (opened >= start)
+                    {
+                        return Missing(run, symbol, opened, "повреждена запись свечи");
+                    }
+
+                    earlierGap = true;
+                    continue;
+                }
                 var error = Check(bar, symbol, now);
                 if (bar.Opened < start)
                 {

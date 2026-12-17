@@ -129,6 +129,25 @@ public sealed class ResearchTests : IDisposable
         }
     }
 
+    [Fact]
+    public void DamagedCandleReleasesTheSlot()
+    {
+        var store = new ResearchStore(root);
+        var form = Conditions.Parse(Body, []);
+        var run = store.Create("one", Body, form, () => "test").Run!;
+        using var db = store.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "INSERT INTO candles(symbol,opened,body) VALUES('SOLUSDT',$time,'{')";
+        command.Parameters.AddWithValue("$time", form.Start.ToUnixTimeMilliseconds());
+        command.ExecuteNonQuery();
+        var failed = store.Change(run, new History(store).Prepare(run, default))!;
+        Assert.False(failed.Active);
+        Assert.Null(failed.Session);
+        Assert.Contains("SOLUSDT", failed.Reason);
+        Assert.Contains("повреждена запись свечи", failed.Reason);
+        Assert.Equal(202, store.Create("two", Body, form, () => "test").Status);
+    }
+
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();

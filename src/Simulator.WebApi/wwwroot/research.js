@@ -1048,8 +1048,9 @@
     const columns = ['Инструмент','Направление','Период бэктеста','Завершено, МСК ↓','Стратегии','Статус'];
     find('#history').innerHTML = '<thead><tr>'+columns.map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>{
       const p=r.conditions, fail=r.state===states.Error, open=opened===r.id;
-      const details = fail ? '<b>Этап — '+(stageNames[r.stage] || 'запуск координатора')+'</b><br><span style="color:#ffb1bd">'+escaped(r.reason)+'</span>' :
-        r.results.map(escaped).join(', ') || 'Ни одна стратегия не прошла отбор.';
+      const partial = r.results.map(escaped).join(', ');
+      const details = fail ? '<b>Этап — '+(stageNames[r.stage] || 'запуск координатора')+'</b><br><span style="color:#ffb1bd">'+escaped(r.reason)+'</span>' + (partial ? '<br>'+partial : '') :
+        partial || 'Ни одна стратегия не прошла отбор.';
       return `<tr data-row="${i}"><td><button aria-expanded="${open}"><span class="arrow">${open?'⌄':'›'}</span>${escaped(p.symbol)}</button></td>
         <td>${escaped(p.side)}</td><td>${period(p)}</td><td>${date(r.finished)}</td><td>${fail?'—':r.results.length}</td>
         <td><span class="pill ${fail?'bad':''}">${escaped(r.state)}</span></td></tr>` +

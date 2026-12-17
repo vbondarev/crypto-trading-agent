@@ -28,7 +28,7 @@ internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory
         }
     }
 
-    public async Task<IResult> Handle(string id, int generation, string session, Launch? start, bool stop)
+    public async Task<IResult> Handle(string id, int generation, string session, Launch? start, bool stop, bool confirmed = false)
     {
         await gate.WaitAsync();
         try
@@ -72,6 +72,11 @@ internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory
             if (task is { IsCompleted: true })
             {
                 var state = await task;
+                if (confirmed)
+                {
+                    return Results.Ok(new CoordinatorState(CoordinatorStatus.Done));
+                }
+
                 if (state.Status is not (CoordinatorStatus.Login or CoordinatorStatus.Limit or CoordinatorStatus.Retry) || DateTimeOffset.UtcNow < retry)
                 {
                     return Results.Ok(state);
@@ -97,18 +102,26 @@ internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory
 
     private async Task<CoordinatorState> Execute(Launch input, string key, CancellationToken token)
     {
+        var inFlight = false;
         try
         {
             var url = $"http://web:8081/mcp/{key}";
             if (simulated)
             {
-                return await Simulate(input.Run, url, token);
+                try
+                {
+                    return await Simulate(input.Run, url, token);
+                }
+                catch (OperationCanceledException) when (File.Exists("/tmp/scenario") &&
+                    File.ReadAllText("/tmp/scenario").Trim() == "interrupt-failure")
+                {
+                    throw new CodexTransportClosedException();
+                }
             }
 
-            var account = await client.GetAccountAsync(true, token);
-            if (!string.Equals(account.Account?.Type, "chatgpt", StringComparison.OrdinalIgnoreCase))
+            if (await Availability(token) is { } paused)
             {
-                return new(CoordinatorStatus.Login);
+                return paused;
             }
 
             var options = new CodexThreadOptions
@@ -145,16 +158,42 @@ internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory
                 await File.WriteAllTextAsync(file, thread.Id, token);
             }
 
+            token.ThrowIfCancellationRequested();
+            inFlight = true;
             var turn = await thread.StartTurnAsync("Проверь запуск через context и progress. " + ResearchMcp.ContextText(input.Run),
-                cancellationToken: CancellationToken.None);
+                cancellationToken: token);
             var completion = turn.RunToResultAsync(CancellationToken.None);
             if (await Task.WhenAny(completion, Task.Delay(Timeout.Infinite, token)) != completion)
             {
-                await turn.InterruptAsync(CancellationToken.None);
+                await turn.InterruptAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
             }
 
-            await completion;
-            return new(CoordinatorStatus.Done);
+            var result = await completion.WaitAsync(TimeSpan.FromSeconds(15));
+            if (!result.TerminalEventSeen)
+            {
+                throw new InvalidOperationException();
+            }
+
+            inFlight = false;
+            if (token.IsCancellationRequested)
+            {
+                return new(CoordinatorStatus.Stopped);
+            }
+
+            if (result.TerminalState == CodexTurnTerminalState.Completed)
+            {
+                return new(CoordinatorStatus.Done);
+            }
+
+            return await Availability(token) ?? Failure(result.ErrorMessage);
+        }
+        catch (Exception ex) when (inFlight || ex is CodexTransportClosedException)
+        {
+            // The wrapper cannot prove the turn has stopped. Terminate PID 1 and
+            // all children. Only the replacement container can acknowledge DELETE.
+            log.LogError("Research {Id} uncertain turn, restarting coordinator: {Type}", input.Run.Id, ex.GetType().Name);
+            Environment.Exit(75);
+            throw;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -163,17 +202,56 @@ internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory
         catch (Exception ex)
         {
             log.LogWarning("Research {Id} Codex {Type}", input.Run.Id, ex.GetType().Name);
-            if (ex.Message.Contains("usage limit", StringComparison.OrdinalIgnoreCase))
-            {
-                return new(CoordinatorStatus.Limit);
-            }
-
-            return new(ex is CodexTransportClosedException or HttpRequestException ? CoordinatorStatus.Retry : CoordinatorStatus.Failed);
+            return ex is HttpRequestException or TaskCanceledException ? new(CoordinatorStatus.Retry) : Failure(ex.Message);
         }
         finally
         {
             retry = DateTimeOffset.UtcNow.AddSeconds(simulated ? 2 : 30);
         }
+    }
+
+    private async Task<CoordinatorState?> Availability(CancellationToken token)
+    {
+        var account = await client.GetAccountAsync(true, token);
+        if (!string.Equals(account.Account?.Type, "chatgpt", StringComparison.OrdinalIgnoreCase))
+        {
+            return new(CoordinatorStatus.Login);
+        }
+
+        var limits = await client.GetAccountRateLimitsAsync(token);
+        return limits.RateLimits.Where(rate => rate.LimitId is null or "codex")
+            .Select(Limit).FirstOrDefault(state => state != null);
+    }
+
+    private static CoordinatorState? Limit(CodexRateLimitSnapshot? snapshot)
+    {
+        if (snapshot == null)
+        {
+            return null;
+        }
+
+        var windows = new[] { snapshot.Primary, snapshot.Secondary }
+            .Where(window => window is { UsedPercent: >= 100 }).ToArray();
+        if (windows.Length == 0 && string.IsNullOrEmpty(snapshot.RateLimitReachedType))
+        {
+            return null;
+        }
+
+        var reset = windows.Length > 0 && windows.All(window => window!.ResetsAt > DateTimeOffset.UtcNow)
+            ? windows.Max(window => window!.ResetsAt) : null;
+        return new(CoordinatorStatus.Limit, reset);
+    }
+
+    private static CoordinatorState Failure(string? error)
+    {
+        if (error?.Contains("usage limit", StringComparison.OrdinalIgnoreCase) == true ||
+            error?.Contains("rate_limit", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return new(CoordinatorStatus.Limit);
+        }
+
+        return new(error?.Contains("unauthorized", StringComparison.OrdinalIgnoreCase) == true
+            ? CoordinatorStatus.Login : CoordinatorStatus.Failed);
     }
 
     private async Task<CoordinatorState> Simulate(Research run, string url, CancellationToken token)
@@ -191,6 +269,21 @@ internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory
         }
 
         var scenario = File.Exists("/tmp/scenario") ? (await File.ReadAllTextAsync("/tmp/scenario", token)).Trim() : "";
+        if (scenario is "limit" or "forecast")
+        {
+            var window = new CodexRateLimitWindow
+            {
+                UsedPercent = 100,
+                ResetsAt = scenario == "forecast" ? DateTimeOffset.UtcNow.AddSeconds(5) : null,
+            };
+            return Limit(new CodexRateLimitSnapshot { Primary = window })!;
+        }
+
+        if (scenario == "lost" && run.Generation > 1)
+        {
+            scenario = "hold";
+        }
+
         if (Enum.TryParse<CoordinatorStatus>(scenario, true, out var simulatedStatus) && simulatedStatus is CoordinatorStatus.Limit or CoordinatorStatus.Login or CoordinatorStatus.Lost)
         {
             return new(simulatedStatus);
@@ -202,7 +295,7 @@ internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory
             return new(CoordinatorStatus.Failed);
         }
 
-        await Task.Delay(scenario == "hold" ? 60000 : 1500, token);
+        await Task.Delay(scenario is "hold" or "interrupt-failure" ? 180000 : 1500, token);
         await Call(ResearchContract.Progress, new { contextHash = context.GetProperty(ResearchContract.ContextHash), message = ResearchContract.Confirmed });
         await Task.Delay(1200, token);
         return new(CoordinatorStatus.Done);
