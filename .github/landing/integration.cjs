@@ -36,6 +36,27 @@ function checkSettings() {
 const origin = 'http://127.0.0.1:' + (process.env.RESEARCH_PORT || '58095');
 const url = origin + '/api/v1/research';
 const file = 'evidence/run.json';
+const rawFetch=globalThis.fetch;
+let cookie;
+async function login() {
+  assert.equal(process.env.CODEX_SIMULATION,'1');
+  assert.notEqual(process.env.RESEARCH_PORT,'58195');
+  const headers={'X-Research-Auth':'1',Origin:origin};
+  for(const action of ['begin','poll']) {
+    const response=await rawFetch(origin+'/api/v1/auth/'+action,{method:'POST',headers});
+    assert.equal(response.status,200);
+    headers.Cookie=response.headers.get('set-cookie').split(';')[0];
+  }
+  cookie=headers.Cookie;
+}
+async function fetch(address,options={}) {
+  if(!address.startsWith(url))return rawFetch(address,options);
+  if(!cookie)await login();
+  const send=()=>rawFetch(address,{...options,headers:{...options.headers,Cookie:cookie+'; session=PRIVATE-MARKER'}});
+  let response=await send();
+  if(response.status===401){await login();response=await send()}
+  return response;
+}
 const form = {symbol:'SOLUSDT',side:'LONG',start:'2024-01-01T00:00+03:00',end:'2024-01-01T00:01+03:00',
   margin:'Cross',deposit:50,capital:500,leverage:5,reinvest:50,gain:10,loss:10,sensitivity:20};
 const sleep = n => new Promise(resolve=>setTimeout(resolve,n));
@@ -69,7 +90,7 @@ function journal(service,run) {
 }
 async function recreatePair() {
   assert.equal(process.env.CODEX_SIMULATION,'1');
-  assert(['research-ci','research195tests','research197-check'].includes(process.env.COMPOSE_PROJECT_NAME));
+  assert(['research-ci','research195tests','research207tests','research197-check'].includes(process.env.COMPOSE_PROJECT_NAME));
   assert.notEqual(process.env.RESEARCH_PORT,'58195');
   const snapshots=['web','coordinator'].map(service=>[service,logFile(service)]);
   compose('up','-d','--force-recreate','--no-build','--pull','never');
@@ -132,6 +153,9 @@ async function open(browser,width=1120,height=790,fixture=null,deviceScaleFactor
       replay=run=>socket.send(JSON.stringify({type:1,target:'snapshot',arguments:[run]})+'\x1e');
     });
   }
+  await login();
+  const [name,value]=cookie.split('=');
+  await page.context().addCookies([{name,value,url:origin,httpOnly:true,sameSite:'Strict'}]);
   await page.goto(origin);
   await page.waitForSelector('.tabs2');
   await page.waitForFunction(()=>document.querySelector('#progress-output').textContent.length>0);
@@ -141,7 +165,7 @@ async function open(browser,width=1120,height=790,fixture=null,deviceScaleFactor
 const submitButton='#sol-setup button[type=submit]';
 async function fixtureDatabase(mode, rows=[]) {
   assert.equal(process.env.CODEX_SIMULATION,'1');
-  assert(['research-ci','research195tests'].includes(process.env.COMPOSE_PROJECT_NAME));
+  assert(['research-ci','research195tests','research207tests'].includes(process.env.COMPOSE_PROJECT_NAME));
   assert.notEqual(process.env.RESEARCH_PORT,'58195');
   const path=require('node:path');
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'synthetic-'));
@@ -191,6 +215,7 @@ async function archiveFaults() {
 async function run() {
   if(step===5){
     checkSettings();
+    assert.equal((await rawFetch(url)).status,401);
     const invalid=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',
       'Idempotency-Key':'PRIVATE-MARKER','X-Research-Trace':'PRIVATE-MARKER','Cookie':'session=PRIVATE-MARKER',
       Authorization:'Bearer PRIVATE-MARKER'},body:'{"symbol":"PRIVATE-MARKER"}'});
@@ -229,9 +254,26 @@ async function run() {
     for (const ext of ['','-wal']) compose('cp','web:/data/research.db'+ext,'evidence/research.db'+ext);
 
     const record=JSON.parse(execFileSync('python',['-c',
-      "import sqlite3; print(sqlite3.connect('evidence/research.db').execute(\"select record from research where requestKey='first'\").fetchone()[0])"],
+      "import sqlite3; print(sqlite3.connect('evidence/research.db').execute(\"select record from research order by rowid desc limit 1\").fetchone()[0])"],
       {encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}}));
-    assert.deepEqual(record,saved);
+    assert.equal(saved.session,null);
+    const originalCookie=cookie;
+    scenario('other-owner');
+    await login();
+    assert.deepEqual(await overview(),{current:null,archive:[]});
+    const forbidden=await fetch(url+'/'+saved.id);
+    assert.equal(forbidden.status,404);
+    assert.equal(forbidden.headers.get('X-Research-Trace'),null);
+    for(const action of ['cancel','received','retry']){
+      assert.equal((await fetch(url+'/'+saved.id+'/'+action,{method:'POST'})).status,404);
+    }
+    await submit('first',form,409);
+    scenario('hold');
+    cookie=originalCookie;
+    assert.equal((await overview()).current.id,saved.id);
+    assert.deepEqual({...record,session:null},saved);
+    // Внутренний идентификатор только из одноразовой синтетической БД для проверки MCP.
+    fs.writeFileSync(file,JSON.stringify(record));
 
   }
   if(step===6){
@@ -294,7 +336,7 @@ async function run() {
     await page.context().setOffline(true);
     await page.context().setOffline(false);
     await page.reload();
-    await page.getByText('Запуск координатора',{exact:true}).waitFor();
+    await page.locator('#sol-progress').getByText('Запуск координатора',{exact:true}).waitFor();
     assert(await page.locator(submitButton).isDisabled());
     await sleep(500);
     assert(frames.some(r=>r?.id===job.id));
@@ -458,14 +500,16 @@ async function visual(browser) {
   // Ширина формы в пикселях CSS на c51f66e по измерениям в Chrome при масштабе 100%.
   const baseline={"320":273.21875,"375":326,"394":344.25,"395":345.21875,"396":346.1875,"438":386.5,"439":387.46875,"440":388.40625,"519":464.25,"520":465.21875,"521":466.1875,"564":507.46875,"599":541.0625,"600":542,"601":542.96875,"643":583.28125,"644":584.25,"645":585.21875,"719":656.25,"720":657.21875,"721":658.1875,"759":694.65625,"760":695.625,"761":696.5625,"764":699.46875,"767":702.34375,"768":671.28125,"769":672.25,"800":702,"803":704.90625,"804":705.84375,"805":706.8125,"1280":1024,"1707":1024};
   for(const [name,run] of Object.entries({
-    launch:{...current,stage:-1,state:'Запуск координатора',total:null,action:'Сверяет условия исследования с сохранённой формой'},
+    launch:{...current,conditions:{...form,end:'2024-02-01T00:00+03:00'},stage:-1,state:'Запуск координатора',total:null,
+      preparation:{counts:{SOLUSDT:44640,BTCUSDT:44640,ETHUSDT:44640},required:44640},action:'Сверяет условия исследования с сохранённой формой'},
     analysis:current,
     error:{...current,state:'Ошибка',active:false,total:null,reason:'Не удалось завершить технический анализ',
       action:'Расчёт пробоев не удался после трёх попыток. Результаты предыдущих этапов сохранены.'}
   })){
     const {page}=await open(browser,1120,790,{current:run,archive});
-    assert.equal(await page.locator('.pxgrid .pxbox').count(),name==='launch'?0:4);
-    assert.equal(await page.locator('.pxbar').count(),name==='analysis'?1:0);
+    assert.equal(await page.locator('.pxgrid .pxbox').count(),name==='launch'?3:4);
+    assert.equal(await page.locator('.pxbar').count(),name==='error'?0:1);
+    if(name==='launch')assert.match(await page.locator('#sol-progress').innerText(),/100%/);
     await page.locator('#sol-progress').screenshot({path:'evidence/'+name+'.png'});
     await page.close();
   }

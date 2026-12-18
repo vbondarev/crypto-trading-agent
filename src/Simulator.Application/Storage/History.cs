@@ -7,7 +7,7 @@ namespace Simulator.Application.Storage;
 
 using Research = Simulator.Application.Studies.Research;
 
-internal sealed class History(ResearchStore store) : IHistoryReader
+internal sealed partial class History(ResearchStore store) : IHistoryReader
 {
     public void Import(IEnumerable<string> lines)
     {
@@ -140,7 +140,7 @@ internal sealed class History(ResearchStore store) : IHistoryReader
         };
     }
 
-    private static string? Check(Minute m, string symbol, long now)
+    internal static string? Check(Minute m, string symbol, long now)
     {
         if (m.Symbol != symbol || m.Source != ResearchContract.Source || m.Opened % 60000 != 0)
         {
@@ -161,6 +161,6 @@ internal sealed class History(ResearchStore store) : IHistoryReader
             m.Open < m.Low || m.Open > m.High || m.Close < m.Low || m.Close > m.High ? "некорректные цены" : null;
     }
 
-    private static Research Missing(Research run, string symbol, long time, string error) =>
+    internal static Research Missing(Research run, string symbol, long time, string error) =>
         run.Finish(ResearchStatus.MissingData, $"{symbol} [{DateTimeOffset.FromUnixTimeMilliseconds(time):u}, +1 мин): {error}");
 }

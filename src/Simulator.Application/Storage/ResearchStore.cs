@@ -25,6 +25,12 @@ internal sealed class ResearchStore : IResearchStore
               id TEXT PRIMARY KEY, requestKey TEXT UNIQUE NOT NULL, fingerprint TEXT NOT NULL,
               active INTEGER NOT NULL, record TEXT NOT NULL);
             CREATE UNIQUE INDEX IF NOT EXISTS one_active ON research(active) WHERE active=1;
+            CREATE TABLE IF NOT EXISTS ownership(researchId TEXT PRIMARY KEY, owner TEXT NOT NULL, profile TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS owner_runs ON ownership(owner);
+            CREATE TABLE IF NOT EXISTS supplements(run TEXT, symbol TEXT, start INTEGER, finish INTEGER,
+              revision INTEGER, digest TEXT, PRIMARY KEY(run,symbol,start));
+            CREATE TABLE IF NOT EXISTS historyPages(run TEXT, filter TEXT, cursor TEXT, body TEXT,
+              issued INTEGER, PRIMARY KEY(run,filter,cursor));
             CREATE TABLE IF NOT EXISTS changes(version INTEGER PRIMARY KEY AUTOINCREMENT, researchId TEXT, record TEXT);
             CREATE TABLE IF NOT EXISTS candles(id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, opened INTEGER, body TEXT);
             CREATE INDEX IF NOT EXISTS market ON candles(symbol,opened,id);
@@ -50,13 +56,20 @@ internal sealed class ResearchStore : IResearchStore
         return cmd.ExecuteScalar() is string json ? Decode(json) : null;
     }
 
-    public (int Status, Research? Run) Create(string key, JsonElement body, Conditions? conditions, Func<string> archive, string? trace = null)
+    public (int Status, Research? Run) Create(string key, JsonElement body, Conditions? conditions, Func<string> archive, string? trace = null,
+        string? owner = null, Guid profile = default)
     {
         using var db = Open();
         using var tx = db.BeginTransaction();
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = "SELECT fingerprint,record FROM research WHERE requestKey=$key";
+        if (owner != null)
+        {
+            key = ScopedKey(owner, key);
+        }
+
+        cmd.CommandText = "SELECT fingerprint,record FROM research WHERE requestKey=$key AND ($owner IS NULL OR EXISTS (SELECT 1 FROM ownership WHERE researchId=research.id AND owner=$owner))";
+        cmd.Parameters.AddWithValue("$owner", (object?)owner ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$key", key);
         var hash = Hash(body.GetRawText());
         using (var row = cmd.ExecuteReader())
@@ -83,7 +96,35 @@ internal sealed class ResearchStore : IResearchStore
         cmd.Parameters.AddWithValue("$hash", hash);
         cmd.Parameters.AddWithValue("$id", run.Id);
         cmd.ExecuteNonQuery();
+        if (owner != null)
+        {
+            cmd.CommandText = "INSERT INTO ownership VALUES($id,$owner,$profile)";
+            cmd.Parameters.AddWithValue("$profile", profile.ToString("N"));
+            cmd.ExecuteNonQuery();
+        }
+
         return (202, Save(cmd, run));
+    }
+
+    internal static string ScopedKey(string owner, string key) => "profile:" + Hash(owner + ":" + key);
+
+    public (string Owner, Guid Profile)? Access(string id)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT owner,profile FROM ownership WHERE researchId=$id";
+        cmd.Parameters.AddWithValue("$id", id);
+        using var reader = cmd.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), Guid.Parse(reader.GetString(1))) : null;
+    }
+
+    public Research? Latest(string owner)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT record FROM research JOIN ownership ON researchId=id WHERE owner=$owner ORDER BY research.rowid DESC LIMIT 1";
+        cmd.Parameters.AddWithValue("$owner", owner);
+        return cmd.ExecuteScalar() is string json ? Decode(json) : null;
     }
 
     private static Research Decode(string json) => JsonSerializer.Deserialize<Research>(json, Json)!;
@@ -98,11 +139,16 @@ internal sealed class ResearchStore : IResearchStore
         return cmd.ExecuteScalar() is string json ? Decode(json) : null;
     }
 
-    public List<Research> Archive()
+    public List<Research> Archive(string? owner = null)
     {
         using var db = Open();
         using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT record FROM research WHERE active=0 AND json_extract(record,'$.probe')=0 ORDER BY rowid DESC";
+        cmd.CommandText = """
+            SELECT record FROM research WHERE active=0 AND json_extract(record,'$.probe')=0
+            AND ($owner IS NULL OR EXISTS (SELECT 1 FROM ownership WHERE researchId=research.id AND owner=$owner))
+            ORDER BY rowid DESC
+            """;
+        cmd.Parameters.AddWithValue("$owner", (object?)owner ?? DBNull.Value);
         using var reader = cmd.ExecuteReader();
         var result = new List<Research>();
         while (reader.Read())

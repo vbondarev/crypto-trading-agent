@@ -26,7 +26,7 @@ internal sealed class DeliveryReceipts(ResearchJournal journal) : IDisposable
 
         using var span = journal.Begin(Operation.SignalRSent);
         var ticket = Issue(run, true);
-        await clients.SendAsync(ResearchContract.Snapshot, run, ticket, token);
+        await clients.SendAsync(ResearchContract.Snapshot, run with { Session = null }, ticket, token);
         journal.Write(Operation.SignalRSent, run);
     }
 

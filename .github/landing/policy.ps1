@@ -28,6 +28,15 @@ $inputsForBuild = @(
     "src/Simulator.WebApi/Extensions/LoggingExtensions.cs"
     "src/Simulator.WebApi/Extensions/SettingsExtensions.cs"
     "src/Simulator.WebApi/Integrations/ISessions.cs"
+    "src/Simulator.WebApi/Integrations/BrowserSession.cs"
+    "src/Simulator.WebApi/Integrations/BrowserSessions.cs"
+    "src/Simulator.WebApi/Integrations/ProfileKey.cs"
+    "src/Simulator.WebApi/Integrations/ProfileDirectory.cs"
+    "src/Simulator.WebApi/Integrations/CodexProfile.cs"
+    "src/Simulator.WebApi/Integrations/LoginState.cs"
+    "src/Simulator.WebApi/Integrations/BybitMinutes.cs"
+    "src/Simulator.WebApi/Integrations/HistoryLoader.cs"
+    "src/Simulator.WebApi/Integrations/HistoryAccess.cs"
     foreach ($project in "Simulator.Application","Simulator.Core") {
         "src/$project/$project.csproj"
         foreach ($file in git ls-files -- "src/$project/*/*.cs") {

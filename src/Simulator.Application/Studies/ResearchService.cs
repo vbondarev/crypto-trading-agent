@@ -9,7 +9,7 @@ internal sealed class ResearchService(IResearchStore store, IInstructions instru
 
     public Research? Read(string id) => store.Read(id);
 
-    public (int Status, Research? Run) Start(string key, JsonElement body, Dictionary<string, string[]> errors, string? trace = null)
+    public (int Status, Research? Run) Start(string key, JsonElement body, Dictionary<string, string[]> errors, string? trace = null, string? owner = null, Guid profile = default)
     {
         if (string.IsNullOrWhiteSpace(key) || key.Length > 128)
         {
@@ -17,7 +17,7 @@ internal sealed class ResearchService(IResearchStore store, IInstructions instru
         }
 
         var conditions = Conditions.Parse(body, errors);
-        return store.Create(key, body, errors.Count == 0 ? conditions : null, instructions.Pin, trace);
+        return store.Create(key, body, errors.Count == 0 ? conditions : null, instructions.Pin, trace, owner, profile);
     }
 
     public Research? Cancel(string id)
