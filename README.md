@@ -1,5 +1,7 @@
 # Crypto Trading Agent
 
+[Назначение и границы](docs/development/project.md) · [Подготовка и проверки](docs/development/verification.md) · [Комплект Dev Flow](docs/development/project-kit.md)
+
 [Проверки симулятора в GitHub Actions](docs/development/simulator-ci.md) охватывают обычный профиль и отдельную закрытую сверку эталонов. Оба профиля читают сведения о PR через встроенные токены GitHub Actions. Для обычных изменений ядра в защищённых ветках владельца и доверенных участников оба профиля запускаются автоматически. Для изменений самого механизма проверки нужен ручной допуск. Оба результата обязательны для слияния по решению владельца.
 
 В [#143](https://github.com/vbondarev/crypto-trading-agent/issues/143) оба задания независимо собирают Simulator.Core.Tests с зависимостями. Simulator.WebApi проверяется отдельно в landing-image. Для сравнения с прежней сборкой решения см. [порядок замеров](docs/development/simulator-ci.md#состав-сборки-и-замеры).
