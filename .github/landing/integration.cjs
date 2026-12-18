@@ -46,7 +46,8 @@ async function login() {
     const response=await rawFetch(origin+'/api/v1/auth/'+action,{method:'POST',headers});
     assert.equal(response.status,200);
     if(action==='begin')headers['X-Research-Attempt']=(await response.json()).attempt;
-    headers.Cookie=response.headers.get('set-cookie').split(';')[0];
+    const part=response.headers.get('set-cookie').split(';')[0];
+    headers.Cookie=action==='begin'?part:headers.Cookie+'; '+part;
   }
   cookie=headers.Cookie;
 }
@@ -155,8 +156,10 @@ async function open(browser,width=1120,height=790,fixture=null,deviceScaleFactor
     });
   }
   await login();
-  const [name,value]=cookie.split('=');
-  await page.context().addCookies([{name,value,url:origin,httpOnly:true,sameSite:'Strict'}]);
+  await page.context().addCookies(cookie.split('; ').map(part=>{
+    const [name,value]=part.split('=');
+    return {name,value,url:origin,httpOnly:true,sameSite:'Strict'};
+  }));
   await page.goto(origin);
   await page.waitForSelector('.tabs2');
   await page.waitForFunction(()=>document.querySelector('#progress-output').textContent.length>0);
@@ -224,6 +227,9 @@ async function run() {
       headers.Cookie=reply.headers.get('set-cookie').split(';')[0];
       return (await reply.json()).attempt;
     };
+    const late=await begin();
+    headers['X-Research-Attempt']=late;
+    const delayed=(await exchange('poll')).headers.get('set-cookie').split(';')[0];
     const first=await begin(), second=await begin();
     assert(first && second && first!==second);
     headers['X-Research-Attempt']=first;
@@ -231,7 +237,11 @@ async function run() {
     headers['X-Research-Attempt']=second;
     const confirmed=await exchange('poll');
     assert.equal(confirmed.status,200);
-    headers.Cookie=confirmed.headers.get('set-cookie').split(';')[0];
+    const proof=confirmed.headers.get('set-cookie').split(';')[0];
+    assert.notEqual(proof.split('=')[0],delayed.split('=')[0]);
+    assert.equal((await (await exchange('status')).json()).connected,false);
+    headers.Cookie+='; '+proof+'; '+delayed;
+    assert.equal((await (await exchange('status')).json()).attempt,second);
     headers['X-Research-Attempt']=first;
     assert.equal((await exchange('end')).status,409);
     assert.equal((await rawFetch(url,{method:'POST',headers})).status,401);

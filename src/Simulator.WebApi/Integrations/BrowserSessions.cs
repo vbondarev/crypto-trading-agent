@@ -9,9 +9,12 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
 
     private static string Name(HttpContext context) => "research-" + context.Request.Host.Port;
 
+    private static string Confirmation(HttpContext context, Guid attempt) => $"{Name(context)}-{attempt:N}";
+
     public BrowserSession? Read(HttpContext context) =>
         context.Request.Cookies[Name(context)] is { } key && sessions.TryGetValue(key, out var session) &&
-        session.Valid && session.Owner != null ? session : null;
+        session.Valid && session.Owner != null && session.Proof != null &&
+        context.Request.Cookies[Confirmation(context, session.Attempt)] == session.Proof ? session : null;
 
     internal string[] Groups(string owner) => sessions.Values.Where(s => s.Valid && s.Owner == owner)
         .Select(s => s.Profile.ToString("N")).ToArray();
@@ -28,24 +31,32 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
         }
     }
 
-    private void Issue(HttpContext context, Guid profile, Guid attempt, string? owner)
+    private bool Issue(HttpContext context, Guid profile, Guid attempt, string? owner, string? pendingKey = null, BrowserSession? pending = null)
     {
-        var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var key = pendingKey ?? secret;
         var expiry = DateTimeOffset.UtcNow.AddMinutes(owner == null ? 15 : 720);
-        var session = new BrowserSession(profile, attempt, owner, expiry);
-        sessions[key] = session;
+        var session = new BrowserSession(profile, attempt, owner == null ? null : secret, owner, expiry);
+        if (!(pending == null ? sessions.TryAdd(key, session) : sessions.TryUpdate(key, session, pending)))
+        {
+            return false;
+        }
         session.Revocation.CancelAfter(expiry - DateTimeOffset.UtcNow);
         session.Revocation.Token.Register(() =>
         {
-            if (sessions.TryRemove(key, out _))
+            if (sessions.TryRemove(new KeyValuePair<string, BrowserSession>(key, session)))
             {
                 _ = End(profile);
             }
         });
-        context.Response.Cookies.Append(Name(context), key, new CookieOptions
+        // Только begin меняет указатель попытки. Задержавшийся poll пишет доказательство
+        // под собственным именем, не заменяя ни указатель, ни подтверждение нового входа.
+        var name = owner == null ? Name(context) : Confirmation(context, attempt);
+        context.Response.Cookies.Append(name, secret, new CookieOptions
         {
-            HttpOnly = true, Secure = context.Request.IsHttps, SameSite = SameSiteMode.Strict, Path = "/", Expires = expiry,
+            HttpOnly = true, Secure = context.Request.IsHttps, SameSite = SameSiteMode.Strict, Path = "/", Expires = expiry.AddMinutes(owner == null ? 720 : 0),
         });
+        return true;
     }
 
     private async Task End(Guid profile)
@@ -86,8 +97,8 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
 
         if (action == "end")
         {
-            previous?.Revocation.Cancel();
-            // Не удаляем cookie поздним ответом после входа в соседней вкладке.
+            previous!.Revocation.Cancel();
+            context.Response.Cookies.Delete(Confirmation(context, previous.Attempt));
             return Results.NoContent();
         }
 
@@ -100,7 +111,10 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
         var profile = action == "begin" ? Guid.NewGuid() : previous!.Profile;
         if (action == "begin")
         {
-            previous?.Revocation.Cancel();
+            if (previous != null)
+            {
+                previous.Revocation.Cancel();
+            }
         }
 
         using var client = clients.CreateClient("coordinator");
@@ -113,7 +127,10 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
         if (action == "begin")
         {
             var attempt = Guid.NewGuid();
-            Issue(context, profile, attempt, null);
+            if (!Issue(context, profile, attempt, null))
+            {
+                return Results.Conflict();
+            }
             return Results.Ok(new { state.Url, state.Code, attempt });
         }
 
@@ -128,13 +145,12 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
             return Results.Unauthorized();
         }
 
-        if (!sessions.TryRemove(key, out var pending) || !pending.Valid)
+        if (previous == null || !previous.Valid || !Issue(context, profile, previous.Attempt, state.Owner, key, previous))
         {
             return Results.Unauthorized();
         }
 
-        pending.Revocation.Cancel();
-        Issue(context, profile, pending.Attempt, state.Owner);
-        return Results.Ok(new { connected = true, attempt = pending.Attempt });
+        previous.Revocation.Cancel();
+        return Results.Ok(new { connected = true, attempt = previous.Attempt });
     }
 }

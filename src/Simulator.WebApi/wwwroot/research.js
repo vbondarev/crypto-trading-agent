@@ -1094,6 +1094,9 @@
           if(sequence!==attempt) return;
           const state=await auth('poll');
           if(sequence!==attempt || !state.connected) continue;
+          const actual=await auth('status');
+          if(sequence!==attempt) return;
+          if(!actual.connected || actual.attempt!==binding) return sync();
           const saved=waiting;
           reset();
           authorized(state);
