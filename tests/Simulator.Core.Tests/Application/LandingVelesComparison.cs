@@ -1,9 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
-using Simulator.Core;
+using Simulator.Core.Replay;
+using Simulator.Core.Veles;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Application;
 
 public sealed partial class LandingReplayTests
 {

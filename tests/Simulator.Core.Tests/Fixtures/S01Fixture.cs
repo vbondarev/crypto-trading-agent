@@ -1,9 +1,10 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Simulator.Core;
+using Simulator.Core.Replay;
+using Simulator.Core.Tests.Replay;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Fixtures;
 
 internal static class S01Fixture
 {

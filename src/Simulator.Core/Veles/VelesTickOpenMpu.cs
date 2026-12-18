@@ -1,6 +1,7 @@
 using System.Globalization;
+using Simulator.Core.Replay;
 
-namespace Simulator.Core;
+namespace Simulator.Core.Veles;
 
 /// <summary>Comparison with the Veles open deal MPU observed for Tick Data with one entry fill and one partial take.</summary>
 public sealed record VelesTickOpenMpu(decimal InitialFillQuantity, decimal InitialFillPrice,

@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Simulator.Core;
+using Simulator.Core.History;
+using Simulator.Core.Indicators;
+using Simulator.Core.Tests.Fixtures;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Indicators;
 
 internal readonly record struct SeriesQuery(long TimeMs, int Shift);
 internal sealed record SeriesOutput(IReadOnlyList<long> CloseTimes, IReadOnlyList<double?> Values, IReadOnlyList<double?> Samples);

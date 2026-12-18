@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace Simulator.Application;
+namespace Simulator.Application.Research;
 
 public sealed record VerifiedResearchFile(string Path, string Sha256)
 {

@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Simulator.Core;
+using Simulator.Application.Research;
+using Simulator.Core.Replay;
 
-namespace Simulator.Application;
+namespace Simulator.Application.Backtests;
 
 public static class BacktestConfigLoader
 {

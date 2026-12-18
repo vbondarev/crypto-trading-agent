@@ -1,4 +1,4 @@
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Archive;
 
 internal sealed record ArchiveRunOptions(string Profile, string Output, string? Benchmarks, string? Bybit)
 {

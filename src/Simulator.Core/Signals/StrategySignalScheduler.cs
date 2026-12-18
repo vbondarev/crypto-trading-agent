@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
+using Simulator.Core.History;
+using Simulator.Core.Indicators;
+using Simulator.Core.Replay;
 
-namespace Simulator.Core;
+namespace Simulator.Core.Signals;
 
 public static class StrategySignalScheduler
 {

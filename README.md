@@ -371,7 +371,7 @@ var matrix = exits.RunMatrix(inputs, plan, matrixReportDirectory);
 Для архивной проверки по [Issue #95](https://github.com/vbondarev/crypto-trading-agent/issues/95) укажи `SIMULATOR_VELES_WORKFLOWS` как корень двух каталогов XRP с идентификаторами из #89. Каждый каталог содержит `inputs.json` с полями `dotnet`, `reference.path`, `journal.path`, `window.start_ms`, `window.end_ms` и `calculation`, а также `reference/` с сохранёнными эталонными отчётами. Для SOLUSDT укажи `SIMULATOR_EXIT_RESEARCH_SOURCE` как корень исходного архива #57 и `SIMULATOR_EXIT_RESEARCH_ARCHIVE` как корень проверенных ожиданий S02.13. Генерация исторических эталонов выполняется отдельно на закреплённом снимке. Тесты читают сохранённые входы и выполняются без сети.
 
 ```powershell
-dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.Tests.VelesBacktestServiceTests Simulator.Core.Tests.ExitResearchServiceTests
+dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.Tests.Application.VelesBacktestServiceTests Simulator.Core.Tests.Application.ExitResearchServiceTests
 ```
 
 ### Тиковая сверка частичного тейка с Veles
@@ -381,7 +381,7 @@ dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.T
 Контроль [Veles #2012654587](https://veles.finance/cabinet/backtests/2012654587) использует окно 24.11.2026 04:29–26.11.2026 04:29 UTC. Укажи каталог частного набора в `SIMULATOR_VELES_TICK_DATA_ARCHIVE`. В корне набора нужны выписки `2012654587.veles.json`, `veles-2012654587-ac04-ac05-control.json` с подтверждённым фильтром и `veles-2014222720-mpu-control-result.json` с результатом контроля; в `bybit-raw/` — три дневных CSV.GZ SOLUSDT из [каталога Bybit](https://public.bybit.com/trading/SOLUSDT/), в `market/` — `instrument.json`, `funding.json`, `trade-warm104.json` и `mark-warm104.json`. Свечи Trade и Mark включают 104 минуты прогрева с 02:45 UTC. Тест проверяет закреплённые хеши, готовит манифест и выполняет сверку без сети.
 
 ```powershell
-dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.Tests.TickDataPartialTests Simulator.Core.Tests.TickDataVelesArchiveTests
+dotnet test --solution Simulator.slnx -c Release --filter-class Simulator.Core.Tests.Replay.TickDataPartialTests Simulator.Core.Tests.Archive.TickDataVelesArchiveTests
 ```
 
 Архивная проверка пересчитывает подтверждённое условие `Candle CLOSE < Bollinger Bands (Lower)` (5m, по закрытию, сдвиг 0, 20/2), сверяет наблюдаемые исполнения, комиссию входа и открытый остаток на [исходном отчёте 50/50](https://veles.finance/cabinet/backtests/2012654587) и [контроле 20/80](https://veles.finance/cabinet/backtests/2014222720).

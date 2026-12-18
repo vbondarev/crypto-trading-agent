@@ -1,8 +1,11 @@
-using Simulator.Application.Studies;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Simulator.Application.Studies;
+
 namespace Simulator.Application.Storage;
+
+using Research = Simulator.Application.Studies.Research;
 
 internal sealed class History(ResearchStore store)
 {

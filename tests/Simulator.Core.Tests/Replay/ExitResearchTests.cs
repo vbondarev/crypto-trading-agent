@@ -1,10 +1,18 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using Simulator.Core;
+using Analytics.Commands;
+using Simulator.Application.Studies;
+using Simulator.Core.Exits;
+using Simulator.Core.History;
+using Simulator.Core.Indicators;
+using Simulator.Core.Replay;
+using Simulator.Core.Signals;
+using Simulator.Core.Tests.Fixtures;
+using Simulator.Core.Tests.Indicators;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Replay;
 
 public sealed class ExitResearchTests
 {

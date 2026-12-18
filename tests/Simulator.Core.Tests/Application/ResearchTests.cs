@@ -1,9 +1,11 @@
 using System.Text.Json;
-using Simulator.Application.Studies;
 using Simulator.Application.Storage;
+using Simulator.Application.Studies;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Application;
+
+using History = Simulator.Application.Storage.History;
 
 public sealed class ResearchTests : IDisposable
 {

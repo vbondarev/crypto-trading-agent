@@ -1,8 +1,11 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Simulator.Core;
+using Simulator.Application.Backtests;
+using Simulator.Application.Research;
+using Simulator.Core.Replay;
+using Simulator.Core.Veles;
 
-namespace Simulator.Application;
+namespace Simulator.Application.Veles;
 
 public sealed class VelesBacktestService
 {

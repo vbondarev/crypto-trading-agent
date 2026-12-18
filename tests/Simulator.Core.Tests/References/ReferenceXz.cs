@@ -1,6 +1,7 @@
 using System.Diagnostics;
+using Simulator.Core.Replay;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.References;
 
 internal static class ReferenceXz
 {

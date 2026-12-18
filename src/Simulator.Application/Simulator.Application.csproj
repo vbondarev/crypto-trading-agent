@@ -2,6 +2,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Simulator.WebApi" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="OpenTelemetry" />
+    <PackageReference Include="Serilog" />
     <ProjectReference Include="../Simulator.Core/Simulator.Core.csproj" />
     <InternalsVisibleTo Include="Simulator.Core.Tests" />
   </ItemGroup>

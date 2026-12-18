@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Simulator.Core.Replay;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.References;
 
 internal sealed class ReferenceStore(bool publish = false)
 {

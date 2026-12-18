@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using static Analytics.Program;
 
-namespace Analytics;
+namespace Analytics.Commands;
 
 public static class Research
 {

@@ -1,4 +1,4 @@
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Benchmarks;
 
 internal sealed record BenchmarkScenario(
     string Method, string Name, string[] Phases, BenchmarkInput Input,

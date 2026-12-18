@@ -6,6 +6,7 @@ COPY --from=cli /usr/local/lib/node_modules/@openai/codex/node_modules/@openai/c
 COPY --from=cli /usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex-code-mode-host /usr/local/bin/codex-code-mode-host
 RUN echo 'f49bd4f0c0cc73cf1ec3a719009e07ce5b6e100520d023c760cc203fb37e5c6f  /usr/local/bin/codex-code-mode-host' | sha256sum -c -
 ENV CODEX_HOME=/home/app/.codex
+RUN install -d -o app -g app /data
 RUN echo "b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0  /usr/local/bin/codex" | sha256sum -c - && install -d -m 700 -o app -g app "$CODEX_HOME"
 USER $APP_UID
 FROM mcr.microsoft.com/dotnet/sdk@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS build

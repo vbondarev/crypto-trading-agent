@@ -4,9 +4,11 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.VisualBasic.FileIO;
-using Simulator.Core;
+using Simulator.Core.History;
+using Simulator.Core.Indicators;
+using Simulator.Core.Replay;
 
-namespace Analytics;
+namespace Analytics.Commands;
 
 public static class Indicators
 {

@@ -7,11 +7,11 @@ internal static class ResearchMcp
     internal static string ContextText(Research run) => JsonSerializer.Serialize(run.Context(), ResearchStore.Json);
 
     internal static IResult Invoke(string id, int generation, string session, JsonElement body,
-        ResearchStore store, ILogger<Research> log) =>
+        ResearchStore store, ResearchJournal log) =>
         Process(id, generation, session, body, store, log, 3);
 
     private static IResult Process(string id, int generation, string session, JsonElement body,
-        ResearchStore store, ILogger<Research> log, int retries)
+        ResearchStore store, ResearchJournal log, int retries)
     {
         var run = store.Read(id);
         if (run is not { Active: true, Cancelling: false, DataVersion: not null } ||
@@ -97,7 +97,7 @@ internal static class ResearchMcp
             return Error(-32602);
         }
 
-        log.LogInformation("Research {Id} generation {Generation} MCP {Tool} accepted", id, generation, name);
+        log.Write(name == ResearchContract.Context ? Operation.McpContext : Operation.McpProgress, run);
         return Reply(new { content = new[] { new { type = "text", text } } });
     }
 }

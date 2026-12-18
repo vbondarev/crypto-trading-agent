@@ -1,7 +1,8 @@
 using System.Text.Json;
+using Simulator.Core.Tests.Fixtures;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.History;
 
 internal static class HistoryComparison
 {

@@ -1,6 +1,9 @@
+using Simulator.Core.History;
+using Simulator.Core.Replay;
+using Simulator.Core.Veles;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Replay;
 
 public sealed class TickDataPartialTests
 {

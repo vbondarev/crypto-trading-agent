@@ -59,6 +59,7 @@ if ($config.os -ne 'linux' -or $config.architecture -ne 'amd64' -or
     $blobs.Count -ne ($manifest.layers.Count + 2)) { throw 'Invalid image layout' }
 
 $expected = @('Simulator.WebApi','Simulator.WebApi.dll','Simulator.WebApi.runtimeconfig.json',
+    'Serilog.dll','OpenTelemetry.dll','OpenTelemetry.Api.dll','OpenTelemetry.Api.ProviderBuilderExtensions.dll',
     'Simulator.Application.dll','Simulator.Core.dll','Simulator.WebApi.deps.json','Simulator.WebApi.staticwebassets.endpoints.json','Microsoft.Data.Sqlite.dll', 'libe_sqlite3.so',
     'SQLitePCLRaw.batteries_v2.dll','SQLitePCLRaw.core.dll','SQLitePCLRaw.provider.e_sqlite3.dll','Incursa.OpenAI.Codex.dll')
 $allowed = @($expected | ForEach-Object { "app/$_" })

@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Archive;
 
 internal static class ArchiveInventory
 {

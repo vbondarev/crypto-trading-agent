@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Replay;
 
 public sealed class PortfolioReplayTests
 {

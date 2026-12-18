@@ -1,10 +1,16 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using Analytics;
+using Analytics.Commands;
+using Simulator.Core.History;
+using Simulator.Core.Indicators;
+using Simulator.Core.Replay;
+using Simulator.Core.Tests.Application;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Indicators;
+
+using Indicators = Analytics.Commands.Indicators;
 
 public sealed class SharedIndicatorTests
 {

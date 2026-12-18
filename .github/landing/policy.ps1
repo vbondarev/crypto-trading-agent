@@ -13,6 +13,9 @@ $inputsForBuild = @(
     "src/Simulator.WebApi/Integrations/Launch.cs"
     "src/Simulator.WebApi/Integrations/ResearchMcp.cs"
     "src/Simulator.WebApi/Integrations/ResearchHub.cs"
+    "src/Simulator.WebApi/Integrations/JsonOutput.cs"
+    "src/Simulator.WebApi/Integrations/DeliveryReceipts.cs"
+    "src/Simulator.WebApi/Extensions/JournalExtensions.cs"
     "src/Simulator.WebApi/Background/ResearchWorker.cs"
     foreach ($project in "Simulator.Application","Simulator.Core") {
         "src/$project/$project.csproj"

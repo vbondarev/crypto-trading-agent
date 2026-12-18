@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Simulator.Core;
+using Simulator.Core.Indicators;
 
-namespace Simulator.Application;
+namespace Simulator.Application.Research;
 
 internal sealed class ResearchIndicatorJsonConverter : JsonConverter<ResearchIndicator>
 {

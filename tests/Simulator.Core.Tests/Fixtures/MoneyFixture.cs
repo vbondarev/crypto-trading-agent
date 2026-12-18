@@ -1,7 +1,8 @@
 using System.Text.Json;
-using Simulator.Core;
+using Simulator.Core.History;
+using Simulator.Core.Replay;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Fixtures;
 
 internal sealed record MoneyFixture(Candle[] Trade, Candle[] Mark, long Start, long End,
     long[] Signals, InstrumentRules Instrument, ReplayOptions Options, Dictionary<long, double> Funding)

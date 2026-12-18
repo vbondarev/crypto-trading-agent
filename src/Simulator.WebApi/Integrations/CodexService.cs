@@ -3,7 +3,7 @@ using Incursa.OpenAI.Codex;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory clients) : IAsyncDisposable
+internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clients) : IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1);
     private readonly bool simulated = Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1";
@@ -102,6 +102,25 @@ internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory
 
     private async Task<CoordinatorState> Execute(Launch input, string key, CancellationToken token)
     {
+        using var span = log.Begin(Operation.CodexStarted);
+        log.Write(Operation.CodexStarted, input.Run);
+        var result = await RunTurn(input, key, token);
+        log.Write(result.Status switch
+        {
+            CoordinatorStatus.Done => Operation.CodexFinished,
+            CoordinatorStatus.Stopped => Operation.Cancel,
+            _ => Operation.CodexUnavailable,
+        }, input.Run, result.Status switch
+        {
+            CoordinatorStatus.Failed => LogEventLevel.Error,
+            CoordinatorStatus.Done or CoordinatorStatus.Stopped => LogEventLevel.Information,
+            _ => LogEventLevel.Warning,
+        }, coordinatorStatus: result.Status);
+        return result;
+    }
+
+    private async Task<CoordinatorState> RunTurn(Launch input, string key, CancellationToken token)
+    {
         var inFlight = false;
         try
         {
@@ -191,7 +210,7 @@ internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory
         {
             // The wrapper cannot prove the turn has stopped. Terminate PID 1 and
             // all children. Only the replacement container can acknowledge DELETE.
-            log.LogError("Research {Id} uncertain turn, restarting coordinator: {Type}", input.Run.Id, ex.GetType().Name);
+            log.Write(Operation.ServiceFailed, input.Run, LogEventLevel.Fatal, error: ex);
             Environment.Exit(75);
             throw;
         }
@@ -201,7 +220,6 @@ internal sealed class CodexService(ILogger<CodexService> log, IHttpClientFactory
         }
         catch (Exception ex)
         {
-            log.LogWarning("Research {Id} Codex {Type}", input.Run.Id, ex.GetType().Name);
             return ex is HttpRequestException or TaskCanceledException ? new(CoordinatorStatus.Retry) : Failure(ex.Message);
         }
         finally

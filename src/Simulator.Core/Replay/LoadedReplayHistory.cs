@@ -1,6 +1,7 @@
 using System.Text.Json;
+using Simulator.Core.History;
 
-namespace Simulator.Core;
+namespace Simulator.Core.Replay;
 
 public sealed record LoadedReplayHistory(HistoricalData Data, JsonElement Instrument, HistoryWindow Window, bool CandleCacheHit)
 {

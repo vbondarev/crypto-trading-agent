@@ -1,6 +1,6 @@
-using Simulator.Application.Studies;
 using System.Diagnostics;
 using System.Text.Json;
+using Simulator.Application.Studies;
 
 namespace Simulator.Application.Storage;
 

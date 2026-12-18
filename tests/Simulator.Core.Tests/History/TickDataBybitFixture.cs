@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.History;
 
 internal sealed class TickDataBybitFixture : IDisposable
 {

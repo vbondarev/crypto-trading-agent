@@ -2,7 +2,7 @@ using System.Formats.Tar;
 using System.Text.Json.Nodes;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.References;
 
 public sealed class ReferencePackageTests : IDisposable
 {

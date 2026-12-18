@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Archive;
 
 internal static partial class ArchiveRunReport
 {

@@ -2,8 +2,9 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Simulator.Application.Storage;
 
-namespace Simulator.Application;
+namespace Simulator.Application.Bybit;
 
 internal sealed class BybitHistoryCollector(HttpClient client, int candleLimit, int fundingLimit)
 {

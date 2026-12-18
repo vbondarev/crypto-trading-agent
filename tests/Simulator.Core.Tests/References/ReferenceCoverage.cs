@@ -1,8 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Simulator.Core.Tests.Archive;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.References;
 
 // An updated interval must be observed by its own archive test, even when its ID is reused.
 internal static class ReferenceCoverage

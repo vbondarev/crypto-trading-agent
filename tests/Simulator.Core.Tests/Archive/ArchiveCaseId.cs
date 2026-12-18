@@ -1,4 +1,4 @@
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Archive;
 
 internal readonly record struct ArchiveCaseId(string Test, string? Variant)
 {

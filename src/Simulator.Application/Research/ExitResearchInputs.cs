@@ -1,6 +1,6 @@
-using Simulator.Core;
+using Simulator.Core.Exits;
 
-namespace Simulator.Application;
+namespace Simulator.Application.Research;
 
 public sealed class ExitResearchInputs
 {

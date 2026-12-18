@@ -1,6 +1,8 @@
-using Simulator.Core;
+using Simulator.Core.Signals;
+using Simulator.Core.Tests.Fixtures;
+using Simulator.Core.Tests.Replay;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Signals;
 
 internal static class SignalScheduleComparison
 {

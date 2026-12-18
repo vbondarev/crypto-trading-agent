@@ -77,3 +77,36 @@ Get-Content ./history.jsonl | docker compose exec -T web dotnet Simulator.WebApi
 Приложите «Макет / Стенд / Различия» и «До / После / Различия». Сверьте неперечисленные элементы, соседние блоки и архив с исходным видом. Отдельно запишите сдвиги блоков из-за изменения высоты, сравните их по собственным границам. Перечислите фактические изменения и расхождения, отметьте «соответствует» или «не соответствует» по каждому пункту и в целом. При несогласованном отличии приёмку остановите.
 
 В сетевом журнале ожидаются только локальные ресурсы. Зафиксируйте SHA, ссылку на запуск, digest, ID и результаты без частных данных.
+
+## Журналы исследования
+
+В инструментах разработчика браузера откройте Network и выберите POST /api/v1/research. Скопируйте значение заголовка ответа `X-Research-Trace`. Оно доступно и при ошибке формы, когда идентификатор исследования ещё не выдан. При отсутствии связи запрос мог не дойти до сервера.
+
+В обоих контейнерах Serilog пишет в консоль и в `/data/logs`. Файлы называются `web-YYYY-MM-DD.log` и `coordinator-YYYY-MM-DD.log`. Строки содержат время UTC. Новые файлы открываются по дате события в Москве, включая первое событие ровно в полночь. Перезапуск продолжает запись. Удаления по сроку или размеру нет. Следите за свободным местом. При недоступности файлового выхода проверяйте консоль.
+
+На хосте файлы лежат внутри постоянных томов проекта Compose, в подкаталоге logs тома data у web и coordinator-logs у coordinator. Docker Desktop хранит их внутри виртуальной машины. Чтобы получить локальную копию вне Git, выполните из каталога проекта в PowerShell с именем действующего проекта Compose вместо PROJECT. Команды не перезапускают службы.
+
+```powershell
+$dest = Join-Path $env:TEMP ("research-" + [guid]::NewGuid())
+New-Item -ItemType Directory $dest
+docker compose -p PROJECT cp web:/data/logs/. $dest
+docker compose -p PROJECT cp coordinator:/data/logs/. $dest
+$trace = Read-Host 'OriginalTraceId'
+Select-String -Path "$dest/*.log" -SimpleMatch "OriginalTraceId=$trace "
+```
+
+После приёма формы можно искать по `ResearchId`. Исходный OriginalTraceId сохраняется в SQLite. В старых записях без исходной трассы технической связкой служит ResearchId. Поля TraceId, SpanId и ParentSpanId описывают текущую операцию OpenTelemetry и её родителя. Новый TraceId в фоне допустим. У пропущенного родителя или ещё не созданного исследования соответствующее поле пусто или равно null.
+
+Пример сокращённой синтетической цепочки при разрыве связи приведён ниже. Найдите предупреждение на web, проверьте доступность coordinator, затем сопоставьте восстановление и версию полученного статуса. Не отправляйте форму заново по одному лишь отсутствию квитанции.
+
+```text
+Warning web OriginalTraceId=<A> ResearchId=<B> CoordinatorUnavailable Failure=Transport
+Information coordinator OriginalTraceId=<A> ResearchId=<B> CodexStarted
+Information web OriginalTraceId=<A> ResearchId=<B> Recovery
+Information web OriginalTraceId=<A> ResearchId=<B> SignalRSent Version=9
+Information web OriginalTraceId=<A> ResearchId=<B> SignalRReceived Version=9
+```
+
+При восстановлении поле CoordinatorStatus отличает Login (нужен вход), Limit (ожидание лимита), Lost (потеря сессии) и Retry (повтор). Событие CoordinatorUnavailable с Failure=Transport указывает на разрыв связи с контейнером. Не путайте его с ожиданием входа в работающей службе.
+
+Information показывает штатные операции и отмену, Warning — отклонение или повтор, Error — неудачную операцию, Fatal соответствует Critical при отказе службы. Для подробностей опроса передайте контейнеру `RESEARCH_DEBUG=true`. Путь задаётся через `RESEARCH_LOGS` в доступном для записи постоянном каталоге вне wwwroot. Для дополнительного JSONL в том же каталоге передайте `RESEARCH_JSON=true`. Модуль JsonOutput получает структурированные события без чтения текстового журнала. Для другого приёмника зарегистрируйте реализацию ILogEventSink в точке сборки Program через параметр additional. Вызовы журнала не меняются. Приёмники получают только разрешённые поля и коды ошибок. Не публикуйте журналы личного стенда.

@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
-using Simulator.Application;
+using Simulator.Application.Backtests;
+using Simulator.Core.Replay;
+using Simulator.Core.Veles;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Archive;
 
 public sealed class FullCandleVelesMpuArchiveTests
 {

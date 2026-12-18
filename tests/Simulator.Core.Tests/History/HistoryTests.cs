@@ -1,10 +1,13 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Simulator.Core;
+using Simulator.Core.History;
+using Simulator.Core.Replay;
+using Simulator.Core.Tests.Fixtures;
+using Simulator.Core.Tests.Replay;
 using Xunit;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.History;
 
 public sealed class HistoryTests
 {

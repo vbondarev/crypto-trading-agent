@@ -1,12 +1,14 @@
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using Simulator.Core.Tests.Application;
+using Simulator.Core.Tests.Benchmarks;
 
-namespace Simulator.Core.Tests;
+namespace Simulator.Core.Tests.Archive;
 
 internal static class ArchiveOnDemandReport
 {
-    private const string BybitTest = "Simulator.Core.Tests.BybitBacktestTests.PublicBybitBacktest";
+    private const string BybitTest = "Simulator.Core.Tests.Application.BybitBacktestTests.PublicBybitBacktest";
 
     public static object Read(string? benchmarkJson, string? bybitXml, string assemblyHash, string assembly)
     {

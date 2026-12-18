@@ -1,9 +1,10 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Collections.ObjectModel;
+using Simulator.Core.History;
 
-namespace Simulator.Core;
+namespace Simulator.Core.Replay;
 
 public sealed class HistoricalReplayManifest
 {
