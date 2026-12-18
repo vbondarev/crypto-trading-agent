@@ -65,7 +65,7 @@ try {
     Write-Fixture 'A/Directory.Build.targets' '<Project />'
     Write-Fixture 'A/A.csproj' '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="xunit" Version="2.9.3" /></ItemGroup></Project>'
     Test-Inventory $false
-    # Simulate the trusted job onboarding a second test project. The job must run and report its test.
+    # Имитируем подключение второго тестового проекта. Доверенное задание должно запустить его тест и включить результат в отчёт.
     $added = 'A/A.csproj'
     Write-Fixture $added '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" /></ItemGroup></Project>'
     Write-Fixture 'A/Example.cs' 'public class Coverage { [Xunit.Fact] public void Connected() { Xunit.Assert.True(true); } }'

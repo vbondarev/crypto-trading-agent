@@ -3,7 +3,7 @@ using Simulator.Core.Replay;
 
 namespace Simulator.Core.Veles;
 
-/// <summary>Comparison with the Veles open deal MPU observed for Tick Data with one entry fill and one partial take.</summary>
+/// <summary>Сравнение с наблюдаемой MPU открытой сделки Veles в режиме Tick Data с одним входом и одним частичным выходом.</summary>
 public sealed record VelesTickOpenMpu(decimal InitialFillQuantity, decimal InitialFillPrice,
     decimal MinimumTradeClose, long MinimumTradeCloseMinuteMs, decimal LossUsdt,
     decimal DisplayUsdt, decimal DisplayPercent)

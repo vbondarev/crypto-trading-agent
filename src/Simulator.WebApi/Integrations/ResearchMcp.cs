@@ -7,11 +7,11 @@ internal static class ResearchMcp
     internal static string ContextText(Research run) => JsonSerializer.Serialize(run.Context(), ResearchStore.Json);
 
     internal static IResult Invoke(string id, int generation, string session, JsonElement body,
-        ResearchStore store, ResearchJournal log) =>
+        IResearchStore store, ResearchJournal log) =>
         Process(id, generation, session, body, store, log, 3);
 
     private static IResult Process(string id, int generation, string session, JsonElement body,
-        ResearchStore store, ResearchJournal log, int retries)
+        IResearchStore store, ResearchJournal log, int retries)
     {
         var run = store.Read(id);
         if (run is not { Active: true, Cancelling: false, DataVersion: not null } ||

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Trusted main only. No PR snapshot, build arguments, secrets or repository context.
+# Только доверенная ветка main. Снимок PR, аргументы сборки, секреты и контекст репозитория исключены.
 set -euo pipefail
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 test "$(git rev-parse HEAD:.github/ci/Dockerfile)" = 49694b95e010a90be284eaea1bb2bf0cd7c5149d

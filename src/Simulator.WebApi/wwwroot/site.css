@@ -735,7 +735,7 @@ body { --landing-width: 100cqw; }
     justify-content: start;
   }
   #results-heading .bar { width: 100%; }
-  /* Keep the native list and keyboard handling under a wrapping selected value. */
+  /* Сохраняем штатный список и управление клавиатурой при переносе выбранного значения. */
   #results-heading .package-control { display: grid; flex: 1; min-width: 0; position: relative; }
   #results-heading .bar .package-control select {
     position: absolute;

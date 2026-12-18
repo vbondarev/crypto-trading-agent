@@ -4,20 +4,29 @@ public static class Program
 {
     public static async Task Main(string[] args)
     {
-        var builder = WebApplication.CreateBuilder(args);
-        builder.Logging.ClearProviders();
-        var directory = builder.Configuration["RESEARCH_LOGS"] ?? "/data/logs";
-        using var journal = new ResearchJournal(args is ["coordinator"], directory,
-            builder.Configuration.GetValue<bool>("RESEARCH_DEBUG"),
-            additional: builder.Configuration.GetValue<bool>("RESEARCH_JSON") ? new JsonOutput(directory) : null);
-        builder.Services.AddSingleton(journal);
         try
         {
-            await RunAsync(builder, args, journal);
+            var builder = WebApplication.CreateBuilder(args);
+            builder.LoadResearchSettings();
+            using var journal = builder.AddResearchLogging(args is ["coordinator"]);
+            try
+            {
+                await RunAsync(builder, args, journal);
+            }
+            catch (Exception error)
+            {
+                journal.Write(Operation.ServiceFailed, level: LogEventLevel.Fatal, error: error);
+                throw;
+            }
+        }
+        catch (InvalidSetting error)
+        {
+            Console.Error.WriteLine(error.Message);
+            Environment.ExitCode = 1;
         }
         catch (Exception error)
         {
-            journal.Write(Operation.ServiceFailed, level: LogEventLevel.Fatal, error: error);
+            Console.Error.WriteLine($"Ошибка запуска приложения ({error.GetType().Name}).");
             Environment.ExitCode = 1;
         }
     }
@@ -27,6 +36,7 @@ public static class Program
         if (args is ["coordinator"])
         {
             builder.Services.AddHttpPresentation<SessionsController>();
+            builder.Services.AddSingleton(builder.Configuration.CodexSettings());
             builder.Services.AddCodexRuntime();
             var service = builder.Build();
             await service.InitializeCodexAsync();
@@ -38,22 +48,23 @@ public static class Program
             return;
         }
 
-        builder.Services.AddResearchStorage(builder.Configuration);
         if (args is ["measure-storage"])
         {
             await StorageMeasurement.MeasureAsync();
             return;
         }
 
+        builder.Services.AddResearchStorage(builder.Configuration.StorageSettings(args is ["import"]));
         if (args is ["import"])
         {
             await using var importer = builder.Build();
-            importer.ImportHistory(Console.In);
+            await importer.ImportHistoryAsync(Console.In, importer.Lifetime.ApplicationStopping);
             return;
         }
 
         builder.Services.AddHttpPresentation<ResearchController>();
-        builder.Services.AddCoordinatorClient();
+        builder.Services.AddCoordinatorClient(builder.Configuration.CoordinatorSettings());
+        builder.Services.AddSingleton(builder.Configuration.WorkerSettings());
         builder.Services.AddResearchProcessing();
         builder.Services.AddSignalR();
         builder.Services.AddSingleton<DeliveryReceipts>();

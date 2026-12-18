@@ -3,7 +3,7 @@ using Simulator.Application.Storage;
 
 namespace Simulator.Application.Studies;
 
-internal sealed class ResearchService(ResearchStore store, Instructions instructions)
+internal sealed class ResearchService(IResearchStore store, IInstructions instructions)
 {
     public object Overview() => new { current = store.Read(), archive = store.Archive() };
 

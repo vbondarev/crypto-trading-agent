@@ -184,7 +184,7 @@ internal static partial class ClosedIndicators
     private static int[] TypicalPriceDirections(IReadOnlyList<HistoryBar> bars)
     {
         var result = new int[bars.Count];
-        // At most 22 fractional and 6 integer digits in H + L + C for these prices.
+        // Для этих цен в сумме H + L + C не более 22 дробных и 6 целых цифр.
         if (bars.All(bar => bar.Prices is { Low: >= 1e-6, High: < 1e5 }))
         {
             var previous = DecimalHlc(bars[0].Prices);

@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
 
-// Keep the event loop responsive to closed GitHub sockets while Docker is running.
+// Пока Docker работает, цикл событий должен реагировать на закрытие соединений GitHub.
 export async function run(cmd, args, extra = {}) {
   const { stdout } = await execute(cmd, args, { encoding: 'utf8', ...extra });
   return stdout.trim();

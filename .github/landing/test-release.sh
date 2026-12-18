@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Exercise the exact inline registry decisions with an in-memory registry stub.
-# The privileged job deliberately has no checkout and sources no repo scripts.
+# Проверяем встроенную логику работы с реестром на его имитации в памяти.
+# Привилегированное задание намеренно не получает рабочую копию и не загружает скрипты репозитория.
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -46,7 +46,7 @@ expect collision failure 1
 rm registry
 expect first success 2
 expect unchanged success 2
-# The anonymous retry must succeed without invoking the publishing job.
+# Повтор без авторизации должен завершиться успешно без вызова задания публикации.
 export GITHUB_STEP_SUMMARY="$tmp/summary" ID=fixture
 DIGEST="sha256:$(sha256sum candidate.json | cut -d' ' -f1)"
 export SERVICE_DIGEST="$DIGEST" SERVICE_ID=fixture

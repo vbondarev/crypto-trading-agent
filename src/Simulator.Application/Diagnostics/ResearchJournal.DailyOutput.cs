@@ -11,15 +11,11 @@ namespace Simulator.Application.Diagnostics;
 
 internal sealed partial class ResearchJournal
 {
-    private sealed class DailyOutput(string directory, string service, TextWriter console) : ILogEventSink
+    private sealed class DailyOutput(string directory, string service, TextWriter console, string template) : ILogEventSink
     {
         private static readonly TimeZoneInfo Moscow = TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow");
         private readonly Lock gate = new();
-        private readonly MessageTemplateTextFormatter formatter = new(
-            "{Timestamp:O} {Level} {Service:l} OriginalTraceId={OriginalTraceId:l} ResearchId={ResearchId:l} " +
-            "TraceId={TraceId:l} SpanId={SpanId:l} ParentSpanId={ParentSpanId:l} {Message:lj} " +
-            "Version={Version} Generation={Generation} State={State:l} Method={Method:l} Route={Route:l} " +
-            "Status={Status} ElapsedMs={ElapsedMs} Failure={Failure:l} CoordinatorStatus={CoordinatorStatus:l}", CultureInfo.InvariantCulture);
+        private readonly MessageTemplateTextFormatter formatter = new(template, CultureInfo.InvariantCulture);
 
         public void Emit(LogEvent logEvent)
         {

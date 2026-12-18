@@ -7,31 +7,47 @@ namespace Simulator.Application.Storage;
 
 using Research = Simulator.Application.Studies.Research;
 
-internal sealed class History(ResearchStore store)
+internal sealed class History(ResearchStore store) : IHistoryReader
 {
     public void Import(IEnumerable<string> lines)
     {
         using var db = store.Open();
         foreach (var portion in lines.Chunk(250))
         {
-            using var tx = db.BeginTransaction();
-            using var cmd = db.CreateCommand();
-            cmd.Transaction = tx;
-            cmd.CommandText = "INSERT INTO candles(symbol,opened,body) VALUES($symbol,$opened,$body)";
-            foreach (var line in portion)
-            {
-                var minute = JsonSerializer.Deserialize<Minute>(line, ResearchStore.Json) ?? throw new InvalidDataException();
-                cmd.Parameters.Clear();
-                cmd.Parameters.AddWithValue("$symbol", minute.Symbol);
-                cmd.Parameters.AddWithValue("$opened", minute.Opened);
-                cmd.Parameters.AddWithValue("$body", line);
-                cmd.ExecuteNonQuery();
-            }
-
-            tx.Commit();
-            // Give the other SQLite writer a chance to acquire the lock between batches.
+            InsertBatch(db, portion);
+            // Даём второму писателю SQLite возможность получить блокировку между пакетами.
             Thread.Sleep(3);
         }
+    }
+
+    public async Task ImportAsync(IReadOnlyList<string> portion, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using (var db = store.Open())
+        {
+            InsertBatch(db, portion);
+        }
+
+        await Task.Delay(3, token);
+    }
+
+    private static void InsertBatch(Microsoft.Data.Sqlite.SqliteConnection db, IEnumerable<string> portion)
+    {
+        using var tx = db.BeginTransaction();
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO candles(symbol,opened,body) VALUES($symbol,$opened,$body)";
+        foreach (var line in portion)
+        {
+            var minute = JsonSerializer.Deserialize<Minute>(line, ResearchStore.Json) ?? throw new InvalidDataException();
+            cmd.Parameters.Clear();
+            cmd.Parameters.AddWithValue("$symbol", minute.Symbol);
+            cmd.Parameters.AddWithValue("$opened", minute.Opened);
+            cmd.Parameters.AddWithValue("$body", line);
+            cmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
     }
 
     public Research Prepare(Research run, CancellationToken token)
@@ -41,7 +57,7 @@ internal sealed class History(ResearchStore store)
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;
         cmd.CommandText = "SELECT coalesce(max(id),0) FROM candles";
-        // Append-only revisions, so this watermark reconstructs even superseded rows.
+        // Версии только добавляются, поэтому по этой границе можно восстановить даже заменённые строки.
         var revision = (long)cmd.ExecuteScalar()!;
         var start = run.Conditions.Start.ToUnixTimeMilliseconds();
         var end = run.Conditions.End.ToUnixTimeMilliseconds();

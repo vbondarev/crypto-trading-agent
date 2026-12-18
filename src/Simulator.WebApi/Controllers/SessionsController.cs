@@ -4,7 +4,7 @@ namespace Simulator.WebApi.Controllers;
 
 [ApiController]
 [Route("sessions/{id}/{generation:int}/{session}")]
-internal sealed class SessionsController(CodexService sessions) : ControllerBase
+internal sealed class SessionsController(ISessions sessions) : ControllerBase
 {
     [HttpGet]
     public Task<IResult> Status(string id, int generation, string session, bool confirmed = false) =>

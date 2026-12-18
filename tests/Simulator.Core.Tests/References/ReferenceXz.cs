@@ -5,7 +5,7 @@ namespace Simulator.Core.Tests.References;
 
 internal static class ReferenceXz
 {
-    // Allow room for the headers and padding of 100,000 regular files.
+    // Оставляем место для заголовков и выравнивания 100 000 обычных файлов.
     internal const long MaxTarBytes = (4L << 30) + (100_000L * 1024) + 1024;
 
     internal static void Transform(Stream input, Stream output, bool decompress, long limit = MaxTarBytes)
@@ -64,7 +64,7 @@ internal static class ReferenceXz
             }
             catch (IOException) when (process.HasExited)
             {
-                // A failed decoder may close its input early. Preserve the original error.
+                // При ошибке декодер может раньше закрыть входной поток. Сохраняем исходную ошибку.
             }
         }
     }

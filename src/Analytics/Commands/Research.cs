@@ -303,7 +303,7 @@ public static class Research
                 write(stream);
                 stream.Flush(true);
             }
-            // A check followed by rename can overwrite another process's claim on Unix.
+            // В Unix между проверкой и переименованием другой процесс может создать заявку, которую мы перезапишем.
             if (!OperatingSystem.IsWindows())
             {
                 if (Link(temp, path) == 0)

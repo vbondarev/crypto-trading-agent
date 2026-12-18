@@ -17,6 +17,17 @@ $inputsForBuild = @(
     "src/Simulator.WebApi/Integrations/DeliveryReceipts.cs"
     "src/Simulator.WebApi/Extensions/JournalExtensions.cs"
     "src/Simulator.WebApi/Background/ResearchWorker.cs"
+    "src/Simulator.WebApi/appsettings.json"
+    "src/Simulator.WebApi/Configuration/CodexOptions.cs"
+    "src/Simulator.WebApi/Configuration/CoordinatorOptions.cs"
+    "src/Simulator.WebApi/Configuration/InvalidSetting.cs"
+    "src/Simulator.WebApi/Configuration/ResearchWorkerOptions.cs"
+    "src/Simulator.WebApi/Configuration/StorageOptions.cs"
+    "src/Simulator.WebApi/Controllers/ResearchController.Receipt.cs"
+    "src/Simulator.WebApi/Extensions/HttpExtensions.RoleControllers.cs"
+    "src/Simulator.WebApi/Extensions/LoggingExtensions.cs"
+    "src/Simulator.WebApi/Extensions/SettingsExtensions.cs"
+    "src/Simulator.WebApi/Integrations/ISessions.cs"
     foreach ($project in "Simulator.Application","Simulator.Core") {
         "src/$project/$project.csproj"
         foreach ($file in git ls-files -- "src/$project/*/*.cs") {

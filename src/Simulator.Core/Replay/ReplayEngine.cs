@@ -484,7 +484,7 @@ public static partial class ReplayEngine
 
                 var stamp = TickMilliseconds(tick.TimeSeconds);
                 var afterAdds = held;
-                // Only orders already active at the beginning of this record may fill on this print.
+                // По этой сделке могут исполниться лишь ордера, активные в начале записи.
                 while (afterAdds.Filled < held.ActiveEnd && tick.Price <= TickLevel(held.Plan.Orders[afterAdds.Filled].Price))
                 {
                     var order = held.Plan.Orders[afterAdds.Filled];

@@ -352,7 +352,7 @@ public static class ReplayArtifactWriter
         _ => value?.ToString() ?? "",
     };
 
-    // The pinned CSV writer renders a list of dictionaries for partial fills.
+    // Закреплённая версия модуля записи CSV выводит частичные исполнения списком словарей.
     private static string FormatLeg(Dictionary<string, object?> leg) =>
         "{" + string.Join(", ", leg.Select(pair => $"'{pair.Key}': " +
             (pair.Value is string text ? $"'{text}'" : FormatValue(pair.Value)))) + "}";

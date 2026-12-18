@@ -36,7 +36,7 @@ internal static class TestFixtures
         return doc.RootElement.Clone();
     }
 
-    // Discovery reads names only. Each test checks the pinned artifact before inspecting its case.
+    // При обнаружении читаются только имена. Каждый тест проверяет закреплённый артефакт до разбора сценария.
     internal static TheoryData<string> Names(string directory, string file = "small.json", string id = "name", bool nested = false)
     {
         using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, file)));

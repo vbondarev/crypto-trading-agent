@@ -55,7 +55,7 @@ public sealed class BybitBacktestService
             await WriteJsonAsync(Path.Combine(staged.Directory, "manifest.json"), manifest, cancellationToken).ConfigureAwait(false);
             var configPath = Path.Combine(staged.Directory, ConfigName);
             await WriteJsonAsync(configPath, template, cancellationToken).ConfigureAwait(false);
-            var result = WriteReport(configPath, Path.Combine(staged.Directory, "report"), cancellationToken);
+            var result = await WriteReportAsync(configPath, Path.Combine(staged.Directory, "report"), cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             Directory.Move(staged.Directory, staged.Destination);
             return result;
@@ -75,7 +75,9 @@ public sealed class BybitBacktestService
         var staged = Stage(reportDirectory);
         try
         {
-            var result = WriteReport(configPath, staged.Directory, cancellationToken);
+            var bytes = File.ReadAllBytes(configPath);
+            var replay = Calculate(configPath);
+            var result = WriteReport(configPath, staged.Directory, bytes, File.ReadAllBytes(configPath), replay);
             cancellationToken.ThrowIfCancellationRequested();
             Directory.Move(staged.Directory, staged.Destination);
             return result;
@@ -123,10 +125,17 @@ public sealed class BybitBacktestService
     private static Task WriteJsonAsync(string path, JsonObject content, CancellationToken cancellation) =>
         File.WriteAllTextAsync(path, content.ToJsonString(ArchiveJson), cancellation);
 
-    private static BacktestResult WriteReport(string configPath, string reportDirectory, CancellationToken cancellation)
+    private static async Task<BacktestResult> WriteReportAsync(string configPath, string reportDirectory, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        var bytes = File.ReadAllBytes(configPath);
+        var bytes = await File.ReadAllBytesAsync(configPath, cancellation).ConfigureAwait(false);
+        var replay = Calculate(configPath);
+        var current = await File.ReadAllBytesAsync(configPath, cancellation).ConfigureAwait(false);
+        return WriteReport(configPath, reportDirectory, bytes, current, replay);
+    }
+
+    private static (BacktestResult result, FundingCoverage funding, IReadOnlyDictionary<ReplaySignalStage, SignalStageCoverage> signals) Calculate(string configPath)
+    {
         var request = BacktestConfigLoader.Load(configPath);
         (BacktestResult result, FundingCoverage funding, IReadOnlyDictionary<ReplaySignalStage, SignalStageCoverage> signals) replay;
         try
@@ -138,8 +147,14 @@ public sealed class BybitBacktestService
             throw new InvalidDataException($"{configPath}: {request.Symbol} [{request.Start:O}, {request.End:O}): {error.Message}", error);
         }
 
+        return replay;
+    }
+
+    private static BacktestResult WriteReport(string configPath, string reportDirectory, byte[] bytes, byte[] current,
+        (BacktestResult result, FundingCoverage funding, IReadOnlyDictionary<ReplaySignalStage, SignalStageCoverage> signals) replay)
+    {
         var (result, funding, signals) = replay;
-        if (!bytes.AsSpan().SequenceEqual(File.ReadAllBytes(configPath)))
+        if (!bytes.AsSpan().SequenceEqual(current))
         {
             throw new InvalidDataException($"{configPath}: configuration changed during replay.");
         }

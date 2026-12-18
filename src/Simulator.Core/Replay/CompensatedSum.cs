@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Simulator.Core.Replay;
 
-// The reference sum compensates for contributions lost to rounding, including mixed signs.
+// Эталон компенсирует потери при округлении суммы, в том числе для чисел разных знаков.
 internal struct CompensatedSum
 {
     private double sum;

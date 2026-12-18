@@ -4,7 +4,7 @@ using Simulator.Core.Replay;
 
 namespace Simulator.Core.Indicators;
 
-/// <summary>A named, immutable set of parameters for a closed research indicator.</summary>
+/// <summary>Именованный неизменяемый набор параметров закрытого исследовательского индикатора.</summary>
 public sealed class ResearchIndicator : IEquatable<ResearchIndicator>
 {
     private readonly double?[] values;

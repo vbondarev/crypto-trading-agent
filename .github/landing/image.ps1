@@ -26,8 +26,8 @@ if (!(Invoke-ImageBuild $opts)) {
     $null = Invoke-ImageBuild @()
 }
 $info = & "$PSScriptRoot/audit.ps1" $archive $ctx -Coordinator:($role -eq "coordinator")
-# Hosted runners can use classic Docker storage, which cannot load an OCI
-# archive directly. Convert only for the daemon, never the release archive.
+# Классическое хранилище Docker на облачном исполнителе не всегда поддерживает загрузку архива OCI.
+# Преобразуем только копию для службы Docker, исходный архив выпуска сохраняем.
 if ($IsLinux) {
     $tag = "landing-probe:$([guid]::NewGuid())"
     skopeo copy "oci-archive:$archive" "docker-daemon:$tag" | Out-Null

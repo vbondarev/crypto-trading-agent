@@ -61,7 +61,7 @@ async function fileHash(path) {
   return h.digest('hex');
 }
 
-// The GitHub token goes only to the API. Never forward credentials to the signed storage URL.
+// Токен GitHub передаём только в API. Нельзя отправлять учётные данные на подписанный адрес хранилища.
 export async function downloadSdk(meta, spec, input, token, temp) {
   checkArtifact(meta,spec,input);
   const api='https://api.github.com/repos/'+project+'/actions/artifacts/'+spec.id+'/zip';

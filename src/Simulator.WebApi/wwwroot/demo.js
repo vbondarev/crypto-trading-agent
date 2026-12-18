@@ -1,4 +1,4 @@
-// Deterministic UI fixtures. No imported strategies or backtest results.
+// Воспроизводимые данные интерфейса без импорта стратегий и результатов бэктестов.
 function createDemo() {
   return ['SOLUSDT', 'XRPUSDT', 'SOLUSDT'].map((symbol, i) => ({
     id: String(701 + i), status: 'ready', symbol, side: i === 1 ? 'SHORT' : 'LONG',
@@ -8,7 +8,7 @@ function createDemo() {
   }));
 }
 
-// Uniform wall-clock minutes in MSK, independent of the browser's time zone.
+// Одинаковые календарные минуты по Москве независимо от часового пояса браузера.
 function calendarMonths(start, end) {
   const month = (date) => {
     const [year, index, day, hour, minute] = date.split(/[-T:]/).map(Number);
@@ -26,7 +26,7 @@ function demoCandidates(pkg) {
   const strategies = [];
   const months = calendarMonths(pkg.start, pkg.end);
   const deposit = Number(pkg.deposit);
-  // The fictional contract history includes selection. Only some samples have later data.
+  // В условную историю контракта включён отбор. Более поздние данные есть лишь у части примеров.
   const year = Number(pkg.start.slice(0, 4));
   const start = year > 2 ? String(year - 2).padStart(4, '0') + '-07-01T00:00' : '0001-01-01T00:00';
   const end = pkg.end < '2026-08-01T00:00' ? '2026-08-01T00:00' : pkg.end;

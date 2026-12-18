@@ -24,7 +24,7 @@ export function sha(value) {
   return value;
 }
 
-// Only an administrator can see bypass actors. Pin the version inspected with owner rights.
+// Список исключений видит только администратор. Фиксируем версию, проверенную с правами владельца.
 export function ownerRule(rule, pin) {
   return rule.enforcement === 'active' && rule.target === 'branch' &&
     pin === number(rule.id) + '@' + new Date(rule.updated_at).toISOString();
@@ -48,8 +48,8 @@ export function pair(pr, inputs) {
   assert.equal(pr.base.sha, sha(inputs.base));
 }
 
-// An invitation or a commit author cannot confer trust. Only the owner can
-// attest the hidden bypass list, separately in each repository.
+// Приглашение и авторство коммита не дают оснований для доверия. Только владелец
+// подтверждает скрытый список исключений отдельно для каждого репозитория.
 export function binding(ref, config) {
   const match = /^codex\/(?:(\d+)\/)?[\w.-]+$/.exec(ref);
   if (!match) return;
@@ -74,7 +74,7 @@ function safePath(file) {
 }
 
 export function automatic(pr, activity, files, grant, started) {
-  // GitHub returns newest first. Never search backwards for a matching sender.
+  // GitHub возвращает новые записи первыми. Не ищем подходящего отправителя среди старых записей.
   const [last, previous] = activity;
   const time = Date.parse(last?.timestamp);
   if (!grant || pr.head.repo.id !== 1415953266 || pr.head.repo.full_name !== project ||
@@ -99,13 +99,13 @@ export function runIdentity(run, input, event, file, revision, actor) {
   assert.equal(run.run_attempt, 1);
   assert.equal(run.event, event);
   if (event === 'pull_request_target') {
-    // The Actions REST record describes the PR head, independently of the trusted checkout.
+    // Запись Actions REST описывает вершину PR независимо от доверенной рабочей копии.
     assert.equal(file, 'controller');
     assert.equal(revision, sha(input.base));
     assert.equal(run.head_sha, sha(input.head));
     assert.equal(run.head_repository.id, number(input.source));
-    // Fork runs can lack linked PRs. The signed-in controller and both workers
-    // also verify the run title and the live PR through the API.
+    // У запусков из форков может отсутствовать связь с PR. Контроллер и оба исполнителя
+    // также проверяют название запуска и текущее состояние PR через API с авторизацией.
     assert(Array.isArray(run.pull_requests));
     if (run.pull_requests.length) {
       const links = run.pull_requests.filter(p => p.number === number(input.pr));

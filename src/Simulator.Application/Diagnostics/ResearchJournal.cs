@@ -17,27 +17,19 @@ internal sealed partial class ResearchJournal : IDisposable
     private readonly Logger logger;
     private readonly TimeProvider clock;
 
-    public ResearchJournal(bool coordinator, string directory, bool debug = false, TimeProvider? clock = null,
-        TextWriter? console = null, ILogEventSink? additional = null)
+    public ResearchJournal(LoggerConfiguration config, TimeProvider? clock = null)
     {
         this.clock = clock ?? TimeProvider.System;
-        provider = Sdk.CreateTracerProviderBuilder().AddSource(Source).Build();
-        var service = coordinator ? "coordinator" : "web";
-        var config = new LoggerConfiguration()
-            .MinimumLevel.Is(debug ? LogEventLevel.Debug : LogEventLevel.Information)
-            .Enrich.WithProperty("Service", service)
-            .WriteTo.Sink(new DailyOutput(directory, service, console ?? Console.Out));
-        if (additional != null)
-        {
-            config.WriteTo.Sink(additional);
-        }
-
         logger = config.CreateLogger();
+        provider = Sdk.CreateTracerProviderBuilder().AddSource(Source).Build();
     }
+
+    public static ILogEventSink Daily(string directory, string service, TextWriter console, string template) =>
+        new DailyOutput(directory, service, console, template);
 
     public Activity Begin(Operation operation, bool root = false)
     {
-        // Create an independent root at the public boundary, even with an inbound traceparent.
+        // На публичной границе начинаем независимую трассировку даже при входящем traceparent.
         if (root)
         {
             Activity.Current = null;

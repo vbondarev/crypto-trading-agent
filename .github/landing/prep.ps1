@@ -2,7 +2,7 @@ param([Parameter(Mandatory)][string]$Context)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/policy.ps1"
 
-# Never send the checkout, .git, local reports, bin or obj to the builder.
+# Рабочую копию, .git, локальные отчёты, bin и obj не передаём сборщику.
 if (Test-Path -LiteralPath $Context) { throw 'Expected a new build context' }
 foreach ($path in $inputsForBuild) {
     $source = Get-Item -Force -LiteralPath $path

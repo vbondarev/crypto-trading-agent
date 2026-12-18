@@ -8,7 +8,7 @@ namespace Simulator.Application.Storage;
 
 using Research = Simulator.Application.Studies.Research;
 
-internal sealed class ResearchStore
+internal sealed class ResearchStore : IResearchStore
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connection;
@@ -117,7 +117,7 @@ internal sealed class ResearchStore
         return result;
     }
 
-    // Compare and swap prevents a delayed network response from undoing cancellation.
+    // Условное обновление не позволяет запоздалому ответу сети отменить решение об остановке.
     public Research? Change(Research expected, Research next)
     {
         using var db = Open();

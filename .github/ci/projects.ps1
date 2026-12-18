@@ -1,7 +1,7 @@
 param([string]$Root, [string]$TestProject, [string]$InventoryHash, [string[]]$AdditionalJobs = @())
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-# Run only inside the disposable offline container, before any restore can edit sources.
+# Запускаем только в одноразовом изолированном контейнере до восстановления пакетов, способного изменить исходники.
 $known = @(
     'src/Analytics/Analytics.csproj'
     'src/Simulator.Core/Simulator.Core.csproj'

@@ -109,4 +109,46 @@ Information web OriginalTraceId=<A> ResearchId=<B> SignalRReceived Version=9
 
 При восстановлении поле CoordinatorStatus отличает Login (нужен вход), Limit (ожидание лимита), Lost (потеря сессии) и Retry (повтор). Событие CoordinatorUnavailable с Failure=Transport указывает на разрыв связи с контейнером. Не путайте его с ожиданием входа в работающей службе.
 
-Information показывает штатные операции и отмену, Warning — отклонение или повтор, Error — неудачную операцию, Fatal соответствует Critical при отказе службы. Для подробностей опроса передайте контейнеру `RESEARCH_DEBUG=true`. Путь задаётся через `RESEARCH_LOGS` в доступном для записи постоянном каталоге вне wwwroot. Для дополнительного JSONL в том же каталоге передайте `RESEARCH_JSON=true`. Модуль JsonOutput получает структурированные события без чтения текстового журнала. Для другого приёмника зарегистрируйте реализацию ILogEventSink в точке сборки Program через параметр additional. Вызовы журнала не меняются. Приёмники получают только разрешённые поля и коды ошибок. Не публикуйте журналы личного стенда.
+Information показывает штатные операции и отмену, Warning — отклонение или повтор, Error — неудачную операцию, Fatal соответствует Critical при отказе службы. Для подробностей опроса передайте контейнеру `RESEARCH_DEBUG=true`. Путь задаётся через `RESEARCH_LOGS` в доступном для записи постоянном каталоге вне wwwroot. Для дополнительного JSONL в том же каталоге передайте `RESEARCH_JSON=true`. Модуль JsonOutput получает структурированные события без чтения текстового журнала. Для другого приёмника зарегистрируйте реализацию ILogEventSink в расширении LoggingExtensions рядом с DailyResearch. Вызовы журнала не меняются. Приёмники получают только разрешённые поля и коды ошибок. Не публикуйте журналы личного стенда.
+
+## Параметры запуска исследований
+
+Значения поставки находятся в [appsettings.json](../../src/Simulator.WebApi/appsettings.json). Для локальных изменений подключите файл за пределами wwwroot только для чтения и укажите путь внутри контейнера в переменной RESEARCH_SETTINGS. Не помещайте в него секреты или данные входа Codex. Для параметров таблицы по возрастанию приоритета действуют файл поставки, внешний файл, переменные среды с двойным подчёркиванием вместо двоеточия и прежние переменные среды. Для прежних имён используйте только окружение. Изменения применяются после перезапуска процесса или пересоздания контейнера на том же образе. При пересоздании сохраните проект Compose, порт и тома. Смена режима или перенос хранилища не копирует данные.
+
+| Параметр | Значение поставки и единицы | Применимость и прежнее имя |
+|---|---|---|
+| Storage:Directory | /data | Web API и import, RESEARCH_HOME |
+| Storage:Bundle, Storage:Archive | /app/bundle.json и /archive | Web API, BUNDLE и ARCHIVE |
+| Coordinator:Address, Coordinator:TimeoutSeconds | http://coordinator:8080 и 5 секунд | Web API |
+| ResearchWorker:PollMilliseconds | 500 мс | Web API |
+| Codex:McpAddress | http://web:8081 | coordinator, только внутренняя сеть и порт 8081 |
+| Codex:InterruptSeconds, Codex:CompletionSeconds | 10 и 15 секунд | coordinator |
+| Serilog:MinimumLevel | Information или Debug | Все режимы, RESEARCH_DEBUG=true включает Debug, false возвращает Information |
+| Serilog:WriteTo:Research:Args:directory | /data/logs | Все режимы, RESEARCH_LOGS |
+| Serilog:WriteTo:Research:Args:outputTemplate | Единая строка из файла поставки | Консоль и файл с ротацией по Москве |
+| Serilog:WriteTo:Research:Args:jsonLines | false | Все режимы, RESEARCH_JSON |
+
+Интервалы задаются положительным целым числом. В режиме coordinator CODEX_SIMULATION=1 включает имитацию, для реального запуска нужен CODEX_HOME с выделенным томом. Для import настройки координатора не требуются. Режим measure-storage использует временное хранилище. Порт публикации и тома остаются настройками Compose.
+
+Пример внешнего файла для Web API
+
+```json
+{
+  "Coordinator": { "TimeoutSeconds": 8 },
+  "Serilog": { "MinimumLevel": "Debug" }
+}
+```
+
+Пример дополнительного файла Compose рядом с compose.yaml
+
+```yaml
+services:
+  web:
+    environment:
+      RESEARCH_SETTINGS: /settings/research.json
+      Coordinator__TimeoutSeconds: "12"
+    volumes:
+      - ../research.local.json:/settings/research.json:ro
+```
+
+В этом примере тайм-аут составит 12 секунд. Для возврата к 8 секундам удалите переопределение из окружения и пересоздайте web. Сохраняйте файл за пределами контекста сборки и репозитория. Для coordinator аналогично подключайте его отдельные настройки.

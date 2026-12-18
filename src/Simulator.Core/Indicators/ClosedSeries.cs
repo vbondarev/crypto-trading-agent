@@ -29,7 +29,7 @@ public sealed class ClosedSeries
     public static bool IsCandleStart(long startMs, int intervalMinutes)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(intervalMinutes);
-        // Unix epoch was Thursday. The first Monday was four days later.
+        // Эпоха Unix началась в четверг. Первый понедельник наступил через четыре дня.
         var width = intervalMinutes * MinuteMs;
         var remainder = startMs % width;
         var origin = intervalMinutes == WeekMinutes ? 4 * TimeSpan.MillisecondsPerDay : 0;

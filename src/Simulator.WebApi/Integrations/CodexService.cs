@@ -3,7 +3,7 @@ using Incursa.OpenAI.Codex;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clients) : IAsyncDisposable
+internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clients, CodexOptions settings) : ISessions, IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1);
     private readonly bool simulated = Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1";
@@ -124,7 +124,7 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
         var inFlight = false;
         try
         {
-            var url = $"http://web:8081/mcp/{key}";
+            var url = new Uri(settings.McpAddress, $"/mcp/{key}").AbsoluteUri;
             if (simulated)
             {
                 try
@@ -184,10 +184,10 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
             var completion = turn.RunToResultAsync(CancellationToken.None);
             if (await Task.WhenAny(completion, Task.Delay(Timeout.Infinite, token)) != completion)
             {
-                await turn.InterruptAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+                await turn.InterruptAsync(CancellationToken.None).WaitAsync(settings.Interrupt);
             }
 
-            var result = await completion.WaitAsync(TimeSpan.FromSeconds(15));
+            var result = await completion.WaitAsync(settings.Completion);
             if (!result.TerminalEventSeen)
             {
                 throw new InvalidOperationException();
@@ -208,8 +208,8 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
         }
         catch (Exception ex) when (inFlight || ex is CodexTransportClosedException)
         {
-            // The wrapper cannot prove the turn has stopped. Terminate PID 1 and
-            // all children. Only the replacement container can acknowledge DELETE.
+            // Обёртка не может подтвердить остановку операции. Завершаем процесс с PID 1
+            // и все дочерние процессы. Подтвердить DELETE сможет только новый контейнер.
             log.Write(Operation.ServiceFailed, input.Run, LogEventLevel.Fatal, error: ex);
             Environment.Exit(75);
             throw;

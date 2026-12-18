@@ -8,7 +8,7 @@ internal static class JournalExtensions
 
     internal static void UseJournal(this WebApplication app, ResearchJournal journal)
     {
-        var store = app.Services.GetService<ResearchStore>();
+        var store = app.Services.GetService<IResearchStore>();
         app.Use(async (context, next) =>
         {
             var request = context.Request;

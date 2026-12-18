@@ -5,7 +5,7 @@ namespace Simulator.WebApi.Controllers;
 
 [ApiController]
 [Route("api/v1/research")]
-internal sealed partial class ResearchController(ResearchService research, ResearchStore store, DeliveryReceipts receipts,
+internal sealed partial class ResearchController(ResearchService research, IResearchStore store, DeliveryReceipts receipts,
     ResearchJournal journal) : ControllerBase
 {
     [HttpGet]

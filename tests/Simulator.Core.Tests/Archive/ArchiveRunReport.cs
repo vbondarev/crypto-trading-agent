@@ -73,7 +73,7 @@ internal static partial class ArchiveRunReport
         throw new InvalidDataException($"Не удалось определить вариант xUnit для {method}.");
     }
 
-    // These theories identify the archive with their first argument. Later arguments can be truncated by xUnit.
+    // Первый аргумент этих параметризованных тестов определяет архив. Последующие аргументы xUnit может сократить.
     [GeneratedRegex("""^(?:id|name|label): (?<value>"(?:[^"\\]|\\.)*")[,)]""", RegexOptions.CultureInvariant)]
     private static partial Regex FirstArgument();
 }

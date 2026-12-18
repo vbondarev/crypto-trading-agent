@@ -89,7 +89,7 @@ if ($Mode -eq 'archive') {
     Assert-Inventory
 }
 else { Assert-Profile ($catalog.archive + $catalog.manual) $ids }
-# Local only. Never copy individual test names or reports out of the volume.
+# Только для локального запуска. Имена отдельных тестов и отчёты должны оставаться в томе.
 if ($Fingerprint -and $Mode -eq 'ordinary') {
     $rows = [string[]]@(foreach ($case in $tests) {
         ConvertTo-Json -Compress -InputObject @($case.type,$case.method,$case.name,$case.result)

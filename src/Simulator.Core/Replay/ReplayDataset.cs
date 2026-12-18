@@ -4,7 +4,7 @@ using Simulator.Core.Signals;
 
 namespace Simulator.Core.Replay;
 
-/// <summary>Owns validated history and caches the reusable parts of strategy evaluation.</summary>
+/// <summary>Хранит проверенную историю и кэширует повторно используемые части расчёта стратегии.</summary>
 public sealed class ReplayDataset
 {
     private readonly Candle[] trade;

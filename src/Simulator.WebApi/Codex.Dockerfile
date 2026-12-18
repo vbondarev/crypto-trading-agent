@@ -18,6 +18,8 @@ COPY src/Simulator.Core/Simulator.Core.csproj src/Simulator.Core/
 RUN dotnet restore --disable-parallel src/Simulator.WebApi/Simulator.WebApi.csproj -r linux-x64
 COPY src/Simulator.Application/ src/Simulator.Application/
 COPY src/Simulator.Core/ src/Simulator.Core/
+COPY src/Simulator.WebApi/appsettings.json src/Simulator.WebApi/
+COPY src/Simulator.WebApi/Configuration/ src/Simulator.WebApi/Configuration/
 COPY src/Simulator.WebApi/Background/ src/Simulator.WebApi/Background/
 COPY src/Simulator.WebApi/*.cs src/Simulator.WebApi/
 COPY src/Simulator.WebApi/Controllers/ src/Simulator.WebApi/Controllers/

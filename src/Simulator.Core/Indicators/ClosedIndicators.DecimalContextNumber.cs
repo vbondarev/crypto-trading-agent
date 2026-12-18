@@ -7,7 +7,7 @@ namespace Simulator.Core.Indicators;
 
 internal static partial class ClosedIndicators
 {
-    // Reference decimal arithmetic sums positive prices with 28 significant digits and half-even rounding.
+    // Эталон суммирует положительные цены с 28 значащими цифрами и округлением половин к чётному.
     private readonly record struct DecimalContextNumber(BigInteger Coefficient, int Exponent)
     {
         internal static DecimalContextNumber FromDouble(double value)

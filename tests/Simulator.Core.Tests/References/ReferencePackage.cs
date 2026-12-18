@@ -112,7 +112,7 @@ internal static class ReferencePackage
                 return;
             }
 
-            // Reject extension records before TarReader can interpret their payload.
+            // Отклоняем записи расширений до разбора их содержимого классом TarReader.
             if (!ValidChecksum(header) || header[156] != (byte)'0' || !header.Slice(257, 6).SequenceEqual("ustar\0"u8) ||
                 header.Slice(157, 100).ContainsAnyExcept((byte)0) || names.Count >= maxEntries)
             {

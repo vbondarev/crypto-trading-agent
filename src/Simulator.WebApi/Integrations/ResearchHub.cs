@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class ResearchHub(ResearchStore store, DeliveryReceipts receipts) : Hub
+internal sealed class ResearchHub(IResearchStore store, DeliveryReceipts receipts) : Hub
 {
     public override async Task OnConnectedAsync()
     {

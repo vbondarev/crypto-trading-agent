@@ -6,7 +6,7 @@ namespace Simulator.WebApi.Extensions;
 
 internal static partial class HttpExtensions
 {
-    // Explicit allowlist prevents either host from discovering the other role's controllers.
+    // Явный список контроллеров исключает обнаружение контроллеров другой роли.
     private sealed class RoleControllers<T> : IApplicationFeatureProvider<ControllerFeature>
     {
         public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)

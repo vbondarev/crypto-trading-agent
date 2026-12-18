@@ -43,7 +43,7 @@ internal static class ArchiveProfileCases
         Id("Archive.TickDataVelesArchiveTests.Veles2014252380ReplaysAddAndTwoTakesToClose"),
     ];
 
-    // The immutable v1.0 inventory predates the folder namespaces. Keep its names for hashing only.
+    // Неизменяемая опись v1.0 создана до введения пространств имён по каталогам. Её имена нужны только для хеширования.
     public static IReadOnlyDictionary<ArchiveCaseId, ArchiveCaseId> RegistryCases { get; } =
         All.ToDictionary(id => id with { Test = Prefix + id.Test[(id.Test.IndexOf('.', Prefix.Length) + 1)..] });
 

@@ -49,8 +49,8 @@ foreach ($message in 'ERROR: failed to configure gha cache importer','ERROR: cac
 if (Test-CacheFailure @('ERROR: cache unavailable','ERROR: process dotnet did not complete successfully')) {
     throw 'Build failure masked'
 }
-# A second suite on the same commit must neither invalidate a new success
-# nor let an old success hide a pending or failed replacement.
+# Второй набор проверок того же коммита не должен отменять новый успех
+# или позволять старому успеху скрыть незавершённую либо проваленную повторную проверку.
 $job.steps[1].conclusion='success'
 $check.details_url='https://github.com/vbondarev/crypto-trading-agent/actions/runs/20/job/40'
 $older = $check.Clone()

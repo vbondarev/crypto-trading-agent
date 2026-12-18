@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-// Never include request data, response text or exception messages in Actions output.
+// Данные запросов, текст ответов и сообщения исключений нельзя выводить в Actions.
 function operation(path) {
   if (path.includes('/statuses')) return 'statuses';
   if (path.includes('/pulls/')) return 'pr';
@@ -29,13 +29,13 @@ export function reason(error) {
 function delayFor(response, attempt) {
   const hint = response.headers.get('retry-after');
   const delay = hint === null ? 0 : /^\d+$/.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - Date.now();
-  // A long or ambiguous server cooldown must fail closed instead of retrying early.
+  // Если срок ожидания сервера слишком велик или неоднозначен, прекращаем попытки без досрочного повтора.
   if (!Number.isFinite(delay) || delay > 5000) return null;
   return Math.max(delay, 1000 * (2 ** attempt));
 }
 
-// A dispatched run can briefly disappear even after a successful poll.
-// Share the visibility budget across polls of that exact run, never across writes.
+// Запуск может ненадолго исчезнуть из выдачи даже после успешного опроса.
+// Общий лимит ожидания видимости действует при опросах одного запуска, отдельно для каждой операции записи.
 export function dispatchedRunReader(path, token, send = fetch, pause = sleep) {
   const visibility = { remaining: 2 };
   return () => perform(path, token, undefined, send, pause, visibility);

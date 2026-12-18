@@ -16,6 +16,15 @@ public sealed class ResearchTests : IDisposable
         """);
 
     [Fact]
+    public void StartUsesInstructionProvider()
+    {
+        var store = new ResearchStore(root);
+        var service = new ResearchService(store, new UnavailableInstructions());
+        Assert.Throws<InvalidOperationException>(() => service.Start("test", Body, []));
+        Assert.Null(store.Read());
+    }
+
+    [Fact]
     public void ContractStates()
     {
         Assert.Equal(new[] { "Подготовка данных", "Недостаточно данных", "Запуск координатора", "Анализ",
@@ -80,7 +89,7 @@ public sealed class ResearchTests : IDisposable
     }
 
     [Fact]
-    public void ImmutableInstructions()
+    public async Task ImmutableInstructions()
     {
         var path = Path.Combine(root, "image");
         var archive = Path.Combine(root, "archive");
@@ -90,12 +99,14 @@ public sealed class ResearchTests : IDisposable
         Assert.Equal(first, source.Pin());
         Assert.Single(Directory.GetFiles(archive));
         File.WriteAllText(Path.Combine(archive, first), "bad");
-        Assert.Equal("v1", source.Read(first));
+        Assert.Equal("v1", await source.ReadAsync(first, TestContext.Current.CancellationToken));
         File.WriteAllText(path, "v2");
         Assert.NotEqual(first, source.Pin());
-        Assert.Equal("v1", source.Read(first));
+        Assert.Equal("v1", await source.ReadAsync(first, TestContext.Current.CancellationToken));
         File.WriteAllText(Path.Combine(archive, first), "bad");
-        Assert.Throws<InvalidDataException>(() => source.Read(first));
+        await Assert.ThrowsAsync<InvalidDataException>(() => source.ReadAsync(first, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.ReadAsync(first, new CancellationToken(true)));
+        Assert.Equal(2, Directory.GetFiles(archive).Length);
     }
 
     [Theory]

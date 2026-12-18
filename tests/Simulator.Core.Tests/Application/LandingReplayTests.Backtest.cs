@@ -68,7 +68,7 @@ public sealed partial class LandingReplayTests
 
         Assert.Equal(request.Start, result.StartUtc);
         Assert.Equal(request.End, result.EndUtc);
-        // The shifted value at 180000 needs the candle at 0, which minute_start_ms excludes.
+        // Для сдвинутого значения в 180000 нужна свеча в 0, которую исключает minute_start_ms.
         Assert.Equal(new long[] { 240_000, 300_000 }, result.Report.EntrySignals);
     }
 

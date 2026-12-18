@@ -1,5 +1,5 @@
-# GitHub's filter=latest returns one check per suite. Editing a PR or
-# marking it ready can create more than one suite for the very same HEAD.
+# С фильтром filter=latest GitHub возвращает одну проверку на набор. Редактирование PR
+# или перевод в готовность к ревью могут создать несколько наборов для одной версии HEAD.
 function Select-LandingCheck($Page, [string]$Head) {
     $items = @($Page.check_runs)
     if (!$Page.total_count -or $items.Count -ne $Page.total_count) { throw 'Incomplete Landing results' }
@@ -10,14 +10,14 @@ function Select-LandingCheck($Page, [string]$Head) {
             $item.id -ne [long]$Matches[2]) { throw 'Unexpected Landing source' }
         $byRun.Add([long]$Matches[1], $item)
     }
-    # Never search backwards for green. Validate this run's workflow, job,
-    # conclusion and HEAD/BASE together in Assert-LandingEvidence.
+    # Не ищем прошлые успехи. Для этого запуска совместно проверяем процесс, задание,
+    # итог и пару HEAD/BASE в Assert-LandingEvidence.
     $last = $byRun.Keys | Sort-Object -Descending | Select-Object -First 1
     $byRun[$last]
 }
 
-# The push SHA may be a squash commit. Require identical content and the
-# exact base the two protected status contexts were issued against.
+# После слияния с объединением коммитов SHA может отличаться. Требуем совпадения содержимого
+# и точной базы, для которой получены оба обязательных статуса.
 function Assert-LandingEvidence($Commit, $Pr, $HeadTree, $Base, $Statuses, $Controller, $Run, $Job, $Check) {
     $head = $Pr.head.sha
     $repo = 'vbondarev/crypto-trading-agent'

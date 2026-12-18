@@ -35,7 +35,7 @@ internal static partial class ResearchIndicators
 
     private static double StandardDeviation(ReadOnlySpan<double?> window)
     {
-        // Center before taking the mean so rounding near the price level does not flatten tiny moves.
+        // Перед усреднением центрируем ряд, чтобы округление на уровне цены не скрыло малые изменения.
         var origin = window[0]!.Value;
         var scale = 0.0;
         foreach (var value in window)
@@ -155,7 +155,7 @@ internal static partial class ResearchIndicators
             return Math.Exp(-0.5 * square);
         }
 
-        // The reference evaluates every weight even when there are too few candles.
+        // Эталон вычисляет каждый вес даже при нехватке свечей.
         Weight(center <= (period - 1) / 2.0 ? period - 1 : 0);
         var nearest = (int)Math.Round(center);
         if (Weight(nearest) == 0)

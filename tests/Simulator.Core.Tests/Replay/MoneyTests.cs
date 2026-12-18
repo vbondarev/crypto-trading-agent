@@ -110,7 +110,7 @@ public sealed class MoneyTests
             new[] { new HistoryBar(fixture.Trade[0] with { StartMs = prior }) }.Concat(fixture.Trade.Select(c => new HistoryBar(c))),
             new[] { fixture.Mark[0] with { StartMs = prior } }.Concat(fixture.Mark),
             [KeyValuePair.Create(stamp, 0d)], 4, fixture.Instrument, new Dictionary<int, HistoryBar[]>());
-        // This fixture starts at 23:58 UTC. Only midnight is on the four-minute cadence.
+        // Данные начинаются в 23:58 UTC. Из соседних значений только полночь совпадает с четырёхминутным шагом.
         var window = history.Window(fixture.Start, fixture.End);
         Assert.Equal(new FundingCoverage("COMPLETE", 1, 1, 0, 0), window.Coverage);
         var missing = new HistoricalData(
