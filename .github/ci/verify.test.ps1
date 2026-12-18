@@ -6,13 +6,13 @@ try {
     $hash = (Get-FileHash $assembly).Hash
     $catalog = Get-Content -Raw "$PSScriptRoot/cases.json" | ConvertFrom-Json
     $now = [DateTimeOffset]::UtcNow
-    $names = foreach ($id in $catalog.archive + $catalog.manual) {
+    $legacyNames = foreach ($id in $catalog.archive + $catalog.manual) {
         $id -creplace '^Simulator\.Core\.Tests\.\w+\.', 'Simulator.Core.Tests.'
     }
     # Independent oracle for the migration. Only tests read the source tree.
     $testRoot = Get-Item "$PSScriptRoot/../../tests/Simulator.Core.Tests"
     $files = Get-ChildItem $testRoot -Recurse -File -Filter '*.cs'
-    $nextNames = foreach ($name in $names) {
+    $names = foreach ($name in $legacyNames) {
         $className = $name.Split('.')[3]
         $source = @($files | Where-Object Name -CEQ "$className.cs")
         if ($source.Count -ne 1 -or !(Select-String -LiteralPath $source[0] -Pattern "\bclass $className\b" -CaseSensitive -Quiet)) {
@@ -21,7 +21,7 @@ try {
         $folder = [IO.Path]::GetRelativePath($testRoot.FullName, $source[0].DirectoryName).Replace([IO.Path]::DirectorySeparatorChar, [char]'.')
         $name.Replace(".$className.", ".$folder.$className.")
     }
-    if ([string]::Join(';', $nextNames) -cne [string]::Join(';', ($catalog.archive + $catalog.manual))) { throw 'Catalog paths' }
+    if ([string]::Join(';', $names) -cne [string]::Join(';', ($catalog.archive + $catalog.manual))) { throw 'Catalog paths' }
     function New-Rows($names) {
         foreach ($name in $names) {
             $method, $variant = $name.Split('|')
@@ -31,23 +31,25 @@ try {
         }
     }
     $rows = New-Rows $names
-    $nextRows = New-Rows $nextNames
+    $legacyRows = New-Rows $legacyNames
     $xml = '<assemblies><assembly name="{0}" failed="0" errors="0" not-run="0" passed="1" skipped="44" total="45" start-rtf="{1}"><test result="Pass"/>{2}</assembly></assemblies>' -f $assembly,$now.ToString('o'),($rows -join '')
-    function Test-Report($Text, $Expected, $Digest = $hash) {
+    function Test-Report($Text, $Expected, $Digest = $hash, $Reason = '') {
         Set-Content "$root/ordinary.xml" $Text
         $passed = $true
         try { & "$PSScriptRoot/verify.ps1" ordinary $root $assembly $Digest ($now.ToUnixTimeSeconds()) }
-        catch { $passed = $false }
+        catch {
+            if ($Reason -and $_.Exception.Message -cne $Reason) { throw }
+            $passed = $false
+        }
         if ($passed -ne $Expected) { throw 'Incorrect report verdict' }
     }
     Test-Report $xml $true
-    $nextXml = $xml.Replace(($rows -join ''), ($nextRows -join ''))
-    Test-Report $nextXml $true
-    Test-Report ($nextXml.Replace($nextRows[43], $rows[43])) $false
-    Test-Report ($nextXml.Replace($nextRows[0], $nextRows[1])) $false
-    Test-Report ($nextXml.Replace('xrp-long','wrong')) $false
-    Test-Report ($nextXml.Replace('ArchivedAdaWindow','Other')) $false
-    Test-Report ($nextXml.Replace($nextRows[0],'').Replace('skipped="44" total="45"','skipped="43" total="44"')) $false
+    # The entire former catalog must fail even with correct counters.
+    Test-Report ($xml.Replace(($rows -join ''), ($legacyRows -join ''))) $false -Reason 'Unexpected cases'
+    Test-Report ($xml.Replace($rows[43], $legacyRows[43])) $false
+    Test-Report ($xml.Replace('xrp-long','wrong')) $false
+    Test-Report ($xml.Replace('ArchivedAdaWindow','Other')) $false
+    Test-Report ($xml.Replace($rows[0],'').Replace('skipped="44" total="45"','skipped="43" total="44"')) $false
     Test-Report $xml $false 'wrong'
     Test-Report ($xml.Replace($rows[0],$rows[1])) $false
     Test-Report ($xml.Replace($rows[0],'')) $false
@@ -94,33 +96,35 @@ try {
     $receipt.results = @($items[1]) + $items[1..31]
     Test-ArchiveReport 'Duplicate'
     $receipt.results = $items
-    $nextItems = @(foreach ($name in $nextNames[0..31]) {
+    $legacyItems = @(foreach ($name in $legacyNames[0..31]) {
         $method, $variant = $name.Split('|')
         @{test=$method;variant=$variant;result='Pass'}
     })
-    $nextStrict = $strict.Replace(($rows[0..31] -join '').Replace('Skip','Pass'), ($nextRows[0..31] -join '').Replace('Skip','Pass'))
-    Set-Content $report $nextStrict
+    $receipt.results = $legacyItems
     Test-ArchiveReport 'Receipt cases'
-    $receipt.results = $nextItems
-    Test-ArchiveReport 'Receipt cases'
-    $receipt.archive_profile.results = $nextItems
-    Test-ArchiveReport 'Missing inventory'
     $receipt.results = $items
+    $receipt.archive_profile.results = $legacyItems
     Test-ArchiveReport 'Receipt cases'
-    $receipt.results = $nextItems[1..31]
+    $receipt.archive_profile.results = $items
+    $receipt.results = $items[1..31]
     Test-ArchiveReport 'Receipt cases'
-    $receipt.results = $nextItems
+    $receipt.results = $items
     foreach ($bad in @(
-        $nextStrict.Replace('xrp-long','wrong')
-        $nextStrict.Replace('ArchivedAdaWindow','Other')
-        $nextStrict.Replace($nextRows[0].Replace('Skip','Pass'),$rows[0].Replace('Skip','Pass'))
-        $nextStrict.Replace($nextRows[0].Replace('Skip','Pass'),'').Replace('passed="32" skipped="0" total="32"','passed="31" skipped="0" total="31"')
+        $strict.Replace('xrp-long','wrong')
+        $strict.Replace('ArchivedAdaWindow','Other')
+        $strict.Replace($rows[0].Replace('Skip','Pass'),$legacyRows[0].Replace('Skip','Pass'))
+        $strict.Replace($rows[0].Replace('Skip','Pass'),'').Replace('passed="32" skipped="0" total="32"','passed="31" skipped="0" total="31"')
     )) {
         Set-Content $report $bad
         Test-ArchiveReport 'Unexpected cases'
     }
-    Set-Content $report $strict
-    Test-ArchiveReport 'Receipt cases'
+    # All three witnesses agree on the old names. The catalog itself must reject them.
+    $legacyXml = $strict.Replace(($rows[0..31] -join '').Replace('Skip','Pass'), ($legacyRows[0..31] -join '').Replace('Skip','Pass'))
+    Set-Content $report $legacyXml
+    $receipt.results = $legacyItems
+    $receipt.archive_profile.results = $legacyItems
+    Test-ArchiveReport 'Unexpected cases'
+    Write-Output 'Rejected both complete legacy profiles'
     Set-Content "$run/extra.xml" $strict
     Test-ArchiveReport 'XML count'
     Write-Output 'Report contracts passed'
