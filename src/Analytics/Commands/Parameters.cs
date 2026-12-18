@@ -14,7 +14,7 @@ public static class Parameters
     public static string Digest(JsonNode parameters) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Key(parameters))));
 
-    // Persist compact UTF-8. Escaping all supplementary characters changes existing claim IDs.
+    // Сохраняем компактный UTF-8. Экранирование всех символов вне основной плоскости изменит существующие идентификаторы заявок.
     private static string Key(JsonNode? value) => value switch
     {
         null => "null",
@@ -111,7 +111,7 @@ public static class Parameters
         obj[field] = value;
     }
 
-    // Move the decimal point as text so tiny percentages never collapse to zero.
+    // Смещаем десятичный разделитель в тексте, чтобы малые проценты не округлялись до нуля.
     private static string Fraction(string input)
     {
         var match = System.Text.RegularExpressions.Regex.Match(input,

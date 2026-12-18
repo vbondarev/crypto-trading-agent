@@ -40,7 +40,7 @@ export async function execute(io, mode = 'full') {
   for (const [index, result] of results.entries()) {
     if (result.status === 'rejected') console.error(contexts[index] + ': ' + reason(result.reason));
   }
-  // A failed dispatch or a lost response must not be interpreted as a completed test.
+  // Ошибка запуска или потеря ответа не означают, что тест завершён.
   for (const [index, context] of contexts.entries()) {
     const admitted = await io.validate();
     if (mode === 'broken-mixed' || (index && !admitted)) passed[index] = false;

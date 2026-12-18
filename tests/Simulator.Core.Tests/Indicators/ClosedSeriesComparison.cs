@@ -1,11 +1,10 @@
 using Simulator.Core.History;
 using Simulator.Core.Indicators;
-using Simulator.Core.Replay;
 using Simulator.Core.Tests.Replay;
 
 namespace Simulator.Core.Tests.Indicators;
 
-internal static class ClosedSeriesComparison
+internal static partial class ClosedSeriesComparison
 {
     internal static void Verify(ClosedSeriesFixture fixture, SeriesSnapshot reference, SeriesSnapshot actual)
     {
@@ -115,8 +114,6 @@ internal static class ClosedSeriesComparison
             throw Mismatch(site, field, left, right);
         }
     }
-
-    private readonly record struct Point(long Time, string Label);
 
     private static ReplayComparison.Mismatch Mismatch<T>(Point point, string field, T left, T right) =>
         new(point.Time, FormattableString.Invariant(

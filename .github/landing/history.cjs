@@ -1,4 +1,4 @@
-// Synthetic closed minute plus one minute of earlier context. No exchange or account access.
+// Синтетическая закрытая минута и предшествующая минута для контекста. Без доступа к бирже и счёту.
 for (const symbol of ['SOLUSDT','BTCUSDT','ETHUSDT']) {
   for (const opened of [1704056340000,1704056400000]) {
     console.log(JSON.stringify({symbol,opened,closed:opened+60000,available:opened+60001,

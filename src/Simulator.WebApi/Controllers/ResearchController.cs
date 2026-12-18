@@ -5,7 +5,7 @@ namespace Simulator.WebApi.Controllers;
 
 [ApiController]
 [Route("api/v1/research")]
-internal sealed class ResearchController(ResearchService research, ResearchStore store, DeliveryReceipts receipts,
+internal sealed partial class ResearchController(ResearchService research, IResearchStore store, DeliveryReceipts receipts,
     ResearchJournal journal) : ControllerBase
 {
     [HttpGet]
@@ -27,8 +27,6 @@ internal sealed class ResearchController(ResearchService research, ResearchStore
     public IActionResult Received(string id, [FromBody] Receipt receipt) =>
         research.Read(id) is { } run && receipts.Confirm(receipt.Ticket, run, receipt.Version, receipt.Signal)
             ? NoContent() : NotFound();
-
-    public sealed record Receipt(string Ticket, long Version, bool Signal);
 
     [HttpGet("{id}")]
     public IActionResult Read(string id) => research.Read(id) is { } run ? Ok(run) : NotFound();

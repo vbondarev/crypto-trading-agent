@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class S01TimingTests
+public sealed partial class S01TimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_S01_BENCHMARK") == "1";
 
@@ -100,7 +100,7 @@ public sealed class S01TimingTests
         }
     }
 
-    // S01 and S02.01 compare the complete JSON shape with their frozen fixtures.
+    // S01 и S02.01 сверяют полную структуру JSON с зафиксированными примерами.
     internal static object LegacyResult(object result) => result switch
     {
         SeriesResult x => new
@@ -129,6 +129,4 @@ public sealed class S01TimingTests
 
     private static IEnumerable<object> LegacyMinutes(IEnumerable<MinuteState> minutes) => minutes.Select(x =>
         new { x.TimeMs, x.Equity, x.Realized, x.Quantity, x.MarkPrice });
-
-    private sealed record Request(string Phase, int Iterations);
 }

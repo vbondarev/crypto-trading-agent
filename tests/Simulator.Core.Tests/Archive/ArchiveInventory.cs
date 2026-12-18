@@ -40,7 +40,7 @@ internal static class ArchiveInventory
         }
     }
 
-    // The fingerprint survives moving roots. External files are still bound by group, leaf name and content.
+    // Отпечаток сохраняется при переносе корней. Внешние файлы по-прежнему привязаны к группе, имени и содержимому.
     private static string LogicalPath(string path, KeyValuePair<string, string>[] roots)
     {
         foreach (var (key, root) in roots)

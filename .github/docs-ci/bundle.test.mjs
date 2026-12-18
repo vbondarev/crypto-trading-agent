@@ -14,7 +14,7 @@ function reject(pattern) {
 }
 try {
   cpSync(path,join(dir,path),{recursive:true});
-  // Start with an absent required root, then corrupt a local reference in that same root.
+  // Сначала обязательный корень отсутствует, затем повреждаем локальную ссылку в этом же корне.
   const source=join(dir,path,'coordinator.md');
   rmSync(source);
   reject(/ENOENT.*coordinator\.md/);

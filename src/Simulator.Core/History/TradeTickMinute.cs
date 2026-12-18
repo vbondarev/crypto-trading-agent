@@ -2,10 +2,6 @@ using System.Globalization;
 
 namespace Simulator.Core.History;
 
-public readonly record struct TradeTick(decimal TimeSeconds, string Symbol, decimal Price, decimal Quantity);
-
-public readonly record struct TradeTickBatch(long StartMs, IReadOnlyList<TradeTick> Trades);
-
 internal sealed class TradeTickMinute
 {
     private readonly TradeTick[] ticks;

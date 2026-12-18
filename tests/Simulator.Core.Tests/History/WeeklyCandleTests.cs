@@ -1,4 +1,3 @@
-using Analytics.Commands;
 using Simulator.Core.History;
 using Simulator.Core.Indicators;
 using Simulator.Core.Replay;
@@ -54,7 +53,7 @@ public sealed class WeeklyCandleTests
     [Fact]
     public void WeeklyCloseSignalMatchesMondayOnVelesControlWindow()
     {
-        // Synthetic closes distinguish Thursday Jan 2 from Monday Jan 6.
+        // Синтетические цены закрытия различают четверг 2 января и понедельник 6 января.
         var rows = Enumerable.Range(0, 19 * 1440).Select(i =>
         {
             var price = i >= 9 * 1440 ? 205 : 195;

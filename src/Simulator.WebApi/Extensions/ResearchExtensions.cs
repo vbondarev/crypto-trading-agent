@@ -2,10 +2,16 @@ namespace Simulator.WebApi.Extensions;
 
 internal static class ResearchExtensions
 {
-    public static IServiceCollection AddResearchStorage(this IServiceCollection services, IConfiguration config)
+    public static IServiceCollection AddResearchStorage(this IServiceCollection services, StorageOptions options)
     {
-        services.AddSingleton(_ => new ResearchStore(config["RESEARCH_HOME"] ?? "/data"));
-        services.AddSingleton(new Instructions(config["BUNDLE"] ?? "/app/bundle.json", config["ARCHIVE"] ?? "/archive"));
+        services.AddSingleton(_ => new ResearchStore(options.Directory));
+        if (options.Bundle != null && options.Archive != null)
+        {
+            services.AddSingleton<IResearchStore>(sp => sp.GetRequiredService<ResearchStore>());
+            services.AddSingleton<IHistoryReader>(sp => sp.GetRequiredService<History>());
+            services.AddSingleton<IInstructions>(new Instructions(options.Bundle, options.Archive));
+        }
+
         return services.AddSingleton<History>();
     }
 
@@ -15,15 +21,23 @@ internal static class ResearchExtensions
         return services.AddHostedService<ResearchWorker>();
     }
 
-    public static void ImportHistory(this WebApplication app, TextReader input)
+    public static async Task ImportHistoryAsync(this WebApplication app, TextReader input, CancellationToken token)
     {
-        app.Services.GetRequiredService<History>().Import(ReadLines());
-        IEnumerable<string> ReadLines()
+        var history = app.Services.GetRequiredService<History>();
+        var batch = new List<string>(250);
+        while (await input.ReadLineAsync(token) is { } line)
         {
-            while (input.ReadLine() is { } line)
+            batch.Add(line);
+            if (batch.Count == 250)
             {
-                yield return line;
+                await history.ImportAsync(batch, token);
+                batch.Clear();
             }
+        }
+
+        if (batch.Count != 0)
+        {
+            await history.ImportAsync(batch, token);
         }
     }
 }

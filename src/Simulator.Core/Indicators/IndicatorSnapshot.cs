@@ -2,7 +2,7 @@ using Simulator.Core.History;
 
 namespace Simulator.Core.Indicators;
 
-/// <summary>Latest values on a chronological, gap-free series of closed candles.</summary>
+/// <summary>Последние значения по хронологическому ряду закрытых свечей без пропусков.</summary>
 public sealed record IndicatorSnapshot(
     double? Ema20, double? Ema50, double? Rsi14, double? Atr14, double? Atr14Percent, double? RelativeVolume20)
 {

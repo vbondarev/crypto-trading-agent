@@ -4,14 +4,12 @@ using Simulator.Core.Replay;
 
 namespace Simulator.Core.Tests.Fixtures;
 
-internal sealed record MoneyFixture(Candle[] Trade, Candle[] Mark, long Start, long End,
+internal sealed partial record MoneyFixture(Candle[] Trade, Candle[] Mark, long Start, long End,
     long[] Signals, InstrumentRules Instrument, ReplayOptions Options, Dictionary<long, double> Funding)
 {
     internal ReplayActionStreams? Actions { get; init; }
     internal TickMinuteInput[]? TickMinutes { get; init; }
     internal string? MarketSymbol { get; init; }
-
-    internal sealed record TickMinuteInput(long StartMs, double Volume, TradeTick[] Ticks);
     internal static MoneyFixture Read(JsonElement root, JsonElement? shared = null) =>
         new(S01Fixture.ReadBars((shared ?? root).GetProperty("trade")), S01Fixture.ReadBars((shared ?? root).GetProperty("mark")),
             root.GetProperty("startMs").GetInt64(), root.GetProperty("endMs").GetInt64(),

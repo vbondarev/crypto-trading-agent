@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Replay;
 
-public sealed class ReplayReuseTests
+public sealed partial class ReplayReuseTests
 {
     internal static readonly string[] Labels = ["union", "per-group", "legacy"];
     internal static string HistoryArchive => Environment.GetEnvironmentVariable("SIMULATOR_HISTORY_ARCHIVE")!;
@@ -98,8 +98,6 @@ public sealed class ReplayReuseTests
         return (new(data, original.Replay.Start, original.Replay.End),
             cases, cases.Select(item => Request(item.Label, item.Fixture)).ToArray());
     }
-
-    private sealed record BatchCase(string Label, SignalScheduleFixture Fixture, SignalScheduleExpectation Expected);
 
     [Fact]
     public void StageCacheUsesTheEffectiveClockAndGroupOrder()

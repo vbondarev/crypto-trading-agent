@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class GridTimingTests
+public sealed partial class GridTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_GRID_TIMING") == "1";
 
@@ -94,6 +94,4 @@ public sealed class GridTimingTests
             Send(new { elapsedMs });
         }
     }
-
-    private sealed record Request(string Phase, int Iterations);
 }

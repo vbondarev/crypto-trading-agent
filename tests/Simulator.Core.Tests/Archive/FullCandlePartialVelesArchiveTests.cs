@@ -37,7 +37,7 @@ public sealed class FullCandlePartialVelesArchiveTests
         Assert.Equal("https://veles.finance/cabinet/backtests/2013674506", observed.GetProperty("url").GetString());
         Assert.Equal("Full Candle", observed.GetProperty("mode").GetString());
 
-        // The archived migration defaulted to Candle. The observed Veles report used Full Candle.
+        // При миграции архива по умолчанию применялся Candle. В наблюдаемом отчёте Veles использовался Full Candle.
         var request = migrated with { Options = migrated.Options with { Calculation = "Full Candle" } };
         var events = new List<GridEvent>();
         var report = new BacktestService().Run(request, events.Add).Report;
@@ -72,7 +72,7 @@ public sealed class FullCandlePartialVelesArchiveTests
             Assert.Equal(MoscowMinute(expected.Name), trade.EntryMs);
             Assert.Equal(finalOrder == "TP2" ? "TP" : "BREAK_EVEN", trade.Reason);
             Assert.Equal(2, trade.ExitLegs.Count);
-            // The Veles TP2 deal row labels the execution minute. The two break-even deal rows label its close.
+            // Строка TP2 в Veles отмечает минуту исполнения. Две строки безубытка отмечают её закрытие.
             var rowTime = MoscowMinute(expected.Value.GetProperty("veles_exit").GetString()!);
             Assert.Equal(rowTime + (finalOrder == "TP2" ? PreparedReplay.MinuteMs : 0), trade.ExitMs);
         }

@@ -1,3 +1,4 @@
+using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 using Simulator.Application.Diagnostics;
@@ -5,11 +6,27 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Application;
 
-public sealed class JournalTests : IDisposable
+public sealed partial class JournalTests : IDisposable
 {
     private readonly string directory = Directory.CreateTempSubdirectory().FullName;
     private readonly Clock clock = new();
     private readonly Capture capture = new();
+
+    private ResearchJournal Create(bool coordinator, string path, bool debug, TimeProvider time, TextWriter output,
+        ILogEventSink? additional = null)
+    {
+        var service = coordinator ? "coordinator" : "web";
+        var config = new LoggerConfiguration()
+            .MinimumLevel.Is(debug ? LogEventLevel.Debug : LogEventLevel.Information)
+            .Enrich.WithProperty("Service", service)
+            .WriteTo.Sink(ResearchJournal.Daily(path, service, output, "{Timestamp:O} {Level} {Service:l} OriginalTraceId={OriginalTraceId:l} ResearchId={ResearchId:l} TraceId={TraceId:l} SpanId={SpanId:l} ParentSpanId={ParentSpanId:l} {Message:lj} Version={Version} Generation={Generation} State={State:l} Method={Method:l} Route={Route:l} Status={Status} ElapsedMs={ElapsedMs} Failure={Failure:l} CoordinatorStatus={CoordinatorStatus:l}"));
+        if (additional != null)
+        {
+            config.WriteTo.Sink(additional);
+        }
+
+        return new ResearchJournal(config, time);
+    }
 
     [Theory]
     [InlineData(true, "coordinator")]
@@ -18,7 +35,7 @@ public sealed class JournalTests : IDisposable
     {
         const string secret = "PRIVATE-MARKER\r\nforged";
         using var output = new StringWriter();
-        using (var journal = new ResearchJournal(coordinator, directory, false, clock, output, capture))
+        using (var journal = Create(coordinator, directory, false, clock, output, capture))
         {
             using var scope = journal.Begin(Operation.RequestReceived);
             journal.Write(Operation.RequestReceived, method: "POST", route: "api/v1/research");
@@ -32,7 +49,7 @@ public sealed class JournalTests : IDisposable
             journal.Write(Operation.Recovery);
         }
 
-        using (var restart = new ResearchJournal(coordinator, directory, true, clock, output))
+        using (var restart = Create(coordinator, directory, true, clock, output))
         {
             restart.Write(Operation.Poll, level: LogEventLevel.Debug);
             restart.Write(Operation.ServiceFailed, level: LogEventLevel.Fatal);
@@ -60,18 +77,4 @@ public sealed class JournalTests : IDisposable
     }
 
     public void Dispose() => Directory.Delete(directory, true);
-
-    private sealed class Capture : ILogEventSink
-    {
-        public List<LogEvent> Events { get; } = [];
-
-        public void Emit(LogEvent logEvent) => Events.Add(logEvent);
-    }
-
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 20, 59, 59, TimeSpan.Zero);
-
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
 }

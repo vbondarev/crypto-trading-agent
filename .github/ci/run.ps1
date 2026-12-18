@@ -74,7 +74,7 @@ try {
     Save-NetworkDelta imagebytes $networkStart
     docker volume create $work > $null
     docker volume create $reports > $null
-    # Only the tar stream crosses into the build. Never check out the candidate on the runner.
+    # В сборку поступает только поток tar. Исходники проверяемой версии не разворачиваем на исполнителе.
     Complete-Phase
     $phase = 'source'
     $paths = git ls-tree -r --name-only $Head -- src
@@ -107,7 +107,7 @@ try {
     $start = docker run @offline $image date -u +%s
     $test = $offline + @('-v',"$work`:/work",'-v',"$reports`:/evidence")
     if ($IsLinux -and ($Probe -or $Archive)) {
-        # A capability-free container cannot read a runner-owned 0600 bind mount.
+        # Контейнер без дополнительных привилегий не прочитает подключённый файл исполнителя с правами 0600.
         $runnerGroup = id -g
         if ($runnerGroup -cnotmatch '^[0-9]+$') { throw 'Invalid group' }
         $test += @('--group-add', $runnerGroup)
@@ -116,7 +116,7 @@ try {
         Complete-Phase
         $phase = 'probe'
         if ($Archive -or !$RunId) { throw 'Invalid probe' }
-        # A non-sensitive canary follows the same read-only mount and output suppression path.
+        # Безопасный маркер проходит тот же путь с подключением только для чтения и подавлением вывода.
         $marker = [IO.Path]::GetTempFileName()
         $bytes = [Text.Encoding]::UTF8.GetBytes("simulator-probe-$RunId")
         Set-Content -LiteralPath $marker -Value ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)))
@@ -151,12 +151,12 @@ try {
     Complete-Phase
     if ($Metrics) {
         try { [IO.File]::WriteAllText($Metrics, ($times | ConvertTo-Json -Compress)) }
-        catch { # Timings are optional and cannot change the verification verdict.
+        catch { # Замеры времени необязательны и не влияют на результат проверки.
         }
     }
     Write-Output 'Verified'
 } catch {
-    # Only the trusted host writes this line. Never forward a process error to Actions.
+    # Эту строку пишет только доверенный узел. Ошибки процесса нельзя пересылать в Actions.
     Write-Output "failed:$phase"
     throw "CI failed at $phase"
 } finally {

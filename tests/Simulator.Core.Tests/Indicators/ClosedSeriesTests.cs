@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Simulator.Application.Storage;
 using Simulator.Core.History;
 using Simulator.Core.Indicators;
 using Simulator.Core.Replay;

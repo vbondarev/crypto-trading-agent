@@ -54,7 +54,7 @@ export async function main(runCommand = run) {
   if (mode === 'live') {
     await admit('archive-admission', pending);
     stage = 'download';
-    // Keep host access private to the runner. Docker mounts only the file, never its parent.
+    // Доступ на узле есть только у исполнителя. В Docker подключаем файл без родительского каталога.
     const dir = mkdtempSync(join(env.RUNNER_TEMP, 'references-'));
     chmodSync(dir, 0o700);
     const file = join(dir, 'simulator-reference-v1.0.tar.xz');

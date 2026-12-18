@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class ReplayStatisticsTimingTests
+public sealed partial class ReplayStatisticsTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_STATISTICS_TIMING") == "1";
 
@@ -83,6 +83,4 @@ public sealed class ReplayStatisticsTimingTests
             Send(new { elapsedMs = elapsed });
         }
     }
-
-    private sealed record Request(string Phase, int Iterations);
 }

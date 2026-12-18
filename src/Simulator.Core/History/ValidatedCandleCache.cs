@@ -5,8 +5,6 @@ using Simulator.Core.Replay;
 
 namespace Simulator.Core.History;
 
-internal sealed record ValidatedCandleRows(HistoryBar[] Trade, Candle[] Mark);
-
 internal static class ValidatedCandleCache
 {
     private static ReadOnlySpan<byte> Magic => "SIMBARS2"u8;
@@ -27,7 +25,7 @@ internal static class ValidatedCandleCache
         return digest.GetHashAndReset();
     }
 
-    // The wire key uses the original sorted, compact, ASCII JSON, including extra market metadata.
+    // Ключ протокола строится из исходного компактного JSON в ASCII с сортировкой ключей и дополнительными данными рынка.
     private static void AppendJson(StringBuilder json, JsonElement value)
     {
         switch (value.ValueKind)
@@ -95,7 +93,7 @@ internal static class ValidatedCandleCache
         }
 
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
-        // The reference switches to scientific notation below 1e-4 or at 1e16.
+        // Эталон переходит к экспоненциальной записи ниже 1e-4 или начиная с 1e16.
         var magnitude = Math.Abs(number);
         var formatted = number.ToString("R", invariant).ToLowerInvariant();
         if (magnitude != 0 && (magnitude < 0.0001 || magnitude >= 1e16))
@@ -234,7 +232,7 @@ internal static class ValidatedCandleCache
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or OverflowException)
         {
-            // Cache writes are optional after all source files and the window have been checked.
+            // После проверки всех исходных файлов и окна запись в кэш необязательна.
         }
         finally
         {

@@ -3,17 +3,8 @@ using Simulator.Core.Veles;
 
 namespace Simulator.Core.Replay;
 
-public static class ReplayEngine
+public static partial class ReplayEngine
 {
-    private readonly record struct Position(ReplayGrid Plan, long EntryMs, long FundingSince, double Cost,
-        double Quantity, double EntryFee, int Filled, int ActiveEnd, double LastFill,
-        double Funding = 0, bool TakeSignalBlocked = false, List<ExitLeg>? Legs = null,
-        double PartialNet = 0, double? BreakEven = null)
-    {
-        internal double Average => Cost / Quantity;
-        internal int CompletedTakes => Legs?.Count ?? 0;
-    }
-
     public static ReplayResult Run(PreparedReplay input)
     {
         if (input.Signals.Length != 1)
@@ -493,7 +484,7 @@ public static class ReplayEngine
 
                 var stamp = TickMilliseconds(tick.TimeSeconds);
                 var afterAdds = held;
-                // Only orders already active at the beginning of this record may fill on this print.
+                // По этой сделке могут исполниться лишь ордера, активные в начале записи.
                 while (afterAdds.Filled < held.ActiveEnd && tick.Price <= TickLevel(held.Plan.Orders[afterAdds.Filled].Price))
                 {
                     var order = held.Plan.Orders[afterAdds.Filled];

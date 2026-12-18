@@ -6,10 +6,6 @@ using Microsoft.VisualBasic.FileIO;
 
 namespace Simulator.Core.Veles;
 
-public sealed record VelesSummary(string Url, JsonElement PlatformResults);
-public sealed record VelesJournalRow(DateTimeOffset EntryMsk, DateTimeOffset? FirstFillMsk, DateTimeOffset ExitMsk,
-    string Reason, string Grid, string? DisplayedNet);
-
 public static class VelesEvidence
 {
     private static readonly TimeSpan Moscow = TimeSpan.FromHours(3);

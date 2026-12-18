@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class ClosedSeriesTimingTests
+public sealed partial class ClosedSeriesTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_SERIES_TIMING") == "1";
 
@@ -73,6 +73,4 @@ public sealed class ClosedSeriesTimingTests
             Send(new { elapsedMs = elapsed });
         }
     }
-
-    private sealed record Request(string Phase, int Iterations);
 }

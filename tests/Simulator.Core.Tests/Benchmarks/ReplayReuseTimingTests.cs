@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class ReplayReuseTimingTests
+public sealed partial class ReplayReuseTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_REUSE_TIMING") == "1";
 
@@ -164,6 +164,4 @@ public sealed class ReplayReuseTimingTests
         GC.KeepAlive(last);
         return elapsed;
     }
-
-    private sealed record Request(string Phase, int Iterations);
 }

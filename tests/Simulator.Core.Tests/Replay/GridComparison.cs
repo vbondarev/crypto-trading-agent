@@ -1,16 +1,9 @@
-using System.Text.Json;
 using Simulator.Core.Replay;
 using Simulator.Core.Tests.Fixtures;
 
 namespace Simulator.Core.Tests.Replay;
 
-internal sealed record GridExpectation(SeriesResult Series, GridEvent[] Events)
-{
-    internal static GridExpectation Read(string path) =>
-        JsonSerializer.Deserialize<GridExpectation>(File.ReadAllBytes(path), S01Fixture.Json)!;
-}
-
-internal static class GridComparison
+internal static partial class GridComparison
 {
     internal static void Verify(GridExpectation expected, SeriesResult actual, IReadOnlyList<GridEvent> events,
         InstrumentRules instrument, ReplayOptions options, bool withSignalActions = false)
@@ -241,8 +234,6 @@ internal static class GridComparison
             throw first;
         }
     }
-
-    private readonly record struct Site(long Time, string Label = "");
 
     private static void Steps(Site time, string field, double? left, double? right, double step)
     {

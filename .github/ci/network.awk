@@ -1,8 +1,8 @@
-# Select one default IPv4 route. Never sum virtual and physical interfaces.
+# Выбираем один маршрут IPv4 по умолчанию. Не суммируем виртуальные и физические интерфейсы.
 FILENAME == ARGV[1] {
     if ($2 == "00000000" && $8 == "00000000") {
         routes++
-        # Require RTF_UP (0x1) without RTF_REJECT (0x200).
+        # Требуется RTF_UP (0x1) без RTF_REJECT (0x200).
         if ($4 ~ /^[0-9a-fA-F][014589cCdD][0-9a-fA-F][13579bBdDfF]$/) nic = $1
     }
     next

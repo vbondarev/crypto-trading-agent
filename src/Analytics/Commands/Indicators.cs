@@ -33,7 +33,7 @@ public static class Indicators
         {
             throw new ArgumentException("Expected an ISO date and time with a timezone");
         }
-        // Preserve the original microsecond cutoff even when the input has sub-microsecond precision.
+        // Сохраняем исходную границу в микросекундах даже при более точных входных данных.
         cutoff = Regex.Replace(cutoff.Replace(',', '.'), @"(\.[0-9]{6})[0-9]+", "$1");
         if (!DateTimeOffset.TryParse(cutoff, invariant, DateTimeStyles.AdjustToUniversal, out var end))
         {

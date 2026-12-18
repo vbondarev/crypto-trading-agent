@@ -5,13 +5,6 @@ namespace Simulator.Core.Veles;
 
 public static partial class VelesComparison
 {
-    private sealed record PlatformDeal(VelesJournalRow Raw, DateTimeOffset Entry, DateTimeOffset Exit, int Filled, ReplayDecimal? Net);
-    private sealed record LocalDeal(DateTimeOffset Entry, DateTimeOffset? Exit, string? Reason, int Filled);
-    private sealed record Difference(DateTimeOffset At, DateTimeOffset Entry, string Kind, string[] Fields,
-        PlatformDeal? Veles, LocalDeal? Local);
-    private sealed record Journal(Dictionary<string, object?> Fields, RoundingEvidence Rounding, double? Drawdown,
-        Difference? Difference);
-
     private static Journal CompareJournal(IReadOnlyList<VelesJournalRow> rows, VelesLocalRun local, VelesComparisonOptions rules)
     {
         var platforms = new Dictionary<DateTimeOffset, PlatformDeal>();

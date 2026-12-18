@@ -188,7 +188,7 @@ public sealed partial class LandingReplayTests
         {
             VerifyMixedMinuteOrder(executions, events, report, instrument);
         }
-        // Compare by sequence, reporting the first differing timestamp instead of only a trade count.
+        // Сравниваем по порядку и сообщаем первую различающуюся метку времени, а также число сделок.
         for (var i = 0; i < Math.Min(trades.Length, actual.Count); i++)
         {
             var oracle = trades[i];

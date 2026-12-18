@@ -3,6 +3,36 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const step = Number(process.argv[2]);
+function checkSettings() {
+  const {spawnSync} = require('node:child_process');
+  const execute = (mode, settings, overrides = {}) => {
+    const env={RESEARCH_SETTINGS:'/tmp/check-settings.json',RESEARCH_LOGS:'/tmp/verify-logs',...overrides};
+    const args = ['compose','exec','-T',...Object.entries(env).flatMap(([k,v])=>['-e',k+'='+v]),
+      'web','sh','-ec','cat > /tmp/check-settings.json && exec dotnet Simulator.WebApi.dll "$@"','check',...mode];
+    return spawnSync('docker',args,{input:JSON.stringify(settings),encoding:'utf8',timeout:15000});
+  };
+  const rejects = (field,settings,mode=[],overrides={}) => {
+    const result=execute(mode,settings,overrides);
+    assert.equal(result.status,1);
+    assert(result.stderr.includes(field));
+    assert(!result.stderr.includes('PRIVATE-MARKER'));
+  };
+  rejects('RESEARCH_SETTINGS',{},[],{RESEARCH_SETTINGS:'/app/wwwroot/PRIVATE-MARKER.json'});
+  rejects('Coordinator:Address',{Coordinator:{Address:'https://example.invalid'}});
+  rejects('Codex:McpAddress',{Codex:{McpAddress:'https://example.invalid:8081'}},['coordinator'],{CODEX_SIMULATION:'1'});
+  rejects('ResearchWorker:PollMilliseconds',{ResearchWorker:{PollMilliseconds:0}});
+  rejects('RESEARCH_LOGS',{},['import'],{RESEARCH_LOGS:'/app/appsettings.json'});
+  for(const outputTemplate of ['{TraceIdBad} {OriginalTraceIdBad} {ResearchIdBad} {MessageBad}',
+    '{{TraceId}} {OriginalTraceId} {ResearchId} {Message}', '{TraceId} {OriginalTraceId} {ResearchId} {Message} {NewLine}']){
+    rejects('Serilog:WriteTo:Research',{Serilog:{WriteTo:{Research:{Args:{outputTemplate}}}}},['import']);
+  }
+  // Пустой импорт не обращается к рабочей базе и не требует настроек координатора.
+  const valid=execute(['import'],{RESEARCH_DEBUG:false,Codex:{McpAddress:'invalid'},Kestrel:{Endpoints:{Probe:{Url:'invalid'}}}},
+    {Serilog__MinimumLevel:'Debug', RESEARCH_HOME:'/tmp/verify-import'});
+  assert.equal(valid.status,0);
+  assert.match(valid.stdout,/ Debug web .* LoggingConfigured /);
+}
+
 const origin = 'http://127.0.0.1:' + (process.env.RESEARCH_PORT || '58095');
 const url = origin + '/api/v1/research';
 const file = 'evidence/run.json';
@@ -26,7 +56,7 @@ function journal(service,run) {
   assert.equal(new Set(rows).size,rows.length);
   const saved=lines(file);
   assert.equal(new Set(saved).size,saved.length);
-  // Reads can overlap a poll. Bracket the console snapshot with file reads.
+  // Чтение может совпасть с опросом. Читаем файл до и после снимка консоли.
   for (const line of lines(before)) assert(rows.includes(line));
   for (const line of rows) {
     assert(line.includes(' OriginalTraceId='+run.originalTraceId+' '));
@@ -160,6 +190,7 @@ async function archiveFaults() {
 
 async function run() {
   if(step===5){
+    checkSettings();
     const invalid=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',
       'Idempotency-Key':'PRIVATE-MARKER','X-Research-Trace':'PRIVATE-MARKER','Cookie':'session=PRIVATE-MARKER',
       Authorization:'Bearer PRIVATE-MARKER'},body:'{"symbol":"PRIVATE-MARKER"}'});
@@ -173,7 +204,7 @@ async function run() {
     assert.equal((await fetch(origin+'/data/logs/')).status,404);
     assert((await submit('invalid',{},422)).errors.symbol);
     assert.equal((await overview()).current,null);
-    for(const path of ['/mcp/a/1/b','/sessions/a/1/b','/bundle.json'])
+    for(const path of ['/mcp/a/1/b','/sessions/a/1/b','/bundle.json','/appsettings.json','/research.json'])
       assert.equal((await fetch(origin+path)).status,404);
     scenario('hold');
     await fixtureDatabase('history');
@@ -409,12 +440,12 @@ async function visual(browser) {
     await page.screenshot({fullPage:true,path:'evidence/strategies.png'});
     return;
   }
-  // 1280 physical pixels at double scale, 640 CSS pixels.
+  // 1280 физических пикселей при двойном масштабе соответствуют 640 пикселям CSS.
   const scaled=await open(browser,640,400,fixture,2);
   assert(await scaled.page.evaluate(()=>devicePixelRatio===2 && document.documentElement.scrollWidth<=innerWidth));
   await scaled.page.screenshot({path:"evidence/double-scale.png",fullPage:true});
   await scaled.page.close();
-  // Delay, duplicate and reorder snapshots on the actual browser handler.
+  // Имитируем задержки, дубли и перестановку снимков в реальном обработчике браузера.
   const routed=await open(browser,1120,790,fixture);
   const visible={...current,version:100,action:'Контроль версии'};
   routed.replay(visible);
@@ -424,7 +455,7 @@ async function visual(browser) {
   await routed.page.waitForTimeout(200);
   assert.equal(await routed.page.getByText(visible.action,{exact:true}).count(),1);
   await routed.page.close();
-  // Form widths in CSS pixels on c51f66e, measured in Chrome at 100%.
+  // Ширина формы в пикселях CSS на c51f66e по измерениям в Chrome при масштабе 100%.
   const baseline={"320":273.21875,"375":326,"394":344.25,"395":345.21875,"396":346.1875,"438":386.5,"439":387.46875,"440":388.40625,"519":464.25,"520":465.21875,"521":466.1875,"564":507.46875,"599":541.0625,"600":542,"601":542.96875,"643":583.28125,"644":584.25,"645":585.21875,"719":656.25,"720":657.21875,"721":658.1875,"759":694.65625,"760":695.625,"761":696.5625,"764":699.46875,"767":702.34375,"768":671.28125,"769":672.25,"800":702,"803":704.90625,"804":705.84375,"805":706.8125,"1280":1024,"1707":1024};
   for(const [name,run] of Object.entries({
     launch:{...current,stage:-1,state:'Запуск координатора',total:null,action:'Сверяет условия исследования с сохранённой формой'},

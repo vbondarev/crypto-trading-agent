@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-internal static class SimulatorBenchmarks
+internal static partial class SimulatorBenchmarks
 {
     private const string Prefix = "S01_RESULT=";
     private const int WarmupBatches = 2;
@@ -92,7 +92,7 @@ internal static class SimulatorBenchmarks
     private static async Task<object> MeasureAsync(BenchmarkScenario scenario)
     {
         scenario.Input.Verify();
-        // Keep the measured child cold and fail before starting its timer.
+        // Не прогреваем измеряемый дочерний процесс и завершаем его при ошибке до запуска таймера.
         if (scenario.Input.Directory == TestFixtures.DirectoryFor("S01"))
         {
             VerifySyntheticSeries(scenario.Environment["SIMULATOR_S01_FIXTURE"],
@@ -307,6 +307,4 @@ internal static class SimulatorBenchmarks
             $"UNVERIFIED: {error.Message}",
         _ => error.Message,
     };
-
-    private sealed record BenchmarkTiming(string Phase, int IterationsPerBatch, int Samples, double MinMs, double MedianMs, double MaxMs);
 }

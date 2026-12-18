@@ -5,51 +5,6 @@ using Simulator.Core.Signals;
 
 namespace Simulator.Core.Indicators;
 
-public sealed record ClosedIndicatorSpec(ClosedValueKind Kind, int IntervalMinutes = 0)
-{
-    public CandleField Field { get; init; } = CandleField.Close;
-    public int Period { get; init; }
-    public int Fast { get; init; }
-    public int Slow { get; init; }
-    public double Start { get; init; }
-    public double Increment { get; init; }
-    public double Maximum { get; init; }
-    public double Constant { get; init; }
-    public ResearchIndicator? ResearchModel { get; init; }
-
-    public static ClosedIndicatorSpec ForResearch(string name, int intervalMinutes,
-        IReadOnlyDictionary<string, object?>? parameters = null) =>
-        new(ClosedValueKind.Research, intervalMinutes) { ResearchModel = ResearchIndicator.Create(name, parameters) };
-}
-
-public sealed class ClosedIndicatorSeries
-{
-    private readonly long[] closeTimes;
-
-    internal ClosedIndicatorSeries(long[] closeTimes, double?[] values)
-    {
-        this.closeTimes = closeTimes;
-        CloseTimes = Array.AsReadOnly(closeTimes);
-        Values = Array.AsReadOnly(values);
-    }
-
-    public IReadOnlyList<long> CloseTimes { get; }
-    public IReadOnlyList<double?> Values { get; }
-
-    public double? ValueAt(long timeMs, int shift = 0)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(shift);
-        var index = IndexAt(timeMs, shift);
-        return index >= 0 ? Values[index] : null;
-    }
-
-    internal int IndexAt(long timeMs, int shift)
-    {
-        var match = Array.BinarySearch(closeTimes, timeMs);
-        return (match >= 0 ? match : ~match - 1) - shift;
-    }
-}
-
 public sealed class ClosedSeries
 {
     private const long MinuteMs = PreparedReplay.MinuteMs;
@@ -74,7 +29,7 @@ public sealed class ClosedSeries
     public static bool IsCandleStart(long startMs, int intervalMinutes)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(intervalMinutes);
-        // Unix epoch was Thursday. The first Monday was four days later.
+        // Эпоха Unix началась в четверг. Первый понедельник наступил через четыре дня.
         var width = intervalMinutes * MinuteMs;
         var remainder = startMs % width;
         var origin = intervalMinutes == WeekMinutes ? 4 * TimeSpan.MillisecondsPerDay : 0;

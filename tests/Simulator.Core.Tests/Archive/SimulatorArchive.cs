@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
-using Simulator.Core.Replay;
 using Simulator.Core.Tests.References;
 
 namespace Simulator.Core.Tests.Archive;

@@ -9,7 +9,7 @@ try {
     $legacyNames = foreach ($id in $catalog.archive + $catalog.manual) {
         $id -creplace '^Simulator\.Core\.Tests\.\w+\.', 'Simulator.Core.Tests.'
     }
-    # Independent oracle for the migration. Only tests read the source tree.
+    # Независимый эталон миграции. Дерево исходников читают только тесты.
     $testRoot = Get-Item "$PSScriptRoot/../../tests/Simulator.Core.Tests"
     $files = Get-ChildItem $testRoot -Recurse -File -Filter '*.cs'
     $names = foreach ($name in $legacyNames) {
@@ -44,7 +44,7 @@ try {
         if ($passed -ne $Expected) { throw 'Incorrect report verdict' }
     }
     Test-Report $xml $true
-    # The entire former catalog must fail even with correct counters.
+    # Старый каталог целиком должен отклоняться даже при правильных счётчиках.
     Test-Report ($xml.Replace(($rows -join ''), ($legacyRows -join ''))) $false -Reason 'Unexpected cases'
     Test-Report ($xml.Replace($rows[43], $legacyRows[43])) $false
     Test-Report ($xml.Replace('xrp-long','wrong')) $false
@@ -83,7 +83,7 @@ try {
         if ($errorText -cne $Reason) { throw "Expected $Reason, got $errorText" }
     }
     Set-Content $report $strict
-    # A synthetic valid report must reach the separate inventory gate.
+    # Корректный синтетический отчёт должен дойти до отдельной проверки описи.
     Test-ArchiveReport 'Missing inventory'
     $receipt.report = "$root/previous/archive-results.xml"
     Test-ArchiveReport 'Receipt'
@@ -118,7 +118,7 @@ try {
         Set-Content $report $bad
         Test-ArchiveReport 'Unexpected cases'
     }
-    # All three witnesses agree on the old names. The catalog itself must reject them.
+    # Все три источника согласованы по старым именам. Их должен отклонить сам каталог.
     $legacyXml = $strict.Replace(($rows[0..31] -join '').Replace('Skip','Pass'), ($legacyRows[0..31] -join '').Replace('Skip','Pass'))
     Set-Content $report $legacyXml
     $receipt.results = $legacyItems

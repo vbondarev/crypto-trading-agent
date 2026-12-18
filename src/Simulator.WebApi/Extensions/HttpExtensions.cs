@@ -1,10 +1,6 @@
-using System.Reflection;
-using Microsoft.AspNetCore.Mvc.ApplicationParts;
-using Microsoft.AspNetCore.Mvc.Controllers;
-
 namespace Simulator.WebApi.Extensions;
 
-internal static class HttpExtensions
+internal static partial class HttpExtensions
 {
     public static void AddHttpPresentation<TController>(this IServiceCollection services)
     {
@@ -36,21 +32,12 @@ internal static class HttpExtensions
     public static void UseLanding(this WebApplication app)
     {
         app.UseDefaultFiles();
-        app.UseStaticFiles();
+        app.UseWhen(context => context.Request.Path.Value is "/index.html" or "/site.css" or "/demo.js" or "/research.js",
+            assets => assets.UseStaticFiles());
     }
 
     public static void MapResearchProgress(this WebApplication app) => app.MapHub<ResearchHub>("/updates");
 
     public static void MapResearchMcp(this WebApplication app) =>
         app.MapPost("/mcp/{id}/{generation:int}/{session}", ResearchMcp.Invoke);
-
-    // Explicit allowlist prevents either host from discovering the other role's controllers.
-    private sealed class RoleControllers<T> : IApplicationFeatureProvider<ControllerFeature>
-    {
-        public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)
-        {
-            feature.Controllers.Add(typeof(HealthController).GetTypeInfo());
-            feature.Controllers.Add(typeof(T).GetTypeInfo());
-        }
-    }
 }

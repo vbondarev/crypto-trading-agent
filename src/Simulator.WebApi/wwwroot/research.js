@@ -74,7 +74,7 @@
         selectedPackageId, verification: [...verification],
         packages: [...packages.values()].filter((item) => !snapshot.includes(item)),
       }));
-    } catch { /* The open page remains usable when browser storage is unavailable. */ }
+    } catch { /* Открытая страница остаётся доступной при недоступном хранилище браузера. */ }
   }
 
   function periodLabel({ start, end }) {
@@ -487,7 +487,7 @@
     for (let index = 0; index < group.length; index += 1) {
       const { left, operator, right } = group[index];
       const next = group[index + 1];
-      // Collapse exactly x[0] > x[1] > x[2] (or the decreasing sequence).
+      // Сворачиваем строго x[0] > x[1] > x[2] или последовательность обратного порядка.
       if (next && ['lt', 'gt'].includes(operator) && next.operator === operator
         && (left.shift ?? 0) === 0 && right.shift === 1 && next.right.shift === 2
         && sameSignalSeries(left, right) && sameSignalArgument(right, next.left) && sameSignalSeries(left, next.right)) {
@@ -541,7 +541,7 @@
     const run = strategy.local.run || {};
     const engine = run.engine || {};
     const legacy = strategy.config;
-    // Optional engine defaults apply only to a saved simulator configuration. Required cost fields have no default.
+    // Значения движка по умолчанию применимы только к сохранённой конфигурации симулятора. Обязательные поля затрат задаются явно.
     const knownConfig = run.schema_version === 1;
     const configured = (key, fallback) => Object.hasOwn(engine, key) ? engine[key] : fallback;
     const nextOpen = configured('next_open', knownConfig ? false : legacy.entry.next_open);

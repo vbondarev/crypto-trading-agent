@@ -61,7 +61,7 @@ export function checkLinks(files, read, {changed,removed}, documents = files) {
       let target;
       try {
         target = posix.join(posix.dirname(path), decodeURIComponent(relative)).replace(/\/$/, '');
-      } catch { /* Invalid escaping in a changed document is a broken link. */ }
+      } catch { /* Некорректное экранирование в изменённом документе означает повреждённую ссылку. */ }
       if ((changed.has(path) || deleted.has(target)) && target !== '.' && !files.has(target)) {
         errors.push(JSON.stringify([path,url]));
       }
@@ -101,7 +101,7 @@ export function checkMaterials(files, read) {
         break;
       }
     }
-    // Ignore comments and code blocks, even when a field occupies its own line inside them.
+    // Пропускаем комментарии и блоки кода, даже если поле внутри них занимает отдельную строку.
     const lines = tokens.filter(token => token.type === 'inline')
       .flatMap(token => token.children.filter(child => child.type === 'text').map(child => child.content));
     return {source:source.replaceAll('\r\n','\n'), lines};
@@ -151,7 +151,7 @@ export function checkMaterials(files, read) {
 export function verify(base, head) {
   for (const revision of [base,head]) assert.match(revision, /^[a-f0-9]{40}$/);
   const ancestor = git('merge-base', base, head).trim();
-  // Compare both sides of moves as deletion + addition, even for identical blobs.
+  // Обе стороны переноса сравниваем как удаление и добавление даже при совпадении содержимого.
   const delta = changes(git('diff','--raw','--no-renames','-z',ancestor,head,'--'));
   const files = new Set(['.']);
   const blobs = new Map();
@@ -181,7 +181,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const {BASE_SHA,HEAD_SHA,GITHUB_OUTPUT} = process.env;
   const {mode,linksOK} = verify(BASE_SHA,HEAD_SHA);
   if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, 'links=' + linksOK + '\nmode=' + mode + '\npair=' + BASE_SHA + ':' + HEAD_SHA + '\n');
-  // Mixed PRs must finish their normal build before reporting broken links.
+  // В смешанных PR обычная сборка должна завершиться до сообщения о повреждённых ссылках.
   if (!GITHUB_OUTPUT || !['pull_request','pull_request_target'].includes(process.env.GITHUB_EVENT_NAME)) {
     assert(linksOK, 'Invalid documentation');
   }

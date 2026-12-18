@@ -118,7 +118,7 @@ public sealed class PortfolioReplayTests
         Assert.True(Bound(130) > 50);
     }
 
-    // Integer scaling keeps the reverse boundary 57/70 exact.
+    // Целочисленное масштабирование сохраняет точную обратную границу 57/70.
     private static decimal Loss(decimal btc, decimal eth, int scale = 1) =>
         ((2 * ((100 * scale) - btc)) + (3 * (eth - (50 * scale))) +
         Math.Max((95 * scale) - btc, 0) + Math.Max(eth - (55 * scale), 0)) / scale + 3;

@@ -3,37 +3,8 @@ using Simulator.Core.Signals;
 
 namespace Simulator.Core.Exits;
 
-public sealed record ExitContinuation(string ReferenceStatus, double? ReferencePeakUsdt, double? ReferencePnlAtExitUsdt,
-    double? MissedContinuationObservedUsdt, double? MissedContinuationUsdt, bool? StrongContinuation);
-
-public sealed record ResearchedTrade(ClosedTrade Execution, long SignalMs, double PeakNetUsdt,
-    double PeakGivebackUsdt, ReplayTradeStatistics Statistics, ExitContinuation Continuation);
-
-public sealed record ExitRetention(int Trades, double? GivebackMedianUsdt, double? GivebackMeanUsdt,
-    double GivebackTotalUsdt, int MissedEvaluable, double? MissedMedianUsdt, double MissedTotalUsdt, int ExitsWithMissedMove);
-
-public sealed record FixedExitStudy(string Name, double NetUsdtPerOriginalSignal, double NetUsdt, double DrawdownUsdt,
-    double? MedianHours, ExitRetention Retention, ExitRetention RetentionStrong, int OutsideReference, int CutoffCensored,
-    IReadOnlyList<ResearchedTrade> Trades, IReadOnlyList<ReplayEquityPoint> EquityCurve);
-
-public sealed record PairedRetention(FixedExitRetentionPair CommonClosedSignals, FixedExitRetentionPair CommonStrongSignals);
-public sealed record FixedExitRetentionPair(ExitRetention Near, ExitRetention Far);
-public sealed record FixedExitComparison(FixedExitStudy Near, FixedExitStudy Far, PairedRetention PairedRetention);
-
 public static partial class ExitResearch
 {
-    private sealed record Candidate(string Id, ExitResearchTake Take, ExitResearchProtection? Protection);
-    private sealed record MeasuredTrade(ClosedTrade Execution, EvaluatedTrade Observations, ReplayTradeStatistics Statistics);
-    private sealed record ReplayWithValues(double Net, double Fees, double Funding, int Missed, bool Open, int Cancellations,
-        int AmbiguousEntries, int RejectedEntries, int RejectedTakes, int RejectedAdds, int PartialFills, int SignalStopExits,
-        int BreakEvenExits, int BlockedTakeSignals, int StopsAfterBlockedTake, ReplayStatistics Statistics,
-        MeasuredTrade[] Trades, IReadOnlyList<ReplayEquityPoint> Curve);
-    private sealed record Evaluation(Candidate Candidate, ReplayOptions Engine, ReplayWithValues Replay,
-        Dictionary<string, SignalStageCoverage> Coverage)
-    {
-        internal IReadOnlyList<ResearchedTrade> Trades { get; set; } = [];
-    }
-
     public static FixedExitComparison CompareFixed(ExitResearchData data, FrozenEntrySignals signals, ReplayOptions engine,
         double near, double far, int referenceHorizonMinutes, double strongThreshold)
     {

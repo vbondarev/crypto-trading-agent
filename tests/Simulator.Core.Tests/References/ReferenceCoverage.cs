@@ -5,7 +5,7 @@ using Simulator.Core.Tests.Archive;
 
 namespace Simulator.Core.Tests.References;
 
-// An updated interval must be observed by its own archive test, even when its ID is reused.
+// Изменённый интервал должен проверить его собственный архивный тест даже при повторном использовании идентификатора.
 internal static class ReferenceCoverage
 {
     internal const string ProfileKey = "SIMULATOR_REFERENCE_PROFILE";
@@ -23,7 +23,7 @@ internal static class ReferenceCoverage
         var item = Intervals(root).SingleOrDefault(row => Identity(row) == id);
         if (item is null)
         {
-            // Legacy cases are checked against the original pinned evidence.
+            // Прежние сценарии проверяются по исходным закреплённым данным.
             return;
         }
         var period = item["utc_period"]!;

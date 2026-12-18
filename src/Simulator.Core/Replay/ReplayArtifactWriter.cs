@@ -7,13 +7,6 @@ using Simulator.Core.Veles;
 
 namespace Simulator.Core.Replay;
 
-public sealed record ReplayArtifactEvidence(JsonElement Configuration, string ConfigurationSha256,
-    IReadOnlyDictionary<string, string> SourceSha256, IReadOnlyDictionary<string, string> InputsSha256,
-    IReadOnlyList<string> Limitations);
-
-public sealed record ReplayArtifactRun(string Name, SignalScheduleMode Schedule, ReplayReport Report, JsonElement EngineConfiguration,
-    IReadOnlyDictionary<ReplaySignalStage, SignalStageCoverage> SignalCoverage, FundingCoverage FundingCoverage);
-
 public static class ReplayArtifactWriter
 {
     private static readonly JsonSerializerOptions Json = new()
@@ -359,7 +352,7 @@ public static class ReplayArtifactWriter
         _ => value?.ToString() ?? "",
     };
 
-    // The pinned CSV writer renders a list of dictionaries for partial fills.
+    // Закреплённая версия модуля записи CSV выводит частичные исполнения списком словарей.
     private static string FormatLeg(Dictionary<string, object?> leg) =>
         "{" + string.Join(", ", leg.Select(pair => $"'{pair.Key}': " +
             (pair.Value is string text ? $"'{text}'" : FormatValue(pair.Value)))) + "}";

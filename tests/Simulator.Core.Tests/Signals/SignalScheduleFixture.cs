@@ -5,19 +5,8 @@ using Simulator.Core.Indicators;
 using Simulator.Core.Signals;
 using Simulator.Core.Tests.Fixtures;
 using Simulator.Core.Tests.Indicators;
-using Simulator.Core.Tests.Replay;
 
 namespace Simulator.Core.Tests.Signals;
-
-internal sealed record ExpectedSignalStage(long[] Events, SignalStageCoverage Coverage);
-internal sealed record ExpectedSignalDiagnostic(long TimeMs, Dictionary<ReplaySignalStage, SignalStageSnapshot> Stages);
-internal sealed record SignalScheduleExpectation(Dictionary<ReplaySignalStage, ExpectedSignalStage> Schedule,
-    ExpectedSignalDiagnostic[] Diagnostics, GridExpectation Replay)
-{
-    internal static SignalScheduleExpectation Read(string path) =>
-        TestFixtures.Read(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileName(path))
-            .Deserialize<SignalScheduleExpectation>(SignalScheduleFixture.Json)!;
-}
 
 internal sealed record SignalScheduleFixture(MoneyFixture Replay, HistoryBar[] Rows, Dictionary<int, HistoryBar[]> Warm,
     SignalStrategy Strategy, SignalScheduleMode? EntryOverride, long[] DiagnoseAt)

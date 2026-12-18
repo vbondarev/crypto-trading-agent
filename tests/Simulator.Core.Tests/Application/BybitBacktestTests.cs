@@ -1,16 +1,13 @@
-using System.Globalization;
-using System.Net;
 using System.Text.Json;
 using Simulator.Application.Backtests;
 using Simulator.Application.Bybit;
-using Simulator.Application.Storage;
 using Simulator.Core.History;
 using Simulator.Core.Replay;
 using Xunit;
 
 namespace Simulator.Core.Tests.Application;
 
-public sealed class BybitBacktestTests
+public sealed partial class BybitBacktestTests
 {
     private static readonly DateTimeOffset Start = new(2026, 12, 9, 7, 58, 0, TimeSpan.Zero);
     private const long Minute = 60_000;
@@ -155,120 +152,5 @@ public sealed class BybitBacktestTests
         Assert.Equal(request.Start, result.StartUtc);
         Assert.Equal(request.End, result.EndUtc);
         Assert.True(File.Exists(Path.Combine(request.OutputDirectory, "report", "results.json")));
-    }
-
-    private sealed class Files : IDisposable
-    {
-        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("simulator-bybit-");
-
-        internal Files()
-        {
-            var template = Path.Combine(Root, "template.json");
-            File.WriteAllText(template, """
-                {
-                  "format": "simulator-dotnet-backtest",
-                  "schema_version": 1,
-                  "market": { "symbol": "OLDUSDT" },
-                  "period": { "start_ms": 0, "end_ms": 60000 },
-                  "data": { "instrument": { "path": "missing.json" } },
-                  "options": { "budget": 100, "leverage": 1, "maker_fee": 0, "taker_fee": 0, "take_profit": 0.05 },
-                  "strategy": {
-                    "mode": "UnionCloses",
-                    "entry": { "groups": [[{
-                      "operator": "LessThan",
-                      "left": { "spec": { "kind": "Candle", "interval_minutes": 1, "field": "Close" } },
-                      "right": { "spec": { "kind": "Constant", "constant": 95 } }
-                    }]] },
-                    "exit": { "groups": [[{
-                      "operator": "LessThan",
-                      "left": { "spec": { "kind": "Candle", "interval_minutes": 1, "field": "Close" } },
-                      "right": { "spec": { "kind": "Constant", "constant": 0 } }
-                    }]] }
-                  },
-                  "service_fee_model": { "monthly_cap_usdt": 2, "positive_gross_share": 0.2 }
-                }
-                """);
-            Request = new("SOLUSDT", Start, Start.AddMinutes(4), Start.AddMinutes(-1), template, Path.Combine(Root, "run"));
-        }
-
-        internal string Root => directory.FullName;
-        internal BybitBacktestRequest Request { get; }
-        public void Dispose() => directory.Delete(recursive: true);
-    }
-
-    private sealed class Responses(string? fault = null, CancellationTokenSource? cancel = null) : HttpMessageHandler
-    {
-        internal List<string> Calls { get; } = [];
-        internal bool DisableNetwork { get; set; }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Assert.False(DisableNetwork);
-            var uri = request.RequestUri!;
-            Assert.Equal("api.bybit.com", uri.Host);
-            Assert.Null(request.Headers.Authorization);
-            Calls.Add(uri.AbsolutePath);
-            var query = uri.Query.TrimStart('?').Split('&').Select(pair => pair.Split('='))
-                .ToDictionary(parts => parts[0], parts => parts[1]);
-            Assert.Equal("linear", query["category"]);
-            Assert.Equal("SOLUSDT", query["symbol"]);
-            long Bound(string field) => long.Parse(query[field], CultureInfo.InvariantCulture);
-            object rows;
-            if (uri.AbsolutePath.EndsWith("/instruments-info", StringComparison.Ordinal))
-            {
-                rows = new[] { new
-                {
-                    symbol = "SOLUSDT", contractType = "LinearPerpetual", settleCoin = "USDT", fundingInterval = 2,
-                    priceFilter = new { tickSize = "0.01" },
-                    lotSizeFilter = new { qtyStep = "0.01", minOrderQty = "0.01" },
-                } };
-            }
-            else if (uri.AbsolutePath.EndsWith("/funding/history", StringComparison.Ordinal))
-            {
-                var timestamps = new[] { Start.AddMinutes(2).ToUnixTimeMilliseconds(), Start.ToUnixTimeMilliseconds() };
-                rows = timestamps.Where(time => fault != "missing-funding" && Bound("startTime") <= time && time <= Bound("endTime"))
-                    .Take((int)Bound("limit")).Select(time => new
-                    {
-                        symbol = "SOLUSDT", fundingRateTimestamp = time.ToString(CultureInfo.InvariantCulture), fundingRate = "0.001",
-                    }).ToArray();
-            }
-            else
-            {
-                var isTrade = uri.AbsolutePath.EndsWith("/kline", StringComparison.Ordinal);
-                if (isTrade && cancel is not null)
-                {
-                    cancel.Cancel();
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
-                if (!isTrade && fault == "page-failure")
-                {
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-                }
-
-                var page = new List<string[]>();
-                for (var time = Bound("start"); time <= Bound("end"); time += Minute)
-                {
-                    var stamp = time.ToString(CultureInfo.InvariantCulture);
-                    var warm = isTrade && time < Start.ToUnixTimeMilliseconds() && fault != "flat-warm";
-                    var price = warm ? "90" : "100";
-                    var high = isTrade && time == Start.AddMinutes(3).ToUnixTimeMilliseconds() ? "106" : price;
-                    page.Add(isTrade ? [stamp, price, high, price, price, "2", "200"] : [stamp, price, high, price, price]);
-                }
-                if (isTrade && fault == "gap")
-                {
-                    page.RemoveAt(0);
-                }
-
-                if (isTrade && fault == "duplicate")
-                {
-                    page.Add(page[0]);
-                }
-
-                page.Reverse();
-                rows = page;
-            }
-            var payload = JsonSerializer.Serialize(new { retCode = 0, result = new { category = "linear", list = rows } });
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload) });
-        }
     }
 }

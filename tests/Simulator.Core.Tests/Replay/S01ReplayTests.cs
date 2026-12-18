@@ -1,4 +1,3 @@
-using Simulator.Application.Storage;
 using Simulator.Core.Replay;
 using Simulator.Core.Tests.Benchmarks;
 using Simulator.Core.Tests.Fixtures;

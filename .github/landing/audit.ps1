@@ -5,7 +5,7 @@ param([Parameter(Mandatory)][string]$Archive, [Parameter(Mandatory)][string]$Con
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/policy.ps1"
 
-# Diff IDs of linux/amd64 from the pinned ASP.NET runtime. Review together with FROM.
+# Идентификаторы слоёв linux/amd64 из закреплённого образа ASP.NET. Проверять вместе с FROM.
 $base = @(
     '3c7800c452bd4c947dec045a278222202f8c9ab67626452146456aa02ca85676'
     '2faec1a7ba5675d02a8054de36490762767e2835908df06b02bb211480fea98c'
@@ -59,7 +59,7 @@ if ($config.os -ne 'linux' -or $config.architecture -ne 'amd64' -or
     $blobs.Count -ne ($manifest.layers.Count + 2)) { throw 'Invalid image layout' }
 
 $expected = @('Simulator.WebApi','Simulator.WebApi.dll','Simulator.WebApi.runtimeconfig.json',
-    'Serilog.dll','OpenTelemetry.dll','OpenTelemetry.Api.dll','OpenTelemetry.Api.ProviderBuilderExtensions.dll',
+    'Serilog.dll','Serilog.Settings.Configuration.dll','Microsoft.Extensions.DependencyModel.dll','appsettings.json','OpenTelemetry.dll','OpenTelemetry.Api.dll','OpenTelemetry.Api.ProviderBuilderExtensions.dll',
     'Simulator.Application.dll','Simulator.Core.dll','Simulator.WebApi.deps.json','Simulator.WebApi.staticwebassets.endpoints.json','Microsoft.Data.Sqlite.dll', 'libe_sqlite3.so',
     'SQLitePCLRaw.batteries_v2.dll','SQLitePCLRaw.core.dll','SQLitePCLRaw.provider.e_sqlite3.dll','Incursa.OpenAI.Codex.dll')
 $allowed = @($expected | ForEach-Object { "app/$_" })
@@ -83,7 +83,7 @@ for ($i=0; $i -lt $manifest.layers.Count; $i++) {
         $stream.Dispose()
         continue
     }
-    # Inspect each application layer independently, including shadowed files.
+    # Проверяем каждый слой приложения отдельно, включая перекрытые файлы.
     $stream.Position = 0
     $layer = [TarReader]::new($stream)
     try {
@@ -103,6 +103,7 @@ for ($i=0; $i -lt $manifest.layers.Count; $i++) {
                 if ((Get-Digest $data) -cne 'sha256:b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0') { throw 'Codex digest mismatch' }
                 continue
             }
+            if ($name -eq 'app/appsettings.json' -and (Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes((Join-Path $Context 'src/Simulator.WebApi/appsettings.json'))))) { throw 'Settings mismatch' }
             if ($name -eq 'app/bundle.json' -and (Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes((Join-Path $Context 'bundle.json'))))) { throw 'Instruction mismatch' }
             Assert-PublicText ([Text.Encoding]::UTF8.GetString($data))
             Assert-PublicText ([Text.Encoding]::Unicode.GetString($data))

@@ -2,8 +2,8 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace Simulator.WebApi.Background;
 
-internal sealed class ResearchWorker(ResearchStore store, History history, Instructions instructions,
-    IHubContext<ResearchHub> hub, IHttpClientFactory clients, ResearchJournal log, DeliveryReceipts receipts) : BackgroundService
+internal sealed class ResearchWorker(IResearchStore store, IHistoryReader history, IInstructions instructions,
+    IHubContext<ResearchHub> hub, IHttpClientFactory clients, ResearchJournal log, DeliveryReceipts receipts, ResearchWorkerOptions options) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -12,7 +12,7 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
         using var client = clients.CreateClient("coordinator");
         while (!stoppingToken.IsCancellationRequested)
         {
-            await Task.Delay(500, stoppingToken);
+            await Task.Delay(options.Poll, stoppingToken);
             Research? current = null;
             using var span = log.Begin(Operation.Poll);
             try
@@ -105,7 +105,7 @@ internal sealed class ResearchWorker(ResearchStore store, History history, Instr
                 string bundle;
                 try
                 {
-                    bundle = instructions.Read(run.InstructionVersion);
+                    bundle = await instructions.ReadAsync(run.InstructionVersion, token);
                 }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
                 {
