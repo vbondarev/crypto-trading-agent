@@ -2,24 +2,35 @@ namespace Simulator.WebApi.Extensions;
 
 internal static class SettingsExtensions
 {
-    public static void LoadResearchSettings(this WebApplicationBuilder builder)
+    public static IConfiguration LoadResearchSettings(this WebApplicationBuilder builder)
     {
-        var config = builder.Configuration;
-        // При запуске из другого каталога используем файл из поставки.
-        config.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), false, false);
+        // Настройки исследования не меняют адреса прослушивания и политику хоста.
+        var config = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), false, false);
         if (Environment.GetEnvironmentVariable("RESEARCH_SETTINGS") is { } path)
         {
             try
             {
-                config.AddJsonFile(Path.GetFullPath(path), false, false);
+                var root = builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
+                var fullPath = Path.GetFullPath(path);
+                var relative = Path.GetRelativePath(root, fullPath);
+                if (!Path.IsPathRooted(relative) && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                {
+                    throw new InvalidSetting("RESEARCH_SETTINGS", "файл должен находиться вне публичного каталога");
+                }
+
+                using var input = File.OpenRead(fullPath);
+                var external = new ConfigurationBuilder().AddJsonStream(input).Build();
+                config.AddInMemoryCollection(external.AsEnumerable().Where(pair =>
+                    pair.Key.Contains(':') && !pair.Key.StartsWith("Kestrel:", StringComparison.OrdinalIgnoreCase)));
             }
-            catch (Exception)
+            catch (Exception error) when (error is not InvalidSetting)
             {
                 throw new InvalidSetting("RESEARCH_SETTINGS", "файл недоступен или содержит некорректный JSON");
             }
         }
 
-        config.AddEnvironmentVariables();
+        return config.AddEnvironmentVariables().Build();
     }
 
     public static StorageOptions StorageSettings(this IConfiguration config, bool import) =>
@@ -62,9 +73,10 @@ internal static class SettingsExtensions
     {
         if (!Uri.TryCreate(config[key], UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
             uri.UserInfo.Length != 0 || uri.PathAndQuery != "/" || uri.Fragment.Length != 0 ||
+            (!uri.IsLoopback && uri.IdnHost != (port.HasValue ? "web" : "coordinator")) ||
             (port.HasValue && uri.Port != port))
         {
-            throw new InvalidSetting(key, port.HasValue ? "нужен внутренний адрес MCP на порту 8081" : "нужен базовый HTTP-адрес");
+            throw new InvalidSetting(key, port.HasValue ? "нужен внутренний адрес MCP на порту 8081" : "требуется внутренний адрес coordinator или локальный адрес");
         }
 
         return uri;

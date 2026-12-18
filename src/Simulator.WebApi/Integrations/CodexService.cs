@@ -39,7 +39,7 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
                 revoked.Add(key);
                 if (current == key && task is { IsCompleted: false })
                 {
-                    cancel!.Cancel();
+                    await cancel!.CancelAsync();
                     return Results.Ok(new CoordinatorState(CoordinatorStatus.Stopping));
                 }
 
@@ -321,7 +321,11 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
 
     public async ValueTask DisposeAsync()
     {
-        cancel?.Cancel();
+        if (cancel != null)
+        {
+            await cancel.CancelAsync();
+        }
+
         await client.DisposeAsync();
         cancel?.Dispose();
         gate.Dispose();

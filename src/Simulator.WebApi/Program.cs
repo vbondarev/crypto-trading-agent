@@ -7,11 +7,11 @@ public static class Program
         try
         {
             var builder = WebApplication.CreateBuilder(args);
-            builder.LoadResearchSettings();
-            using var journal = builder.AddResearchLogging(args is ["coordinator"]);
+            var settings = builder.LoadResearchSettings();
+            using var journal = builder.AddResearchLogging(settings, args is ["coordinator"]);
             try
             {
-                await RunAsync(builder, args, journal);
+                await RunAsync(builder, args, journal, settings);
             }
             catch (Exception error)
             {
@@ -31,12 +31,12 @@ public static class Program
         }
     }
 
-    private static async Task RunAsync(WebApplicationBuilder builder, string[] args, ResearchJournal journal)
+    private static async Task RunAsync(WebApplicationBuilder builder, string[] args, ResearchJournal journal, IConfiguration settings)
     {
         if (args is ["coordinator"])
         {
             builder.Services.AddHttpPresentation<SessionsController>();
-            builder.Services.AddSingleton(builder.Configuration.CodexSettings());
+            builder.Services.AddSingleton(settings.CodexSettings());
             builder.Services.AddCodexRuntime();
             var service = builder.Build();
             await service.InitializeCodexAsync();
@@ -54,7 +54,7 @@ public static class Program
             return;
         }
 
-        builder.Services.AddResearchStorage(builder.Configuration.StorageSettings(args is ["import"]));
+        builder.Services.AddResearchStorage(settings.StorageSettings(args is ["import"]));
         if (args is ["import"])
         {
             await using var importer = builder.Build();
@@ -63,8 +63,8 @@ public static class Program
         }
 
         builder.Services.AddHttpPresentation<ResearchController>();
-        builder.Services.AddCoordinatorClient(builder.Configuration.CoordinatorSettings());
-        builder.Services.AddSingleton(builder.Configuration.WorkerSettings());
+        builder.Services.AddCoordinatorClient(settings.CoordinatorSettings());
+        builder.Services.AddSingleton(settings.WorkerSettings());
         builder.Services.AddResearchProcessing();
         builder.Services.AddSignalR();
         builder.Services.AddSingleton<DeliveryReceipts>();

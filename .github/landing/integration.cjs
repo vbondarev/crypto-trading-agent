@@ -3,6 +3,36 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const step = Number(process.argv[2]);
+function checkSettings() {
+  const {spawnSync} = require('node:child_process');
+  const execute = (mode, settings, overrides = {}) => {
+    const env={RESEARCH_SETTINGS:'/tmp/check-settings.json',RESEARCH_LOGS:'/tmp/verify-logs',...overrides};
+    const args = ['compose','exec','-T',...Object.entries(env).flatMap(([k,v])=>['-e',k+'='+v]),
+      'web','sh','-ec','cat > /tmp/check-settings.json && exec dotnet Simulator.WebApi.dll "$@"','check',...mode];
+    return spawnSync('docker',args,{input:JSON.stringify(settings),encoding:'utf8',timeout:15000});
+  };
+  const rejects = (field,settings,mode=[],overrides={}) => {
+    const result=execute(mode,settings,overrides);
+    assert.equal(result.status,1);
+    assert(result.stderr.includes(field));
+    assert(!result.stderr.includes('PRIVATE-MARKER'));
+  };
+  rejects('RESEARCH_SETTINGS',{},[],{RESEARCH_SETTINGS:'/app/wwwroot/PRIVATE-MARKER.json'});
+  rejects('Coordinator:Address',{Coordinator:{Address:'https://example.invalid'}});
+  rejects('Codex:McpAddress',{Codex:{McpAddress:'https://example.invalid:8081'}},['coordinator'],{CODEX_SIMULATION:'1'});
+  rejects('ResearchWorker:PollMilliseconds',{ResearchWorker:{PollMilliseconds:0}});
+  rejects('RESEARCH_LOGS',{},['import'],{RESEARCH_LOGS:'/app/appsettings.json'});
+  for(const outputTemplate of ['{TraceIdBad} {OriginalTraceIdBad} {ResearchIdBad} {MessageBad}',
+    '{{TraceId}} {OriginalTraceId} {ResearchId} {Message}', '{TraceId} {OriginalTraceId} {ResearchId} {Message} {NewLine}']){
+    rejects('Serilog:WriteTo:Research',{Serilog:{WriteTo:{Research:{Args:{outputTemplate}}}}},['import']);
+  }
+  // Пустой импорт не обращается к рабочей базе и не требует настроек координатора.
+  const valid=execute(['import'],{RESEARCH_DEBUG:false,Codex:{McpAddress:'invalid'},Kestrel:{Endpoints:{Probe:{Url:'invalid'}}}},
+    {Serilog__MinimumLevel:'Debug', RESEARCH_HOME:'/tmp/verify-import'});
+  assert.equal(valid.status,0);
+  assert.match(valid.stdout,/ Debug web .* LoggingConfigured /);
+}
+
 const origin = 'http://127.0.0.1:' + (process.env.RESEARCH_PORT || '58095');
 const url = origin + '/api/v1/research';
 const file = 'evidence/run.json';
@@ -160,6 +190,7 @@ async function archiveFaults() {
 
 async function run() {
   if(step===5){
+    checkSettings();
     const invalid=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',
       'Idempotency-Key':'PRIVATE-MARKER','X-Research-Trace':'PRIVATE-MARKER','Cookie':'session=PRIVATE-MARKER',
       Authorization:'Bearer PRIVATE-MARKER'},body:'{"symbol":"PRIVATE-MARKER"}'});
@@ -173,7 +204,7 @@ async function run() {
     assert.equal((await fetch(origin+'/data/logs/')).status,404);
     assert((await submit('invalid',{},422)).errors.symbol);
     assert.equal((await overview()).current,null);
-    for(const path of ['/mcp/a/1/b','/sessions/a/1/b','/bundle.json'])
+    for(const path of ['/mcp/a/1/b','/sessions/a/1/b','/bundle.json','/appsettings.json','/research.json'])
       assert.equal((await fetch(origin+path)).status,404);
     scenario('hold');
     await fixtureDatabase('history');

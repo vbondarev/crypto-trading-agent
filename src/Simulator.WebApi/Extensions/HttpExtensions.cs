@@ -32,7 +32,8 @@ internal static partial class HttpExtensions
     public static void UseLanding(this WebApplication app)
     {
         app.UseDefaultFiles();
-        app.UseStaticFiles();
+        app.UseWhen(context => context.Request.Path.Value is "/index.html" or "/site.css" or "/demo.js" or "/research.js",
+            assets => assets.UseStaticFiles());
     }
 
     public static void MapResearchProgress(this WebApplication app) => app.MapHub<ResearchHub>("/updates");
