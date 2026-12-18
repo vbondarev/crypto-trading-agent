@@ -3,8 +3,46 @@ using Microsoft.Data.Sqlite;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class HistoryLoader(History history, BybitMinutes market, StorageOptions options)
+internal sealed class HistoryLoader(History history, BybitMinutes market, StorageOptions options) : IDisposable
 {
+    private FileStream? reserve;
+    public void Dispose()
+    {
+        reserve?.Dispose();
+        reserve = null;
+    }
+
+    private void ReserveStatus()
+    {
+        if (reserve != null)
+        {
+            return;
+        }
+
+        try
+        {
+            reserve = new FileStream(Path.Combine(options.Directory, Path.GetRandomFileName()),
+                FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.DeleteOnClose);
+            reserve.Write(new byte[512 * 1024]);
+            reserve.Flush(true);
+        }
+        catch (IOException)
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    internal Research DiskFull(Research run)
+    {
+        var next = run.Preparation ?? new Preparation([], (long)(run.Conditions.End - run.Conditions.Start).TotalMinutes);
+        var remaining = next.Required * run.Instruments().Length - next.Counts.Values.Sum();
+        var reason = Space(remaining) ??
+            "SQLite не может выделить место для записи. " + SpaceBudget.Check(remaining, 0, long.MaxValue, false);
+        Dispose();
+        current = null;
+        return (run with { Preparation = next with { Space = true } }).Finish(ResearchStatus.Error, reason);
+    }
     private readonly Queue<(string Symbol, long From, long To, bool Repeated)> pending = new();
     private string? current;
     private const long MinuteMs = 60000;
@@ -54,27 +92,36 @@ internal sealed class HistoryLoader(History history, BybitMinutes market, Storag
         if (!pending.TryPeek(out var part))
         {
             current = null;
+            Dispose();
             return history.Prepare(run with { Preparation = progress with { Symbol = null }, Reason = null }, token);
         }
 
         var (symbol, from, end, repeated) = part;
         var to = Math.Min(end, from + 1000 * MinuteMs);
         var next = progress with { Symbol = symbol, From = from, To = end };
+        try
+        {
+            ReserveStatus();
+        }
+        catch (IOException) when (Space(0) != null)
+        {
+            return DiskFull(run with { Preparation = next });
+        }
         if (run.Preparation == null || progress.Symbol != symbol || progress.From != from)
         {
             return run with { Preparation = next, Reason = null };
         }
 
         var remaining = progress.Counts.Sum(x => progress.Required - x.Value);
-        Research Full(string reason) => (run with { Preparation = next with { Space = true } }).Finish(ResearchStatus.Error, reason);
         try
         {
-            if (Space(remaining) is { } problem)
+            if (Space(remaining) != null)
             {
-                return Full(problem);
+                return DiskFull(run with { Preparation = next });
             }
 
-            var bars = await market.Page(symbol, from, to, token);
+            var defects = new Dictionary<long, string>();
+            var bars = await market.Page(symbol, from, to, token, defects);
             await Save(bars, token);
             pending.Dequeue();
             var counts = new Dictionary<string, long>(next.Counts);
@@ -85,7 +132,7 @@ internal sealed class HistoryLoader(History history, BybitMinutes market, Storag
                 if (repeated)
                 {
                     return History.Missing(run with { Preparation = next with { From = gap.From, To = gap.To } },
-                        symbol, gap.From, "пропуск или некорректная свеча после повтора");
+                        symbol, gap.From, defects.GetValueOrDefault(gap.From, "пропуск свечи") + " после повтора");
                 }
 
                 pending.Enqueue((symbol, gap.From, gap.To, true));
@@ -105,7 +152,7 @@ internal sealed class HistoryLoader(History history, BybitMinutes market, Storag
         }
         catch (SqliteException error) when (error.SqliteErrorCode == 13)
         {
-            return Full(Space(remaining) ?? "База заполнена. Освободите дополнительно не менее 8 МиБ для записи.");
+            return DiskFull(run with { Preparation = next });
         }
         catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or TaskCanceledException
             or JsonException or KeyNotFoundException or InvalidOperationException or InvalidDataException)

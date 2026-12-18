@@ -4,11 +4,15 @@ namespace Simulator.Application.Storage;
 
 internal sealed partial class History
 {
-    internal IEnumerable<Minute> Read(string symbol, long from, long to, long revision, CancellationToken token)
+    internal IEnumerable<Minute> Read(string symbol, long from, long to, long revision, CancellationToken token,
+        long? end = null, long? decision = null)
     {
         using var db = store.Open();
         using var cmd = db.CreateCommand();
-        cmd.CommandText = """
+        cmd.CommandText = end.HasValue ? """
+            SELECT opened,body FROM candles WHERE symbol=$symbol AND opened >= $from AND opened < $to
+              AND id <= $revision ORDER BY opened,id
+            """ : """
             SELECT opened,body FROM candles WHERE id IN
               (SELECT max(id) FROM candles WHERE symbol=$symbol AND opened >= $from AND opened < $to
                 AND id <= $revision GROUP BY opened) ORDER BY opened
@@ -19,6 +23,7 @@ internal sealed partial class History
         cmd.Parameters.AddWithValue("$revision", revision);
         using var rows = cmd.ExecuteReader();
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Minute? selected = null;
         while (rows.Read())
         {
             token.ThrowIfCancellationRequested();
@@ -34,8 +39,37 @@ internal sealed partial class History
 
             if (item != null && item.Opened == rows.GetInt64(0) && Check(item, symbol, now) == null)
             {
-                yield return item;
+                if (!end.HasValue)
+                {
+                    yield return item;
+                    continue;
+                }
+
+                if (selected != null && item.Opened != selected.Opened)
+                {
+                    yield return selected;
+                    selected = null;
+                }
+
+                // Для решения нужна уже опубликованная версия. В описании при отсутствии
+                // таких версий допустима первая зафиксированная финализация, но не её поправки.
+                if (decision.HasValue && item.Available >= decision.Value)
+                {
+                    continue;
+                }
+
+                if (selected == null || (item.Available < end.Value &&
+                    (selected.Available >= end.Value || item.Available > selected.Available)) ||
+                    (selected.Available >= end.Value && item.Available < selected.Available))
+                {
+                    selected = item;
+                }
             }
+        }
+
+        if (selected != null)
+        {
+            yield return selected;
         }
     }
 

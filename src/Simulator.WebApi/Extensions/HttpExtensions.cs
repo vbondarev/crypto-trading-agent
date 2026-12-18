@@ -40,7 +40,8 @@ internal static partial class HttpExtensions
             {
                 context.Response.Headers.CacheControl = "no-store";
                 var session = context.RequestServices.GetRequiredService<BrowserSessions>().Read(context);
-                if (session == null)
+                if (session == null || (context.Request.Headers.TryGetValue("X-Research-Attempt", out var attempt) &&
+                    (!Guid.TryParse(attempt, out var expected) || session.Attempt != expected)))
                 {
                     context.Response.StatusCode = 401;
                     return;

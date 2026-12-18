@@ -60,6 +60,21 @@ internal sealed class ResearchWorker(BrowserSessions sessions, IResearchStore st
                     }
                 }
             }
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 13 && current is { Active: true, DataVersion: null })
+            {
+                var failure = history.DiskFull(current);
+                try
+                {
+                    if (store.Change(current, failure) is { } saved)
+                    {
+                        log.Write(Operation.Failed, saved, LogEventLevel.Error);
+                    }
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException retry) when (retry.SqliteErrorCode == 13)
+                {
+                    log.Write(Operation.Retry, current, LogEventLevel.Warning, error: retry);
+                }
+            }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 log.Write(Operation.Retry, current, LogEventLevel.Warning, error: ex);
@@ -127,6 +142,11 @@ internal sealed class ResearchWorker(BrowserSessions sessions, IResearchStore st
             {
                 response.EnsureSuccessStatusCode();
                 status = await response.Content.ReadFromJsonAsync<CoordinatorState>(token);
+            }
+
+            if (status is { Status: CoordinatorStatus.Login, ExpiredProfile: { } expired })
+            {
+                sessions.Revoke(expired);
             }
 
             if (status?.Status is CoordinatorStatus.Login or CoordinatorStatus.Limit or CoordinatorStatus.Retry or CoordinatorStatus.Lost)

@@ -45,6 +45,7 @@ async function login() {
   for(const action of ['begin','poll']) {
     const response=await rawFetch(origin+'/api/v1/auth/'+action,{method:'POST',headers});
     assert.equal(response.status,200);
+    if(action==='begin')headers['X-Research-Attempt']=(await response.json()).attempt;
     headers.Cookie=response.headers.get('set-cookie').split(';')[0];
   }
   cookie=headers.Cookie;
@@ -215,6 +216,26 @@ async function archiveFaults() {
 async function run() {
   if(step===5){
     checkSettings();
+    // Вторая вкладка сменила cookie, пока первая ждала подтверждения.
+    const headers={'X-Research-Auth':'1',Origin:origin};
+    const exchange=action=>rawFetch(origin+'/api/v1/auth/'+action,{method:'POST',headers});
+    const begin=async()=>{
+      const reply=await exchange('begin');
+      headers.Cookie=reply.headers.get('set-cookie').split(';')[0];
+      return (await reply.json()).attempt;
+    };
+    const first=await begin(), second=await begin();
+    assert(first && second && first!==second);
+    headers['X-Research-Attempt']=first;
+    for(const action of ['poll','end'])assert.equal((await exchange(action)).status,409);
+    headers['X-Research-Attempt']=second;
+    const confirmed=await exchange('poll');
+    assert.equal(confirmed.status,200);
+    headers.Cookie=confirmed.headers.get('set-cookie').split(';')[0];
+    headers['X-Research-Attempt']=first;
+    assert.equal((await exchange('end')).status,409);
+    assert.equal((await rawFetch(url,{method:'POST',headers})).status,401);
+    assert.equal((await (await exchange('status')).json()).connected,true);
     assert.equal((await rawFetch(url)).status,401);
     const invalid=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',
       'Idempotency-Key':'PRIVATE-MARKER','X-Research-Trace':'PRIVATE-MARKER','Cookie':'session=PRIVATE-MARKER',

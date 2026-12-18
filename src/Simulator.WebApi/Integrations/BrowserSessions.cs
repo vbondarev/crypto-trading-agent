@@ -20,11 +20,19 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
         sessions.Values.Where(s => s.Valid && s.Owner == owner).OrderByDescending(s => s.Profile == preferred)
             .Select(s => (Guid?)s.Profile).FirstOrDefault();
 
-    private void Issue(HttpContext context, Guid profile, string? owner)
+    internal void Revoke(Guid profile)
+    {
+        foreach (var session in sessions.Values.Where(s => s.Profile == profile))
+        {
+            session.Revocation.Cancel();
+        }
+    }
+
+    private void Issue(HttpContext context, Guid profile, Guid attempt, string? owner)
     {
         var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var expiry = DateTimeOffset.UtcNow.AddMinutes(owner == null ? 15 : 720);
-        var session = new BrowserSession(profile, owner, expiry);
+        var session = new BrowserSession(profile, attempt, owner, expiry);
         sessions[key] = session;
         session.Revocation.CancelAfter(expiry - DateTimeOffset.UtcNow);
         session.Revocation.Token.Register(() =>
@@ -64,13 +72,22 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
         var previous = sessions.GetValueOrDefault(key);
         if (action == "status")
         {
-            return Results.Ok(new { connected = Read(context) != null });
+            var viewer = Read(context);
+            return Results.Ok(new { connected = viewer != null, attempt = viewer?.Attempt });
+        }
+
+        // Общая cookie могла смениться в другой вкладке. Попытка сама по себе не даёт доступа.
+        if (action is "poll" or "end" &&
+            (!Guid.TryParse(context.Request.Headers["X-Research-Attempt"], out var expected) ||
+             previous == null || previous.Attempt != expected))
+        {
+            return Results.Conflict();
         }
 
         if (action == "end")
         {
             previous?.Revocation.Cancel();
-            context.Response.Cookies.Delete(Name(context));
+            // Не удаляем cookie поздним ответом после входа в соседней вкладке.
             return Results.NoContent();
         }
 
@@ -95,8 +112,9 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
 
         if (action == "begin")
         {
-            Issue(context, profile, null);
-            return Results.Ok(new { state.Url, state.Code });
+            var attempt = Guid.NewGuid();
+            Issue(context, profile, attempt, null);
+            return Results.Ok(new { state.Url, state.Code, attempt });
         }
 
         if (state.Owner == null)
@@ -116,7 +134,7 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
         }
 
         pending.Revocation.Cancel();
-        Issue(context, profile, state.Owner);
-        return Results.Ok(new { connected = true });
+        Issue(context, profile, pending.Attempt, state.Owner);
+        return Results.Ok(new { connected = true, attempt = pending.Attempt });
     }
 }

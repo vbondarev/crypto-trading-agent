@@ -7,6 +7,45 @@ internal sealed class ProfileDirectory : IAsyncDisposable
     private readonly ConcurrentDictionary<Guid, CodexProfile> profiles = new();
     public CodexProfile? Find(Guid key) => profiles.GetValueOrDefault(key);
 
+    private static string DirectoryFor(Guid key) => Path.Combine(
+        Environment.GetEnvironmentVariable("CODEX_HOME") ?? throw new InvalidOperationException(), "profiles", key.ToString("N"));
+
+    // Только внутренняя привязка WebApi, пока её сессия действительна.
+    public async Task<CodexProfile?> Restore(Guid key, string owner, CancellationToken token)
+    {
+        if (Find(key) is { } existing)
+        {
+            return existing;
+        }
+
+        var path = DirectoryFor(key);
+        var marker = Path.Combine(path, "confirmed");
+        if (!File.Exists(marker) || !File.Exists(Path.Combine(path, "auth.json")) ||
+            await File.ReadAllTextAsync(marker, token) != owner)
+        {
+            return null;
+        }
+
+        var profile = new CodexProfile(path);
+        try
+        {
+            await profile.Client.InitializeAsync();
+            if (File.Exists(marker) && profiles.TryAdd(key, profile))
+            {
+                return profile;
+            }
+        }
+        finally
+        {
+            if (Find(key) != profile)
+            {
+                await profile.DisposeAsync();
+            }
+        }
+
+        return Find(key);
+    }
+
     public async Task<IResult> Exchange(Guid key, string action)
     {
         if (Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1")
@@ -25,11 +64,15 @@ internal sealed class ProfileDirectory : IAsyncDisposable
         {
             if (action == "begin")
             {
-                var parent = Environment.GetEnvironmentVariable("CODEX_HOME") ?? throw new InvalidOperationException();
-                var path = Path.Combine(parent, "profiles", Guid.NewGuid().ToString("N"));
+                var path = DirectoryFor(key);
                 if (OperatingSystem.IsWindows())
                 {
                     return Results.StatusCode(503);
+                }
+
+                if (Directory.Exists(path))
+                {
+                    return Results.Conflict();
                 }
 
                 Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -45,6 +88,7 @@ internal sealed class ProfileDirectory : IAsyncDisposable
 
             if (action == "poll" && Find(key) is { } current && await current.Poll() is { } result)
             {
+                await File.WriteAllTextAsync(Path.Combine(current.Home, "confirmed"), result.Owner);
                 return Results.Ok(result);
             }
         }
@@ -53,9 +97,15 @@ internal sealed class ProfileDirectory : IAsyncDisposable
             // Ошибки поставщика могут содержать сведения для входа.
         }
 
+        var marker = Path.Combine(DirectoryFor(key), "confirmed");
+        if (File.Exists(marker))
+        {
+            File.Delete(marker);
+        }
+
         if (profiles.TryRemove(key, out var old))
         {
-            await old.DisposeAsync();
+            await old.SignOut();
         }
 
         return action == "end" ? Results.NoContent() : Results.Unauthorized();

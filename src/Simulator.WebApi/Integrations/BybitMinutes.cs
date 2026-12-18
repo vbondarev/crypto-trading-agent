@@ -5,10 +5,11 @@ namespace Simulator.WebApi.Integrations;
 
 internal sealed class BybitMinutes(IHttpClientFactory clients)
 {
-    private async Task<JsonElement> Request(string resource, string symbol, string query, CancellationToken token)
+    private async Task<(JsonElement Result, long Snapshot)> Request(string resource, string symbol, string query, CancellationToken token)
     {
         using var client = clients.CreateClient("bybit");
         var url = $"https://api.bybit.com/v5/market/{resource}?category=linear&symbol={Uri.EscapeDataString(symbol)}{query}";
+        var requested = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var answer = await client.GetFromJsonAsync<JsonElement>(url, token);
         if (answer.GetProperty("retCode").GetInt32() != 0 ||
             answer.GetProperty("result").GetProperty("category").GetString() != "linear")
@@ -16,12 +17,13 @@ internal sealed class BybitMinutes(IHttpClientFactory clients)
             throw new HttpRequestException();
         }
 
-        return answer.GetProperty("result");
+        var snapshot = answer.TryGetProperty("time", out var stamp) ? Math.Min(requested, stamp.GetInt64()) : requested;
+        return (answer.GetProperty("result"), snapshot);
     }
 
     public async Task<long> Listing(string symbol, CancellationToken token)
     {
-        var result = await Request("instruments-info", symbol, "", token);
+        var (result, _) = await Request("instruments-info", symbol, "", token);
         foreach (var item in result.GetProperty("list").EnumerateArray())
         {
             if (item.GetProperty("symbol").GetString() == symbol &&
@@ -35,14 +37,15 @@ internal sealed class BybitMinutes(IHttpClientFactory clients)
         throw new InvalidDataException();
     }
 
-    public async Task<List<Minute>> Page(string symbol, long from, long to, CancellationToken token)
+    public async Task<List<Minute>> Page(string symbol, long from, long to, CancellationToken token,
+        Dictionary<long, string>? defects = null)
     {
         if (Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1")
         {
             return [];
         }
 
-        var response = await Request("kline", symbol, $"&interval=1&start={from}&end={to - 1}&limit=1000", token);
+        var (response, snapshot) = await Request("kline", symbol, $"&interval=1&start={from}&end={to - 1}&limit=1000", token);
         if (response.GetProperty("symbol").GetString() != symbol)
         {
             throw new InvalidDataException();
@@ -50,7 +53,7 @@ internal sealed class BybitMinutes(IHttpClientFactory clients)
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var rows = new SortedDictionary<long, Minute>();
-        var duplicate = new HashSet<long>();
+        var rejected = defects ?? new Dictionary<long, string>();
         foreach (var row in response.GetProperty("list").EnumerateArray())
         {
             decimal? Field(int index) => row.GetArrayLength() > index && row[index].ValueKind == JsonValueKind.String &&
@@ -64,10 +67,18 @@ internal sealed class BybitMinutes(IHttpClientFactory clients)
             var bar = new Minute(symbol, time, time + 60000, now, Field(1), Field(2), Field(3), Field(4), Field(5), ResearchContract.Source);
             if (!rows.TryAdd(time, bar))
             {
-                duplicate.Add(time);
+                rejected[time] = "повторяющаяся свеча";
+            }
+            else if (bar.Closed > snapshot)
+            {
+                rejected[time] = "свеча ещё не была закрыта на момент запроса";
+            }
+            else if (History.Check(bar, symbol, now) is { } problem)
+            {
+                rejected[time] = problem;
             }
         }
 
-        return rows.Values.Where(x => !duplicate.Contains(x.Opened) && History.Check(x, symbol, now) == null).ToList();
+        return rows.Values.Where(x => !rejected.ContainsKey(x.Opened)).ToList();
     }
 }

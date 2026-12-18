@@ -69,7 +69,7 @@ internal sealed class CodexService(ProfileDirectory profiles, ResearchJournal lo
                 if (!simulated && state.Status == CoordinatorStatus.Login)
                 {
                     current = null;
-                    return Results.NotFound();
+                    return Results.Ok(state with { ExpiredProfile = launch!.Profile });
                 }
 
                 if (state.Status is not (CoordinatorStatus.Login or CoordinatorStatus.Limit or CoordinatorStatus.Retry) || DateTimeOffset.UtcNow < retry)
@@ -133,7 +133,7 @@ internal sealed class CodexService(ProfileDirectory profiles, ResearchJournal lo
                 }
             }
 
-            var profile = profiles.Find(input.Profile);
+            var profile = await profiles.Restore(input.Profile, input.Owner, token);
             if (profile == null || await profile.Identity(token) != input.Owner)
             {
                 return new(CoordinatorStatus.Login);

@@ -116,7 +116,7 @@ internal sealed class HistoryAccess(History history, BybitMinutes market, Histor
             segments.Add((Math.Max(start, begin), until, long.Parse(run.DataVersion!.Split('-')[0], CultureInfo.InvariantCulture)));
         }
 
-        var rows = segments.SelectMany(p => history.Read(symbol, p.From, p.To, p.Revision!.Value, token));
+        var rows = segments.SelectMany(p => history.Read(symbol, p.From, p.To, p.Revision!.Value, token, end, decision));
         var selected = History.Aggregate(rows, Math.Max(scale, 60000), decision);
         var months = new SortedDictionary<string, long>();
         var bars = new List<Minute>();
@@ -184,7 +184,7 @@ internal sealed class HistoryAccess(History history, BybitMinutes market, Histor
 
         var version = history.Revision();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var bar in history.Read(symbol, from, to, version, token))
+        foreach (var bar in history.Read(symbol, from, to, version, token, run.Conditions.End.ToUnixTimeMilliseconds()))
         {
             hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar, ResearchStore.Json));
         }

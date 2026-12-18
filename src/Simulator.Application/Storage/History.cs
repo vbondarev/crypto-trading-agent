@@ -70,6 +70,19 @@ internal sealed partial class History(ResearchStore store) : IHistoryReader
             cmd.Parameters.AddWithValue("$symbol", symbol);
             cmd.Parameters.AddWithValue("$end", end);
             cmd.Parameters.AddWithValue("$revision", revision);
+            // Контрольная сумма охватывает и прежние версии для исторических решений.
+            cmd.CommandText = """
+                SELECT body FROM candles WHERE symbol=$symbol AND opened<$end AND id<=$revision ORDER BY opened,id
+                """;
+            using (var versions = cmd.ExecuteReader())
+            {
+                while (versions.Read())
+                {
+                    token.ThrowIfCancellationRequested();
+                    digest.AppendData(Encoding.UTF8.GetBytes(versions.GetString(0) + "\n"));
+                }
+            }
+
             cmd.CommandText = """
                 SELECT body, opened FROM candles WHERE id IN
                   (SELECT max(id) FROM candles WHERE symbol=$symbol AND opened<$end AND id<=$revision GROUP BY opened)
@@ -83,7 +96,6 @@ internal sealed partial class History(ResearchStore store) : IHistoryReader
             {
                 token.ThrowIfCancellationRequested();
                 var raw = reader.GetString(0);
-                digest.AppendData(Encoding.UTF8.GetBytes(raw + "\n"));
                 var opened = reader.GetInt64(1);
                 Minute? bar;
                 try

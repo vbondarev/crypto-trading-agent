@@ -36,6 +36,31 @@ public sealed class ResearchTests : IDisposable
         Assert.Throws<OperationCanceledException>(() => recovered.Read(first.Symbol, 0, 240000, version, new(true)).ToArray());
     }
 
+    [Theory]
+    [InlineData("SOLUSDT")]
+    [InlineData("BTCUSDT")]
+    [InlineData("ETHUSDT")]
+    public void HistoryUsesOnlyVersionsKnownAtTheCutoff(string symbol)
+    {
+        var history = new History(new ResearchStore(root));
+        var first = new Minute(symbol, 0, 60000, 62000, 1, 2, 1, 1, 0, ResearchContract.Source);
+        void Add(long time, decimal volume) => history.Import([JsonSerializer.Serialize(first with { Available = time, Volume = volume })]);
+        Add(62000, 0);
+        Add(90000, 3);
+        var revision = history.Revision();
+        Add(125000, 99);
+        var token = TestContext.Current.CancellationToken;
+        IEnumerable<Minute> Read(long end, long? decision = null, long version = long.MaxValue) =>
+            history.Read(symbol, 0, 60000, version, token, end, decision);
+        Assert.Empty(Read(120000, 62000));
+        Assert.Equal(0, Assert.Single(Read(120000, 90000)).Volume);
+        Assert.Equal(3, Assert.Single(Read(120000, 90001)).Volume);
+        Assert.Equal(3, Assert.Single(Read(120000)).Volume);
+        Assert.Equal(0, Assert.Single(Read(60000)).Volume);
+        Assert.Equal(3, Assert.Single(Read(180000, null, revision)).Volume);
+        Assert.Equal(99, Assert.Single(Read(180000)).Volume);
+    }
+
     [Fact]
     public void CapacityIncludesTemporaryFiles()
     {

@@ -61,7 +61,10 @@ internal sealed class CodexProfile(string directory) : IAsyncDisposable
         return await confirmation is { } owner ? new LoginState(owner) : null;
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync() => Close(false);
+    internal ValueTask SignOut() => Close(true);
+
+    private async ValueTask Close(bool signOut)
     {
         await stop.CancelAsync();
         if (handle != null && confirmation is { IsCompleted: false })
@@ -76,7 +79,7 @@ internal sealed class CodexProfile(string directory) : IAsyncDisposable
             }
         }
 
-        if (confirmation?.IsCompletedSuccessfully == true && confirmation.Result != null)
+        if (signOut && (confirmation == null || (confirmation.IsCompletedSuccessfully && confirmation.Result != null)))
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             try

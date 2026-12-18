@@ -994,9 +994,12 @@
   const archive = find('#sol-strategies');
   const notice = find('#login-notice');
   const channel = new BroadcastChannel('research-session');
-  let connected = false, epoch = 0, attempt = 0, live, waiting;
+  let connected = false, epoch = 0, attempt = 0, live, waiting, binding;
+  function boundHeaders(headers={}) {
+    return binding ? {...headers,'X-Research-Attempt':binding} : headers;
+  }
   async function auth(action) {
-    const response = await fetch('/api/v1/auth/'+action, {method:'POST',headers:{'X-Research-Auth':'1'},cache:'no-store'});
+    const response = await fetch('/api/v1/auth/'+action, {method:'POST',headers:boundHeaders({'X-Research-Auth':'1'}),cache:'no-store'});
     if (!response.ok) throw Error();
     return [202,204].includes(response.status) ? {} : response.json();
   }
@@ -1004,6 +1007,7 @@
     epoch++;
     attempt++;
     connected = false;
+    binding = null;
     live?.close();
     dialog.close();
     dialog.replaceChildren();
@@ -1022,7 +1026,8 @@
     find('#sol-batch-status').textContent = 'Ожидает запуска';
     updateSummary();
   }
-  function authorized() {
+  function authorized(state) {
+    binding = state.attempt;
     connected = true;
     login.classList.add('ok');
     login.textContent = '●  Codex подключён';
@@ -1035,15 +1040,22 @@
     const version = epoch;
     try {
       const state = await auth('status');
-      if (epoch===version && state.connected) authorized();
+      if (epoch===version && state.connected) authorized(state);
     } catch { if (epoch===version) message.textContent='Не удалось проверить подключение Codex.'; }
   }
   channel.onmessage = sync;
   window.addEventListener('pageshow', event=>{if(event.persisted) sync()});
   async function abortLogin() {
+    const request = binding && auth('end');
     reset();
-    await auth('end').catch(()=>{message.textContent='Не удалось подтвердить выход. Повторите попытку.'});
-    channel.postMessage('changed');
+    if (!request) return;
+    try {
+      await request;
+      channel.postMessage('changed');
+    } catch {
+      await sync();
+      message.textContent='Состояние входа изменилось. Проверьте подключение.';
+    }
   }
   dialog.oncancel = event=>{event.preventDefault(); void abortLogin()};
   function promptLogin(mode, body) {
@@ -1063,8 +1075,10 @@
     el('.primary').onclick=async()=>{
       el('.primary').disabled=true;
       try {
-        const {url,code}=await auth('begin');
+        const {url,code,attempt:id}=await auth('begin');
         if(sequence!==attempt) return;
+        binding=id;
+        channel.postMessage('changed');
         el('.tag b').textContent='Codex · Ожидаем подтверждения';
         el('h2').textContent='Подтвердите вход в ChatGPT';
         el('p').textContent='После подтверждения вернитесь на эту вкладку. Статус обновится автоматически.';
@@ -1082,7 +1096,7 @@
           if(sequence!==attempt || !state.connected) continue;
           const saved=waiting;
           reset();
-          authorized();
+          authorized(state);
           channel.postMessage('changed');
           if(saved) await submit(saved);
           else if(mode==='archive') archive.scrollIntoView();
@@ -1133,7 +1147,7 @@
       const btn=event.currentTarget;
       btn.disabled=true;
       try {
-        const response=await fetch(api+'/'+run.id+'/retry?version='+run.version,{method:'POST'});
+        const response=await fetch(api+'/'+run.id+'/retry?version='+run.version,{method:'POST',headers:boundHeaders()});
         if(!response.ok) throw Error();
         await refresh();
       } catch {btn.disabled=false}
@@ -1223,14 +1237,14 @@
   function receive(run,ticket,signal) {
     accept(run);
     if (!ticket || !run || current?.id!==run.id || current.version!==run.version) return;
-    void fetch(api+'/'+run.id+'/received',{method:'POST',headers:{'Content-Type':'application/json'},
+    void fetch(api+'/'+run.id+'/received',{method:'POST',headers:boundHeaders({'Content-Type':'application/json'}),
       body:JSON.stringify({ticket,version:run.version,signal})}).catch(()=>{});
   }
   async function refresh() {
     if(!connected) return;
     const version=epoch;
     try {
-      const response = await fetch(api,{cache:'no-store'});
+      const response = await fetch(api,{cache:'no-store',headers:boundHeaders()});
       if(response.status===401 && version===epoch) return reset();
       if (!response.ok) throw Error();
       const state = await response.json();
@@ -1289,7 +1303,8 @@
     updateSummary();
     if (delivery?.body!==body) delivery = {body,key:crypto.randomUUID()};
     try {
-      const request = () => fetch(api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':delivery.key},body});
+      const headers=boundHeaders({'Content-Type':'application/json','Idempotency-Key':delivery.key});
+      const request = () => fetch(api,{method:'POST',headers,body});
       const response = await request().catch(error=>{if(epoch!==version) throw error; return request()});
       if(version!==epoch) return;
       if (response.status===422) message.textContent = Object.entries((await response.json()).errors)
@@ -1309,7 +1324,7 @@
   cancel.onclick = async () => {
     const version=epoch;
     try {
-      const response = await fetch(api+'/'+current.id+'/cancel',{method:'POST'});
+      const response = await fetch(api+'/'+current.id+'/cancel',{method:'POST',headers:boundHeaders()});
       if (!response.ok) throw Error();
       const result=await response.json();
       if(version===epoch) accept(result);
