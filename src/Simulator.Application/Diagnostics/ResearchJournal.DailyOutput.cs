@@ -1,8 +1,4 @@
-using System.Diagnostics;
 using System.Globalization;
-using OpenTelemetry;
-using OpenTelemetry.Trace;
-using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 using Serilog.Formatting.Display;

@@ -1,6 +1,3 @@
-using Simulator.Core.History;
-using Simulator.Core.Indicators;
-
 namespace Simulator.Core.Signals;
 
 internal sealed record BoundSignalGroup(int[] Intervals, long[] Times, BoundSignalCondition[] Conditions)

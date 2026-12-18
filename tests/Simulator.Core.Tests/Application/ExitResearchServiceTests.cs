@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Simulator.Application.Research;
-using Simulator.Application.Storage;
 using Simulator.Core.Exits;
 using Simulator.Core.Tests.Fixtures;
 using Simulator.Core.Tests.Replay;

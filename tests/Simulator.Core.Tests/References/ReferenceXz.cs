@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Simulator.Core.Replay;
 
 namespace Simulator.Core.Tests.References;
 

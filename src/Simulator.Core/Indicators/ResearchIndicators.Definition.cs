@@ -1,7 +1,3 @@
-using System.Collections.ObjectModel;
-using Simulator.Core.History;
-using Simulator.Core.Replay;
-
 namespace Simulator.Core.Indicators;
 
 internal static partial class ResearchIndicators

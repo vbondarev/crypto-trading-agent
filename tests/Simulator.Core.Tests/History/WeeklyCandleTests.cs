@@ -1,4 +1,3 @@
-using Analytics.Commands;
 using Simulator.Core.History;
 using Simulator.Core.Indicators;
 using Simulator.Core.Replay;

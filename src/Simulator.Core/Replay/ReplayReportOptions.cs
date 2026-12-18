@@ -1,5 +1,3 @@
-using Simulator.Core.Veles;
-
 namespace Simulator.Core.Replay;
 
 public sealed record ReplayReportOptions(double MonthlyCapUsdt = 0, double PositiveGrossShare = 0,

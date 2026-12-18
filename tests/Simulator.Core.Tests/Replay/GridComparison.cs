@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Simulator.Core.Replay;
 using Simulator.Core.Tests.Fixtures;
 

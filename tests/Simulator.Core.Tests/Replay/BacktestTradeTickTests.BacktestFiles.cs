@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Simulator.Application.Backtests;
 using Simulator.Core.Indicators;
 using Simulator.Core.Replay;
 using Simulator.Core.Signals;

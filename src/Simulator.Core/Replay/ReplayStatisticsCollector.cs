@@ -1,5 +1,3 @@
-using Simulator.Core.Veles;
-
 namespace Simulator.Core.Replay;
 
 internal sealed class ReplayStatisticsCollector

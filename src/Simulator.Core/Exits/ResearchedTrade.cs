@@ -1,5 +1,4 @@
 using Simulator.Core.Replay;
-using Simulator.Core.Signals;
 
 namespace Simulator.Core.Exits;
 

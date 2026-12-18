@@ -1,4 +1,3 @@
-using Simulator.Core.History;
 using Simulator.Core.Indicators;
 
 namespace Simulator.Core.Signals;

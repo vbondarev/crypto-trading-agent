@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 using Analytics.Commands;
-using Simulator.Core.Replay;
 using Xunit;
 
 namespace Simulator.Core.Tests.Application;

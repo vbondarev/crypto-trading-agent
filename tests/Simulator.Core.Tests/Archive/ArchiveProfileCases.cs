@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Simulator.Core.Replay;
 
 namespace Simulator.Core.Tests.Archive;
 

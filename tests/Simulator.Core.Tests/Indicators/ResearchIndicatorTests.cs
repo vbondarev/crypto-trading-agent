@@ -3,7 +3,6 @@ using System.Text.Json;
 using Simulator.Core.History;
 using Simulator.Core.Indicators;
 using Simulator.Core.Replay;
-using Simulator.Core.Signals;
 using Simulator.Core.Tests.Fixtures;
 using Simulator.Core.Tests.History;
 using Simulator.Core.Tests.Signals;

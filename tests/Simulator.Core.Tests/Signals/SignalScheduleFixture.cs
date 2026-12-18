@@ -5,7 +5,6 @@ using Simulator.Core.Indicators;
 using Simulator.Core.Signals;
 using Simulator.Core.Tests.Fixtures;
 using Simulator.Core.Tests.Indicators;
-using Simulator.Core.Tests.Replay;
 
 namespace Simulator.Core.Tests.Signals;
 

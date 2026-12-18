@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Xml.Linq;
-using Simulator.Core.Tests.Application;
 using Simulator.Core.Tests.Benchmarks;
 using Xunit;
 

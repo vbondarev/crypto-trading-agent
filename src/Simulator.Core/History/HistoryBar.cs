@@ -1,4 +1,3 @@
-using Simulator.Core.Indicators;
 using Simulator.Core.Replay;
 
 namespace Simulator.Core.History;

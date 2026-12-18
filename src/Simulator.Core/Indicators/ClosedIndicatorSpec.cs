@@ -1,8 +1,3 @@
-using System.Collections.Concurrent;
-using Simulator.Core.History;
-using Simulator.Core.Replay;
-using Simulator.Core.Signals;
-
 namespace Simulator.Core.Indicators;
 
 public sealed record ClosedIndicatorSpec(ClosedValueKind Kind, int IntervalMinutes = 0)

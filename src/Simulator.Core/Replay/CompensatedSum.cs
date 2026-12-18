@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Simulator.Core.Replay;
 
 // Эталон компенсирует потери при округлении суммы, в том числе для чисел разных знаков.

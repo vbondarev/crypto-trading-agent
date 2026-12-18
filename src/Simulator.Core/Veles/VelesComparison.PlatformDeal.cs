@@ -1,4 +1,3 @@
-using System.Globalization;
 using Simulator.Core.Replay;
 
 namespace Simulator.Core.Veles;

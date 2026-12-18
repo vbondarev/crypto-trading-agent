@@ -1,12 +1,4 @@
-using System.Globalization;
-using System.Net;
-using System.Text.Json;
-using Simulator.Application.Backtests;
 using Simulator.Application.Bybit;
-using Simulator.Application.Storage;
-using Simulator.Core.History;
-using Simulator.Core.Replay;
-using Xunit;
 
 namespace Simulator.Core.Tests.Application;
 

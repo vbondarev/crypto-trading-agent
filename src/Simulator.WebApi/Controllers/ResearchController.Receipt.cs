@@ -1,6 +1,3 @@
-using System.Text.Json;
-using Microsoft.AspNetCore.Mvc;
-
 namespace Simulator.WebApi.Controllers;
 
 internal sealed partial class ResearchController

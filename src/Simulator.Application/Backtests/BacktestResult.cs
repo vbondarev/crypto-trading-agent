@@ -1,8 +1,5 @@
-using System.Collections.Frozen;
-using Simulator.Core.History;
 using Simulator.Core.Replay;
 using Simulator.Core.Signals;
-using Simulator.Core.Veles;
 
 namespace Simulator.Application.Backtests;
 

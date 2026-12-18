@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
-using Simulator.Core.Tests.Application;
 using Simulator.Core.Tests.Benchmarks;
 
 namespace Simulator.Core.Tests.Archive;

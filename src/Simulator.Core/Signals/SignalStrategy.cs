@@ -1,5 +1,3 @@
-using Simulator.Core.Indicators;
-
 namespace Simulator.Core.Signals;
 
 public sealed record SignalStrategy(SignalScheduleMode Mode, SignalStageRules Entry)

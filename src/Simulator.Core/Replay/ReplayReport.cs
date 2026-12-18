@@ -1,5 +1,3 @@
-using Simulator.Core.Veles;
-
 namespace Simulator.Core.Replay;
 
 public sealed record ReplayReport(SeriesResult Replay, ReplayStatistics Statistics, IReadOnlyList<ReplayTradeStatistics> Trades,

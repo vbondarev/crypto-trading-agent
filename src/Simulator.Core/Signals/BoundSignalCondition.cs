@@ -1,6 +1,3 @@
-using Simulator.Core.History;
-using Simulator.Core.Indicators;
-
 namespace Simulator.Core.Signals;
 
 internal readonly record struct BoundSignalCondition(BoundSignalOperand Left, SignalOperator Operator, BoundSignalOperand Right)
