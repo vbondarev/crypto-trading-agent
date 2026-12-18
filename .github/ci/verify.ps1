@@ -9,19 +9,8 @@ function Get-IdentitySet($Actual) {
     return ,$ids
 }
 function Assert-Profile($Expected, $Actual) {
-    # Both inputs to the migration are pinned in BASE, never inferred from the report.
-    $previous = foreach ($id in $Expected) {
-        if ($id -cnotmatch '^Simulator\.Core\.Tests\.(\w+)\.(\w+)\.(\w+\|[^|]*)$') { throw 'Catalog' }
-        $folder = $Matches[1]
-        $className = $Matches[2]
-        $suffix = $Matches[3]
-        if ($folders[$className] -cne $folder) { throw 'Folder' }
-        "Simulator.Core.Tests.$className.$suffix"
-    }
-    $oldSet = Get-IdentitySet $previous
-    $newSet = Get-IdentitySet $Expected
-    $actualSet = Get-IdentitySet $Actual
-    if (!$oldSet.SetEquals($actualSet) -and !$newSet.SetEquals($actualSet)) { throw 'Unexpected cases' }
+    $catalogSet = Get-IdentitySet $Expected
+    if (!$catalogSet.SetEquals((Get-IdentitySet $Actual))) { throw 'Unexpected cases' }
 }
 function Assert-ReceiptCases($Results, $Expected) {
     $ids = foreach ($row in $Results) {
@@ -32,7 +21,6 @@ function Assert-ReceiptCases($Results, $Expected) {
     if (!(Get-IdentitySet $ids).SetEquals([string[]]$Expected)) { throw 'Receipt cases' }
 }
 $catalog = Get-Content -Raw "$PSScriptRoot/cases.json" | ConvertFrom-Json
-$folders = Get-Content -Raw "$PSScriptRoot/case-folders.json" | ConvertFrom-Json -AsHashtable
 if ($catalog.archive.Count -ne 32 -or $catalog.manual.Count -ne 12) { throw 'Catalog' }
 if ((Get-FileHash -LiteralPath $Dll).Hash -ne $Hash) { throw 'Assembly changed' }
 $root = Get-Item -LiteralPath $Out -Force
