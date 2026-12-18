@@ -3,14 +3,6 @@ using Simulator.Core.Replay;
 
 namespace Simulator.Core.History;
 
-public readonly record struct HistoryBar(Candle Prices, double Volume = 0, double Turnover = 0);
-
-public sealed record FundingCoverage(string Status, int Observed, int? Expected = null,
-    int? Missing = null, int? OffCadence = null);
-
-public sealed record HistoryWindow(HistoryBar[] Trade, Candle[] Mark, Candle[] ExecutionTrade,
-    Candle[] ExecutionMark, FundingCoverage Coverage);
-
 public sealed class HistoricalData
 {
     private const long Minute = PreparedReplay.MinuteMs;

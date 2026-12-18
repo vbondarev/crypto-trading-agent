@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class MoneyTimingTests
+public sealed partial class MoneyTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_MONEY_TIMING") == "1";
 
@@ -80,6 +80,4 @@ public sealed class MoneyTimingTests
             Send(new { elapsedMs });
         }
     }
-
-    private sealed record Request(string Phase, int Iterations);
 }

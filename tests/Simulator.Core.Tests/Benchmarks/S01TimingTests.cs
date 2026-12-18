@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class S01TimingTests
+public sealed partial class S01TimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_S01_BENCHMARK") == "1";
 
@@ -129,6 +129,4 @@ public sealed class S01TimingTests
 
     private static IEnumerable<object> LegacyMinutes(IEnumerable<MinuteState> minutes) => minutes.Select(x =>
         new { x.TimeMs, x.Equity, x.Realized, x.Quantity, x.MarkPrice });
-
-    private sealed record Request(string Phase, int Iterations);
 }

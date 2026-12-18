@@ -4,11 +4,6 @@ using Simulator.Core.Signals;
 
 namespace Simulator.Core.Replay;
 
-public sealed record ReplayBatchRequest(string Id, long StartMs, long EndMs, ReplayOptions Options, SignalStrategy Strategy,
-    SignalScheduleMode? EntryOverride = null);
-
-public sealed record ReplayBatchResult(string Id, ScheduledReplaySignals Schedule, SeriesResult Replay);
-
 /// <summary>Owns validated history and caches the reusable parts of strategy evaluation.</summary>
 public sealed class ReplayDataset
 {

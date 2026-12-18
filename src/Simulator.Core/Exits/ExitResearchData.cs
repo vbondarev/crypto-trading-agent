@@ -8,8 +8,6 @@ using Simulator.Core.Replay;
 
 namespace Simulator.Core.Exits;
 
-public sealed record FrozenEntrySignals(string EntryId, string Sha256, IReadOnlyList<long> Times);
-
 public sealed class ExitResearchData
 {
     private readonly Candle[] trade;

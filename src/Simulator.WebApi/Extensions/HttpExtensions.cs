@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 
 namespace Simulator.WebApi.Extensions;
 
-internal static class HttpExtensions
+internal static partial class HttpExtensions
 {
     public static void AddHttpPresentation<TController>(this IServiceCollection services)
     {
@@ -43,14 +43,4 @@ internal static class HttpExtensions
 
     public static void MapResearchMcp(this WebApplication app) =>
         app.MapPost("/mcp/{id}/{generation:int}/{session}", ResearchMcp.Invoke);
-
-    // Explicit allowlist prevents either host from discovering the other role's controllers.
-    private sealed class RoleControllers<T> : IApplicationFeatureProvider<ControllerFeature>
-    {
-        public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)
-        {
-            feature.Controllers.Add(typeof(HealthController).GetTypeInfo());
-            feature.Controllers.Add(typeof(T).GetTypeInfo());
-        }
-    }
 }

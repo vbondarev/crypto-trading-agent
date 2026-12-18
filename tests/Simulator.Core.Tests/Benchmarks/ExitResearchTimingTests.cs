@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class ExitResearchTimingTests
+public sealed partial class ExitResearchTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_EXIT_RESEARCH_TIMING") == "1";
 
@@ -81,6 +81,4 @@ public sealed class ExitResearchTimingTests
             Send(new { elapsedMs = elapsed });
         }
     }
-
-    private sealed record Request(string Phase, int Iterations);
 }

@@ -3,62 +3,6 @@ using Simulator.Core.Signals;
 
 namespace Simulator.Core.Exits;
 
-public sealed record ExitResearchTake(string Id, string Kind, double? Profit = null, PartialExitOptions? Partial = null,
-    string? Filter = null);
-
-public sealed record ExitResearchProtection(string Id, string? Filter = null, double? Offset = null);
-
-public sealed record ExitResearchPair(string Id, FrozenEntrySignals Entries, ReplayOptions Engine);
-
-public sealed record ExitResearchRules(int ReferenceHorizonMinutes, double StrongReferencePeakUsdt, double LossLimitUsdt,
-    double DrawdownLimitUsdt, double MeanGivebackLimitUsdt, double StrongMedianMissedLimitUsdt, int MinimumStrongObservations);
-
-public sealed record ExitResearchPlan(long ValidationStartMs, IReadOnlyList<ExitResearchPair> Pairs,
-    IReadOnlyList<ExitResearchTake> TakeProfits, IReadOnlyList<ExitResearchProtection> Protections,
-    IReadOnlyDictionary<string, SignalCondition[][]> Filters, ExitResearchRules Rules);
-
-public sealed record ExitCandidateSummary(string Case, string Take, string Protection, ReplayOptions Engine, int RawSignals,
-    double NetUsdt, double NetPerSignalUsdt, double DrawdownUsdt, double MaxNotionalUsdt, double WorstTradeUsdt,
-    double AdverseMarkUsdt, int Closed, int Open, int Missed, int PullUpCancellations, int AmbiguousEntries,
-    int RejectedEntrySignals, int RejectedTakeLevels, int PartialFills, int Stops, int EarlyStops, int BreakEvenExits,
-    double FeesUsdt, double FundingUsdt, double? MedianHours, int BlockedTakeProfitSignals, int StopExitsAfterBlockedTakeProfit,
-    ExitRetention Retention, ExitRetention StrongRetention, bool RiskPass, IReadOnlyList<string> RiskBreaches,
-    IReadOnlyDictionary<string, SignalStageCoverage> SignalCoverage, bool SignalCoveragePass, bool RetentionPass);
-
-public sealed record ExitResearchValidation(string Status, IReadOnlyList<string> Reasons)
-{
-    public string Reason => Reasons[0];
-    public bool Passed => Status == ValidationCode.Passed;
-}
-
-public sealed record ExitPairReport(string Id, string EntryId, string? SelectedOnTraining, ExitResearchValidation Validation,
-    IReadOnlyDictionary<string, IReadOnlyList<ExitCandidateSummary>> Windows);
-public sealed record ExitMatrixRow(string Pair, string Window, string Case, string Take, string Protection,
-    int RawSignals, ExitCandidateSummary? Summary, ExitResearchValidation? Validation)
-{
-    public ExitResearchTake? TakeWithoutValidation { get; init; }
-    public ExitResearchProtection? ProtectionWithoutValidation { get; init; }
-}
-public sealed record ExitMatrixTrade(string Pair, string Window, string Case, ResearchedTrade Trade);
-public sealed record ExitMatrixResult(long StartMs, long EndMs, long ValidationStartMs, int FundingRecords, int CombinationsPerPair,
-    IReadOnlyList<ExitPairReport> Pairs, IReadOnlyList<ExitMatrixRow> Matrix, IReadOnlyList<ExitMatrixTrade> Trades);
-
-public sealed class ExitFilterPreparation
-{
-    internal ExitFilterPreparation(ExitResearchData data, ExitResearchPlan plan, FilterWindow[] windows)
-    {
-        Data = data;
-        Plan = plan;
-        Windows = windows;
-    }
-
-    internal ExitResearchData Data { get; }
-    internal ExitResearchPlan Plan { get; }
-    internal FilterWindow[] Windows { get; }
-}
-
-internal sealed record FilterWindow(string Label, long Start, long End, Dictionary<string, ScheduledSignalStage> Filters);
-
 public static partial class ExitResearch
 {
     public static ExitFilterPreparation PrepareFilters(ExitResearchData data, ExitResearchPlan plan) => PrepareFilters(data, plan, true);

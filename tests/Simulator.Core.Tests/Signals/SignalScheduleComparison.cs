@@ -4,7 +4,7 @@ using Simulator.Core.Tests.Replay;
 
 namespace Simulator.Core.Tests.Signals;
 
-internal static class SignalScheduleComparison
+internal static partial class SignalScheduleComparison
 {
     internal static void Verify(SignalScheduleFixture fixture, SignalScheduleExpectation expected, ScheduledReplaySignals actual)
     {
@@ -124,6 +124,4 @@ internal static class SignalScheduleComparison
     private static ReplayComparison.Mismatch Error<T>(Point site, string field, T left, T right) =>
         new(site.Time, FormattableString.Invariant(
             $"{DateTimeOffset.FromUnixTimeMilliseconds(site.Time):O} | {site.Name} | {field} | Эталон: {(object?)left ?? "нет"} | C#: {(object?)right ?? "нет"}"));
-
-    private readonly record struct Point(long Time, string Name);
 }

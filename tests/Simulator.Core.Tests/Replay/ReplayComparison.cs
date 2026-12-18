@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Replay;
 
-internal static class ReplayComparison
+internal static partial class ReplayComparison
 {
     internal static void Verify(ReplayResult expected, ReplayResult actual, InstrumentRules instrument)
     {
@@ -170,8 +170,6 @@ internal static class ReplayComparison
         Money(end, "итог", expected.TotalNet, actual.TotalNet);
     }
 
-    private sealed record Event(long Time, int Phase, string Kind, int Number, object Value);
-
     private static IEnumerable<Event> Events(SeriesResult result)
     {
         var events = new List<Event>();
@@ -216,10 +214,5 @@ internal static class ReplayComparison
             throw new Mismatch(minute, FormattableString.Invariant(
                 $"{DateTimeOffset.FromUnixTimeMilliseconds(minute):O} | {field} | Эталон: {(object?)expected ?? "нет"} | C#: {(object?)actual ?? "нет"}"));
         }
-    }
-
-    internal sealed class Mismatch(long time, string message) : Xunit.Sdk.XunitException(message)
-    {
-        internal long Time { get; } = time;
     }
 }

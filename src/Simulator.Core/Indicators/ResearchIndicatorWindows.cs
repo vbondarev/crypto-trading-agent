@@ -5,8 +5,6 @@ namespace Simulator.Core.Indicators;
 
 internal static partial class ResearchIndicators
 {
-    private delegate double WindowValue(ReadOnlySpan<double?> window);
-
     private static double?[] Rolling(double?[] values, int period, WindowValue operation)
     {
         var result = new double?[values.Length];

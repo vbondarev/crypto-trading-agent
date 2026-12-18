@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class SignalScheduleTimingTests
+public sealed partial class SignalScheduleTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_SCHEDULE_TIMING") == "1";
 
@@ -84,6 +84,4 @@ public sealed class SignalScheduleTimingTests
             Send(new { elapsedMs = elapsed });
         }
     }
-
-    private sealed record Request(string Phase, int Iterations);
 }

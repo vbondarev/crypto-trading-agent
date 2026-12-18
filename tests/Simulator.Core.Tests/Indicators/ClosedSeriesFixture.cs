@@ -6,23 +6,6 @@ using Simulator.Core.Tests.Fixtures;
 
 namespace Simulator.Core.Tests.Indicators;
 
-internal readonly record struct SeriesQuery(long TimeMs, int Shift);
-internal sealed record SeriesOutput(IReadOnlyList<long> CloseTimes, IReadOnlyList<double?> Values, IReadOnlyList<double?> Samples);
-
-internal sealed record SeriesSnapshot(Dictionary<int, IReadOnlyList<HistoryBar>> Candles, SeriesOutput[] Series)
-{
-    internal static SeriesSnapshot Read(string path) => JsonSerializer.Deserialize<SeriesSnapshot>(
-        File.ReadAllBytes(path), ClosedSeriesFixture.Json)!;
-
-    internal object Summary() => new
-    {
-        candles = Candles.Values.Sum(bars => bars.Count),
-        indicatorSeries = Series.Count(item => item.CloseTimes.Count > 0),
-        points = Series.Sum(item => item.Values.Count),
-        samples = Series.Sum(item => item.Samples.Count),
-    };
-}
-
 internal sealed record ClosedSeriesFixture(HistoryBar[] Rows, Dictionary<int, HistoryBar[]> Warm, int[] Intervals,
     ClosedIndicatorSpec[] Specs, SeriesQuery[] Queries)
 {

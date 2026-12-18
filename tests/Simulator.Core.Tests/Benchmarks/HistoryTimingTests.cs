@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class HistoryTimingTests
+public sealed partial class HistoryTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_HISTORY_TIMING") == "1";
 
@@ -76,6 +76,4 @@ public sealed class HistoryTimingTests
             Send(new { elapsedMs });
         }
     }
-
-    private sealed record Request(string Phase, int Iterations);
 }

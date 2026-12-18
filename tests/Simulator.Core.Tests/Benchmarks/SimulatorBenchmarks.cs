@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-internal static class SimulatorBenchmarks
+internal static partial class SimulatorBenchmarks
 {
     private const string Prefix = "S01_RESULT=";
     private const int WarmupBatches = 2;
@@ -307,6 +307,4 @@ internal static class SimulatorBenchmarks
             $"UNVERIFIED: {error.Message}",
         _ => error.Message,
     };
-
-    private sealed record BenchmarkTiming(string Phase, int IterationsPerBatch, int Samples, double MinMs, double MedianMs, double MaxMs);
 }

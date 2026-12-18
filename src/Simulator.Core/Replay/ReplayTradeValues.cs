@@ -1,6 +1,5 @@
 namespace Simulator.Core.Replay;
 
-internal sealed record EvaluatedTrade(long SignalMs, double PeakNet);
 internal sealed class ReplayTradeValues(bool keepMinuteValues)
 {
     private long signal;

@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Application;
 
-public sealed class JournalTests : IDisposable
+public sealed partial class JournalTests : IDisposable
 {
     private readonly string directory = Directory.CreateTempSubdirectory().FullName;
     private readonly Clock clock = new();
@@ -60,18 +60,4 @@ public sealed class JournalTests : IDisposable
     }
 
     public void Dispose() => Directory.Delete(directory, true);
-
-    private sealed class Capture : ILogEventSink
-    {
-        public List<LogEvent> Events { get; } = [];
-
-        public void Emit(LogEvent logEvent) => Events.Add(logEvent);
-    }
-
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 20, 59, 59, TimeSpan.Zero);
-
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
 }

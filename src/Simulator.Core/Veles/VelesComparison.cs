@@ -5,36 +5,8 @@ using Simulator.Core.Replay;
 
 namespace Simulator.Core.Veles;
 
-public sealed record VelesComparisonOptions(string? Calculation = null, string? ExitKind = null, bool LimitEntry = false,
-    VelesRounding BalanceRounding = VelesRounding.Auto, VelesRounding HeaderRounding = VelesRounding.Auto,
-    VelesRounding MpuRounding = VelesRounding.Auto);
-
-public sealed record VelesLocalRun(string Name, long StartMs, long EndMs, IReadOnlyList<ClosedTrade> Trades,
-    OpenPosition? Position, double PlatformClosedNet, double PlatformHeaderNet, double OpenDealFees, double TradeMpu,
-    double? MinuteCloseMpu, double EquityDrawdown, int StopExits, double EconomicNet, MinuteCloseMpuBasis? MpuBasis)
-{
-    public static VelesLocalRun FromReport(string name, ReplayReport report)
-    {
-        var statistics = report.Statistics;
-        return new(name, report.StartMs, report.EndMs, report.Replay.Trades, report.Replay.Position, statistics.PlatformClosedNet,
-            statistics.PlatformHeaderNet, statistics.OpenDealFees, statistics.TradeMpu, statistics.MinuteCloseMpu,
-            statistics.EquityDrawdown, statistics.StopExits, statistics.EconomicNet, statistics.MinuteCloseBasis);
-    }
-}
-
-public sealed record VelesComparisonResult(ClosedBalanceRounding BalanceRounding, IReadOnlyDictionary<string, object?> Fields);
-
 public static partial class VelesComparison
 {
-    private sealed record RoundingEvidence(VelesRounding Requested, VelesRounding Selected, string Status, int ComparedClosedDeals,
-        IReadOnlyDictionary<string, int> Matches)
-    {
-        internal object Projection() => new
-        {
-            Requested = Name(Requested), Selected = Name(Selected), Status, ComparedClosedDeals, Matches,
-        };
-    }
-
     public static VelesComparisonResult? Compare(IReadOnlyList<VelesLocalRun> runs, VelesSummary? summary,
         string? journalCsv, VelesComparisonOptions? options = null, Func<long, VelesLocalTrace?>? trace = null)
     {

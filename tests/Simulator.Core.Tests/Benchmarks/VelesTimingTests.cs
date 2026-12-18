@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Simulator.Core.Tests.Benchmarks;
 
-public sealed class VelesTimingTests
+public sealed partial class VelesTimingTests
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("SIMULATOR_VELES_TIMING") == "1";
 
@@ -81,6 +81,4 @@ public sealed class VelesTimingTests
             Send(new { elapsedMs = elapsed });
         }
     }
-
-    private sealed record Request(string Phase, int Iterations);
 }
