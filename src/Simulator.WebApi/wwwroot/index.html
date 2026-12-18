@@ -19,8 +19,10 @@
         <a href="#sol-parameters">Настройка</a>
         <a href="#sol-progress">Ход работы</a>
         <a href="#sol-strategies">Архив</a>
+        <button id="login" type="button">Войти в Codex</button>
       </nav>
     </header>
+    <div id="login-notice" hidden role="status"></div>
     <section id="sol-parameters" aria-labelledby="sol-page-title">
       <div class="heading"><h1 id="sol-page-title">Историческое исследование</h1><span class="badge" id="sol-batch-status" aria-live="polite">Ожидает запуска</span></div>
       <form id="sol-setup" class="form" autocomplete="off">
@@ -70,7 +72,7 @@
 
     </section>
 
-    <section class="page" id="sol-strategies" aria-labelledby="sol-results-title">
+    <section hidden class="page" id="sol-strategies" aria-labelledby="sol-results-title">
       <div id="results-heading">
         <header>
           <h2 id="sol-results-title">Локальный архив</h2>
@@ -210,6 +212,7 @@
     </div>
   </dialog>
 </div>
+<dialog id="codex-login" aria-labelledby="login-title"></dialog>
 <script src='demo.js'></script>
 <script src='research.js'></script>
 </body>

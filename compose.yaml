@@ -1,6 +1,8 @@
 services:
   web:
     image: ${WEB_IMAGE:-research195-web}
+    environment:
+      CODEX_SIMULATION: ${CODEX_SIMULATION:-0}
     ports:
       - "127.0.0.1:${RESEARCH_PORT:-58195}:8080"
     volumes:

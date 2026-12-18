@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace Simulator.WebApi.Background;
 
-internal sealed class ResearchWorker(IResearchStore store, IHistoryReader history, IInstructions instructions,
+internal sealed class ResearchWorker(BrowserSessions sessions, IResearchStore store, HistoryLoader history, IInstructions instructions,
     IHubContext<ResearchHub> hub, IHttpClientFactory clients, ResearchJournal log, DeliveryReceipts receipts, ResearchWorkerOptions options) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -17,7 +17,7 @@ internal sealed class ResearchWorker(IResearchStore store, IHistoryReader histor
             using var span = log.Begin(Operation.Poll);
             try
             {
-                if (store.Read() is not { } run)
+                if (store.Read() is not { } run || store.Access(run.Id) is not { } access)
                 {
                     continue;
                 }
@@ -33,7 +33,7 @@ internal sealed class ResearchWorker(IResearchStore store, IHistoryReader histor
                         log.Write(Operation.Restored, run);
                     }
 
-                    await receipts.SendAsync(hub.Clients.All, run, stoppingToken);
+                    await receipts.SendAsync(hub.Clients.Groups(sessions.Groups(access.Owner)), run, stoppingToken);
                     sent = run.Version;
                 }
 
@@ -60,6 +60,21 @@ internal sealed class ResearchWorker(IResearchStore store, IHistoryReader histor
                     }
                 }
             }
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 13 && current is { Active: true, DataVersion: null })
+            {
+                var failure = history.DiskFull(current);
+                try
+                {
+                    if (store.Change(current, failure) is { } saved)
+                    {
+                        log.Write(Operation.Failed, saved, LogEventLevel.Error);
+                    }
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException retry) when (retry.SqliteErrorCode == 13)
+                {
+                    log.Write(Operation.Retry, current, LogEventLevel.Warning, error: retry);
+                }
+            }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 log.Write(Operation.Retry, current, LogEventLevel.Warning, error: ex);
@@ -82,7 +97,7 @@ internal sealed class ResearchWorker(IResearchStore store, IHistoryReader histor
             }
 
             log.Write(Operation.PrepareHistory, run);
-            return history.Prepare(run, token);
+            return await history.Step(run, token);
         }
 
         try
@@ -112,8 +127,14 @@ internal sealed class ResearchWorker(IResearchStore store, IHistoryReader histor
                     return run.Finish(ResearchStatus.Error, "Комплект инструкций недоступен. Начните новый запуск.");
                 }
 
+                var access = store.Access(run.Id);
+                if (access == null || sessions.Profile(access.Value.Owner, access.Value.Profile) is not { } profile)
+                {
+                    return ResearchTransitions.Transition(run, new(CoordinatorStatus.Login));
+                }
+
                 log.Write(Operation.CoordinatorRequested, run);
-                using var start = await client.PostAsJsonAsync(path, new { run, bundle }, token);
+                using var start = await client.PostAsJsonAsync(path, new Launch(run, bundle, access.Value.Owner, profile), token);
                 start.EnsureSuccessStatusCode();
                 status = await start.Content.ReadFromJsonAsync<CoordinatorState>(token);
             }
@@ -121,6 +142,11 @@ internal sealed class ResearchWorker(IResearchStore store, IHistoryReader histor
             {
                 response.EnsureSuccessStatusCode();
                 status = await response.Content.ReadFromJsonAsync<CoordinatorState>(token);
+            }
+
+            if (status is { Status: CoordinatorStatus.Login, ExpiredProfile: { } expired })
+            {
+                sessions.Revoke(expired);
             }
 
             if (status?.Status is CoordinatorStatus.Login or CoordinatorStatus.Limit or CoordinatorStatus.Retry or CoordinatorStatus.Lost)

@@ -11,10 +11,14 @@ internal interface IResearchStore
 
     Research? Read(string? id = null);
 
-    List<Research> Archive();
+    List<Research> Archive(string? owner = null);
 
     Research? Change(Research expected, Research next);
 
     (int Status, Research? Run) Create(string key, JsonElement body, Conditions? conditions, Func<string> archive,
-        string? trace = null);
+        string? trace = null, string? owner = null, Guid profile = default);
+
+    (string Owner, Guid Profile)? Access(string id);
+
+    Research? Latest(string owner);
 }

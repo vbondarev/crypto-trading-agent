@@ -6,9 +6,25 @@ internal static class ResearchMcp
 {
     internal static string ContextText(Research run) => JsonSerializer.Serialize(run.Context(), ResearchStore.Json);
 
-    internal static IResult Invoke(string id, int generation, string session, JsonElement body,
-        IResearchStore store, ResearchJournal log) =>
-        Process(id, generation, session, body, store, log, 3);
+    internal static async Task<IResult> Invoke(string id, int generation, string session, JsonElement body,
+        IResearchStore store, ResearchJournal log, HistoryAccess access, CancellationToken token)
+    {
+        if (body.TryGetProperty("method", out var method) && method.GetString() == "tools/call" &&
+            body.TryGetProperty("params", out var parameters) && parameters.TryGetProperty("name", out var name) &&
+            name.GetString() == "history" && body.TryGetProperty("id", out var call) &&
+            parameters.TryGetProperty("arguments", out var args))
+        {
+            if (store.Read(id) is not { Active: true, Cancelling: false, DataVersion: not null, ContextRead: true } run ||
+                run.Session != session || run.Generation != generation || store.Access(id) == null)
+            {
+                return Results.NotFound();
+            }
+
+            return await access.Query(run, call, args, token);
+        }
+
+        return Process(id, generation, session, body, store, log, 3);
+    }
 
     private static IResult Process(string id, int generation, string session, JsonElement body,
         IResearchStore store, ResearchJournal log, int retries)
@@ -49,6 +65,13 @@ internal static class ResearchMcp
             {
                 tools = new object[]
                 {
+                    new { name = "history", description = "Monthly coverage or closed bars. Times ISO with offset. Repeat filters with cursor.",
+                        inputSchema = new { type = "object", properties = new
+                        {
+                            symbol = new { type = "string" }, scale = new { type = "string", @enum = new[] { "month", "M1", "H1", "D1" } },
+                            from = new { type = "string" }, to = new { type = "string" }, decision = new { type = "string" },
+                            cursor = new { type = "string" },
+                        }, additionalProperties = false } },
                     new { name = ResearchContract.Context, description = "Read frozen launch conditions and digest",
                         inputSchema = new { type = "object", properties = new { }, additionalProperties = false } },
                     new { name = ResearchContract.Progress, description = "Confirm matching context once",

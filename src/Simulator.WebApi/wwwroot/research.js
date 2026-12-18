@@ -989,6 +989,173 @@
   const message = document.createElement('p');
   message.setAttribute('role','alert');
   form.append(message);
+  const login = find('#login');
+  const dialog = document.getElementById('codex-login');
+  const archive = find('#sol-strategies');
+  const notice = find('#login-notice');
+  const channel = new BroadcastChannel('research-session');
+  let connected = false, epoch = 0, attempt = 0, live, waiting, binding;
+  function boundHeaders(headers={}) {
+    return binding ? {...headers,'X-Research-Attempt':binding} : headers;
+  }
+  async function auth(action) {
+    const response = await fetch('/api/v1/auth/'+action, {method:'POST',headers:boundHeaders({'X-Research-Auth':'1'}),cache:'no-store'});
+    if (!response.ok) throw Error();
+    return [202,204].includes(response.status) ? {} : response.json();
+  }
+  function reset() {
+    epoch++;
+    attempt++;
+    connected = false;
+    binding = null;
+    live?.close();
+    dialog.close();
+    dialog.replaceChildren();
+    current = delivery = opened = waiting = null;
+    rows = [];
+    renderHistory();
+    progress.replaceChildren();
+    progress.before(title);
+    cancel.hidden = archive.hidden = notice.hidden = true;
+    notice.textContent = message.textContent = '';
+    pending = false;
+    synchronized = true;
+    login.classList.remove('ok');
+    login.textContent = 'Войти в Codex';
+    login.removeAttribute('title');
+    find('#sol-batch-status').textContent = 'Ожидает запуска';
+    updateSummary();
+  }
+  function authorized(state) {
+    binding = state.attempt;
+    connected = true;
+    login.classList.add('ok');
+    login.textContent = '●  Codex подключён';
+    login.title = 'Выйти из Codex';
+    archive.hidden = false;
+    connect();
+  }
+  async function sync() {
+    reset();
+    const version = epoch;
+    try {
+      const state = await auth('status');
+      if (epoch===version && state.connected) authorized(state);
+    } catch { if (epoch===version) message.textContent='Не удалось проверить подключение Codex.'; }
+  }
+  channel.onmessage = sync;
+  window.addEventListener('pageshow', event=>{if(event.persisted) sync()});
+  async function abortLogin() {
+    const request = binding && auth('end');
+    reset();
+    if (!request) return;
+    try {
+      await request;
+      channel.postMessage('changed');
+    } catch {
+      await sync();
+      message.textContent='Состояние входа изменилось. Проверьте подключение.';
+    }
+  }
+  dialog.oncancel = event=>{event.preventDefault(); void abortLogin()};
+  function promptLogin(mode, body) {
+    const sequence = ++attempt;
+    const start = mode==='start';
+    const p = start ? JSON.parse(body) : null;
+    waiting = body;
+    dialog.innerHTML = '<div class="tag"><span aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4 M12 15v2"/></svg></span><b>Codex · Вход через ChatGPT</b></div>'+
+      '<h2 id="login-title"></h2><p></p><div class="hintbox"><b></b><span></span></div>'+
+      '<div class="actions"><button type="button">Отмена</button><button type="button" class="primary">Войти через ChatGPT ↗</button></div>';
+    const el = s=>dialog.querySelector(s);
+    el('h2').textContent=start?'Войдите, чтобы начать исследование':mode==='archive'?'Войдите, чтобы открыть архив':'Подключите Codex';
+    el('p').textContent=start?'Параметры формы сохранены. После входа мы автоматически начнём подготовку истории.':'Исследования и архив будут доступны в этом профиле браузера после входа.';
+    el('.hintbox b').textContent=start?p.symbol+' · '+p.side:'Отдельная сессия браузера';
+    el('.hintbox span').textContent=start?period(p)+' МСК':'Вход в других браузерах останется без изменений.';
+    el('button').onclick=abortLogin;
+    el('.primary').onclick=async()=>{
+      el('.primary').disabled=true;
+      try {
+        const {url,code,attempt:id}=await auth('begin');
+        if(sequence!==attempt) return;
+        binding=id;
+        channel.postMessage('changed');
+        el('.tag b').textContent='Codex · Ожидаем подтверждения';
+        el('h2').textContent='Подтвердите вход в ChatGPT';
+        el('p').textContent='После подтверждения вернитесь на эту вкладку. Статус обновится автоматически.';
+        el('.hintbox b').textContent='Одноразовый код · '+code;
+        el('.hintbox span').textContent='Используйте код только на странице входа OpenAI.';
+        const link=document.createElement('a');
+        link.href=url; link.target='_blank'; link.rel='noopener noreferrer'; link.className='primary';
+        link.textContent='Открыть ChatGPT ↗';
+        el('.primary').replaceWith(link);
+        link.focus();
+        while(sequence===attempt) {
+          await new Promise(resolve=>setTimeout(resolve,1500));
+          if(sequence!==attempt) return;
+          const state=await auth('poll');
+          if(sequence!==attempt || !state.connected) continue;
+          const actual=await auth('status');
+          if(sequence!==attempt) return;
+          if(!actual.connected || actual.attempt!==binding) return sync();
+          const saved=waiting;
+          reset();
+          authorized(state);
+          channel.postMessage('changed');
+          if(saved) await submit(saved);
+          else if(mode==='archive') archive.scrollIntoView();
+        }
+      } catch {
+        if(sequence===attempt) {
+          await abortLogin();
+          message.textContent='Не удалось подтвердить вход в Codex. Повторите попытку.';
+        }
+      }
+    };
+    dialog.showModal();
+  }
+  login.onclick=()=>connected?abortLogin():promptLogin('header');
+  find('a[href="#sol-strategies"]').addEventListener('click',event=>{
+    if(!connected) {event.preventDefault();promptLogin('archive')}
+  });
+  function preparation(run) {
+    const p=run.conditions, d=run.preparation;
+    const items=[...new Set([p.symbol,'BTCUSDT','ETHUSDT'])];
+    const count=d?.required || (Date.parse(p.end)-Date.parse(p.start))/60000;
+    const total=items.length*count, fmt=n=>n.toLocaleString('ru-RU');
+    const done=items.reduce((sum,key)=>sum+(d?.counts[key]||0),0), pct=Math.floor(done*100/total);
+    const missing=run.state===states.MissingData, stopped=run.state===states.Cancelled;
+    const ready=run.state===states.Starting, retry=d?.retry && !stopped && !run.cancelling;
+    const bad=missing||d?.space||retry;
+    const color=bad?'#ffb1bd':ready?'#68dbb3':stopped?'#eac789':'#a5beff';
+    const status=run.cancelling?'Ожидание остановки':retry?'Bybit временно недоступен':d?.space?'Недостаточно места':!d&&!stopped?'Проверка истории':run.state;
+    const cards=items.map(symbol=>{
+      const value=d?.counts[symbol]||0, active=symbol===d?.symbol, ok=value===count;
+      const label=ok?'Готово':!d?'Проверка':!active?'В очереди':retry?'Прервано':missing?'Пропуск':stopped||d?.space?'Остановлено':'Загрузка';
+      return '<div class="pxbox" style="border-color:'+(active?color:'#293547')+'"><div class="pxrow"><strong>'+escaped(symbol)+'</strong><span style="color:'+(ok?'#68dbb3':active?color:'#94a3bb')+'">'+label+'</span></div>'+fmt(value)+' из '+fmt(count)+'</div>';
+    }).join('');
+    const msk=(v,year=false)=>new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long',year:year?'numeric':undefined,hour:'2-digit',minute:'2-digit'}).replace(' г.','');
+    const range=msk(p.start).split(',')[0]+' — '+msk(p.end,true);
+    const sameTime=date(p.start).slice(-5)===date(p.end).slice(-5) && date(p.start).slice(6,10)===date(p.end).slice(6,10);
+    const action=run.cancelling?'Останавливаем работу':stopped?'Загрузка остановлена. Проверенные свечи сохранены.':run.reason||
+      (ready?'История готова. Ждём первое сообщение координатора.':!d?.symbol?'Проверяем сохранённые свечи и свободное место':
+        (d.resumed?'Продолжаем загрузку ':'Загружаем ')+d.symbol+' с Bybit · '+msk(d.from)+' — '+msk(d.to)+' МСК');
+    const note=missing?'Повторный запрос не устранил пропуск. Координатор не запущен.':ready?'Все инструменты проверены.':
+      retry||stopped||d?.space?'Проверенные свечи сохранены. При повторном запуске загрузим только недостающие данные.':
+      d?'Минутные свечи. Сохранённые данные учтены.':'Сверяем цены и объёмы по всем инструментам.';
+    progress.innerHTML='<div class="pxrow"><div><div class="pxsub">'+escaped(p.symbol)+' · '+(sameTime?range:period(p))+' МСК · конец не включён</div></div><span class="pxflag" style="color:'+color+'">'+status+'</span></div>'+
+      '<div class="pxgrid">'+cards+'</div><div class="pxbox"><div class="pxrow"><strong>Подготовка истории</strong><b>'+fmt(done)+' из '+fmt(total)+' свечей · '+pct+'%</b></div>'+
+      '<div class="loading-action" style="color:'+(bad?color:'#f1f5fc')+'">'+escaped(action)+(retry?'<button id="restart" title="Перезапустить процесс" aria-label="Перезапустить процесс"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6.4M20 4v7h-7"/></svg></button>':'')+'</div>'+
+      '<div class="pxsub">'+note+'</div><div class="pxbar"><div style="width:'+pct+'%;background:'+color+'"></div></div></div>';
+    if(retry) find('#restart').onclick=async event=>{
+      const btn=event.currentTarget;
+      btn.disabled=true;
+      try {
+        const response=await fetch(api+'/'+run.id+'/retry?version='+run.version,{method:'POST',headers:boundHeaders()});
+        if(!response.ok) throw Error();
+        await refresh();
+      } catch {btn.disabled=false}
+    };
+  }
   function accept(run) {
     if (!run || run.version <= (current?.version || 0)) return;
     current = run;
@@ -1016,6 +1183,10 @@
       ${info ? '<div class="pxsub">'+info+'</div>' : ''}
       ${known ? '<div class="pxbar"><div style="width:'+percent+'%"></div></div>' : ''}
       ${run.warning ? '<div class="pxsub" style="color:#fcd34d">'+escaped(run.warning)+'</div>' : ''}</div>`;
+    if (!run.sequence && ([states.Preparing,states.MissingData,states.Starting,states.Cancelled].includes(status)||run.preparation?.space)) preparation(run);
+    find('#sol-batch-status').textContent=status;
+    notice.hidden=status!==states.Preparing || !!run.reason;
+    notice.textContent=notice.hidden?'':'Подготовка истории · Проверяем свечи и объёмы для '+p.symbol+' и связанных инструментов';
     progress.firstElementChild.firstElementChild.prepend(title);
     cancel.hidden = !run.active;
     cancel.disabled = run.cancelling;
@@ -1069,27 +1240,32 @@
   function receive(run,ticket,signal) {
     accept(run);
     if (!ticket || !run || current?.id!==run.id || current.version!==run.version) return;
-    void fetch(api+'/'+run.id+'/received',{method:'POST',headers:{'Content-Type':'application/json'},
+    void fetch(api+'/'+run.id+'/received',{method:'POST',headers:boundHeaders({'Content-Type':'application/json'}),
       body:JSON.stringify({ticket,version:run.version,signal})}).catch(()=>{});
   }
   async function refresh() {
+    if(!connected) return;
+    const version=epoch;
     try {
-      const response = await fetch(api,{cache:'no-store'});
+      const response = await fetch(api,{cache:'no-store',headers:boundHeaders()});
+      if(response.status===401 && version===epoch) return reset();
       if (!response.ok) throw Error();
       const state = await response.json();
+      if(version!==epoch) return;
       receive(state.current,response.headers.get('X-Delivery'),false);
       if (JSON.stringify(rows)!==JSON.stringify(state.archive)) {
         rows = state.archive;
         renderHistory();
       }
       synchronized = true;
-    } catch { synchronized = false; }
+    } catch { if(epoch===version) synchronized = false; }
     updateSummary();
   }
   function connect() {
     const url = new URL('/updates',location.href);
     url.protocol = location.protocol==='https:'?'wss:':'ws:';
-    const socket = new WebSocket(url);
+    const version=epoch;
+    const socket = live = new WebSocket(url);
     const send = frame => socket.send(JSON.stringify(frame)+'\x1e');
     let heartbeat;
     socket.onopen = () => {
@@ -1098,6 +1274,7 @@
       refresh();
     };
     socket.onmessage = event => {
+      if(version!==epoch) return;
       for (const raw of event.data.split('\x1e').filter(Boolean)) {
         const frame = JSON.parse(raw);
         if (frame.type===1 && frame.target==='snapshot') {
@@ -1109,46 +1286,56 @@
     socket.onclose = () => {
       clearInterval(heartbeat);
       refresh();
-      setTimeout(connect,2000);
+      setTimeout(()=>{if(version===epoch && connected) connect()},2000);
     };
   }
   let delivery;
   form.addEventListener('submit',async event=>{
     event.preventDefault();
     if (pending || current?.active || !synchronized) return;
-    pending = true;
-    message.textContent = '';
-    updateSummary();
     const values = Object.fromEntries(new FormData(form));
     for (const field of ['start','end']) values[field] += '+03:00';
     const body = JSON.stringify(values);
+    if(!connected) return promptLogin('start',body);
+    await submit(body);
+  });
+  async function submit(body) {
+    const version=epoch;
+    pending=true;
+    message.textContent='';
+    updateSummary();
     if (delivery?.body!==body) delivery = {body,key:crypto.randomUUID()};
     try {
-      const request = () => fetch(api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':delivery.key},body});
-      const response = await request().catch(request);
+      const headers=boundHeaders({'Content-Type':'application/json','Idempotency-Key':delivery.key});
+      const request = () => fetch(api,{method:'POST',headers,body});
+      const response = await request().catch(error=>{if(epoch!==version) throw error; return request()});
+      if(version!==epoch) return;
       if (response.status===422) message.textContent = Object.entries((await response.json()).errors)
         .map(([field,errors])=>field+' — '+errors.join(' ')).join(' ');
       else if (response.status===409) message.textContent = 'Уже идёт исследование или изменены условия повторного запроса.';
       else if (response.status===202) {
-        accept(await response.json());
+        const result=await response.json();
+        if(version!==epoch) return;
+        accept(result);
         title.focus({preventScroll:true});
         find('#sol-progress').scrollIntoView();
       } else throw Error();
       delivery = null;
-    } catch { message.textContent = 'Не удалось получить ответ. Повторите отправку.'; }
-    finally { pending = false; await refresh(); }
-  });
+    } catch { if(version===epoch) message.textContent = 'Не удалось получить ответ. Повторите отправку.'; }
+    finally { if(epoch===version){ pending = false; await refresh(); } }
+  }
   cancel.onclick = async () => {
+    const version=epoch;
     try {
-      const response = await fetch(api+'/'+current.id+'/cancel',{method:'POST'});
+      const response = await fetch(api+'/'+current.id+'/cancel',{method:'POST',headers:boundHeaders()});
       if (!response.ok) throw Error();
-      accept(await response.json());
+      const result=await response.json();
+      if(version===epoch) accept(result);
     } catch { message.textContent = 'Отмена не подтверждена. Повторите запрос.'; }
   };
   updateSummary();
   showSelectedPackage();
   renderHistory();
-  refresh();
-  connect();
+  sync();
   setInterval(refresh,15000);
 })();

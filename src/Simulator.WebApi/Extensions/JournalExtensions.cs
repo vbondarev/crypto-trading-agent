@@ -27,7 +27,8 @@ internal static class JournalExtensions
             {
                 var id = request.RouteValues["id"] as string;
                 var run = id != null ? store?.Read(id) : HttpMethods.IsPost(request.Method)
-                    ? store?.FindRequest(request.Headers["Idempotency-Key"].ToString()) : store?.Read();
+                    ? store?.FindRequest(ResearchStore.ScopedKey(context.Viewer().Owner!, request.Headers["Idempotency-Key"].ToString()))
+                    : store?.Latest(context.Viewer().Owner!);
                 var original = store == null ? request.Headers[Header].ToString() : run?.OriginalTraceId ?? run?.Id ?? span.TraceId.ToString();
                 if (store != null)
                 {

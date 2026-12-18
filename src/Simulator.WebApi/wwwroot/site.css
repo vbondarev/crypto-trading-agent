@@ -851,3 +851,40 @@ body { --landing-width: 100cqw; }
 #sol-progress .pxbar{height:6px;background:#293547;border-radius:6px;margin-top:16px}
 #sol-progress .pxbar div{height:100%;border-radius:6px;background:#92adff}
 #sol-progress .pxsub{font-size:14px;color:#a2aec3;margin-top:6px}
+#research-entry #login, #codex-login .actions > * {
+  font:600 14px system-ui;cursor:pointer;background:#1b2b4d;color:#c5d6ff;border:1px solid #435c91;
+  border-radius:10px;padding:10px 15px;white-space:nowrap;min-height:0;height:auto;
+}
+#research-entry #login.ok {background:#102e2a;color:#7ce6bc;border-color:#255b51}
+#research-entry nav {display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+#codex-login {background:#141c28;border:1px solid #39485e;border-radius:19px;color:#f1f5fc;
+  width:min(492px,calc(100vw - 24px));box-sizing:border-box;padding:26px;box-shadow:0 20px 70px #0007;font:15px/1.5 system-ui}
+#codex-login::backdrop {background:#060a12b5}
+#codex-login h2 {margin:16px 0 8px;font-size:24px;line-height:1.25}
+#codex-login p {margin:0 0 18px;color:#bac7da}
+#codex-login .tag {font-size:13px;font-weight:600;color:#a8bfff;display:flex;gap:10px;align-items:center}
+#codex-login .tag span {background:#213351;border-radius:11px;padding:9px;display:inline-flex}
+#codex-login .actions {display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+#codex-login .actions > * {flex:auto;background:#1c2636;border-color:#39485e;color:#edf3ff;padding:12px;text-align:center;text-decoration:none}
+#codex-login .actions .primary {background:#325fdc;border-color:#325fdc;color:white}
+#codex-login .actions > *:hover,#login:hover,#restart:hover {filter:brightness(1.2)}
+#codex-login .hintbox {border:1px solid #304056;background:#0e1520;border-radius:12px;padding:14px 16px;font-size:14px}
+#codex-login .hintbox span {display:block;color:#a8b6ce;margin-top:4px}
+#login-notice {background:#162b28;color:#acf2d6;padding:14px 18px;border:1px solid #29554c;border-radius:12px;margin:12px 0}
+#sol-progress .loading-action {font-size:16px;overflow-wrap:anywhere}
+#sol-progress .pxbox,#sol-progress .pxrow > *,#login-notice,#codex-login {overflow-wrap:anywhere;min-width:0}
+#restart {display:inline-grid;place-items:center;vertical-align:middle;width:30px;height:30px;margin-left:9px;
+  border-radius:9px;border:1px solid #516888;background:#21304a;color:#b9ceff;cursor:pointer}
+#sol-research-ui [hidden] {display:none!important}
+#sol-progress:has(.loading-action) {
+  padding:clamp(12px,3vw,24px);background:#101722;border:1px solid #293547;border-radius:18px;
+  font:15px system-ui;color:#f1f5fc;
+}
+#sol-progress:has(.loading-action) h2 {margin:0 0 6px}
+#sol-progress:has(.loading-action) .pxbox {font-variant-numeric:tabular-nums}
+#sol-progress:has(.loading-action) .pxbox b {color:#dbe6ff}
+#sol-progress:has(.loading-action) .pxsub {line-height:1.5}
+#sol-progress:has(.loading-action) .pxbar {height:8px}
+@media (prefers-reduced-motion:no-preference) {
+  #sol-progress .pxbar div {transition:width .3s}
+}

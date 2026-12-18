@@ -16,6 +16,114 @@ public sealed class ResearchTests : IDisposable
         """);
 
     [Fact]
+    public void GapsUseLastValidRevisionAfterRestart()
+    {
+        var history = new History(new ResearchStore(root));
+        var first = new Minute("SOLUSDT", 0, 60000, 61000, 1, 2, 1, 1, 0, ResearchContract.Source);
+        void Insert(Minute item) => history.Import([JsonSerializer.Serialize(item)]);
+        Insert(first);
+        Insert(first with { Opened = 120000, Closed = 180000, Available = 180000 });
+        var version = history.Revision();
+        Insert(first with { Volume = null });
+        var recovered = new History(new ResearchStore(root));
+        var token = TestContext.Current.CancellationToken;
+        IEnumerable<(long, long)> Missing(long revision) =>
+            History.Gaps(recovered.Read(first.Symbol, 0, 240000, revision, token), 0, 240000);
+        Assert.Equal([(60000L, 120000L), (180000L, 240000L)], Missing(version));
+        Assert.Equal([(0L, 120000L), (180000L, 240000L)], Missing(long.MaxValue));
+        Insert(first);
+        Assert.Equal(Missing(version), Missing(long.MaxValue));
+        Assert.Throws<OperationCanceledException>(() => recovered.Read(first.Symbol, 0, 240000, version, new(true)).ToArray());
+    }
+
+    [Theory]
+    [InlineData("SOLUSDT")]
+    [InlineData("BTCUSDT")]
+    [InlineData("ETHUSDT")]
+    public void HistoryUsesOnlyVersionsKnownAtTheCutoff(string symbol)
+    {
+        var history = new History(new ResearchStore(root));
+        var first = new Minute(symbol, 0, 60000, 62000, 1, 2, 1, 1, 0, ResearchContract.Source);
+        void Add(long time, decimal volume) => history.Import([JsonSerializer.Serialize(first with { Available = time, Volume = volume })]);
+        Add(62000, 0);
+        Add(90000, 3);
+        var revision = history.Revision();
+        Add(125000, 99);
+        var token = TestContext.Current.CancellationToken;
+        IEnumerable<Minute> Read(long end, long? decision = null, long version = long.MaxValue) =>
+            history.Read(symbol, 0, 60000, version, token, end, decision);
+        Assert.Empty(Read(120000, 62000));
+        Assert.Equal(0, Assert.Single(Read(120000, 90000)).Volume);
+        Assert.Equal(3, Assert.Single(Read(120000, 90001)).Volume);
+        Assert.Equal(3, Assert.Single(Read(120000)).Volume);
+        Assert.Equal(0, Assert.Single(Read(60000)).Volume);
+        Assert.Equal(3, Assert.Single(Read(180000, null, revision)).Volume);
+        Assert.Equal(99, Assert.Single(Read(180000)).Volume);
+    }
+
+    [Fact]
+    public void CapacityIncludesTemporaryFiles()
+    {
+        const long mb = 1024 * 1024;
+        Assert.Null(SpaceBudget.Check(1024, 9 * mb, 5 * mb, false));
+        Assert.Contains("ещё 1 МиБ", SpaceBudget.Check(1024, 8 * mb, 5 * mb, false));
+        Assert.Contains("Временные файлы", SpaceBudget.Check(1024, 9 * mb, 4 * mb, false));
+        Assert.Contains("ещё 4 МиБ", SpaceBudget.Check(1024, 10 * mb, 10 * mb, true));
+        Assert.Null(SpaceBudget.Check(1024, 14 * mb, 14 * mb, true));
+    }
+
+    [Fact]
+    public void ClosedHourNeedsEvidenceBeforeDecision()
+    {
+        var hour = Enumerable.Range(0, 60).Select(i => new Minute("SOLUSDT", i * 60000, (i + 1) * 60000,
+            (i + 1) * 60000 + 180000, 1, 2, 1, 2, 1, ResearchContract.Source)).ToArray();
+        Assert.Empty(History.Aggregate(hour, 3600000, 3660000));
+        Assert.Empty(History.Aggregate(hour, 3600000, 3780000));
+        Assert.Equal(60, Assert.Single(History.Aggregate(hour, 3600000, 3840000)).Volume);
+        Assert.Empty(History.Aggregate(hour.Skip(1), 3600000, null));
+        Assert.Empty(History.Aggregate(hour.Take(59), 3600000, null));
+        var last = hour[^1] with { Available = 3602000 };
+        Assert.Empty(History.Aggregate([last], 60000, 3600000));
+        Assert.Single(History.Aggregate([last], 60000, null));
+    }
+
+    [Fact]
+    public void PageScopeAndSupplementsSurviveRestart()
+    {
+        var history = new History(new ResearchStore(root));
+        history.RecordPage("run", "filter", null, """{"next":"cursor"}""");
+        history.Pin("run", "BTCUSDT", 60000, 120000, 5, "digest");
+        var copy = new History(new ResearchStore(root));
+        Assert.Equal(3, copy.Parts("run", "BTCUSDT", 0, 180000).Count());
+        Assert.Equal(5, copy.Pinned("run", "BTCUSDT", 60000, 120000));
+        Assert.Null(copy.Page("other", "filter", "cursor", true));
+        Assert.Null(copy.Page("run", "changed", "cursor", true));
+        Assert.Equal("""{"next":"cursor"}""", copy.Page("run", "filter", "cursor", true));
+    }
+
+    [Fact]
+    public void OwnerIsolation()
+    {
+        var store = new ResearchStore(root);
+        var conditions = Conditions.Parse(Body, []);
+        var legacy = store.Create("same", Body, conditions, () => "bundle").Run!;
+        Assert.Null(store.Access(legacy.Id));
+        Assert.Null(store.Latest("alice"));
+        store.Change(legacy, legacy.Finish(ResearchStatus.Checked));
+        var profile = Guid.NewGuid();
+        var first = store.Create("same", Body, conditions, () => "bundle", owner: "alice", profile: profile).Run!;
+        Assert.Equal(("alice", profile), store.Access(first.Id)!.Value);
+        Assert.Null(store.Latest("bob"));
+        Assert.Equal(409, store.Create("same", Body, conditions, () => "bundle", owner: "bob").Status);
+        store.Change(first, first.Finish(ResearchStatus.Checked));
+        var second = store.Create("same", Body, conditions, () => "bundle", owner: "bob").Run!;
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal(first.Id, store.Latest("alice")!.Id);
+        Assert.Equal(second.Id, store.Latest("bob")!.Id);
+        Assert.Equal(first.Id, store.Create("same", Body, conditions, () => "bundle", owner: "alice").Run!.Id);
+    }
+
+    [Fact]
     public void StartUsesInstructionProvider()
     {
         var store = new ResearchStore(root);

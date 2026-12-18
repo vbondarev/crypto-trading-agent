@@ -7,7 +7,7 @@ namespace Simulator.Application.Storage;
 
 using Research = Simulator.Application.Studies.Research;
 
-internal sealed class History(ResearchStore store) : IHistoryReader
+internal sealed partial class History(ResearchStore store) : IHistoryReader
 {
     public void Import(IEnumerable<string> lines)
     {
@@ -70,6 +70,19 @@ internal sealed class History(ResearchStore store) : IHistoryReader
             cmd.Parameters.AddWithValue("$symbol", symbol);
             cmd.Parameters.AddWithValue("$end", end);
             cmd.Parameters.AddWithValue("$revision", revision);
+            // Контрольная сумма охватывает и прежние версии для исторических решений.
+            cmd.CommandText = """
+                SELECT body FROM candles WHERE symbol=$symbol AND opened<$end AND id<=$revision ORDER BY opened,id
+                """;
+            using (var versions = cmd.ExecuteReader())
+            {
+                while (versions.Read())
+                {
+                    token.ThrowIfCancellationRequested();
+                    digest.AppendData(Encoding.UTF8.GetBytes(versions.GetString(0) + "\n"));
+                }
+            }
+
             cmd.CommandText = """
                 SELECT body, opened FROM candles WHERE id IN
                   (SELECT max(id) FROM candles WHERE symbol=$symbol AND opened<$end AND id<=$revision GROUP BY opened)
@@ -83,7 +96,6 @@ internal sealed class History(ResearchStore store) : IHistoryReader
             {
                 token.ThrowIfCancellationRequested();
                 var raw = reader.GetString(0);
-                digest.AppendData(Encoding.UTF8.GetBytes(raw + "\n"));
                 var opened = reader.GetInt64(1);
                 Minute? bar;
                 try
@@ -140,7 +152,7 @@ internal sealed class History(ResearchStore store) : IHistoryReader
         };
     }
 
-    private static string? Check(Minute m, string symbol, long now)
+    internal static string? Check(Minute m, string symbol, long now)
     {
         if (m.Symbol != symbol || m.Source != ResearchContract.Source || m.Opened % 60000 != 0)
         {
@@ -161,6 +173,6 @@ internal sealed class History(ResearchStore store) : IHistoryReader
             m.Open < m.Low || m.Open > m.High || m.Close < m.Low || m.Close > m.High ? "некорректные цены" : null;
     }
 
-    private static Research Missing(Research run, string symbol, long time, string error) =>
+    internal static Research Missing(Research run, string symbol, long time, string error) =>
         run.Finish(ResearchStatus.MissingData, $"{symbol} [{DateTimeOffset.FromUnixTimeMilliseconds(time):u}, +1 мин): {error}");
 }

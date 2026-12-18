@@ -29,6 +29,37 @@ internal static partial class HttpExtensions
             await next();
         });
 
+    internal static BrowserSession Viewer(this HttpContext context) => (BrowserSession)context.Items[typeof(BrowserSession)]!;
+
+    public static void UseResearchAccess(this WebApplication app) =>
+        app.Use(async (context, next) =>
+        {
+            var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+            if (route?.StartsWith("api/v1/research", StringComparison.OrdinalIgnoreCase) == true ||
+                context.Request.Path.StartsWithSegments("/updates"))
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                var session = context.RequestServices.GetRequiredService<BrowserSessions>().Read(context);
+                if (session == null || (context.Request.Headers.TryGetValue("X-Research-Attempt", out var attempt) &&
+                    (!Guid.TryParse(attempt, out var expected) || session.Attempt != expected)))
+                {
+                    context.Response.StatusCode = 401;
+                    return;
+                }
+
+                if (context.Request.RouteValues["id"] is string id &&
+                    context.RequestServices.GetRequiredService<IResearchStore>().Access(id)?.Owner != session.Owner)
+                {
+                    context.Response.StatusCode = 404;
+                    return;
+                }
+
+                context.Items[typeof(BrowserSession)] = session;
+            }
+
+            await next();
+        });
+
     public static void UseLanding(this WebApplication app)
     {
         app.UseDefaultFiles();

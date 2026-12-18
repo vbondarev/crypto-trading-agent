@@ -3,30 +3,19 @@ using Incursa.OpenAI.Codex;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clients, CodexOptions settings) : ISessions, IAsyncDisposable
+internal sealed class CodexService(ProfileDirectory profiles, ResearchJournal log, IHttpClientFactory clients, CodexOptions settings) : ISessions, IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1);
     private readonly bool simulated = Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1";
     private readonly HashSet<string> revoked = [];
-    private readonly CodexClient client = new(new CodexClientOptions
-    {
-        BackendSelection = CodexBackendSelection.AppServer,
-        RawConfigOverrides = ["forced_login_method=\"chatgpt\"", "approval_policy=\"never\"", "sandbox_mode=\"read-only\"",
-            "web_search=\"disabled\"", "features.shell_tool=false", "features.multi_agent=false"],
-    });
+
     private Task<CoordinatorState>? task;
     private CancellationTokenSource? cancel;
     private string? current;
     private DateTimeOffset retry;
     private Launch? launch;
 
-    public async Task InitializeAsync()
-    {
-        if (!simulated)
-        {
-            await client.InitializeAsync();
-        }
-    }
+    public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task<IResult> Handle(string id, int generation, string session, Launch? start, bool stop, bool confirmed = false)
     {
@@ -75,6 +64,12 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
                 if (confirmed)
                 {
                     return Results.Ok(new CoordinatorState(CoordinatorStatus.Done));
+                }
+
+                if (!simulated && state.Status == CoordinatorStatus.Login)
+                {
+                    current = null;
+                    return Results.Ok(state with { ExpiredProfile = launch!.Profile });
                 }
 
                 if (state.Status is not (CoordinatorStatus.Login or CoordinatorStatus.Limit or CoordinatorStatus.Retry) || DateTimeOffset.UtcNow < retry)
@@ -138,7 +133,14 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
                 }
             }
 
-            if (await Availability(token) is { } paused)
+            var profile = await profiles.Restore(input.Profile, input.Owner, token);
+            if (profile == null || await profile.Identity(token) != input.Owner)
+            {
+                return new(CoordinatorStatus.Login);
+            }
+
+            var client = profile.Client;
+            if (await Availability(client, token) is { } paused)
             {
                 return paused;
             }
@@ -158,7 +160,7 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
                 },
                 DeveloperInstructions = "Только проверка запуска по web-api.md. Никаких других операций. " + input.Bundle,
             };
-            var file = Path.Combine(Environment.GetEnvironmentVariable("CODEX_HOME")!, ResearchStore.Hash(key) + ".thread");
+            var file = Path.Combine(profile.Home, ResearchStore.Hash(key) + ".thread");
             CodexThread thread;
             if (File.Exists(file))
             {
@@ -204,7 +206,7 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
                 return new(CoordinatorStatus.Done);
             }
 
-            return await Availability(token) ?? Failure(result.ErrorMessage);
+            return await Availability(client, token) ?? Failure(result.ErrorMessage);
         }
         catch (Exception ex) when (inFlight || ex is CodexTransportClosedException)
         {
@@ -228,7 +230,7 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
         }
     }
 
-    private async Task<CoordinatorState?> Availability(CancellationToken token)
+    private static async Task<CoordinatorState?> Availability(CodexClient client, CancellationToken token)
     {
         var account = await client.GetAccountAsync(true, token);
         if (!string.Equals(account.Account?.Type, "chatgpt", StringComparison.OrdinalIgnoreCase))
@@ -326,7 +328,7 @@ internal sealed class CodexService(ResearchJournal log, IHttpClientFactory clien
             await cancel.CancelAsync();
         }
 
-        await client.DisposeAsync();
+
         cancel?.Dispose();
         gate.Dispose();
     }

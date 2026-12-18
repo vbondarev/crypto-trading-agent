@@ -16,12 +16,14 @@ with db:
             db.execute("INSERT INTO candles(symbol,opened,body) VALUES(?,?,?)",
                        (symbol, 1704056400000, body))
     elif mode == "archive":
-        template, = db.execute("SELECT record FROM research WHERE requestKey='first'").fetchone()
+        template, = db.execute("SELECT record FROM research ORDER BY rowid DESC LIMIT 1").fetchone()
         for index, item in enumerate(json.loads(sys.stdin.buffer.read().decode("utf-8"))):
             run = {**json.loads(template), **item}
             run.update(probe=False, active=False, version=0)
             db.execute("INSERT OR REPLACE INTO research VALUES(?,?,?,0,?)",
                        (run["id"], f"fixture-{index}", "test", json.dumps(run)))
+            db.execute("INSERT OR REPLACE INTO ownership VALUES(?,?,?)",
+                       (run["id"], "fixture:ci", "0" * 32))
     else:
         row, = db.execute("SELECT record FROM research WHERE active=1").fetchone()
         run = json.loads(row)
