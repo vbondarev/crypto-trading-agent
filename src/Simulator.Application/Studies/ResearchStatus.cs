@@ -23,4 +23,6 @@ internal enum ResearchStatus
     Cancelled,
     [JsonStringEnumMemberName("Проверка пройдена")]
     Checked,
+    [JsonStringEnumMemberName("Рынок завершён")]
+    MarketReady,
 }

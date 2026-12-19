@@ -8,7 +8,7 @@ namespace Simulator.Application.Storage;
 
 using Research = Simulator.Application.Studies.Research;
 
-internal sealed class ResearchStore : IResearchStore
+internal sealed partial class ResearchStore : IResearchStore
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string connection;
@@ -31,6 +31,9 @@ internal sealed class ResearchStore : IResearchStore
               revision INTEGER, digest TEXT, PRIMARY KEY(run,symbol,start));
             CREATE TABLE IF NOT EXISTS historyPages(run TEXT, filter TEXT, cursor TEXT, body TEXT,
               issued INTEGER, PRIMARY KEY(run,filter,cursor));
+            CREATE TABLE IF NOT EXISTS marketInputs(run TEXT, symbol TEXT, edge INTEGER, body TEXT,
+                PRIMARY KEY(run,symbol,edge));
+            CREATE TABLE IF NOT EXISTS marketResults(run TEXT PRIMARY KEY, digest TEXT, calculation TEXT, snapshot TEXT);
             CREATE TABLE IF NOT EXISTS changes(version INTEGER PRIMARY KEY AUTOINCREMENT, researchId TEXT, record TEXT);
             CREATE TABLE IF NOT EXISTS candles(id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, opened INTEGER, body TEXT);
             CREATE INDEX IF NOT EXISTS market ON candles(symbol,opened,id);
@@ -154,7 +157,7 @@ internal sealed class ResearchStore : IResearchStore
         while (reader.Read())
         {
             var run = Decode(reader.GetString(0));
-            if (run.State is ResearchStatus.Completed or ResearchStatus.Error)
+            if (run.State is ResearchStatus.Completed or ResearchStatus.Error or ResearchStatus.MarketReady)
             {
                 result.Add(run);
             }

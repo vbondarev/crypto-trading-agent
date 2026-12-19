@@ -38,14 +38,14 @@ internal sealed class BybitMinutes(IHttpClientFactory clients)
     }
 
     public async Task<List<Minute>> Page(string symbol, long from, long to, CancellationToken token,
-        Dictionary<long, string>? defects = null)
+        Dictionary<long, string>? defects = null, int minutes = 1)
     {
         if (Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1")
         {
             return [];
         }
 
-        var (response, snapshot) = await Request("kline", symbol, $"&interval=1&start={from}&end={to - 1}&limit=1000", token);
+        var (response, snapshot) = await Request("kline", symbol, $"&interval={minutes}&start={from}&end={to - 1}&limit=1000", token);
         if (response.GetProperty("symbol").GetString() != symbol)
         {
             throw new InvalidDataException();
@@ -64,7 +64,7 @@ internal sealed class BybitMinutes(IHttpClientFactory clients)
                 continue;
             }
 
-            var bar = new Minute(symbol, time, time + 60000, now, Field(1), Field(2), Field(3), Field(4), Field(5), ResearchContract.Source);
+            var bar = new Minute(symbol, time, time + minutes * 60000L, now, Field(1), Field(2), Field(3), Field(4), Field(5), minutes == 1 ? ResearchContract.Source : MarketInput.HourSource);
             if (!rows.TryAdd(time, bar))
             {
                 rejected[time] = "повторяющаяся свеча";
@@ -73,7 +73,7 @@ internal sealed class BybitMinutes(IHttpClientFactory clients)
             {
                 rejected[time] = "свеча ещё не была закрыта на момент запроса";
             }
-            else if (History.Check(bar, symbol, now) is { } problem)
+            else if (MarketInput.Check(bar, symbol, now, minutes) is { } problem)
             {
                 rejected[time] = problem;
             }

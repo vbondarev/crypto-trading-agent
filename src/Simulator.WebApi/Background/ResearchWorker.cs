@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace Simulator.WebApi.Background;
 
-internal sealed class ResearchWorker(BrowserSessions sessions, IResearchStore store, HistoryLoader history, IInstructions instructions,
+internal sealed class ResearchWorker(BrowserSessions sessions, IResearchStore store, HistoryLoader history, MarketSource market, IInstructions instructions,
     IHubContext<ResearchHub> hub, IHttpClientFactory clients, ResearchJournal log, DeliveryReceipts receipts, ResearchWorkerOptions options) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -60,7 +60,7 @@ internal sealed class ResearchWorker(BrowserSessions sessions, IResearchStore st
                     }
                 }
             }
-            catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 13 && current is { Active: true, DataVersion: null })
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 13 && current is { Active: true })
             {
                 var failure = history.DiskFull(current);
                 try
@@ -93,7 +93,11 @@ internal sealed class ResearchWorker(BrowserSessions sessions, IResearchStore st
 
             if (run.DataVersion != null)
             {
-                return run with { Session = Guid.NewGuid().ToString("N") };
+                if (run.ApiVersion != ResearchContract.ApiVersion)
+                {
+                    return run.Finish(ResearchStatus.Error, "Несовместимая версия API. Начните новый запуск.");
+                }
+                return await market.Load(run, token);
             }
 
             log.Write(Operation.PrepareHistory, run);
@@ -108,13 +112,13 @@ internal sealed class ResearchWorker(BrowserSessions sessions, IResearchStore st
             }
 
             var path = $"sessions/{run.Id}/{run.Generation}/{run.Session}";
-            using var response = run.Cancelling ? await client.DeleteAsync(path, token) : await client.GetAsync($"{path}?confirmed={run.Sequence == 1}", token);
+            using var response = run.Cancelling ? await client.DeleteAsync(path, token) : await client.GetAsync($"{path}?confirmed={run.Sequence == 2}", token);
             CoordinatorState? status;
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound && !run.Cancelling)
             {
-                if (run.Sequence > 0)
+                if (run.Sequence == 2)
                 {
-                    return run.Finish(ResearchStatus.Checked);
+                    return run.Finish(ResearchStatus.Error, "Нет подтверждения завершения хода координатора. Начните новый запуск.");
                 }
 
                 string bundle;
