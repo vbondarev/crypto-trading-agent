@@ -75,6 +75,8 @@ public static class Program
         builder.Services.AddSingleton<BybitMinutes>();
         builder.Services.AddSingleton<HistoryLoader>();
         builder.Services.AddSingleton<HistoryAccess>();
+        builder.Services.AddSingleton<MarketSource>();
+        builder.Services.AddSingleton<MarketMcp>();
         builder.Services.AddResearchProcessing();
         builder.Services.AddSingleton<BrowserSessions>();
         builder.Services.AddSignalR();

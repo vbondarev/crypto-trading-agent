@@ -37,6 +37,8 @@ $inputsForBuild = @(
     "src/Simulator.WebApi/Integrations/BybitMinutes.cs"
     "src/Simulator.WebApi/Integrations/HistoryLoader.cs"
     "src/Simulator.WebApi/Integrations/HistoryAccess.cs"
+    "src/Simulator.WebApi/Integrations/MarketSource.cs"
+    "src/Simulator.WebApi/Integrations/MarketMcp.cs"
     foreach ($project in "Simulator.Application","Simulator.Core") {
         "src/$project/$project.csproj"
         foreach ($file in git ls-files -- "src/$project/*/*.cs") {

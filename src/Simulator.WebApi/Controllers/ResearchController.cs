@@ -25,6 +25,10 @@ internal sealed partial class ResearchController(ResearchService research, IRese
         return Ok(new { current, archive = store.Archive(owner).Select(item => item with { Session = null }) });
     }
 
+    [HttpGet("{id}/market")]
+    public IActionResult Market(string id, [FromServices] ResearchStore database) =>
+        database.Snapshot(id, HttpContext.Viewer().Owner!) is { } json ? Content(json, "application/json") : NotFound();
+
     [HttpPost("{id}/received")]
     public IActionResult Received(string id, [FromBody] Receipt receipt) =>
         research.Read(id) is { } run && receipts.Confirm(receipt.Ticket, run, receipt.Version, receipt.Signal)

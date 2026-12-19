@@ -341,7 +341,7 @@ async function run() {
     const frame=frames.find(r=>r?.id===lost?.id && r?.sequence===1);
     assert(frame && (await overview()).current.version>=frame.version);
     await page.screenshot({path:'evidence/status.png'});
-    const done=await wait(r=>r.state==='Проверка пройдена');
+    const done=await wait(r=>r.state==='Рынок завершён');
     assert.equal(done.id,lost.id);
     assert.equal(done.originalTraceId,lost.originalTraceId);
     await page.reload();
@@ -351,7 +351,7 @@ async function run() {
     assert.equal(rows.filter(row=>row.includes(' Accepted ')).length,2);
     assert(rows.some(line=>line.includes(' Method=POST Route=api/v1/research Status=202 ElapsedMs=')));
     assert(rows.some(line=>line.includes(' Method=GET Route=api/v1/research Status=200 ElapsedMs=')));
-    for (const op of ['Accepted','PrepareHistory','HistoryReady','CoordinatorRequested','McpContext','McpProgress','HttpReceived'])
+    for (const op of ['Accepted','PrepareHistory','HistoryReady','CoordinatorRequested','McpContext','McpProgress','McpMarket','McpMarketAccepted','HttpReceived'])
       assert(rows.some(line=>line.includes(' '+op+' ')),op);
     assert(rows.some(line=>line.includes(' SignalRReceived Version='+frame.version+' ')));
     assert(rows.some(line=>line.includes(' SignalRSent Version='+frame.version+' ')));
@@ -409,9 +409,9 @@ async function run() {
     await wait(r=>r.state==='Восстановление');
     await submit('blocked-recovery',form,409);
     compose('start','coordinator');
-    const resumed=await wait(r=>r.state==='Проверка пройдена');
+    const resumed=await wait(r=>r.state==='Рынок завершён');
     assert.equal(resumed.id,job.id);
-    assert.equal(resumed.sequence,1);
+    assert.equal(resumed.sequence,2);
     assert.equal(resumed.originalTraceId,job.originalTraceId);
     assert(journal('web',resumed).some(line=>line.includes(' CoordinatorUnavailable ')));
     journal('coordinator',resumed);
@@ -437,7 +437,7 @@ async function run() {
     scenario('login');
     await wait(r=>r.reason==='Требуется вход в ChatGPT');
     scenario('ok');
-    assert.equal((await wait(r=>r.state==='Проверка пройдена')).id,waiting.id);
+    assert.equal((await wait(r=>r.state==='Рынок завершён')).id,waiting.id);
     for (const service of ['web','coordinator']) {
       const rows=journal(service,waiting);
       for (const code of ['Login','Limit'])
@@ -458,9 +458,17 @@ async function run() {
     scenario('ok');
     await submit();
     const success=await wait(r=>!r.active);
-    assert.equal(success.state,'Проверка пройдена');
-    assert.equal(success.sequence,1);
-    assert.deepEqual((await overview()).archive,[]);
+    assert.equal(success.state,'Рынок завершён');
+    assert.equal(success.sequence,2);
+    assert((await overview()).archive.some(r=>r.id===success.id && r.marketDigest && r.state==='Рынок завершён'));
+    scenario('failed-after-submit');
+    const interrupted=await submit();
+    const final=await wait(r=>!r.active);
+    assert.equal(final.sequence,2);
+    assert.equal(final.state,'Ошибка');
+    assert.equal((await fetch(url+'/'+interrupted.id+'/market')).status,404);
+    assert(!(await overview()).archive.some(r=>r.id===interrupted.id));
+    scenario('ok');
     const stats=compose('exec','-T','web','dotnet','Simulator.WebApi.dll','measure-storage');
     assert.equal(JSON.parse(stats).samples,50);
     console.log(stats);
@@ -481,9 +489,11 @@ async function visual(browser) {
   const fixture={current,archive};
   if(step===14){
     archive[1].results=['Сохранённый частичный результат'];
+    const savedMarkets=(await overview()).archive.filter(r=>r.state==='Рынок завершён');
+    assert(savedMarkets.length>0);
     await fixtureDatabase('archive',[...archive].reverse());
     const actual=await overview();
-    assert.deepEqual(actual.archive.map(r=>r.id),archive.map(r=>r.id));
+    assert.deepEqual(actual.archive.map(r=>r.id),[...archive,...savedMarkets].map(r=>r.id));
     await submit(crypto.randomUUID(),{...form,symbol:'EMPTYUSDT'});
     await wait(r=>!r.active);
     const {page}=await open(browser);

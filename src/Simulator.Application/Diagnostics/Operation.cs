@@ -4,6 +4,6 @@ internal enum Operation
 {
     ServiceStarted, ServiceFailed, RequestReceived, RequestFinished, InvalidForm, Conflict, Accepted,
     InvalidRequestKey, InvalidConditions, Restored, PrepareHistory, HistoryReady, CoordinatorRequested, Poll, Transition, Retry, Recovery,
-    CodexStarted, CodexFinished, CodexUnavailable, CoordinatorUnavailable, Cancel, McpContext, McpProgress,
+    CodexStarted, CodexFinished, CodexUnavailable, CoordinatorUnavailable, Cancel, McpContext, McpProgress, McpMarket, McpMarketAccepted,
     SignalRSent, HttpSnapshot, SignalRReceived, HttpReceived, Failed, LoggingConfigured,
 }

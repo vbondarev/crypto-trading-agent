@@ -1,0 +1,67 @@
+using System.Text.Json;
+
+namespace Simulator.WebApi.Integrations;
+
+internal sealed class MarketMcp(MarketSource source, ResearchStore store, ResearchJournal log)
+{
+    internal IResult Invoke(Research run, JsonElement call, string tool, JsonElement args, CancellationToken token)
+    {
+        IResult Error() => Results.Json(new { jsonrpc = ResearchContract.JsonRpc, id = call,
+            error = new { code = -32602, message = "Recheck market digest, keys and conclusions" } });
+        IResult Reply(string text) => Results.Json(new { jsonrpc = ResearchContract.JsonRpc, id = call,
+            result = new { content = new[] { new { type = "text", text } } } });
+
+        if (run.Sequence != 1 || run.ApiVersion != ResearchContract.ApiVersion || args.ValueKind != JsonValueKind.Object)
+        {
+            return Error();
+        }
+        var json = store.Calculation(run.Id);
+        if (tool == "market" && json == null)
+        {
+            var calculated = MarketAnalysis.Calculate(run, source.Inputs(run, token), token);
+            json = JsonSerializer.Serialize(calculated, ResearchStore.Json);
+            store.SaveCalculation(run.Id, json);
+        }
+        if (json == null || store.Read(run.Id) is not { Active: true, Cancelling: false } current ||
+            current.Generation != run.Generation || current.Session != run.Session || current.Sequence != 1)
+        {
+            return Error();
+        }
+        var report = JsonSerializer.Deserialize<MarketAnalysis.Report>(json, ResearchStore.Json)!;
+        var digest = ResearchStore.Hash(json);
+        if (tool == "market")
+        {
+            log.Write(Operation.McpMarket, current);
+            return Reply(JsonSerializer.Serialize(new
+            {
+                digest, report.Protocol, report.Version,
+                cells = report.Horizons.SelectMany(h => h.Cells).Select(c => new
+                {
+                    c.Key, c.Btc, c.Eth, c.Count, c.Median, c.Q1, c.Q3,
+                    c.Analogs.Limit, c.Analogs.Up, c.Analogs.Down, c.Analogs.Flat, c.Analogs.Unknown,
+                }),
+            }, ResearchStore.Json));
+        }
+        if (args.EnumerateObject().Count() != 2 || !args.TryGetProperty("digest", out var hash) ||
+            hash.ValueKind != JsonValueKind.String || hash.GetString() != digest ||
+            !args.TryGetProperty("choices", out var items) || items.ValueKind != JsonValueKind.Array)
+        {
+            return Error();
+        }
+        var choices = new Dictionary<string, string>();
+        foreach (var entry in items.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.String || entry.GetString()!.Split(':') is not [var key, var value] ||
+                !choices.TryAdd(key, value))
+            {
+                return Error();
+            }
+        }
+        if (MarketInterpretation.Apply(report, choices) is not { } accepted || !store.AcceptMarket(current, digest, accepted))
+        {
+            return Error();
+        }
+        log.Write(Operation.McpMarketAccepted, current);
+        return Reply("accepted");
+    }
+}

@@ -136,7 +136,7 @@ public sealed class ResearchTests : IDisposable
     public void ContractStates()
     {
         Assert.Equal(new[] { "Подготовка данных", "Недостаточно данных", "Запуск координатора", "Анализ",
-            "Восстановление", "Завершено", "Ошибка", "Отменено", "Проверка пройдена" },
+            "Восстановление", "Завершено", "Ошибка", "Отменено", "Проверка пройдена", "Рынок завершён" },
             JsonSerializer.Deserialize<string[]>(JsonSerializer.Serialize(Enum.GetValues<ResearchStatus>())));
         Assert.Equal(new[] { "stopping", "stopped", "running", "login", "lost", "done", "limit", "retry", "failed" },
             JsonSerializer.Deserialize<string[]>(JsonSerializer.Serialize(Enum.GetValues<CoordinatorStatus>())));

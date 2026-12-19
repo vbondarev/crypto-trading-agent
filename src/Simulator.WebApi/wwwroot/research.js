@@ -974,7 +974,7 @@
     if (expandedStrategy) setStrategyExpansion(expandedStrategy, true);
   });
 
-  const states = Object.freeze({"Preparing":"Подготовка данных","MissingData":"Недостаточно данных","Starting":"Запуск координатора","Analysis":"Анализ","Recovery":"Восстановление","Completed":"Завершено","Error":"Ошибка","Cancelled":"Отменено","Checked":"Проверка пройдена"});
+  const states = Object.freeze({"Preparing":"Подготовка данных","MissingData":"Недостаточно данных","Starting":"Запуск координатора","Analysis":"Анализ","Recovery":"Восстановление","Completed":"Завершено","Error":"Ошибка","Cancelled":"Отменено","Checked":"Проверка пройдена","MarketReady":"Рынок завершён"});
   const api = '/api/v1/research';
   const cancel = find('#cancel');
   const progress = find('#progress-output');
@@ -992,6 +992,117 @@
   const login = find('#login');
   const dialog = document.getElementById('codex-login');
   const archive = find('#sol-strategies');
+  const market = find('#market-result');
+  let marketRequest = 0;
+  function clearMarket() {
+    marketRequest++;
+    market.hidden = true;
+    market.replaceChildren();
+    market.onclick = null;
+  }
+
+  async function showMarket(id, navigate) {
+    clearMarket();
+    const ticket = marketRequest;
+    const valid = () => connected && ticket === marketRequest;
+    try {
+      const response = await fetch(api+'/'+id+'/market',{cache:'no-store',headers:boundHeaders()});
+      if(!valid()) return;
+      if(response.status===401) return reset();
+      if(!response.ok) throw Error();
+      const report = await response.json();
+      if(!valid() || report.run !== id) return;
+      drawMarket(report);
+      market.hidden = false;
+      if(navigate) find('#market-title').focus();
+    } catch {
+      if(!valid()) return;
+      market.hidden = false;
+      market.innerHTML = '<div class="panel" role="alert">Не удалось открыть сохранённый результат. <button type="button">Повторить</button></div>';
+      market.querySelector('button').onclick = () => showMarket(id,navigate);
+    }
+  }
+
+  function drawMarket(report) {
+    const coin = escaped(report.conditions.symbol.replace(/USDT$/,''));
+    const number = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2,signDisplay:'exceptZero'});
+    const pct = n => n==null ? 'Нет данных' : number.format(n)+' %';
+    const palette = ['#92adff','#fcd34d','#72d9a8'];
+    const chart = (lines,examples=false) => {
+      const values = lines.flatMap(l=>l.points.map(p=>p.percent));
+      const min=Math.min(-0.01,...values), max=Math.max(0.01,...values);
+      const points=lines[0].points;
+      const x = t=>8+984*(t-points[0].time)/(points.at(-1).time-points[0].time||1);
+      const y = v=>8+184*(max-v)/(max-min);
+      return `<div class="market-chart"><span>${pct(max)}</span><span>${pct(min)}</span>
+        <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="Изменение цены в процентах">
+        <path d="M8 ${y(0)} H992" stroke="#667b96" stroke-dasharray="5 5"/>
+        ${examples?'<path d="M500 0 V200" stroke="#acc6ff" stroke-dasharray="5 5"/>':''}
+        ${lines.map((l,i)=>`<polyline vector-effect="non-scaling-stroke" stroke-width="2" fill="none" stroke="${l.color||palette[i]}" points="${l.points.map((p,j)=>[examples?8+984*j/(l.points.length-1):x(p.time),y(p.percent)].join(',')).join(' ')}"/>`).join('')}
+        </svg></div><div class="market-labels">${examples?'<span>−'+hours+' ч</span><span>0</span><span>+'+hours+' ч</span>':'<span>'+date(points[0].time)+'</span><span>'+date(points.at(-1).time)+'</span>'}</div>`;
+    };
+    let hours=4, index=0;
+    market.innerHTML=`<h2 id="market-title" tabindex="-1">Рынок и поведение ${coin}</h2>
+      <p>${escaped(report.conditions.symbol)} · ${period(report.conditions)} МСК</p>
+      <article class="panel"><h3>Как менялись цены за выбранный период</h3>
+      <p>Изменение от первого общего закрытия, принятого за 0 %. ${escaped(report.source)}</p>
+      <div class="market-legend">${report.chart.map((s,i)=>`<strong style="color:${palette[i]}">${escaped(s.symbol)} ${pct(s.points.at(-1).percent)}</strong>`).join('')}</div>
+      ${chart(report.chart)}
+      <details open><summary>Контекст до начала периода</summary>
+      ${report.chart.map(s=>`<p>${escaped(s.symbol)} · Неделя ${pct(s.week)} · Месяц ${pct(s.month)}${s.gaps?' · Ранняя история неполна':''}</p>`).join('')}</details></article>
+      <div class="panel market-bar"><strong>Горизонт сравнения</strong><div>${report.horizons.map(h=>`<button type="button" data-hours="${h.hours}">${h.hours} ч${h.observations?'':' ⚠'}</button>`).join('')}</div></div>
+      <div id="market-cases"></div>`;
+    function render(selectFirst) {
+      const h=report.horizons.find(x=>x.hours===hours);
+      for(const b of market.querySelectorAll('[data-hours]')) b.setAttribute('aria-pressed',String(+b.dataset.hours===hours));
+      const cases=find('#market-cases');
+      if(!h.observations) {
+        cases.innerHTML=`<aside class="market-limit"><h3>Для ${hours} ч не хватает истории</h3>
+        <p>Нет общего непрерывного окна для расчёта направлений ${coin}, BTC и ETH. Отсутствие наблюдений не означает нулевого движения.</p>
+        ${report.horizons.filter(x=>x.observations).map(x=>`<button type="button" data-hours="${x.hours}">Показать ${x.hours} ч</button>`).join('')}</aside>`;
+        return;
+      }
+      if(selectFirst) index=h.cells.findIndex(c=>c.count);
+      const cell=h.cells[index], a=cell.analogs;
+      const before=hours===1?'предыдущий час':'предыдущие '+hours+' часа';
+      const after=hours===1?'следующий час':'следующие '+hours+' часа';
+      const directions=['Рост','Боковик','Снижение'];
+      const context='BTC — '+escaped(cell.btc.toLowerCase())+' · ETH — '+escaped(cell.eth.toLowerCase());
+      const exampleLines=a.examples.map(e=>({...e,color:e.points.at(-1).percent<0?'#ff98a7':'#72d9a8'}));
+      cases.innerHTML=`<article class="panel"><h3>Изменение ${coin} за ${before}</h3>
+        <p>Выберите сочетание направлений BTC и ETH. В ячейке — медианное изменение ${coin} за ${hours} ч и число эпизодов в выбранном периоде.</p>
+        <div class="market-map"><span>BTC / ETH</span>${directions.map(d=>'<span>'+d+'</span>').join('')}
+        ${h.cells.map((c,i)=>`${i%3===0?'<span>'+directions[i/3]+'</span>':''}<button type="button" data-cell="${i}" aria-pressed="${index===i}" aria-label="BTC ${escaped(c.btc)}, ETH ${escaped(c.eth)}, ${pct(c.median)}, эпизодов ${c.count}" class="${c.median>0?'positive':c.median<0?'negative':''}"><b>${c.count?pct(c.median):'—'}</b><small>${c.count} эп.</small></button>`).join('')}</div>
+        <aside><strong>Пояснение Codex · за тот же интервал</strong><p>${context}. ${cell.count?'Медианное изменение '+coin+' за '+hours+' ч составило '+pct(cell.median)+'.':'Нет наблюдений.'}</p>
+        <p>Эпизодов — ${cell.count}. Доля времени — ${cell.share} %.</p></aside>
+        <details><summary>Как читать проценты?</summary><p>Медиана — середина упорядоченного ряда. Каждое непрерывное сочетание учитывается один раз, по первой точке. Доля времени рассчитана по всем общим наблюдениям (${h.observations}).</p>
+        ${h.matches.map(m=>`<p>Совпадение с ${escaped(m.symbol)} — ${m.observed} %, при независимости — ${m.independent} %.</p>`).join('')}
+        <p>При соседних порогах меняется классификация наблюдений — ${h.sensitive}.</p></details></article>
+        <article class="panel" aria-live="polite"><h3>Что означает выбранная ячейка</h3><p>${context} · Горизонт ${hours} ч</p>
+        <aside><strong>Пояснение Codex · выбранный период</strong><p>${escaped(cell.explanation)}</p></aside>
+        ${a.limit?`<aside class="market-limit"><h3>${cell.count?'Недостаточно похожих эпизодов':'Нет наблюдений'}</h3><p>${escaped(a.limit)}</p></aside>`:''}
+        ${a.hypothesis?`<div class="market-conclusion"><strong>Вывод координатора</strong><span>Гипотеза</span></div>
+        <h3>После похожих условий цена ${coin} чаще ${a.hypothesis==='рост'?'росла':'снижалась'}</h3>
+        <p>За ${after} в прошлых случаях рост — ${a.up}, снижение — ${a.down}, без изменения — ${a.flat}. Неизвестных исходов — ${a.unknown}. Это наблюдение не доказывает устойчивость и не даёт прогноза.</p>
+        <h3>Что происходило в ${after}</h3>${chart(exampleLines,true)}
+        <div class="market-legend">${exampleLines.map(e=>`<span style="color:${e.color}">${date(e.time)} МСК · ${pct(e.points.at(-1).percent)}</span>`).join('')}</div>
+        <p>Ноль — момент сравнения. Примеры показывают отдельные исходы, вывод учитывает всю выборку.</p>`:''}</article>`;
+    }
+    market.onclick=event=>{
+      const button=event.target.closest('button');
+      if(!button) return;
+      if(button.dataset.hours) {
+        hours=Number(button.dataset.hours);
+        render(true);
+        market.querySelector('[data-hours="'+hours+'"]').focus({preventScroll:true});
+      } else if(button.dataset.cell!=null) {
+        index=Number(button.dataset.cell);
+        render(false);
+        market.querySelector('[data-cell="'+index+'"]').focus({preventScroll:true});
+      }
+    };
+    render(true);
+  }
   const notice = find('#login-notice');
   const channel = new BroadcastChannel('research-session');
   let connected = false, epoch = 0, attempt = 0, live, waiting, binding;
@@ -1011,6 +1122,7 @@
     live?.close();
     dialog.close();
     dialog.replaceChildren();
+    clearMarket();
     current = delivery = opened = waiting = null;
     rows = [];
     renderHistory();
@@ -1158,6 +1270,8 @@
   }
   function accept(run) {
     if (!run || run.version <= (current?.version || 0)) return;
+    if(run.state===states.MarketReady) void showMarket(run.id,false);
+    else if(current?.id!==run.id) clearMarket();
     current = run;
     const p = run.conditions;
     const preparing = [states.Preparing,states.MissingData].includes(run.state);
@@ -1213,9 +1327,10 @@
   tab(0);
   let rows = [], opened = null;
   function renderHistory() {
-    const success = rows.filter(r=>r.state===states.Completed).length;
+    const full = rows.filter(r=>r.state!==states.MarketReady);
+    const success = full.filter(r=>r.state===states.Completed).length;
     find('.history-metrics').innerHTML = ['Всего исследований','Завершено успешно','С ошибкой'].map((label,i)=>
-      `<div><small>${label}</small><strong style="color:${['inherit',colors[1],colors[3]][i]}">${[rows.length,success,rows.length-success][i]}</strong></div>`).join('');
+      `<div><small>${label}</small><strong style="color:${['inherit',colors[1],colors[3]][i]}">${[full.length,success,full.length-success][i]}</strong></div>`).join('');
     const columns = ['Инструмент','Направление','Период бэктеста','Завершено, МСК ↓','Стратегии','Статус'];
     find('#history').innerHTML = '<thead><tr>'+columns.map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>{
       const p=r.conditions, fail=r.state===states.Error, open=opened===r.id;
@@ -1223,7 +1338,7 @@
       const details = fail ? '<b>Этап — '+(stageNames[r.stage] || 'запуск координатора')+'</b><br><span style="color:#ffb1bd">'+escaped(r.reason)+'</span>' + (partial ? '<br>'+partial : '') :
         partial || 'Ни одна стратегия не прошла отбор.';
       return `<tr data-row="${i}"><td><button aria-expanded="${open}"><span class="arrow">${open?'⌄':'›'}</span>${escaped(p.symbol)}</button></td>
-        <td>${escaped(p.side)}</td><td>${period(p)}</td><td>${date(r.finished)}</td><td>${fail?'—':r.results.length}</td>
+        <td>${escaped(p.side)}</td><td>${period(p)}</td><td>${date(r.finished)}</td><td>${fail||r.state===states.MarketReady?'—':r.results.length}</td>
         <td><span class="pill ${fail?'bad':''}">${escaped(r.state)}</span></td></tr>` +
         (open ? `<tr class="detail"><td colspan="6">${details}<br>Депозит бота ${p.deposit} USDT · Капитал ${p.capital} USDT · Плечо ${p.leverage}× · Реинвестирование ${p.reinvest}%<br>
         Доходность ${p.gain}% в месяц · МПУ ${p.loss}% · Чувствительность ${p.sensitivity}% · Cross · Полная свеча</td></tr>` : '');
@@ -1232,7 +1347,9 @@
   find('#history').onclick = event => {
     const row = event.target.closest('[data-row]');
     if (!row) return;
-    const id = rows[row.dataset.row].id;
+    const item = rows[row.dataset.row];
+    const id = item.id;
+    if(item.state===states.MarketReady) return void showMarket(id,true);
     opened = opened===id ? null : id;
     renderHistory();
     find('#history [data-row="'+row.dataset.row+'"] button').focus({preventScroll:true});

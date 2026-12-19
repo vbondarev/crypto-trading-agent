@@ -11,13 +11,14 @@ internal static class ResearchTransitions
 
         return status.Status switch
         {
-            CoordinatorStatus.Done when run.Sequence == 1 => run.Finish(ResearchStatus.Checked),
+            CoordinatorStatus.Done when run.Sequence == 2 && run.MarketDigest != null =>
+                (run with { Probe = false, Stage = 0, Action = "Анализ рынка завершён" }).Finish(ResearchStatus.MarketReady),
             CoordinatorStatus.Lost => run with { Session = null, Generation = run.Generation + 1, ContextRead = false, State = ResearchStatus.Recovery },
             CoordinatorStatus.Limit => run with { State = ResearchStatus.Recovery, Reason = "Ожидание лимита ChatGPT", RetryAt = status.RetryAt },
             CoordinatorStatus.Login => run with { State = ResearchStatus.Recovery, Reason = "Требуется вход в ChatGPT", RetryAt = null },
-            CoordinatorStatus.Running => run with { State = ResearchStatus.Starting, Reason = null, RetryAt = null },
+            CoordinatorStatus.Running => run with { State = run.Sequence > 0 ? ResearchStatus.Analysis : ResearchStatus.Starting, Reason = null, RetryAt = null },
             CoordinatorStatus.Retry => run with { State = ResearchStatus.Recovery, Reason = "Восстанавливаем сессию Codex", RetryAt = null },
-            _ => run.Finish(ResearchStatus.Error, "Координатор не подтвердил контекст. Начните новый запуск."),
+            _ => run.Finish(ResearchStatus.Error, "Координатор не подтвердил результат. Начните новый запуск."),
         };
     }
 }

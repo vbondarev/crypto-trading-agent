@@ -63,7 +63,8 @@ internal sealed class CodexService(ProfileDirectory profiles, ResearchJournal lo
                 var state = await task;
                 if (confirmed)
                 {
-                    return Results.Ok(new CoordinatorState(CoordinatorStatus.Done));
+                    // A saved submission cannot turn a failed or interrupted turn into a success.
+                    return Results.Ok(state.Status == CoordinatorStatus.Done ? state : new CoordinatorState(CoordinatorStatus.Failed));
                 }
 
                 if (!simulated && state.Status == CoordinatorStatus.Login)
@@ -155,10 +156,12 @@ internal sealed class CodexService(ProfileDirectory profiles, ResearchJournal lo
                     {
                         ["mcp_servers.research.url"] = new CodexConfigStringValue(url),
                         ["mcp_servers.research.tools.context.approval_mode"] = new CodexConfigStringValue("approve"),
+                        ["mcp_servers.research.tools.market.approval_mode"] = new CodexConfigStringValue("approve"),
+                        ["mcp_servers.research.tools.submitMarket.approval_mode"] = new CodexConfigStringValue("approve"),
                         ["mcp_servers.research.tools.progress.approval_mode"] = new CodexConfigStringValue("approve"),
                     },
                 },
-                DeveloperInstructions = "Только проверка запуска по web-api.md. Никаких других операций. " + input.Bundle,
+                DeveloperInstructions = "Только этап рынка по web-api.md. Не вызывай внешние инструменты. " + input.Bundle,
             };
             var file = Path.Combine(profile.Home, ResearchStore.Hash(key) + ".thread");
             CodexThread thread;
@@ -181,7 +184,7 @@ internal sealed class CodexService(ProfileDirectory profiles, ResearchJournal lo
 
             token.ThrowIfCancellationRequested();
             inFlight = true;
-            var turn = await thread.StartTurnAsync("Проверь запуск через context и progress. " + ResearchMcp.ContextText(input.Run),
+            var turn = await thread.StartTurnAsync("Выполни context, progress, market и submitMarket по инструкции. " + ResearchMcp.ContextText(input.Run),
                 cancellationToken: token);
             var completion = turn.RunToResultAsync(CancellationToken.None);
             if (await Task.WhenAny(completion, Task.Delay(Timeout.Infinite, token)) != completion)
@@ -318,7 +321,12 @@ internal sealed class CodexService(ProfileDirectory profiles, ResearchJournal lo
         await Task.Delay(scenario is "hold" or "interrupt-failure" ? 180000 : 1500, token);
         await Call(ResearchContract.Progress, new { contextHash = context.GetProperty(ResearchContract.ContextHash), message = ResearchContract.Confirmed });
         await Task.Delay(1200, token);
-        return new(CoordinatorStatus.Done);
+        var report = JsonSerializer.Deserialize<JsonElement>(await Call("market", new { }));
+        var choices = report.GetProperty("cells").EnumerateArray().Select(c =>
+            c.GetProperty("key").GetString() + ":" + (c.GetProperty("count").GetInt32() == 0 ? "empty" : "limited")).ToArray();
+        await Call("submitMarket", new { digest = report.GetProperty("digest").GetString(), choices });
+        await Task.Delay(1200, token);
+        return new(scenario == "failed-after-submit" ? CoordinatorStatus.Failed : CoordinatorStatus.Done);
     }
 
     public async ValueTask DisposeAsync()

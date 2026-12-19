@@ -7,11 +7,11 @@ internal static class ResearchMcp
     internal static string ContextText(Research run) => JsonSerializer.Serialize(run.Context(), ResearchStore.Json);
 
     internal static async Task<IResult> Invoke(string id, int generation, string session, JsonElement body,
-        IResearchStore store, ResearchJournal log, HistoryAccess access, CancellationToken token)
+        IResearchStore store, ResearchJournal log, HistoryAccess access, MarketMcp market, CancellationToken token)
     {
         if (body.TryGetProperty("method", out var method) && method.GetString() == "tools/call" &&
             body.TryGetProperty("params", out var parameters) && parameters.TryGetProperty("name", out var name) &&
-            name.GetString() == "history" && body.TryGetProperty("id", out var call) &&
+            name.GetString() is "history" or "market" or "submitMarket" && body.TryGetProperty("id", out var call) &&
             parameters.TryGetProperty("arguments", out var args))
         {
             if (store.Read(id) is not { Active: true, Cancelling: false, DataVersion: not null, ContextRead: true } run ||
@@ -20,7 +20,8 @@ internal static class ResearchMcp
                 return Results.NotFound();
             }
 
-            return await access.Query(run, call, args, token);
+            return name.GetString() == "history" ? await access.Query(run, call, args, token)
+                : market.Invoke(run, call, name.GetString()!, args, token);
         }
 
         return Process(id, generation, session, body, store, log, 3);
@@ -65,6 +66,14 @@ internal static class ResearchMcp
             {
                 tools = new object[]
                 {
+                    new { name = "market", description = "Read frozen market statistics after progress",
+                        inputSchema = new { type = "object", properties = new { }, additionalProperties = false } },
+                    new { name = "submitMarket", description = "Submit interpretations as key:verdict for all market cells",
+                        inputSchema = new { type = "object", properties = new
+                        {
+                            digest = new { type = "string" },
+                            choices = new { type = "array", items = new { type = "string" } },
+                        }, required = new[] { "digest", "choices" }, additionalProperties = false } },
                     new { name = "history", description = "Monthly coverage or closed bars. Times ISO with offset. Repeat filters with cursor.",
                         inputSchema = new { type = "object", properties = new
                         {
@@ -107,7 +116,7 @@ internal static class ResearchMcp
         {
             if (run.Sequence == 0 && store.Change(run, run with
             {
-                Sequence = 1, Action = action.GetString(), Reason = null, State = ResearchStatus.Starting,
+                Sequence = 1, Stage = 0, Action = action.GetString(), Reason = null, State = ResearchStatus.Analysis,
             }) == null)
             {
                 return retries == 0 ? Error(-32001) : Process(id, generation, session, body, store, log, retries - 1);
