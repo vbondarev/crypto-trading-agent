@@ -15,13 +15,17 @@ internal sealed class MarketSource(BybitMinutes bybit, ResearchStore store, Hist
         var symbol = symbols[cursor.Index];
         var end = run.Conditions.Start.ToUnixTimeMilliseconds();
         end -= end % MarketInput.Hour;
+        var edges = MarketInput.Edges(run.Conditions.Start);
+        var atEdge = cursor.Edge < edges.Length;
         Research Advance(long? next, bool gap)
         {
             var missing = gap ? cursor.Gaps.Append(symbol).Distinct().ToArray() : cursor.Gaps;
             return run with
             {
                 Action = $"Ранний контекст · {symbol}",
-                MarketCursor = new(cursor.Index + (next == null ? 1 : 0), next, missing, 0),
+                MarketCursor = atEdge
+                    ? new(cursor.Index, cursor.Next, missing, 0, cursor.Edge + 1)
+                    : new(cursor.Index + (next == null ? 1 : 0), next, missing, 0, next == null ? 0 : cursor.Edge),
             };
         }
 
@@ -31,6 +35,19 @@ internal sealed class MarketSource(BybitMinutes bybit, ResearchStore store, Hist
         }
         try
         {
+            if (atEdge)
+            {
+                var (left, right) = edges[cursor.Edge];
+                var count = (right - left) / 60000;
+                if (loader.Space(count) is { } issue)
+                {
+                    return run.Finish(ResearchStatus.Error, issue);
+                }
+                var minutes = await bybit.Page(symbol, left, right, token);
+                // Negative slots keep minute edges separate from H1 page timestamps.
+                store.PinHours(run.Id, symbol, -1L - cursor.Edge, minutes.ToArray());
+                return Advance(null, minutes.Count != count);
+            }
             if (cursor.Next is not { } from)
             {
                 var listing = await bybit.Listing(symbol, token);

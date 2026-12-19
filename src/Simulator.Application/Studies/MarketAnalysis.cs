@@ -38,6 +38,28 @@ internal static class MarketAnalysis
         var start = conditions.Start.ToUnixTimeMilliseconds();
         decimal? Change(DateTimeOffset from)
         {
+            if (start % Hour != 0)
+            {
+                var left = from.ToUnixTimeMilliseconds();
+                var innerStart = left - left % Hour + Hour;
+                var innerEnd = start - start % Hour;
+                var window = input.Boundaries.Where(m => m.Closed >= left && m.Closed <= innerStart)
+                    .Concat(input.Hours.Where(m => m.Opened >= innerStart && m.Closed <= innerEnd))
+                    .Concat(input.Boundaries.Where(m => m.Opened >= innerEnd && m.Closed <= start));
+                var expected = left - 60000;
+                decimal? baseline = null, last = null;
+                foreach (var bar in window)
+                {
+                    if (bar.Opened != expected)
+                    {
+                        return null;
+                    }
+                    baseline ??= bar.Close;
+                    last = bar.Close;
+                    expected = bar.Closed;
+                }
+                return expected == start ? Percent(last!.Value / baseline!.Value - 1) : null;
+            }
             var bars = input.Hours.Where(x => x.Closed >= from.ToUnixTimeMilliseconds() && x.Closed <= start).ToArray();
             if (bars.Length == 0 || bars[0].Closed != from.ToUnixTimeMilliseconds() || bars[^1].Closed != start ||
                 (bars.Length - 1) * Hour != start - bars[0].Closed)

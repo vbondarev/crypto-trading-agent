@@ -188,6 +188,77 @@ public sealed class MarketTests : IDisposable
         Assert.Equal(0, report.Horizons[2].Observations);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    [InlineData(59)]
+    public void MinuteEdgesPreserveWarmupAndExactContext(int offset)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var start = new DateTimeOffset(2024, 3, 31, 10, offset, 0, TimeSpan.FromHours(3));
+        var t = start.ToUnixTimeMilliseconds();
+        var floor = t - offset * 60000L;
+        var conditions = new Conditions("SOLUSDT", "LONG", start, start.AddHours(48), 50, 500, 5, 50, 10, 10, 20);
+        var store = new ResearchStore(root);
+        var history = new History(store);
+        var run = new Research("edges", conditions, "v", 1);
+        var edges = MarketInput.Edges(start);
+        Assert.Empty(MarketInput.Edges(start.AddMinutes(-offset)));
+        Assert.Equal((floor, t), edges[0]);
+        Assert.Equal(start.AddDays(-7).ToUnixTimeMilliseconds() - 60000, edges[1].From);
+        Assert.Equal(start.AddMonths(-1).ToUnixTimeMilliseconds() - 60000, edges[2].From);
+        foreach (var symbol in run.Instruments())
+        {
+            Minute M(long time, decimal price) => new(symbol, time, time + 60000, time + 60000,
+                price, price, price, price, 1, ResearchContract.Source);
+            history.Import(Enumerable.Range(0, 2881).Select(i => JsonSerializer.Serialize(M(t + i * 60000L, 200 + i))));
+            store.PinHours(run.Id, symbol, floor - 800 * Hour, Enumerable.Range(0, 800).Select(i =>
+            {
+                var open = floor - (800 - i) * Hour;
+                return new Minute(symbol, open, open + Hour, open + Hour, 100, 100, 100, 100, 60, MarketInput.HourSource);
+            }).ToArray());
+            for (var i = 0; i < edges.Length; i++)
+            {
+                var (a, b) = edges[i];
+                store.PinHours(run.Id, symbol, -1L - i, Enumerable.Range(0, (int)((b - a) / 60000))
+                    .Select(j => M(a + j * 60000L, i == 0 ? 120 : i == 1 ? 100 : 80)).ToArray());
+            }
+        }
+        run = run with { DataVersion = history.Revision() + "-pin" };
+        MarketInput Read(string symbol, Research study, long? missing) =>
+            MarketInput.Read(history, study, symbol, store.Earlier(run.Id, symbol)
+                .Where(b => b.Source == MarketInput.HourSource || b.Opened != missing).ToList(),
+                missing.HasValue, token);
+        MarketAnalysis.Report Report(long? gap) =>
+            MarketAnalysis.Calculate(run, run.Instruments().Select(s => Read(s, run, gap)).ToArray(), token);
+        var full = Report(null);
+        Assert.Equal(new[] { 47, 44, 24 }, full.Horizons.Select(h => h.Observations));
+        Assert.All(full.Chart, s =>
+        {
+            Assert.Equal(20m, s.Week);
+            Assert.Equal(50m, s.Month);
+            Assert.Equal(t + 60000, s.Points[0].Time);
+            Assert.Equal(0m, s.Points[0].Percent);
+            Assert.Equal(t + 48 * Hour, s.Points[^1].Time);
+        });
+        var boundary = Read(conditions.Symbol, run, null).Hours[800];
+        Assert.Equal(60m, boundary.Volume);
+        Assert.Equal(120m, boundary.Open);
+        Assert.Equal(259m - offset, boundary.Close);
+        Assert.Equal(floor + Hour, boundary.Available);
+        Assert.All(Report(floor).Horizons, h => Assert.Equal(0, h.Observations));
+        var weekGap = Report(edges[1].From).Chart[0];
+        Assert.Null(weekGap.Week);
+        Assert.Equal(50m, weekGap.Month);
+        var monthGap = Report(edges[2].From).Chart[0];
+        Assert.Equal(20m, monthGap.Week);
+        Assert.Null(monthGap.Month);
+        var shortRun = run with { Conditions = conditions with { End = start.AddMinutes(1) } };
+        var single = Read(conditions.Symbol, shortRun, null);
+        Assert.Single(single.Graph);
+        Assert.True(single.Hours[^1].Closed <= t + 60000);
+    }
+
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();

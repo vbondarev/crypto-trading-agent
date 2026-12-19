@@ -8,6 +8,23 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
 {
     internal const long Hour = 3600000;
     internal const string HourSource = "Bybit linear 60m";
+    internal Minute[] Boundaries { get; init; } = [];
+
+    internal static (long From, long To)[] Edges(DateTimeOffset start)
+    {
+        var end = start.ToUnixTimeMilliseconds();
+        var offset = end % Hour;
+        if (offset == 0)
+        {
+            return [];
+        }
+        (long, long) Left(DateTimeOffset date)
+        {
+            var instant = date.ToUnixTimeMilliseconds();
+            return (instant - 60000, instant - offset + Hour);
+        }
+        return [(end - offset, end), Left(start.AddDays(-7)), Left(start.AddMonths(-1))];
+    }
 
     internal static string? Check(Minute bar, string symbol, long now, int minutes)
     {
@@ -29,7 +46,8 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
         var end = run.Conditions.End.ToUnixTimeMilliseconds();
         var revision = long.Parse(run.DataVersion!.Split('-')[0], CultureInfo.InvariantCulture);
         var expected = start;
-        var hours = new List<Minute>(earlier);
+        var hours = earlier.Where(m => m.Closed - m.Opened == Hour).ToList();
+        var edges = earlier.Where(m => m.Closed - m.Opened == 60000).OrderBy(m => m.Opened).ToArray();
         var graph = new List<Minute>();
         var stride = Math.Max(1L, (end - start) / 60000 / 1200);
         IEnumerable<Minute> Checked()
@@ -49,12 +67,13 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
             }
         }
 
-        hours.AddRange(History.Aggregate(Checked(), Hour, null));
+        var prefix = edges.Where(m => m.Opened >= start - start % Hour && m.Closed <= start);
+        hours.AddRange(History.Aggregate(prefix.Concat(Checked()), Hour, null));
         if (expected != end || graph.Count == 0)
         {
             throw new InvalidDataException();
         }
         var digest = ResearchStore.Hash(run.DataVersion + JsonSerializer.Serialize(earlier, ResearchStore.Json));
-        return new(symbol, hours.ToArray(), graph.ToArray(), digest, incomplete);
+        return new(symbol, hours.ToArray(), graph.ToArray(), digest, incomplete) { Boundaries = edges };
     }
 }
