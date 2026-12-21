@@ -27,20 +27,7 @@
 
 ## Landing на localhost
 
-Используйте [compose.yaml](compose.yaml) из того же коммита, что и оба образа. В сводке anonymous [выпуска Landing](https://github.com/vbondarev/crypto-trading-agent/actions/workflows/landing-release.yml) проверьте SHA и возьмите оба digest. Нужен Docker Engine 28+ с Compose и Linux amd64.
-
-```powershell
-$image = 'ghcr.io/vbondarev/crypto-trading-agent/landing'
-$env:WEB_IMAGE = "$image@sha256:<хеш веб-приложения>"
-$env:COORDINATOR_IMAGE = "$image@sha256:<хеш координатора>"
-$env:COMPOSE_PROJECT_NAME = 'research195'
-$env:RESEARCH_PORT = '58195'
-$env:CODEX_SIMULATION = '0'
-docker compose pull
-docker compose up -d --force-recreate --no-build
-```
-
-[Локальная страница](http://127.0.0.1:58195) показывает анализ рынка с автоматической подготовкой публичной истории. Для работы нужен [вход через ChatGPT на лендинге](docs/development/landing.md). После подтверждения условий координатор разбирает сравнение с BTC и ETH. Снимок этапа открывается из архива без повторного анализа. Подбора стратегий и торговли нет. Карточки стратегий демонстрационные. При обновлении сохраняйте имя проекта, порт и тома.
+[Запуск, вход и обновление локального стенда](docs/development/landing.md#локальное-исследование).
 
 ## Как начать
 

@@ -2,6 +2,10 @@ const {chromium} = require('playwright-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
+execFileSync('pwsh',['-NoProfile','-File','.github/landing/ready.ps1','-Mode','TestCheck']);
+process.env.LANDING_PORT = process.env.RESEARCH_PORT;
+process.env.COMPOSE_FILE = 'compose.yaml';
+process.env.COMPOSE_ENV_FILES = 'landing.env';
 const step = Number(process.argv[2]);
 function checkSettings() {
   const {spawnSync} = require('node:child_process');
@@ -33,14 +37,13 @@ function checkSettings() {
   assert.match(valid.stdout,/ Debug web .* LoggingConfigured /);
 }
 
-const origin = 'http://127.0.0.1:' + (process.env.RESEARCH_PORT || '58095');
+const origin = 'http://127.0.0.1:' + process.env.RESEARCH_PORT;
 const url = origin + '/api/v1/research';
 const file = 'evidence/run.json';
 const rawFetch=globalThis.fetch;
 let cookie;
 async function login() {
   assert.equal(process.env.CODEX_SIMULATION,'1');
-  assert.notEqual(process.env.RESEARCH_PORT,'58195');
   const headers={'X-Research-Auth':'1',Origin:origin};
   for(const action of ['begin','poll']) {
     const response=await rawFetch(origin+'/api/v1/auth/'+action,{method:'POST',headers});
@@ -93,7 +96,6 @@ function journal(service,run) {
 async function recreatePair() {
   assert.equal(process.env.CODEX_SIMULATION,'1');
   assert(['research-ci','research195tests','research207tests','research197-check'].includes(process.env.COMPOSE_PROJECT_NAME));
-  assert.notEqual(process.env.RESEARCH_PORT,'58195');
   const snapshots=['web','coordinator'].map(service=>[service,logFile(service)]);
   compose('up','-d','--force-recreate','--no-build','--pull','never');
   for (let i=0;i<60;i++) {
@@ -170,7 +172,6 @@ const submitButton='#sol-setup button[type=submit]';
 async function fixtureDatabase(mode, rows=[]) {
   assert.equal(process.env.CODEX_SIMULATION,'1');
   assert(['research-ci','research195tests','research207tests'].includes(process.env.COMPOSE_PROJECT_NAME));
-  assert.notEqual(process.env.RESEARCH_PORT,'58195');
   const path=require('node:path');
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'synthetic-'));
   const db=path.join(dir,'research.db');

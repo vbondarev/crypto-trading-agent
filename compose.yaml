@@ -4,7 +4,9 @@ services:
     environment:
       CODEX_SIMULATION: ${CODEX_SIMULATION:-0}
     ports:
-      - "127.0.0.1:${RESEARCH_PORT:-58195}:8080"
+      - host_ip: 127.0.0.1
+        published: "${LANDING_PORT:?Supply the verified Landing port}"
+        target: 8080
     volumes:
       - data:/data
       - archive:/archive
