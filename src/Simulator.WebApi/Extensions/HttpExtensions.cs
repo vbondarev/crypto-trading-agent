@@ -2,6 +2,14 @@ namespace Simulator.WebApi.Extensions;
 
 internal static partial class HttpExtensions
 {
+    public static void AddResearchPresentation(this IServiceCollection services, bool simulated)
+    {
+        services.AddHttpPresentation<ResearchController>();
+        services.AddSingleton(sp => new BrowserSessions(sp.GetRequiredService<IHttpClientFactory>(), simulated));
+        services.AddSignalR();
+        services.AddSingleton<DeliveryReceipts>();
+    }
+
     public static void AddHttpPresentation<TController>(this IServiceCollection services)
     {
         services.AddProblemDetails();

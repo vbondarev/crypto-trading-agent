@@ -29,8 +29,7 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
                 result = new { content = new[] { new { type = "text", text } } },
             });
         }
-        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or JsonException or KeyNotFoundException
-            or FormatException or HttpRequestException or ArgumentException or OverflowException)
+        catch (Exception ex) when (!token.IsCancellationRequested && (SharedPage.SourceFailure(ex) || ex is ArgumentException))
         {
             return Results.Json(new { jsonrpc = ResearchContract.JsonRpc, id = call, error = new { code = -32602, message = "History unavailable" } });
         }
@@ -175,6 +174,7 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
     {
         for (var attempt = 0; attempt < 2; attempt++)
         {
+            var pages = loader.CreatePages();
             var gaps = await History.Gaps(history.Read(symbol, from, to, long.MaxValue, token), from, to).ToListAsync(token);
             foreach (var gap in gaps)
             {
@@ -186,7 +186,7 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
                         throw new InvalidDataException();
                     }
 
-                    await loader.Save(await market.Page(symbol, at, Math.Min(at + 60000000, gap.To), token), token);
+                    await pages.Read(symbol, 1, at, Math.Min(at + 60000000, gap.To), to, token, run: run);
                 }
             }
         }

@@ -22,10 +22,12 @@ RUN dotnet publish src/Simulator.WebApi/Simulator.WebApi.csproj -r linux-x64 --s
 # Отдельная цель только для тестов. Исходники тестов поступают отдельным контекстом.
 FROM projects AS postgres-build
 ENV PostgresTests=true
+COPY src/Simulator.WebApi/Simulator.WebApi.csproj src/Simulator.WebApi/
 COPY --from=pgtests /Simulator.Core.Tests/Simulator.Core.Tests.csproj tests/Simulator.Core.Tests/
 RUN dotnet restore tests/Simulator.Core.Tests
 COPY src/Simulator.Application/ src/Simulator.Application/
 COPY src/Simulator.Core/ src/Simulator.Core/
+COPY src/Simulator.WebApi/ src/Simulator.WebApi/
 COPY --from=pgtests /Simulator.Postgres.Tests/ tests/Simulator.Postgres.Tests/
 RUN dotnet build tests/Simulator.Core.Tests -c Release --no-restore
 

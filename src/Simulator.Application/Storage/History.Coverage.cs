@@ -8,13 +8,13 @@ namespace Simulator.Application.Storage;
 internal sealed partial class History
 {
     internal async IAsyncEnumerable<Minute> Read(string symbol, long from, long to, long revision, [EnumeratorCancellation] CancellationToken token,
-        long? end = null, long? decision = null)
+        long? end = null, long? decision = null, int minutes = 1)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Minute? selected = null;
-        await foreach (var item in Versions(symbol, from, to, revision, token, all: end.HasValue))
+        await foreach (var item in Versions(symbol, from, to, revision, token, all: end.HasValue, minutes: minutes))
         {
-            if (Check(item, symbol, now) == null)
+            if (MarketInput.Check(item, symbol, now, minutes) == null)
             {
                 if (!end.HasValue)
                 {
@@ -36,7 +36,7 @@ internal sealed partial class History
                 }
 
                 if (selected == null || (item.Available < end.Value &&
-                    (selected.Available >= end.Value || item.Available > selected.Available)) ||
+                    (selected.Available >= end.Value || item.Available >= selected.Available)) ||
                     (selected.Available >= end.Value && item.Available < selected.Available))
                 {
                     selected = item;
@@ -57,12 +57,12 @@ internal sealed partial class History
     }
 
     private async IAsyncEnumerable<Minute> Versions(string symbol, long from, long to, long revision, [EnumeratorCancellation] CancellationToken token,
-        IncrementalHash? digest = null, bool all = false)
+        IncrementalHash? digest = null, bool all = false, int minutes = 1)
     {
         await using var db = store.Open();
         var rows = from row in db.Set<CandleRow>().AsNoTracking()
                    join instrument in db.Instruments(symbol) on row.InstrumentId equals instrument.Id
-                   where row.OpenedAt >= @from && row.OpenedAt < to && row.RevisionId <= revision
+                   where row.Minutes == minutes && row.OpenedAt >= @from && row.OpenedAt < to && row.RevisionId <= revision
                    orderby row.OpenedAt, row.RevisionId
                    select row;
         Minute? previous = null;

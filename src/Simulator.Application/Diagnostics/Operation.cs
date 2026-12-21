@@ -6,4 +6,6 @@ internal enum Operation
     InvalidRequestKey, InvalidConditions, Restored, PrepareHistory, HistoryReady, CoordinatorRequested, Poll, Transition, Retry, Recovery,
     CodexStarted, CodexFinished, CodexUnavailable, CoordinatorUnavailable, Cancel, McpContext, McpProgress, McpMarket, McpMarketAccepted,
     SignalRSent, HttpSnapshot, SignalRReceived, HttpReceived, Failed, LoggingConfigured,
+    CoverageChecked, PageWaiting, PageRequested, PageCommitted, PageIncomplete, PageAvailable,
+    ReservationExpired, PageTimeout, PageFailed, ReservationCleanupFailed,
 }

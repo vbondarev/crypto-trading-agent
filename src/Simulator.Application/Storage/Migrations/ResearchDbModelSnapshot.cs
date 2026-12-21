@@ -13,9 +13,10 @@ namespace Simulator.Application.Storage.Migrations;
 [DbContext(typeof(ResearchDb))]
 partial class ResearchDbModelSnapshot : ModelSnapshot
 {
-    // При конфликте в следующей строке пересоздайте миграции одной ветки поверх другой.
-    // Подробности см. https://aka.ms/efcore-docs-migrations-conflicts
-    public override string LastMigrationId => "20261221152930_Init";
+    // If you encounter a merge conflict in the line below, it means you need to
+    // discard one of the migration branches and recreate its migrations on top of
+    // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
+    public override string LastMigrationId => "20261221211221_SharedCandles";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -52,6 +53,42 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("accounts");
             });
 
+        modelBuilder.Entity("Simulator.Application.Storage.CandleLease", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<long>("EndAt")
+                    .HasColumnType("bigint")
+                    .HasColumnName("end_at");
+
+                b.Property<DateTime>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.Property<long>("InstrumentId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("instrument_id");
+
+                b.Property<int>("Minutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("minutes");
+
+                b.Property<long>("StartAt")
+                    .HasColumnType("bigint")
+                    .HasColumnName("start_at");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ExpiresAt");
+
+                b.HasIndex("InstrumentId");
+
+                b.ToTable("candle_leases");
+            });
+
         modelBuilder.Entity("Simulator.Application.Storage.CandleRow", b =>
             {
                 var revisionId = b.Property<long>("RevisionId")
@@ -85,6 +122,12 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .HasColumnType("numeric")
                     .HasColumnName("low");
 
+                b.Property<int>("Minutes")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(1)
+                    .HasColumnName("minutes");
+
                 b.Property<decimal>("Open")
                     .HasColumnType("numeric")
                     .HasColumnName("open");
@@ -104,11 +147,12 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
 
                 b.HasKey("RevisionId");
 
-                b.HasIndex("InstrumentId", "OpenedAt", "RevisionId");
+                b.HasIndex("InstrumentId", "Minutes", "OpenedAt", "RevisionId")
+                    .HasDatabaseName("ix_candle_series");
 
                 b.ToTable("candle_versions", t =>
                     {
-                        t.HasCheckConstraint("valid_candle", "opened_at % 60000 = 0 AND closed_at = opened_at + 60000 AND available_at >= closed_at AND low > 0 AND open BETWEEN low AND high AND close BETWEEN low AND high AND volume >= 0");
+                        t.HasCheckConstraint("valid_candle", "minutes IN (1,60) AND opened_at % (minutes * 60000) = 0 AND closed_at = opened_at + minutes * 60000 AND available_at >= closed_at AND low > 0 AND open BETWEEN low AND high AND close BETWEEN low AND high AND volume >= 0");
                     });
             });
 
@@ -545,6 +589,15 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("run_status", "status IN ('Preparing','MissingData','Starting','Analysis','Recovery','Completed','Error','Cancelled','Checked','MarketReady')");
                     });
+            });
+
+        modelBuilder.Entity("Simulator.Application.Storage.CandleLease", b =>
+            {
+                b.HasOne("Simulator.Application.Storage.InstrumentRow", null)
+                    .WithMany()
+                    .HasForeignKey("InstrumentId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Simulator.Application.Storage.CandleRow", b =>

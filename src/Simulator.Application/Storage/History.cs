@@ -32,18 +32,20 @@ internal sealed partial class History(ResearchStore store) : IHistoryReader
 
         foreach (var bar in bars)
         {
-            db.Add(new CandleRow
-            {
-                InstrumentId = ids[bar.Symbol], OpenedAt = bar.Opened, ClosedAt = bar.Closed,
-                AvailableAt = bar.Available, Open = bar.Open ?? throw new InvalidDataException(),
-                High = bar.High ?? throw new InvalidDataException(), Low = bar.Low ?? throw new InvalidDataException(),
-                Close = bar.Close ?? throw new InvalidDataException(), Volume = bar.Volume, Source = bar.Source,
-            });
+            db.Add(Row(ids[bar.Symbol], bar, 1));
         }
 
         await db.SaveChangesAsync(token);
         await tx.CommitAsync(token);
     }
+
+    private static CandleRow Row(long instrument, Minute bar, int minutes) => new()
+    {
+        InstrumentId = instrument, Minutes = minutes, OpenedAt = bar.Opened, ClosedAt = bar.Closed,
+        AvailableAt = bar.Available, Open = bar.Open ?? throw new InvalidDataException(),
+        High = bar.High ?? throw new InvalidDataException(), Low = bar.Low ?? throw new InvalidDataException(),
+        Close = bar.Close ?? throw new InvalidDataException(), Volume = bar.Volume, Source = bar.Source,
+    };
 
     public async Task<Research> Prepare(Research run, CancellationToken token)
     {

@@ -6,7 +6,6 @@ namespace Simulator.WebApi.Integrations;
 internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, IHttpClientFactory clients, CodexOptions settings) : IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1);
-    private readonly bool simulated = Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1";
     private readonly HashSet<string> revoked = [];
 
     private Task<CoordinatorState>? task;
@@ -81,7 +80,7 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
                     return Results.Ok(state);
                 }
 
-                if (!simulated && state.Status == CoordinatorStatus.Login)
+                if (!settings.Simulated && state.Status == CoordinatorStatus.Login)
                 {
                     var expired = launch!.Profile;
                     current = null;
@@ -138,7 +137,7 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
         try
         {
             var url = new Uri(settings.McpAddress, $"/mcp/{key}").AbsoluteUri;
-            if (simulated)
+            if (settings.Simulated)
             {
                 var path = Guid.TryParse(input.Run.Id, out _) && File.Exists("/tmp/scenario-" + input.Run.Id)
                     ? "/tmp/scenario-" + input.Run.Id : "/tmp/scenario";
@@ -249,7 +248,7 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
         }
         finally
         {
-            retry = DateTimeOffset.UtcNow.AddSeconds(simulated ? 2 : 30);
+            retry = DateTimeOffset.UtcNow.AddSeconds(settings.Simulated ? 2 : 30);
         }
     }
 

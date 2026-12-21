@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class BrowserSessions(IHttpClientFactory clients)
+internal sealed class BrowserSessions(IHttpClientFactory clients, bool simulated)
 {
     private readonly ConcurrentDictionary<string, BrowserSession> sessions = new();
 
@@ -144,8 +144,7 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
             return Results.Accepted();
         }
 
-        if (state.Owner.StartsWith("fixture:", StringComparison.Ordinal) &&
-            Environment.GetEnvironmentVariable("CODEX_SIMULATION") != "1")
+        if (state.Owner.StartsWith("fixture:", StringComparison.Ordinal) && !simulated)
         {
             return Results.Unauthorized();
         }

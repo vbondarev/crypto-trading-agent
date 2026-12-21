@@ -2,13 +2,13 @@ using System.Collections.Concurrent;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class ProfileDirectory : IAsyncDisposable
+internal sealed class ProfileDirectory(CodexOptions settings) : IAsyncDisposable
 {
     private readonly ConcurrentDictionary<Guid, CodexProfile> profiles = new();
     public CodexProfile? Find(Guid key) => profiles.GetValueOrDefault(key);
 
-    private static string DirectoryFor(Guid key) => Path.Combine(
-        Environment.GetEnvironmentVariable("CODEX_HOME") ?? throw new InvalidOperationException(), "profiles", key.ToString("N"));
+    private string DirectoryFor(Guid key) => Path.Combine(
+        settings.Home ?? throw new InvalidOperationException(), "profiles", key.ToString("N"));
 
     // Только внутренняя привязка WebApi, пока её сессия действительна.
     public async Task<CodexProfile?> Restore(Guid key, string owner, CancellationToken token)
@@ -48,7 +48,7 @@ internal sealed class ProfileDirectory : IAsyncDisposable
 
     public async Task<IResult> Exchange(Guid key, string action, CancellationToken token = default)
     {
-        if (Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1")
+        if (settings.Simulated)
         {
             // Отдельное пространство синтетических владельцев без доступа к реальным ключам.
             return action switch

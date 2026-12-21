@@ -27,24 +27,23 @@ public static class Program
         }
         catch (InvalidSetting error)
         {
-            Console.Error.WriteLine(error.Message);
+            await Console.Error.WriteLineAsync(error.Message);
             Environment.ExitCode = 1;
         }
         catch (Exception error)
         {
-            Console.Error.WriteLine($"Ошибка запуска приложения ({error.GetType().Name}).");
+            await Console.Error.WriteLineAsync($"Ошибка запуска приложения ({error.GetType().Name}).");
             Environment.ExitCode = 1;
         }
     }
 
     private static async Task RunAsync(WebApplicationBuilder builder, string[] args, ResearchJournal journal, IConfiguration settings)
     {
+        var simulated = settings["CODEX_SIMULATION"] == "1";
         if (args is ["coordinator"])
         {
             builder.Services.AddHttpPresentation<SessionsController>();
-            builder.Services.AddSingleton(settings.CodexSettings());
-            builder.Services.AddSingleton<ProfileDirectory>();
-            builder.Services.AddCodexRuntime();
+            builder.Services.AddCodexRuntime(settings.CodexSettings(simulated));
             var service = builder.Build();
             await service.InitializeCodexAsync();
             service.UseJournal(journal);
@@ -58,7 +57,6 @@ public static class Program
         }
 
         var storage = settings.StorageSettings(args is ["import"]);
-        builder.Services.AddSingleton(storage);
         builder.Services.AddResearchStorage(storage, await settings.DatabaseConnection());
         if (args is ["import"])
         {
@@ -67,27 +65,10 @@ public static class Program
             return;
         }
 
-        builder.Services.AddHttpPresentation<ResearchController>();
+        builder.Services.AddResearchPresentation(simulated);
         builder.Services.AddCoordinatorClient(settings.CoordinatorSettings());
-        builder.Services.AddSingleton(settings.WorkerSettings());
-        builder.Services.AddHttpClient("bybit", client => client.Timeout = TimeSpan.FromSeconds(15))
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-        if (Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1")
-        {
-            builder.Services.AddSingleton<IBybitMinutes, SimulatedMinutes>();
-        }
-        else
-        {
-            builder.Services.AddSingleton<IBybitMinutes, BybitMinutes>();
-        }
-        builder.Services.AddSingleton<HistoryLoader>();
-        builder.Services.AddSingleton<HistoryAccess>();
-        builder.Services.AddSingleton<MarketSource>();
-        builder.Services.AddSingleton<MarketMcp>();
-        builder.Services.AddResearchProcessing();
-        builder.Services.AddSingleton<BrowserSessions>();
-        builder.Services.AddSignalR();
-        builder.Services.AddSingleton<DeliveryReceipts>();
+        builder.Services.AddMarketData(simulated, settings["POSTGRES_SPACE_PATH"]);
+        builder.Services.AddResearchProcessing(settings.WorkerSettings());
 
         var app = builder.Build();
         app.UseResearchNetworkBoundary();

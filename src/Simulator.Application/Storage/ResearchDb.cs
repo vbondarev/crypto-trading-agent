@@ -48,11 +48,16 @@ internal sealed class ResearchDb(string? connection) : DbContext
             "side IN ('LONG','SHORT') AND end_at > start_at AND deposit > 0 AND capital >= deposit AND leverage BETWEEN 1 AND 5 AND reinvest BETWEEN 0 AND 100 AND gain >= 0 AND loss >= 0 AND sensitivity BETWEEN 0 AND 100"));
         model.Entity<ChangeRow>().HasKey(x => x.Version);
         model.Entity<ChangeRow>().Property(x => x.Version).ValueGeneratedNever();
+        var leases = model.Entity<CandleLease>();
+        leases.ToTable("candle_leases");
+        leases.HasOne<InstrumentRow>().WithMany().HasForeignKey(x => x.InstrumentId);
+        leases.HasIndex(x => x.ExpiresAt);
         var candles = model.Entity<CandleRow>();
         candles.HasKey(x => x.RevisionId);
-        candles.HasIndex(x => new { x.InstrumentId, x.OpenedAt, x.RevisionId });
+        candles.Property(x => x.Minutes).HasDefaultValue(1);
+        candles.HasIndex(x => new { x.InstrumentId, x.Minutes, x.OpenedAt, x.RevisionId }).HasDatabaseName("ix_candle_series");
         candles.ToTable(t => t.HasCheckConstraint("valid_candle",
-            "opened_at % 60000 = 0 AND closed_at = opened_at + 60000 AND available_at >= closed_at AND low > 0 AND open BETWEEN low AND high AND close BETWEEN low AND high AND volume >= 0"));
+            "minutes IN (1,60) AND opened_at % (minutes * 60000) = 0 AND closed_at = opened_at + minutes * 60000 AND available_at >= closed_at AND low > 0 AND open BETWEEN low AND high AND close BETWEEN low AND high AND volume >= 0"));
         model.Entity<RangeRow>().HasKey(x => new { x.RunId, x.InstrumentId, x.StartAt });
         model.Entity<RangeRow>().ToTable(t => t.HasCheckConstraint("valid_range", "end_at > start_at AND revision_limit >= 0"));
         model.Entity<PageRow>().HasKey(x => new { x.RunId, x.FilterKey, x.CursorKey });

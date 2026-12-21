@@ -1,16 +1,17 @@
-using System.Text.Json;
-
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class HistoryDownload(History history, IBybitMinutes market, HistoryLoader loader)
+internal sealed class HistoryDownload(History history, HistoryLoader loader, ResearchJournal? log)
 {
     private readonly Queue<(string Symbol, long From, long To, bool Repeated)> pending = new();
+    internal SharedPage Pages { get; } = loader.CreatePages();
     private string? current;
     private const long MinuteMs = 60000;
 
     private async Task<Preparation> Scan(Research run, CancellationToken token)
     {
+        log?.Write(Operation.PrepareHistory, run);
         pending.Clear();
+        Pages.Reset();
         var from = run.Conditions.Start.ToUnixTimeMilliseconds();
         var to = run.Conditions.End.ToUnixTimeMilliseconds();
         var required = (to - from) / MinuteMs;
@@ -23,6 +24,7 @@ internal sealed class HistoryDownload(History history, IBybitMinutes market, His
                 counts[symbol] -= (gap.To - gap.From) / MinuteMs;
                 pending.Enqueue((symbol, gap.From, gap.To, false));
             }
+            log?.Write(Operation.CoverageChecked, run, candles: new CandleProgress(symbol, 1, from, to, counts[symbol]));
         }
 
         current = run.Id;
@@ -62,9 +64,9 @@ internal sealed class HistoryDownload(History history, IBybitMinutes market, His
 
             var defects = new Dictionary<long, string>();
             requesting = true;
-            var bars = await market.Page(symbol, from, to, token, defects);
+            var bars = await Pages.Read(symbol, 1, from, to,
+                repeated ? to : run.Conditions.End.ToUnixTimeMilliseconds(), token, defects, run);
             requesting = false;
-            await loader.Save(bars, token);
             pending.Dequeue();
             var counts = new Dictionary<string, long>(next.Counts);
             counts[symbol] += bars.Count;
@@ -96,11 +98,10 @@ internal sealed class HistoryDownload(History history, IBybitMinutes market, His
         {
             return loader.DiskFull(run with { Preparation = next });
         }
-        catch (Exception error) when (requesting && !token.IsCancellationRequested && error is HttpRequestException or TaskCanceledException
-            or JsonException or KeyNotFoundException or InvalidOperationException or InvalidDataException)
+        catch (Exception error) when (requesting && !token.IsCancellationRequested && SharedPage.SourceFailure(error))
         {
             current = null;
-            var reason = error is TaskCanceledException ? "Превышено время ожидания ответа" : "Не удалось получить данные";
+            var reason = error is OperationCanceledException ? "Превышено время ожидания ответа" : "Не удалось получить данные";
             return run with { Reason = $"{reason} Bybit для {symbol}", Preparation = next with { Retry = true } };
         }
     }

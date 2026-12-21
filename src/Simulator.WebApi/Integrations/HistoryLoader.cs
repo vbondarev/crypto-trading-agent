@@ -1,12 +1,11 @@
-using System.Text.Json;
 using Npgsql;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class HistoryLoader(History history, IBybitMinutes market)
+internal sealed class HistoryLoader(History history, IBybitMinutes market, string? postgresSpacePath, ResearchJournal? log = null)
 {
     // Очередь пропусков принадлежит конкретному запуску.
-    internal HistoryDownload ForRun() => new(history, market, this);
+    internal HistoryDownload ForRun() => new(history, this, log);
 
     internal static bool NoSpace(Exception error) =>
         error is PostgresException { SqlState: PostgresErrorCodes.DiskFull } ||
@@ -25,21 +24,14 @@ internal sealed class HistoryLoader(History history, IBybitMinutes market)
     {
         // PostgreSQL хранит временные файлы на том же томе, что и данные.
         // К API подключён только пустой каталог с этого тома.
-        var path = Environment.GetEnvironmentVariable("POSTGRES_SPACE_PATH");
-        if (string.IsNullOrEmpty(path))
+        if (string.IsNullOrEmpty(postgresSpacePath))
         {
             return null;
         }
 
-        var free = new DriveInfo(path).AvailableFreeSpace;
+        var free = new DriveInfo(postgresSpacePath).AvailableFreeSpace;
         return SpaceBudget.Check(remaining, free, free, true);
     }
 
-    public async Task Save(List<Minute> bars, CancellationToken token)
-    {
-        foreach (var portion in bars.Chunk(250))
-        {
-            await history.ImportAsync(portion.Select(x => JsonSerializer.Serialize(x, ResearchStore.Json)).ToArray(), token);
-        }
-    }
+    internal SharedPage CreatePages() => new(history, market.Page, count => Space(count) == null, log);
 }
