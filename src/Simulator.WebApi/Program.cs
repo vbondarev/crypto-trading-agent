@@ -68,6 +68,7 @@ public static class Program
         builder.Services.AddResearchPresentation(simulated);
         builder.Services.AddCoordinatorClient(settings.CoordinatorSettings());
         builder.Services.AddMarketData(simulated, settings["POSTGRES_SPACE_PATH"]);
+        builder.Services.AddCandleCacheSettings(settings);
         builder.Services.AddResearchProcessing(settings.WorkerSettings());
 
         var app = builder.Build();
