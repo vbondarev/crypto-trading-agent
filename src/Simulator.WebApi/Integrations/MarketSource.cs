@@ -2,8 +2,8 @@ namespace Simulator.WebApi.Integrations;
 
 internal sealed class MarketSource(IBybitMinutes bybit, ResearchStore store, History history, HistoryLoader loader)
 {
-    // За шаг выполняем один ограниченный запрос, чтобы вовремя обработать отмену и восстановление.
-    internal async Task<Research> Load(Research run, CancellationToken token)
+    // За шаг выполняем загрузку одной страницы, чтобы вовремя обработать отмену и восстановление.
+    internal async Task<Research> Load(Research run, CancellationToken token, SharedPage? pages = null)
     {
         var cursor = run.MarketCursor ?? new MarketCursor(0, null, [], 0);
         var symbols = run.Instruments();
@@ -55,17 +55,19 @@ internal sealed class MarketSource(IBybitMinutes bybit, ResearchStore store, His
                 }
 
                 requesting = true;
-                var rows = await bybit.Page(symbol, from, until, token, minutes: atEdge ? 1 : 60);
+                await (pages ?? loader.CreatePages()).Read(symbol, atEdge ? 1 : 60, from, until, atEdge ? until : end, token, run: run);
                 requesting = false;
-                await store.PinHours(run.Id, symbol, edge, rows.ToArray(), token);
+                var revision = await history.Revision(token);
+                var rows = await history.Read(symbol, from, until, revision, token,
+                    run.Conditions.End.ToUnixTimeMilliseconds(), minutes: atEdge ? 1 : 60).ToArrayAsync(token);
+                await store.PinHours(run.Id, symbol, edge, rows, token);
                 // При гонке учитываем именно закреплённый набор, включая пустую страницу.
                 saved = await store.Hours(run.Id, symbol, edge, token) ?? throw new InvalidDataException();
             }
 
             return Advance(atEdge || until == end ? null : until, saved.Length != count);
         }
-        catch (Exception ex) when (requesting && !token.IsCancellationRequested && ex is HttpRequestException or
-            InvalidDataException or System.Text.Json.JsonException or TaskCanceledException or FormatException or KeyNotFoundException or InvalidOperationException or OverflowException)
+        catch (Exception ex) when (requesting && !token.IsCancellationRequested && SharedPage.SourceFailure(ex))
         {
             return cursor.Attempt < 2
                 ? run with { MarketCursor = cursor with { Attempt = cursor.Attempt + 1 } }

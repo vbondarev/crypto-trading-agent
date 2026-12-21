@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Xunit;
@@ -46,10 +47,15 @@ public sealed class MarketTests : TestDatabase
     public async Task SnapshotIsBoundToOwnerGenerationAndAcceptedVersion()
     {
         var store = new ResearchStore(Connection);
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(OwnerConnection);
+        await db.Database.MigrateAsync(db.Database.GetMigrations().First(), token);
         var report = Calculate(4);
         var run = (await store.Create("key", JsonSerializer.SerializeToElement(new { }), report.Conditions,
             _ => Task.FromResult("v"), owner: "owner", profile: Guid.NewGuid(), token: TestContext.Current.CancellationToken)).Run!;
         run = (await store.Change(run, run with { DataVersion = "1", Sequence = 1, ContextRead = true, Session = "session" }, token: TestContext.Current.CancellationToken))!;
+        var hour = new Minute("SOLUSDT", 0, Hour, Hour, 1, 2, 1, 1, 0, MarketInput.HourSource);
+        await store.PinHours(run.Id, hour.Symbol, 0, [hour], token);
         report = report with { Run = run.Id };
         var json = JsonSerializer.Serialize(report, ResearchStore.Json);
         await store.SaveCalculation(run.Id, json, token: TestContext.Current.CancellationToken);
@@ -62,7 +68,9 @@ public sealed class MarketTests : TestDatabase
         Assert.Null((await store.Snapshot(run.Id, "owner", token: TestContext.Current.CancellationToken)));
         var accepted = (await store.Read(run.Id, token: TestContext.Current.CancellationToken))!;
         await store.Change(accepted, (accepted with { Probe = false }).Finish(ResearchStatus.MarketReady), token: TestContext.Current.CancellationToken);
+        await DatabaseAccess.MigrateAsync(OwnerConnection, token);
         var restarted = new ResearchStore(Connection);
+        Assert.Equal(hour, Assert.Single((await restarted.Hours(run.Id, hour.Symbol, 0, token))!));
         Assert.Null((await restarted.Snapshot(run.Id, "other", token: TestContext.Current.CancellationToken)));
         Assert.Empty((await restarted.Archive("other", token: TestContext.Current.CancellationToken)));
         Assert.Equal(run.Id, Assert.Single((await restarted.Archive("owner", token: TestContext.Current.CancellationToken))).Id);

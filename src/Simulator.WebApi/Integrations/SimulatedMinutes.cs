@@ -23,7 +23,7 @@ internal sealed class SimulatedMinutes : IBybitMinutes
 
         if (symbol == "SLOWUSDT" && File.Exists("/tmp/slow-history"))
         {
-            await File.WriteAllTextAsync("/tmp/slow-history-entered", "", token);
+            await File.AppendAllTextAsync("/tmp/slow-history-entered", $"{from},{to}\n", token);
             while (File.Exists("/tmp/slow-history"))
             {
                 await Task.Delay(100, token);

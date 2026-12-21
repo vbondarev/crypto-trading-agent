@@ -4,6 +4,7 @@ internal static class ResearchExtensions
 {
     public static IServiceCollection AddResearchStorage(this IServiceCollection services, StorageOptions options, string connection)
     {
+        services.AddSingleton(options);
         services.AddSingleton(_ => new ResearchStore(connection));
         if (options.Bundle != null && options.Archive != null)
         {
@@ -17,10 +18,10 @@ internal static class ResearchExtensions
         return services.AddSingleton<History>();
     }
 
-    public static IServiceCollection AddResearchProcessing(this IServiceCollection services)
+    public static IServiceCollection AddResearchProcessing(this IServiceCollection services, ResearchWorkerOptions options)
     {
+        services.AddSingleton(options);
         services.AddSingleton<ResearchService>();
-        services.AddSingleton<CoordinatorClient>();
         services.AddHostedService<ResearchDelivery>();
         return services.AddHostedService<ResearchWorker>();
     }

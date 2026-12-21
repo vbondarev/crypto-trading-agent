@@ -69,16 +69,16 @@ internal static class SettingsExtensions
     public static ResearchWorkerOptions WorkerSettings(this IConfiguration config) =>
         new(Interval(config, "ResearchWorker:PollMilliseconds", 1));
 
-    public static CodexOptions CodexSettings(this IConfiguration config)
+    public static CodexOptions CodexSettings(this IConfiguration config, bool simulated)
     {
-        if (Environment.GetEnvironmentVariable("CODEX_SIMULATION") != "1" &&
-            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CODEX_HOME")))
+        var home = config["CODEX_HOME"];
+        if (!simulated && string.IsNullOrWhiteSpace(home))
         {
             throw new InvalidSetting("CODEX_HOME", "требуется каталог для сеанса Codex");
         }
 
         return new(Address(config, "Codex:McpAddress", 8081), Interval(config, "Codex:InterruptSeconds"),
-            Interval(config, "Codex:CompletionSeconds"));
+            Interval(config, "Codex:CompletionSeconds"), simulated, home);
     }
 
     public static string RequiredPath(this IConfiguration config, string key, string alias)

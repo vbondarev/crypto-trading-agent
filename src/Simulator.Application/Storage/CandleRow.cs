@@ -2,6 +2,7 @@ namespace Simulator.Application.Storage;
 
 internal sealed class CandleRow
 {
+    public int Minutes { get; set; } = 1;
     public long RevisionId { get; set; }
     public long InstrumentId { get; set; }
     public long OpenedAt { get; set; }

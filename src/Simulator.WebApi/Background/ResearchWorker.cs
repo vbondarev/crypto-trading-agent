@@ -161,10 +161,9 @@ internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader histo
                 {
                     return run.Finish(ResearchStatus.Error, "Несовместимая версия API. Начните новый запуск.");
                 }
-                return await market.Load(run, token);
+                return await market.Load(run, token, loader.Pages);
             }
 
-            log.Write(Operation.PrepareHistory, run);
             return await loader.Step(run, token);
         }
 

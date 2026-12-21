@@ -9,6 +9,7 @@ $inputsForBuild = @(
     "src/Simulator.WebApi/Extensions/HttpExtensions.cs"
     "src/Simulator.WebApi/Extensions/CodexExtensions.cs"
     "src/Simulator.WebApi/Extensions/ResearchExtensions.cs"
+    "src/Simulator.WebApi/Extensions/MarketDataExtensions.cs"
     "src/Simulator.WebApi/Integrations/CodexService.cs"
     "src/Simulator.WebApi/Integrations/CodexRun.cs"
     "src/Simulator.WebApi/Integrations/Launch.cs"

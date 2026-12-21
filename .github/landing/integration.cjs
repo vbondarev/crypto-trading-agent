@@ -660,6 +660,43 @@ async function parallelOwners(browser) {
   assert.equal((await fetch(url+'/'+fast.id+'/market')).status,404);
   one.check(); two.check();
   event('A отменён, B завершён один раз');
+
+  // Повторяем с общим пропуском, меняя участника, который отменяет запуск.
+  for (const [index,cancel] of ['A','B','both'].entries()) {
+    const start=String(index+1).padStart(2,'0');
+    const end=String(index+2).padStart(2,'0');
+    const shared={...a,start:'2024-01-01T00:'+start+'+03:00',end:'2024-01-01T00:'+end+'+03:00'};
+    const opened=Date.parse(shared.start);
+    const rows=['BTCUSDT','ETHUSDT'].map(symbol=>JSON.stringify({
+      symbol,opened,closed:opened+60000,available:opened+60001,open:1,high:2,low:1,close:2,
+      volume:0,source:'Bybit linear 1m'
+    })).join('\n');
+    execFileSync('docker',['compose','exec','-T','web','dotnet','Simulator.WebApi.dll','import'],{input:rows+'\n'});
+    web('touch /tmp/slow-history; : > /tmp/slow-history-entered');
+    const authA=await connect('A');
+    const runA=await submit('shared-a-'+index,shared);
+    for(let i=0;i<80 && !web('cat /tmp/slow-history-entered').trim();i++)await sleep(150);
+    assert.equal(web('cat /tmp/slow-history-entered').trim(),opened+','+(opened+60000));
+    const authB=await connect('B');
+    const runB=await submit('shared-b-'+index,shared);
+    const observers=await Promise.all([observe(authA,runA.id),observe(authB,runB.id)]);
+    if(cancel!=='B'){ cookie=authA; await stop(); }
+    if(cancel!=='A'){ cookie=authB; await stop(); }
+    scenario('ok');
+    web('rm /tmp/slow-history');
+    if(cancel!=='both'){
+      cookie=cancel==='A'?authB:authA;
+      const survivor=await wait(r=>!r.active);
+      assert.equal(survivor.id,cancel==='A'?runB.id:runA.id);
+      assert.equal(survivor.state,'Рынок завершён');
+      assert.equal(survivor.sequence,2);
+    }
+    for(let i=0;i<60 && query('SELECT count(*) FROM candle_leases').trim()!=='0';i++)await sleep(100);
+    assert.equal(query('SELECT count(*) FROM candle_leases').trim(),'0');
+    assert.equal(web('cat /tmp/slow-history-entered').trim(),opened+','+(opened+60000));
+    for(const observer of observers){ observer.check(); await observer.page.close(); }
+    event('Общая загрузка и отмена',{cancel,opened});
+  }
 }
 async function visual(browser) {
   const conditions={...form,start:'2026-03-01T00:00+03:00',end:'2026-07-01T00:00+03:00'};

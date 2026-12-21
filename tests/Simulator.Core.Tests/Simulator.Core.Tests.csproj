@@ -17,6 +17,7 @@
   </ItemGroup>
   <ItemGroup Condition="'$(PostgresTests)' == 'true'">
     <Compile Include="../Simulator.Postgres.Tests/*.cs" />
+    <ProjectReference Include="../../src/Simulator.WebApi/Simulator.WebApi.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(PostgresTests)' != 'true'">
     <ProjectReference Include="../../src/Simulator.Core/Simulator.Core.csproj" />

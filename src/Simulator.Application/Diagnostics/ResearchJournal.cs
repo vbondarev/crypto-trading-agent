@@ -40,7 +40,7 @@ internal sealed partial class ResearchJournal : IDisposable
     public void Write(Operation operation, Studies.Research? run = null, LogEventLevel level = LogEventLevel.Information,
         string? original = null, string? id = null, long? version = null, string? method = null,
         string? route = null, int? status = null, long? elapsed = null, Exception? error = null,
-        Studies.CoordinatorStatus? coordinatorStatus = null)
+        Studies.CoordinatorStatus? coordinatorStatus = null, CandleProgress? candles = null)
     {
         if (!logger.IsEnabled(level))
         {
@@ -78,13 +78,22 @@ internal sealed partial class ResearchJournal : IDisposable
             ["ElapsedMs"] = elapsed,
             ["Failure"] = failure,
         };
-        var entry = new LogEvent(clock.GetUtcNow(), level, null, Template,
+        if (candles is { } page)
+        {
+            properties["InstrumentRole"] = page.Role;
+            properties["Minutes"] = page.Minutes;
+            properties["ExpectedBars"] = page.Expected;
+            properties["CoveredBars"] = page.Covered;
+        }
+        var entry = new LogEvent(clock.GetUtcNow(), level, null, candles.HasValue ? CandleTemplate : Template,
             properties.Select(pair => new LogEventProperty(pair.Key, new ScalarValue(pair.Value))),
             span?.TraceId ?? default, span?.SpanId ?? default);
         logger.Write(entry);
     }
 
     private static readonly MessageTemplate Template = new Serilog.Parsing.MessageTemplateParser().Parse("{Operation:l}");
+    private static readonly MessageTemplate CandleTemplate = new Serilog.Parsing.MessageTemplateParser().Parse(
+        "{Operation:l} InstrumentRole={InstrumentRole:l} Minutes={Minutes} ExpectedBars={ExpectedBars} CoveredBars={CoveredBars}");
 
     private static string? Identifier(string? value) =>
         Guid.TryParseExact(value, "N", out var guid) && value!.Length == 32 && guid != Guid.Empty ? guid.ToString("N") : null;

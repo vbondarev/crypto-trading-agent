@@ -8,6 +8,11 @@ internal static class Program
 {
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["--shared-page"])
+        {
+            return await SharedPageTests.Child();
+        }
+
         if (args is ["--landing-fixture", var mode])
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
