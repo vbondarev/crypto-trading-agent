@@ -47,11 +47,17 @@ try {
         }
         if ($LASTEXITCODE) { throw 'Test database unavailable' }
         docker exec $db psql -X -U research_owner -d research_test -v ON_ERROR_STOP=1 -c 'CREATE ROLE research_app LOGIN' | ForEach-Object { Write-Host "$_" }
-        docker run --rm --network $network --mount "type=bind,src=$secret,dst=/run/test-secret,readonly" $tag sh -ec `
-            'export RESEARCH_TEST_DATABASE="Host=db;Database=research_test;Username=research_owner;Password=$(cat /run/test-secret)"; exec dotnet test --project tests/Simulator.Core.Tests -c Release --no-build' | ForEach-Object { Write-Host "$_" }
+        $results = docker run --rm --network $network --mount "type=bind,src=$secret,dst=/run/test-secret,readonly" $tag sh -ec `
+            'export RESEARCH_TEST_DATABASE="Host=db;Database=research_test;Username=research_owner;Password=$(cat /run/test-secret)"; exec dotnet Simulator.Postgres.Tests.dll -failSkips -noColor -noAutoReporters'
+        $results | ForEach-Object { Write-Host "$_" }
+        # Минимум проверок утверждённого профиля. Пропуски и неполный прогон блокируют поставку.
+        if ($LASTEXITCODE -or ($results -join "`n") -notmatch 'Total:\s*(?<total>\d+),\s*Errors:\s*0,\s*Failed:\s*0,\s*Skipped:\s*0,\s*Not Run:\s*0\b' -or
+            [int]$Matches.total -lt 31) {
+            throw 'Профиль PostgreSQL не подтвердил успешный прогон без пропусков'
+        }
         if ($ExportFixtures) {
             $archive = Join-Path $Directory 'pair/fixture.tar'
-            docker run --rm --network none --entrypoint tar $tag -C /src/tests/Simulator.Core.Tests/bin/Release/postgres/net11.0 -cf - . > $archive
+            docker run --rm --network none --entrypoint tar $tag -C /fixture -cf - . > $archive
         }
     } finally {
         docker rm -fv $db | Out-Null
