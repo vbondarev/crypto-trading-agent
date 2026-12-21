@@ -16,6 +16,9 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
         session.Valid && session.Owner != null && session.Proof != null &&
         context.Request.Cookies[Confirmation(context, session.Attempt)] == session.Proof ? session : null;
 
+    internal HashSet<string> Owners() => sessions.Values.Where(s => s.Valid)
+        .Select(s => s.Owner).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
     internal string[] Groups(string owner) => sessions.Values.Where(s => s.Valid && s.Owner == owner)
         .Select(s => s.Profile.ToString("N")).ToArray();
 
@@ -23,11 +26,11 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
         sessions.Values.Where(s => s.Valid && s.Owner == owner).OrderByDescending(s => s.Profile == preferred)
             .Select(s => (Guid?)s.Profile).FirstOrDefault();
 
-    internal void Revoke(Guid profile)
+    internal async Task Revoke(Guid profile)
     {
         foreach (var session in sessions.Values.Where(s => s.Profile == profile))
         {
-            session.Revocation.Cancel();
+            await session.Revocation.CancelAsync();
         }
     }
 
@@ -64,7 +67,9 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
         try
         {
             using var client = clients.CreateClient("coordinator");
-            using var response = await client.PostAsJsonAsync("profiles/end", new ProfileKey(profile));
+            // Отзыв профиля должен завершиться и при разрыве соединения браузера.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var response = await client.PostAsJsonAsync("profiles/end", new ProfileKey(profile), timeout.Token);
         }
         catch (HttpRequestException) { }
         catch (OperationCanceledException) { }
@@ -87,7 +92,7 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
             return Results.Ok(new { connected = viewer != null, attempt = viewer?.Attempt });
         }
 
-        // Общая cookie могла смениться в другой вкладке. Попытка сама по себе не даёт доступа.
+        // Другая вкладка могла сменить общую сессию. Попытка сама по себе не даёт доступа.
         if (action is "poll" or "end" &&
             (!Guid.TryParse(context.Request.Headers["X-Research-Attempt"], out var expected) ||
              previous == null || previous.Attempt != expected))
@@ -97,7 +102,7 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
 
         if (action == "end")
         {
-            previous!.Revocation.Cancel();
+            await previous!.Revocation.CancelAsync();
             context.Response.Cookies.Delete(Confirmation(context, previous.Attempt));
             return Results.NoContent();
         }
@@ -113,13 +118,13 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
         {
             if (previous != null)
             {
-                previous.Revocation.Cancel();
+                await previous.Revocation.CancelAsync();
             }
         }
 
         using var client = clients.CreateClient("coordinator");
         using var response = await client.PostAsJsonAsync("profiles/" + action, new ProfileKey(profile), context.RequestAborted);
-        if (!response.IsSuccessStatusCode || await response.Content.ReadFromJsonAsync<LoginState>() is not { } state)
+        if (!response.IsSuccessStatusCode || await response.Content.ReadFromJsonAsync<LoginState>(context.RequestAborted) is not { } state)
         {
             return Results.Unauthorized();
         }
@@ -150,7 +155,7 @@ internal sealed class BrowserSessions(IHttpClientFactory clients)
             return Results.Unauthorized();
         }
 
-        previous.Revocation.Cancel();
+        await previous.Revocation.CancelAsync();
         return Results.Ok(new { connected = true, attempt = previous.Attempt });
     }
 }

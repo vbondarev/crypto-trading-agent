@@ -16,6 +16,7 @@ jobs:
     outputs:
       mode: ${{ steps.docs.outputs.mode }}
       artifact: ${{ steps.save.outputs.artifact-id }}
+      fixture: ${{ steps.build.outputs.fixture_hash }}
       web: ${{ steps.build.outputs.hash }}
       service: ${{ steps.build.outputs.codex_hash }}
     steps:
@@ -70,7 +71,7 @@ jobs:
         shell: pwsh
         env:
           CACHE_MODE: ${{ steps.runtime.outcome == 'success' && 'read' || 'off' }}
-        run: ./.github/landing/buildci.ps1 $env:CACHE_MODE
+        run: ./.github/landing/buildci.ps1 $env:CACHE_MODE -ExportFixtures
       - name: Сохранить проверенные образы и контрольные суммы
         id: save
         if: steps.docs.outputs.mode == 'full'
@@ -88,7 +89,7 @@ jobs:
           exit 1
 
   research-integration:
-    name: Проверить запуск исследования в двух контейнерах
+    name: Проверить запуск исследования с PostgreSQL
     needs: landing-image
     if: needs.landing-image.outputs.mode == 'full'
     runs-on: ubuntu-24.04
@@ -112,9 +113,15 @@ jobs:
           merge-multiple: true
       - name: Контроль SHA-256 и импорт без сборки
         env:
+          FIXTURE: ${{ needs.landing-image.outputs.fixture }}
           WEB: ${{ needs.landing-image.outputs.web }}
           SERVICE: ${{ needs.landing-image.outputs.service }}
         run: |
+          echo "$FIXTURE  fixture.tar" | sha256sum --check
+          fixture="$(mktemp -d)"
+          tar --no-same-owner -xf fixture.tar -C "$fixture"
+          chmod 755 "$fixture"
+          echo "LANDING_FIXTURE_DIR=$fixture" >> "$GITHUB_ENV"
           echo "$WEB  landing.tar" | sha256sum --check
           echo "$SERVICE  coordinator.tar" | sha256sum --check
           command -v skopeo || sudo apt-get install -y skopeo
@@ -128,12 +135,15 @@ jobs:
           node .github/landing/history.cjs > "$RUNNER_TEMP/history.jsonl"
       - name: Запустить изолированный Docker Compose
         id: pair
-        run: pwsh -File .github/landing/ready.ps1 -Mode TestStart
+        shell: pwsh
+        run: |
+          ./.github/landing/test-env.ps1 -Export
+          ./.github/landing/ready.ps1 -Mode TestStart -CheckMigrationFailure
       - name: Дождаться готовности служб и загрузить историю
         run: |
           pwsh -File .github/landing/ready.ps1
-          LANDING_PORT="$RESEARCH_PORT" docker compose --env-file landing.env -f compose.yaml exec -T web dotnet Simulator.WebApi.dll import < "$RUNNER_TEMP/history.jsonl"
-      - name: Отправить форму и проверить сохранение условий в SQLite
+          POSTGRES_PORT="$RESEARCH_DB_PORT" LANDING_PORT="$RESEARCH_PORT" docker compose --env-file landing.env -f compose.yaml exec -T web dotnet Simulator.WebApi.dll import < "$RUNNER_TEMP/history.jsonl"
+      - name: Отправить форму и проверить сохранение условий в PostgreSQL
         run: node .github/landing/integration.cjs 5
       - name: Получить условия исследования через MCP
         run: node .github/landing/integration.cjs 6
@@ -155,12 +165,14 @@ jobs:
         run: node .github/landing/integration.cjs 14
       - name: Сравнить снимки всей страницы на контрольных ширинах
         run: node .github/landing/integration.cjs 15
+      - name: Проверить параллельность владельцев, сбой, повтор и восстановление
+        run: node .github/landing/integration.cjs 16
       - name: Диагностика
         if: always() && steps.pair.outcome == 'success'
         run: |
           mkdir -p evidence
           pwsh -File .github/landing/ready.ps1 -Mode TestCheck
-          LANDING_PORT="$RESEARCH_PORT" docker compose --env-file landing.env -f compose.yaml logs --no-color > evidence/compose.log
+          POSTGRES_PORT="$RESEARCH_DB_PORT" LANDING_PORT="$RESEARCH_PORT" docker compose --env-file landing.env -f compose.yaml logs --no-color web coordinator > evidence/compose.log
       - name: Сохранить отчёт, снимки и диагностику без секретов
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

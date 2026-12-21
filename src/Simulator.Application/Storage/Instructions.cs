@@ -2,18 +2,18 @@ namespace Simulator.Application.Storage;
 
 internal sealed class Instructions(string image, string archive) : IInstructions
 {
-    public string Pin()
+    public async Task<string> Pin(CancellationToken token = default)
     {
-        var source = File.ReadAllText(image);
+        var source = await File.ReadAllTextAsync(image, token);
         var hash = ResearchStore.Hash(source);
         Directory.CreateDirectory(archive);
         var path = Path.Combine(archive, hash);
-        if (!File.Exists(path) || ResearchStore.Hash(File.ReadAllText(path)) != hash)
+        if (!File.Exists(path) || ResearchStore.Hash(await File.ReadAllTextAsync(path, token)) != hash)
         {
             var temp = path + Guid.NewGuid().ToString("N");
             try
             {
-                File.WriteAllText(temp, source);
+                await File.WriteAllTextAsync(temp, source, token);
                 File.Move(temp, path, true);
             }
             finally

@@ -1,43 +1,20 @@
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 
 namespace Simulator.Application.Storage;
 
 internal sealed partial class History
 {
-    internal IEnumerable<Minute> Read(string symbol, long from, long to, long revision, CancellationToken token,
+    internal async IAsyncEnumerable<Minute> Read(string symbol, long from, long to, long revision, [EnumeratorCancellation] CancellationToken token,
         long? end = null, long? decision = null)
     {
-        using var db = store.Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = end.HasValue ? """
-            SELECT opened,body FROM candles WHERE symbol=$symbol AND opened >= $from AND opened < $to
-              AND id <= $revision ORDER BY opened,id
-            """ : """
-            SELECT opened,body FROM candles WHERE id IN
-              (SELECT max(id) FROM candles WHERE symbol=$symbol AND opened >= $from AND opened < $to
-                AND id <= $revision GROUP BY opened) ORDER BY opened
-            """;
-        cmd.Parameters.AddWithValue("$symbol", symbol);
-        cmd.Parameters.AddWithValue("$from", from);
-        cmd.Parameters.AddWithValue("$to", to);
-        cmd.Parameters.AddWithValue("$revision", revision);
-        using var rows = cmd.ExecuteReader();
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Minute? selected = null;
-        while (rows.Read())
+        await foreach (var item in Versions(symbol, from, to, revision, token, all: end.HasValue))
         {
-            token.ThrowIfCancellationRequested();
-            Minute? item;
-            try
-            {
-                item = JsonSerializer.Deserialize<Minute>(rows.GetString(1), ResearchStore.Json);
-            }
-            catch (JsonException)
-            {
-                continue;
-            }
-
-            if (item != null && item.Opened == rows.GetInt64(0) && Check(item, symbol, now) == null)
+            if (Check(item, symbol, now) == null)
             {
                 if (!end.HasValue)
                 {
@@ -73,12 +50,63 @@ internal sealed partial class History
         }
     }
 
-    internal long Revision()
+    internal async Task<long> Revision(CancellationToken token = default)
     {
-        using var db = store.Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT coalesce(max(id),0) FROM candles";
-        return (long)cmd.ExecuteScalar()!;
+        await using var db = store.Open();
+        return await db.Set<CandleRow>().MaxAsync(c => (long?)c.RevisionId, token) ?? 0;
+    }
+
+    private async IAsyncEnumerable<Minute> Versions(string symbol, long from, long to, long revision, [EnumeratorCancellation] CancellationToken token,
+        IncrementalHash? digest = null, bool all = false)
+    {
+        await using var db = store.Open();
+        var rows = from row in db.Set<CandleRow>().AsNoTracking()
+                   join instrument in db.Instruments(symbol) on row.InstrumentId equals instrument.Id
+                   where row.OpenedAt >= @from && row.OpenedAt < to && row.RevisionId <= revision
+                   orderby row.OpenedAt, row.RevisionId
+                   select row;
+        Minute? previous = null;
+        await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(token))
+        {
+            token.ThrowIfCancellationRequested();
+            var bar = new Minute(symbol, row.OpenedAt, row.ClosedAt, row.AvailableAt,
+                row.Open, row.High, row.Low, row.Close, row.Volume, row.Source);
+            if (digest != null)
+            {
+                digest.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar, ResearchStore.Json));
+                digest.AppendData("\n"u8);
+            }
+
+            if (previous != null && (all || previous.Opened != bar.Opened))
+            {
+                yield return previous;
+            }
+
+            previous = bar;
+        }
+
+        if (previous != null)
+        {
+            yield return previous;
+        }
+    }
+
+    internal static async IAsyncEnumerable<(long From, long To)> Gaps(IAsyncEnumerable<Minute> candles, long from, long to)
+    {
+        await foreach (var item in candles)
+        {
+            if (item.Opened > from)
+            {
+                yield return (from, item.Opened);
+            }
+
+            from = item.Closed;
+        }
+
+        if (from < to)
+        {
+            yield return (from, to);
+        }
     }
 
     internal static IEnumerable<(long From, long To)> Gaps(IEnumerable<Minute> candles, long from, long to)

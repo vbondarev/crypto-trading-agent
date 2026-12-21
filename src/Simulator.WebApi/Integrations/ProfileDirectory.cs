@@ -29,7 +29,7 @@ internal sealed class ProfileDirectory : IAsyncDisposable
         var profile = new CodexProfile(path);
         try
         {
-            await profile.Client.InitializeAsync();
+            await profile.Client.InitializeAsync(token);
             if (File.Exists(marker) && profiles.TryAdd(key, profile))
             {
                 return profile;
@@ -46,7 +46,7 @@ internal sealed class ProfileDirectory : IAsyncDisposable
         return Find(key);
     }
 
-    public async Task<IResult> Exchange(Guid key, string action)
+    public async Task<IResult> Exchange(Guid key, string action, CancellationToken token = default)
     {
         if (Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1")
         {
@@ -55,7 +55,7 @@ internal sealed class ProfileDirectory : IAsyncDisposable
             {
                 "begin" => Results.Ok(new LoginState(Url: "about:blank", Code: "TEST")),
                 "poll" => Results.Ok(new LoginState(Owner: File.Exists("/tmp/scenario") &&
-                    File.ReadAllText("/tmp/scenario").Trim() == "other-owner" ? "fixture:other" : "fixture:ci")),
+                    (await File.ReadAllTextAsync("/tmp/scenario", token)).Trim() == "other-owner" ? "fixture:other" : "fixture:ci")),
                 _ => Results.NoContent(),
             };
         }
@@ -83,12 +83,12 @@ internal sealed class ProfileDirectory : IAsyncDisposable
                     return Results.Conflict();
                 }
 
-                return Results.Ok(await profile.Begin());
+                return Results.Ok(await profile.Begin(token));
             }
 
             if (action == "poll" && Find(key) is { } current && await current.Poll() is { } result)
             {
-                await File.WriteAllTextAsync(Path.Combine(current.Home, "confirmed"), result.Owner);
+                await File.WriteAllTextAsync(Path.Combine(current.Home, "confirmed"), result.Owner, token);
                 return Results.Ok(result);
             }
         }

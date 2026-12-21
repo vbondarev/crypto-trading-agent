@@ -6,12 +6,19 @@ namespace Simulator.WebApi.Integrations;
 internal sealed class DeliveryReceipts(ResearchJournal journal) : IDisposable
 {
     private readonly MemoryCache pending = new(new MemoryCacheOptions { SizeLimit = 4096 });
-    private readonly Lock gate = new();
+    private sealed class Receipt(string id, long version, bool signal)
+    {
+        private int consumed;
+
+        public bool Take(string runId, long receivedVersion, bool fromHub) =>
+            id == runId && version == receivedVersion && signal == fromHub &&
+            Interlocked.Exchange(ref consumed, 1) == 0;
+    }
 
     internal string Issue(Research run, bool signal)
     {
         var ticket = Guid.NewGuid().ToString("N");
-        pending.Set(ticket, (run.Id, run.Version, signal),
+        pending.Set(ticket, new Receipt(run.Id, run.Version, signal),
             new MemoryCacheEntryOptions().SetSize(1).SetAbsoluteExpiration(TimeSpan.FromMinutes(2)));
         return ticket;
     }
@@ -32,16 +39,12 @@ internal sealed class DeliveryReceipts(ResearchJournal journal) : IDisposable
 
     internal bool Confirm(string ticket, Research run, long version, bool signal)
     {
-        lock (gate)
+        if (!pending.TryGetValue<Receipt>(ticket, out var expected) || expected?.Take(run.Id, version, signal) != true)
         {
-            if (!pending.TryGetValue<(string, long, bool)>(ticket, out var expected) || expected != (run.Id, version, signal))
-            {
-                return false;
-            }
-
-            pending.Remove(ticket);
+            return false;
         }
 
+        pending.Remove(ticket);
         journal.Write(signal ? Operation.SignalRReceived : Operation.HttpReceived, run, version: version);
         return true;
     }

@@ -17,6 +17,12 @@ COPY src/Simulator.WebApi/Integrations/ src/Simulator.WebApi/Integrations/
 COPY src/Simulator.WebApi/wwwroot/ src/Simulator.WebApi/wwwroot/
 RUN dotnet publish src/Simulator.WebApi/Simulator.WebApi.csproj -r linux-x64 --self-contained false -c Release --no-restore -o /out -p:DebugType=None -p:CompressionEnabled=false
 
+# Отдельная цель только для тестов. Исходники тестов поступают отдельным контекстом.
+FROM build AS postgres-tests
+COPY --from=pgtests / tests/
+ENV PostgresTests=true
+RUN dotnet build tests/Simulator.Core.Tests -c Release
+
 FROM mcr.microsoft.com/dotnet/aspnet@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30
 WORKDIR /app
 COPY --from=build /out/ ./

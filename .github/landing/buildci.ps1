@@ -1,4 +1,5 @@
-param([ValidateSet('read','write','off')][string]$Cache = 'off')
+param([ValidateSet('read','write','off')][string]$Cache = 'off', [switch]$ExportFixtures)
+$includeFixtures = $ExportFixtures.IsPresent
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $dir = Join-Path ([IO.Path]::GetTempPath()) "landing-$([guid]::NewGuid())"
@@ -7,11 +8,24 @@ $pair = Join-Path $dir 'pair'
 New-Item $pair -ItemType Directory -Force | Out-Null
 & "$PSScriptRoot/prep.ps1" $ctx
 $script = "$PSScriptRoot/image.ps1"
-$images = @('landing','coordinator' | ForEach-Object -Parallel {
+$postgres = "$PSScriptRoot/postgres.ps1"
+$images = @('landing','coordinator','postgres' | ForEach-Object -Parallel {
     $ErrorActionPreference = 'Stop'
+    if ($_ -eq 'postgres') {
+        & $using:postgres $using:ctx $using:dir $using:Cache $using:includeFixtures
+        return
+    }
     & $using:script $using:Cache $using:ctx $_ (Join-Path $using:pair "$_.tar")
 })
+if ($images.Count -ne 3 -or @($images | Where-Object Role -eq 'postgres').Count -ne 1) { throw 'Missing database tests' }
+$images = @($images | Where-Object Role -ne 'postgres')
 if ($images.Count -ne 2) { throw 'Incomplete pair' }
+if ($ExportFixtures) {
+    $archive = Join-Path $pair 'fixture.tar'
+    $hash = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
+    Write-Host "Landing EF Core $archive SHA256 $hash"
+    if ($env:GITHUB_OUTPUT) { "fixture_hash=$hash" >> $env:GITHUB_OUTPUT }
+}
 foreach ($item in $images) {
     $item | Format-List | Out-Host
     if ($env:GITHUB_OUTPUT) {
@@ -32,9 +46,11 @@ if ($null -eq $env:RESEARCH_PORT) {
         $env:RESEARCH_PORT = $listener.LocalEndpoint.Port
     } finally { $listener.Stop() }
 }
+& "$PSScriptRoot/test-env.ps1"
 & "$PSScriptRoot/ready.ps1" -Mode TestStart
 try {
     & "$PSScriptRoot/ready.ps1"
+    & "$PSScriptRoot/smoke.ps1"
 } finally {
     & "$PSScriptRoot/ready.ps1" -Mode TestCleanup
 }

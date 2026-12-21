@@ -60,8 +60,9 @@ if ($config.os -ne 'linux' -or $config.architecture -ne 'amd64' -or
 
 $expected = @('Simulator.WebApi','Simulator.WebApi.dll','Simulator.WebApi.runtimeconfig.json',
     'Serilog.dll','Serilog.Settings.Configuration.dll','Microsoft.Extensions.DependencyModel.dll','appsettings.json','OpenTelemetry.dll','OpenTelemetry.Api.dll','OpenTelemetry.Api.ProviderBuilderExtensions.dll',
-    'Simulator.Application.dll','Simulator.Core.dll','Simulator.WebApi.deps.json','Simulator.WebApi.staticwebassets.endpoints.json','Microsoft.Data.Sqlite.dll', 'libe_sqlite3.so',
-    'SQLitePCLRaw.batteries_v2.dll','SQLitePCLRaw.core.dll','SQLitePCLRaw.provider.e_sqlite3.dll','Incursa.OpenAI.Codex.dll')
+    'Simulator.Application.dll','Simulator.Core.dll','Simulator.WebApi.deps.json','Simulator.WebApi.staticwebassets.endpoints.json',
+    'Microsoft.EntityFrameworkCore.dll','Microsoft.EntityFrameworkCore.Abstractions.dll','Microsoft.EntityFrameworkCore.Relational.dll',
+    'Npgsql.dll','Npgsql.EntityFrameworkCore.PostgreSQL.dll','Incursa.OpenAI.Codex.dll')
 $allowed = @($expected | ForEach-Object { "app/$_" })
 if ($Coordinator) {
     $allowed += 'usr/local/bin/codex','usr/local/bin/codex-code-mode-host'

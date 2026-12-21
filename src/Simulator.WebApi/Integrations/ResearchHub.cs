@@ -16,7 +16,7 @@ internal sealed class ResearchHub(IResearchStore store, DeliveryReceipts receipt
         var group = viewer.Profile.ToString("N");
         Context.Items["revocation"] = viewer.Revocation.Token.Register(Context.Abort);
         await Groups.AddToGroupAsync(Context.ConnectionId, group, Context.ConnectionAborted);
-        await receipts.SendAsync(Clients.Caller, store.Latest(viewer.Owner!), Context.ConnectionAborted);
+        await receipts.SendAsync(Clients.Caller, await store.Latest(viewer.Owner!, Context.ConnectionAborted), Context.ConnectionAborted);
         await base.OnConnectedAsync();
     }
 }

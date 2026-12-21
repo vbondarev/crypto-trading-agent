@@ -1,88 +1,152 @@
-using Microsoft.AspNetCore.SignalR;
-
 namespace Simulator.WebApi.Background;
 
-internal sealed class ResearchWorker(BrowserSessions sessions, IResearchStore store, HistoryLoader history, MarketSource market, IInstructions instructions,
-    IHubContext<ResearchHub> hub, IHttpClientFactory clients, ResearchJournal log, DeliveryReceipts receipts, ResearchWorkerOptions options) : BackgroundService
+internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader history, MarketSource market,
+    CoordinatorClient coordinator, ResearchJournal log, ResearchWorkerOptions options) : BackgroundService
 {
+    private sealed class Job(HistoryDownload loader) : IDisposable
+    {
+        internal HistoryDownload Loader = loader;
+        internal Task Work = Task.CompletedTask;
+        internal CancellationTokenSource? Download;
+        public void Dispose() => Download?.Dispose();
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        long sent = 0;
-        var resumed = store.Read() is { Active: true } pending ? pending.Id : null;
-        using var client = clients.CreateClient("coordinator");
-        while (!stoppingToken.IsCancellationRequested)
+        var jobs = new Dictionary<string, Job>();
+        var restoring = true;
+        try
         {
-            await Task.Delay(options.Poll, stoppingToken);
-            Research? current = null;
-            using var span = log.Begin(Operation.Poll);
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                if (store.Read() is not { } run || store.Access(run.Id) is not { } access)
-                {
-                    continue;
-                }
-
-                current = run;
-                client.DefaultRequestHeaders.Remove(JournalExtensions.Header);
-                client.DefaultRequestHeaders.Add(JournalExtensions.Header, run.OriginalTraceId ?? run.Id);
-                log.Write(Operation.Poll, run, LogEventLevel.Debug);
-                if (sent < run.Version)
-                {
-                    if (sent == 0 && run.Id == resumed)
-                    {
-                        log.Write(Operation.Restored, run);
-                    }
-
-                    await receipts.SendAsync(hub.Clients.Groups(sessions.Groups(access.Owner)), run, stoppingToken);
-                    sent = run.Version;
-                }
-
-                if (run.Active && (run.Cancelling || run.RetryAt is null || run.RetryAt <= DateTimeOffset.UtcNow))
-                {
-                    var next = await Step(run, client, stoppingToken);
-                    if (next != run && store.Change(run, next) is { } saved)
-                    {
-                        var operation = saved.State switch
-                        {
-                            ResearchStatus.Error or ResearchStatus.MissingData => Operation.Failed,
-                            ResearchStatus.Cancelled => Operation.Cancel,
-                            ResearchStatus.Recovery => Operation.Retry,
-                            _ when run.State == ResearchStatus.Recovery => Operation.Recovery,
-                            _ when run.DataVersion == null && saved.DataVersion != null => Operation.HistoryReady,
-                            _ => Operation.Transition,
-                        };
-                        log.Write(operation, saved, operation switch
-                        {
-                            Operation.Failed => LogEventLevel.Error,
-                            Operation.Retry => LogEventLevel.Warning,
-                            _ => LogEventLevel.Information,
-                        });
-                    }
-                }
-            }
-            catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 13 && current is { Active: true })
-            {
-                var failure = history.DiskFull(current);
+                using var span = log.Begin(Operation.Poll);
                 try
                 {
-                    if (store.Change(current, failure) is { } saved)
+                    // Пока ActiveRuns читает записи, выполняющийся шаг может сохранить
+                    // новую версию. Следующий шаг запустим только после свежего опроса.
+                    var busy = jobs.Where(pair => !pair.Value.Work.IsCompleted).Select(pair => pair.Key).ToHashSet();
+                    var active = await store.ActiveRuns(stoppingToken);
+                    var ids = active.Select(r => r.Id).ToHashSet();
+                    foreach (var (id, old) in jobs.ToArray())
                     {
-                        log.Write(Operation.Failed, saved, LogEventLevel.Error);
+                        if (!ids.Contains(id) && old.Work.IsCompleted)
+                        {
+                            old.Dispose();
+                            jobs.Remove(id);
+                        }
                     }
+
+                    foreach (var run in active)
+                    {
+                        if (!jobs.TryGetValue(run.Id, out var job))
+                        {
+                            job = new Job(history.ForRun());
+                            jobs.Add(run.Id, job);
+                            if (restoring)
+                            {
+                                log.Write(Operation.Restored, run);
+                            }
+                        }
+
+                        if (busy.Contains(run.Id))
+                        {
+                            if (run.Cancelling && job.Download != null)
+                            {
+                                await job.Download.CancelAsync();
+                            }
+                            continue;
+                        }
+
+                        if (!run.Cancelling && (run.RetryAt > DateTimeOffset.UtcNow || run.Preparation?.Retry == true))
+                        {
+                            continue;
+                        }
+
+                        job.Download?.Dispose();
+                        job.Download = run.Session == null && !run.Cancelling
+                            ? CancellationTokenSource.CreateLinkedTokenSource(stoppingToken) : null;
+                        var token = job.Download?.Token ?? stoppingToken;
+                        job.Work = Advance(job, run, token);
+                    }
+
+                    restoring = false;
                 }
-                catch (Microsoft.Data.Sqlite.SqliteException retry) when (retry.SqliteErrorCode == 13)
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                 {
-                    log.Write(Operation.Retry, current, LogEventLevel.Warning, error: retry);
+                    log.Write(Operation.Retry, level: LogEventLevel.Warning, error: ex);
                 }
+
+                await Task.Delay(options.Poll, stoppingToken);
             }
-            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        }
+        finally
+        {
+            await Task.WhenAll(jobs.Values.Select(j => j.Work));
+            foreach (var job in jobs.Values)
             {
-                log.Write(Operation.Retry, current, LogEventLevel.Warning, error: ex);
+                job.Dispose();
             }
         }
     }
 
-    private async Task<Research> Step(Research run, HttpClient client, CancellationToken token)
+    private async Task Advance(Job job, Research run, CancellationToken token)
+    {
+        using var span = log.Begin(Operation.Poll);
+        try
+        {
+            log.Write(Operation.Poll, run, LogEventLevel.Debug);
+            try
+            {
+                var next = await Step(run, job.Loader, token);
+                if (next == run)
+                {
+                    return;
+                }
+                if (await store.Change(run, next, token) is not { } saved)
+                {
+                    // Версия изменилась. Восстановим очередь по сохранённым свечам.
+                    job.Loader = history.ForRun();
+                    return;
+                }
+
+                var operation = saved.State switch
+                {
+                    ResearchStatus.Error or ResearchStatus.MissingData => Operation.Failed,
+                    ResearchStatus.Cancelled => Operation.Cancel,
+                    ResearchStatus.Recovery => Operation.Retry,
+                    _ when run.State == ResearchStatus.Recovery => Operation.Recovery,
+                    _ when run.DataVersion == null && saved.DataVersion != null => Operation.HistoryReady,
+                    _ => Operation.Transition,
+                };
+                log.Write(operation, saved, operation switch
+                {
+                    Operation.Failed => LogEventLevel.Error,
+                    Operation.Retry => LogEventLevel.Warning,
+                    _ => LogEventLevel.Information,
+                });
+            }
+            // Ошибка записи не подтверждает остановку координатора.
+            // До подтверждения сохраняем блокировку запуска и ожидание отмены.
+            catch (Exception error) when (run.Session == null && !run.Cancelling && HistoryLoader.NoSpace(error))
+            {
+                if (await store.Change(run, history.DiskFull(run), token) is { } saved)
+                {
+                    log.Write(Operation.Failed, saved, LogEventLevel.Error);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            job.Loader = history.ForRun();
+        }
+        catch (Exception ex)
+        {
+            job.Loader = history.ForRun();
+            log.Write(Operation.Retry, run, LogEventLevel.Warning, error: ex);
+        }
+    }
+
+    private async Task<Research> Step(Research run, HistoryDownload loader, CancellationToken token)
     {
         if (run.Session == null)
         {
@@ -101,69 +165,9 @@ internal sealed class ResearchWorker(BrowserSessions sessions, IResearchStore st
             }
 
             log.Write(Operation.PrepareHistory, run);
-            return await history.Step(run, token);
+            return await loader.Step(run, token);
         }
 
-        try
-        {
-            if (!run.Cancelling && run.ApiVersion != ResearchContract.ApiVersion)
-            {
-                return run.Finish(ResearchStatus.Error, "Несовместимая версия API. Начните новый запуск.");
-            }
-
-            var path = $"sessions/{run.Id}/{run.Generation}/{run.Session}";
-            using var response = run.Cancelling ? await client.DeleteAsync(path, token) : await client.GetAsync($"{path}?confirmed={run.Sequence == 2}", token);
-            CoordinatorState? status;
-            if (response.StatusCode == System.Net.HttpStatusCode.NotFound && !run.Cancelling)
-            {
-                if (run.Sequence == 2)
-                {
-                    return run.Finish(ResearchStatus.Error, "Нет подтверждения завершения хода координатора. Начните новый запуск.");
-                }
-
-                string bundle;
-                try
-                {
-                    bundle = await instructions.ReadAsync(run.InstructionVersion, token);
-                }
-                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
-                {
-                    return run.Finish(ResearchStatus.Error, "Комплект инструкций недоступен. Начните новый запуск.");
-                }
-
-                var access = store.Access(run.Id);
-                if (access == null || sessions.Profile(access.Value.Owner, access.Value.Profile) is not { } profile)
-                {
-                    return ResearchTransitions.Transition(run, new(CoordinatorStatus.Login));
-                }
-
-                log.Write(Operation.CoordinatorRequested, run);
-                using var start = await client.PostAsJsonAsync(path, new Launch(run, bundle, access.Value.Owner, profile), token);
-                start.EnsureSuccessStatusCode();
-                status = await start.Content.ReadFromJsonAsync<CoordinatorState>(token);
-            }
-            else
-            {
-                response.EnsureSuccessStatusCode();
-                status = await response.Content.ReadFromJsonAsync<CoordinatorState>(token);
-            }
-
-            if (status is { Status: CoordinatorStatus.Login, ExpiredProfile: { } expired })
-            {
-                sessions.Revoke(expired);
-            }
-
-            if (status?.Status is CoordinatorStatus.Login or CoordinatorStatus.Limit or CoordinatorStatus.Retry or CoordinatorStatus.Lost)
-            {
-                log.Write(Operation.CodexUnavailable, run, LogEventLevel.Warning, coordinatorStatus: status.Status);
-            }
-
-            return ResearchTransitions.Transition(run, status!);
-        }
-        catch (Exception e) when (!token.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
-        {
-            log.Write(Operation.CoordinatorUnavailable, run, LogEventLevel.Warning, error: e);
-            return run with { State = ResearchStatus.Recovery, Reason = "Нет связи со службой Codex" };
-        }
+        return await coordinator.Poll(run, token);
     }
 }

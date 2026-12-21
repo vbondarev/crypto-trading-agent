@@ -1,18 +1,21 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Simulator.Application.Storage;
 using Simulator.Application.Studies;
+using Xunit;
 
-namespace Simulator.Application.Storage;
+namespace Simulator.Postgres.Tests;
 
-internal static class StorageMeasurement
+public sealed class StorageMeasurement : TestDatabase
 {
     // Запускать в одноразовом контейнере. Данные замера нельзя записывать в рабочий том приложения.
-    public static async Task MeasureAsync()
+    [Fact]
+    public async Task MeasureAsync()
     {
-        var store = new ResearchStore(Directory.CreateTempSubdirectory().FullName);
+        var store = new ResearchStore(Connection);
         var conditions = new Conditions("SOLUSDT", "LONG", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(1),
             50, 500, 5, 50, 10, 10, 20);
-        var run = store.Create("sample", JsonSerializer.SerializeToElement(conditions), conditions, () => "sample").Run!;
+        var run = (await store.Create("sample", JsonSerializer.SerializeToElement(conditions), conditions, _ => Task.FromResult("sample"), token: TestContext.Current.CancellationToken)).Run!;
         var history = new History(store);
         var line = JsonSerializer.Serialize(new Minute("SOLUSDT", 0, 60000, 60001, 1, 2, 1, 2, 0, ResearchContract.Source));
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -31,14 +34,14 @@ internal static class StorageMeasurement
         var samples = new List<double>();
         try
         {
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
             for (var i = 1; i <= 50; i++)
             {
                 var start = Stopwatch.GetTimestamp();
-                run = store.Change(run, run with { Sequence = i }) ?? throw new InvalidOperationException();
+                run = (await store.Change(run, run with { Sequence = i }, token: TestContext.Current.CancellationToken)) ?? throw new InvalidOperationException();
                 samples.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-                await Task.Delay(5);
+                await Task.Delay(5, TestContext.Current.CancellationToken);
             }
         }
         finally
@@ -54,7 +57,8 @@ internal static class StorageMeasurement
             }
         }
 
+        Assert.Equal(50, samples.Count);
         samples.Sort();
-        await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new { samples = samples.Count, p50Ms = samples[24], p95Ms = samples[47], maxMs = samples[^1] }));
+        await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new { samples = samples.Count, p50Ms = samples[24], p95Ms = samples[47], maxMs = samples[^1] }).AsMemory(), TestContext.Current.CancellationToken);
     }
 }

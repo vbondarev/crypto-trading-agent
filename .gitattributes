@@ -20,3 +20,5 @@
 /.github/ci/** text eol=lf
 /.github/workflows/*.yml text eol=lf
 /.github/landing/** text eol=lf
+/docker/*.sh text eol=lf
+/.env.local export-ignore

@@ -39,7 +39,7 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
             : History.Check(bar with { Closed = bar.Opened + 60000, Source = ResearchContract.Source }, symbol, now);
     }
 
-    internal static MarketInput Read(History history, Studies.Research run, string symbol,
+    internal static async Task<MarketInput> Read(History history, Studies.Research run, string symbol,
         List<Minute> earlier, bool incomplete, CancellationToken token)
     {
         var start = run.Conditions.Start.ToUnixTimeMilliseconds();
@@ -50,9 +50,14 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
         var edges = earlier.Where(m => m.Closed - m.Opened == 60000).OrderBy(m => m.Opened).ToArray();
         var graph = new List<Minute>();
         var stride = Math.Max(1L, (end - start) / 60000 / 1200);
-        IEnumerable<Minute> Checked()
+        async IAsyncEnumerable<Minute> Checked()
         {
-            foreach (var m in history.Read(symbol, start, end, revision, token, end))
+            foreach (var edge in edges.Where(m => m.Opened >= start - start % Hour && m.Closed <= start))
+            {
+                yield return edge;
+            }
+
+            await foreach (var m in history.Read(symbol, start, end, revision, token, end))
             {
                 if (m.Opened != expected)
                 {
@@ -67,8 +72,10 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
             }
         }
 
-        var prefix = edges.Where(m => m.Opened >= start - start % Hour && m.Closed <= start);
-        hours.AddRange(History.Aggregate(prefix.Concat(Checked()), Hour, null));
+        await foreach (var hour in History.Aggregate(Checked(), Hour, null))
+        {
+            hours.Add(hour);
+        }
         if (expected != end || graph.Count == 0)
         {
             throw new InvalidDataException();

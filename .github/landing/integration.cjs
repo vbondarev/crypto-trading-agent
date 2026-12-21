@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 execFileSync('pwsh',['-NoProfile','-File','.github/landing/ready.ps1','-Mode','TestCheck']);
 process.env.LANDING_PORT = process.env.RESEARCH_PORT;
+process.env.POSTGRES_PORT = process.env.RESEARCH_DB_PORT;
 process.env.COMPOSE_FILE = 'compose.yaml';
 process.env.COMPOSE_ENV_FILES = 'landing.env';
 const step = Number(process.argv[2]);
@@ -22,6 +23,12 @@ function checkSettings() {
     assert(!result.stderr.includes('PRIVATE-MARKER'));
   };
   rejects('RESEARCH_SETTINGS',{},[],{RESEARCH_SETTINGS:'/app/wwwroot/PRIVATE-MARKER.json'});
+  rejects('Postgres:Port',{Postgres:{Port:'PRIVATE-MARKER'}},['import']);
+  rejects('Postgres:Port',{},['import'],{Postgres__Port:'65536'});
+  const database=JSON.parse(compose('exec','-T','web','cat','/app/appsettings.json')).Postgres;
+  assert.deepEqual(database,{Host:'db',Port:5432,Database:'research',
+    Application:{Username:'research_app',SecretFile:'/run/secrets/app'},
+    Migrations:{Username:'research_owner',SecretFile:'/run/secrets/owner'}});
   rejects('Coordinator:Address',{Coordinator:{Address:'https://example.invalid'}});
   rejects('Codex:McpAddress',{Codex:{McpAddress:'https://example.invalid:8081'}},['coordinator'],{CODEX_SIMULATION:'1'});
   rejects('ResearchWorker:PollMilliseconds',{ResearchWorker:{PollMilliseconds:0}});
@@ -66,6 +73,19 @@ const form = {symbol:'SOLUSDT',side:'LONG',start:'2024-01-01T00:00+03:00',end:'2
   margin:'Cross',deposit:50,capital:500,leverage:5,reinvest:50,gain:10,loss:10,sensitivity:20};
 const sleep = n => new Promise(resolve=>setTimeout(resolve,n));
 const compose = (...args) => execFileSync('docker',['compose',...args],{encoding:'utf8',maxBuffer:16*1024*1024});
+const query = input => execFileSync('docker',['compose','exec','-T','db','psql','-XAtq',
+  '-v','ON_ERROR_STOP=1','-U','research_owner','-d','research'],{input,encoding:'utf8'});
+// Возобновляем ровно остановленный контейнер. Compose start заново запускает
+// мигратор и зависимости даже при проверке обрыва связи только с координатором.
+function resume(service) {
+  const id=compose('ps','-a','-q',service).trim();
+  assert.match(id,/^[a-f0-9]{12,64}$/);
+  execFileSync('docker',['start',id]);
+  if(service==='coordinator') {
+    execFileSync('docker',['exec',id,'bash','-ec',
+      'for i in {1..100}; do if (exec 3<>/dev/tcp/localhost/8080; printf "GET /health HTTP/1.0\\r\\n\\r\\n" >&3; head -1 <&3 | grep -q 200) 2>/dev/null; then exit 0; fi; sleep 0.2; done; exit 1']);
+  }
+}
 const logFile = service=>compose('exec','-T',service,'bash','-ec','cat /data/logs/*.log');
 function journal(service,run) {
   const before=logFile(service);
@@ -95,7 +115,7 @@ function journal(service,run) {
 }
 async function recreatePair() {
   assert.equal(process.env.CODEX_SIMULATION,'1');
-  assert(['research-ci','research195tests','research207tests','research197-check'].includes(process.env.COMPOSE_PROJECT_NAME));
+  assert(/^pair-[a-f0-9-]{36}$/.test(process.env.COMPOSE_PROJECT_NAME) || ['research-ci','research195tests','research207tests','research197-check'].includes(process.env.COMPOSE_PROJECT_NAME));
   const snapshots=['web','coordinator'].map(service=>[service,logFile(service)]);
   compose('up','-d','--force-recreate','--no-build','--pull','never');
   for (let i=0;i<60;i++) {
@@ -171,21 +191,49 @@ async function open(browser,width=1120,height=790,fixture=null,deviceScaleFactor
 const submitButton='#sol-setup button[type=submit]';
 async function fixtureDatabase(mode, rows=[]) {
   assert.equal(process.env.CODEX_SIMULATION,'1');
-  assert(['research-ci','research195tests','research207tests'].includes(process.env.COMPOSE_PROJECT_NAME));
+  assert(/^pair-[a-f0-9-]{36}$/.test(process.env.COMPOSE_PROJECT_NAME) || ['research-ci','research195tests','research207tests'].includes(process.env.COMPOSE_PROJECT_NAME));
   const path=require('node:path');
-  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'synthetic-'));
-  const db=path.join(dir,'research.db');
-  compose('stop','web');
+  assert(['history','archive','incompatible','obsolete'].includes(mode));
+  const project=process.env.COMPOSE_PROJECT_NAME;
+  const network=project+'_default';
+  const dir=process.env.LANDING_FIXTURE_DIR;
+  const secret=process.env.POSTGRES_OWNER_FILE;
+  assert(path.isAbsolute(dir) && fs.statSync(path.join(dir,'Simulator.Postgres.Tests.dll')).isFile());
+  assert(path.isAbsolute(secret) && path.basename(secret)==='OWNER' &&
+    path.basename(path.dirname(secret)).startsWith('landing-test-'));
+  assert(![dir,secret].some(value=>value.includes(',')));
+  const execute=require('node:util').promisify(require('node:child_process').execFile);
+  const docker=args=>execute('docker',args,{timeout:90000});
+  const inspect=async service=>{
+    const id=compose('ps','-q',service).trim();
+    assert(/^[a-f0-9]{12,64}$/.test(id));
+    const [container]=JSON.parse((await docker(['inspect',id])).stdout);
+    assert.equal(container.Config.Labels['com.docker.compose.project'],project);
+    assert.equal(container.Config.Labels['com.docker.compose.service'],service);
+    assert(container.State.Running && container.NetworkSettings.Networks[network]);
+    return container;
+  };
+  const web=await inspect('web');
+  const db=await inspect('db');
+  assert(db.Mounts.some(m=>m.Destination==='/var/lib/postgresql/data' && m.Name===project+'_pgdata'));
+  const ip=db.NetworkSettings.Networks[network].IPAddress;
+  assert(require('node:net').isIPv4(ip));
   try {
-    compose('cp','web:/data/.',dir);
-    execFileSync('python',[path.join(__dirname,'fixture.py'),mode,db],{input:JSON.stringify(rows)});
-    execFileSync('docker',['compose','run','--rm','--no-deps','-T','--entrypoint','bash','web',
-      '-ec','cat > /data/research.db && rm -f /data/research.db-wal /data/research.db-shm'],
-      {input:fs.readFileSync(db)});
+    await docker(['stop',web.Id]);
+    const task=docker(['run','--rm','-i','--pull','never','--network',network,'--add-host','db:'+ip,
+      '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true',
+      '-e','COMPOSE_PROJECT_NAME','-e','CODEX_SIMULATION','-e','DOTNET_EnableDiagnostics=0',
+      '--mount','type=bind,src='+dir+',dst=/fixture,readonly',
+      '--mount','type=bind,src='+secret+',dst=/run/secrets/owner,readonly',
+      '--entrypoint','dotnet',web.Image,'/fixture/Simulator.Postgres.Tests.dll','--landing-fixture',mode]);
+    await Promise.all([task,require('node:stream/promises').pipeline([JSON.stringify(rows)],task.child.stdin)]);
   } finally {
-    fs.rmSync(dir,{recursive:true,force:true});
-    compose('start','web');
+    await docker(['start',web.Id]);
+    await waitForFixtureWeb();
   }
+}
+
+async function waitForFixtureWeb() {
   for(let n=0;n<60;n++) {
     if(await fetch(origin+'/health').then(r=>r.ok).catch(()=>false)) return;
     await sleep(500);
@@ -204,7 +252,7 @@ async function archiveFaults() {
       assert.match(run.instructionVersion,/^[0-9A-F]{64}$/);
       compose('exec','-T','web','bash','-c','echo bad > /archive/'+run.instructionVersion);
     } else await fixtureDatabase(mode);
-    compose('start','coordinator');
+    resume('coordinator');
     if(mode==='repair'){
       await wait(r=>r.state==='Запуск координатора');
       const hash=compose('exec','-T','web','sha256sum','/archive/'+run.instructionVersion);
@@ -220,6 +268,12 @@ async function archiveFaults() {
 async function run() {
   if(step===5){
     checkSettings();
+    assert.equal(query(`SELECT has_schema_privilege('research_app','public','CREATE')
+      OR has_table_privilege('research_app','"__EFMigrationsHistory"','INSERT')
+      OR has_table_privilege('research_app','research_runs','DELETE');`).trim(),'f');
+    assert.equal(query(`BEGIN; CREATE TABLE future_probe (id bigint);
+      SELECT has_table_privilege('research_owner','future_probe','UPDATE')
+      AND NOT has_table_privilege('research_app','future_probe','UPDATE'); ROLLBACK;`).trim(),'t');
     // Вторая вкладка сменила cookie, пока первая ждала подтверждения.
     const headers={'X-Research-Auth':'1',Origin:origin};
     const exchange=action=>rawFetch(origin+'/api/v1/auth/'+action,{method:'POST',headers});
@@ -283,11 +337,11 @@ async function run() {
     assert.match(saved.dataVersion,/^\d+-[A-F0-9]{64}$/);
     fs.writeFileSync(file,JSON.stringify(saved));
 
-    for (const ext of ['','-wal']) compose('cp','web:/data/research.db'+ext,'evidence/research.db'+ext);
-
-    const record=JSON.parse(execFileSync('python',['-c',
-      "import sqlite3; print(sqlite3.connect('evidence/research.db').execute(\"select record from research order by rowid desc limit 1\").fetchone()[0])"],
-      {encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}}));
+    const record=JSON.parse(query(`SELECT c.state FROM research_runs r
+      JOIN research_changes c ON c.version=r.version AND c.run_id=r.id
+      JOIN research_parameters p ON p.run_id=r.id
+      WHERE r.active AND p.deposit=50 AND p.capital=500 AND p.leverage=5
+        AND p.start_at='2024-01-01T00:00+03:00' AND p.end_at='2024-01-01T00:01+03:00';`));
     assert.equal(saved.session,null);
     const originalCookie=cookie;
     scenario('other-owner');
@@ -299,8 +353,14 @@ async function run() {
     for(const action of ['cancel','received','retry']){
       assert.equal((await fetch(url+'/'+saved.id+'/'+action,{method:'POST'})).status,404);
     }
-    await submit('first',form,409);
     scenario('hold');
+    const other=await submit('first');
+    assert.notEqual(other.id,saved.id);
+    assert.equal((await wait(r=>r.contextRead)).id,other.id);
+    assert.equal((await submit('first')).id,other.id);
+    await submit('busy',form,409);
+    assert.equal(query('SELECT count(DISTINCT account_id) FROM research_runs WHERE active;').trim(),'2');
+    await stop();
     cookie=originalCookie;
     assert.equal((await overview()).current.id,saved.id);
     assert.deepEqual({...record,session:null},saved);
@@ -409,7 +469,7 @@ async function run() {
     compose('stop','-t','2','coordinator');
     await wait(r=>r.state==='Восстановление');
     await submit('blocked-recovery',form,409);
-    compose('start','coordinator');
+    resume('coordinator');
     const resumed=await wait(r=>r.state==='Рынок завершён');
     assert.equal(resumed.id,job.id);
     assert.equal(resumed.sequence,2);
@@ -470,18 +530,141 @@ async function run() {
     assert.equal((await fetch(url+'/'+interrupted.id+'/market')).status,404);
     assert(!(await overview()).archive.some(r=>r.id===interrupted.id));
     scenario('ok');
-    const stats=compose('exec','-T','web','dotnet','Simulator.WebApi.dll','measure-storage');
-    assert.equal(JSON.parse(stats).samples,50);
-    console.log(stats);
-    fs.writeFileSync('evidence/sqlite.json',stats);
   }
+  if(step===16) await withBrowser(parallelOwners);
   if(step===14 || step===15) await withBrowser(visual);
   fs.appendFileSync('evidence/report.txt','Step '+step+' OK\n');
+}
+async function parallelOwners(browser) {
+  const event = (name,details={}) => fs.appendFileSync('evidence/parallel.jsonl',
+    JSON.stringify({at:new Date().toISOString(),name,...details})+'\n');
+  async function connect(owner) {
+    scenario(owner==='B'?'other-owner':'hold');
+    await login();
+    scenario('hold');
+    return cookie;
+  }
+  const observe=async (auth,id)=>{
+    const page=await browser.newPage();
+    await page.context().addCookies(auth.split('; ').map(value=>{
+      const i=value.indexOf('=');
+      return {name:value.slice(0,i),value:value.slice(i+1),url:origin,httpOnly:true};
+    }));
+    const ids=[];
+    page.on('websocket',socket=>socket.on('framereceived',frame=>{
+      for(const text of String(frame.payload).split('\x1e').filter(Boolean)){
+        const message=JSON.parse(text);
+        if(message.target==='snapshot')ids.push(message.arguments[0]?.id);
+      }
+    }));
+    await page.goto(origin);
+    for(let i=0;i<100 && !ids.includes(id);i++)await sleep(100);
+    assert(ids.includes(id));
+    return {page,check:()=>assert(ids.every(x=>x===id))};
+  };
+  const a={...form,symbol:'SLOWUSDT'}, b={...form,symbol:'RETRYUSDT'};
+  const web=command=>compose('exec','-T','web','sh','-ec',command);
+  const coordinator=(run,mode)=>{
+    assert.match(run.id,/^[a-f0-9]{32}$/);
+    compose('exec','-T','coordinator','sh','-ec','echo '+mode+' > /tmp/scenario-'+run.id);
+  };
+  web('touch /tmp/slow-history /tmp/retry-history');
+  const first=await connect('A');
+  const second=await connect('A');
+  const race=(auth,key)=>rawFetch(url,{method:'POST',headers:{
+    Cookie:auth,'Idempotency-Key':key,'Content-Type':'application/json'},body:JSON.stringify(a)});
+  const responses=await Promise.all([race(first,'race-first'),race(second,'race-second')]);
+  assert.deepEqual(responses.map(r=>r.status).sort(),[202,409]);
+  const key=responses[0].status===202?'race-first':'race-second';
+  const slow=await responses.find(r=>r.status===202).json();
+  assert.equal((await submit(key,a)).id,slow.id);
+  for(let n=0;n<40 && !web('if test -f /tmp/slow-history-entered; then echo yes; fi').trim();n++)await sleep(250);
+  web('test -f /tmp/slow-history-entered');
+  event('A загрузка задержана');
+  const left=await observe(first,slow.id);
+  const rightCookie=await connect('B');
+  const fast=await submit(key,b);
+  const retry=await wait(r=>r.preparation?.retry);
+  const right=await observe(rightCookie,fast.id);
+  event('B временный сбой во время загрузки A');
+  const repeat=()=>fetch(url+'/'+fast.id+'/retry?version='+retry.version,{method:'POST'});
+  cookie=first;
+  assert.equal((await repeat()).status,404);
+  assert.equal((await fetch(url+'/'+fast.id+'/market')).status,404);
+  cookie=rightCookie;
+  web('rm /tmp/retry-history');
+  assert.equal((await repeat()).status,202);
+  assert.equal((await repeat()).status,409);
+  const ready=await wait(r=>r.contextRead);
+  assert.equal(ready.id,fast.id);
+  cookie=first;
+  assert.equal((await overview()).current.contextRead,false);
+  event('B координатор работает во время загрузки A');
+  await left.page.reload();
+  web('rm /tmp/slow-history');
+  const both=await wait(r=>r.contextRead);
+  assert.equal(both.id,slow.id);
+  assert.equal(query('SELECT count(distinct coordinator_session_id) FROM research_runs WHERE active AND context_read;').trim(),'2');
+  event('A и B одновременно в координаторе');
+  left.check(); right.check();
+  await Promise.all([left.page.close(),right.page.close()]);
+  coordinator(slow,'hold');
+  coordinator(fast,'hold');
+  compose('restart','-t','2','coordinator','web');
+  for(let i=0;i<100;i++){
+    if(await rawFetch(origin+'/health').then(r=>r.ok).catch(()=>false))break;
+    await sleep(250);
+  }
+  assert.equal((await rawFetch(url,{headers:{Cookie:first}})).status,401);
+  const renewedA=await connect('A');
+  assert.equal((await submit(key,a)).id,slow.id);
+  assert.equal((await overview()).current.dataVersion,both.dataVersion);
+  const renewedB=await connect('B');
+  assert.equal((await submit(key,b)).id,fast.id);
+  assert.equal((await overview()).current.dataVersion,ready.dataVersion);
+  const [one,two]=await Promise.all([observe(renewedA,slow.id),observe(renewedB,fast.id)]);
+  event('A и B восстановлены после повторного входа');
+  coordinator(fast,'ok');
+  compose('stop','-t','1','coordinator');
+  cookie=renewedA;
+  assert.equal((await fetch(url+'/'+slow.id+'/cancel',{method:'POST'})).status,202);
+  await wait(r=>r.cancelling);
+  compose('restart','-t','2','web');
+  resume('coordinator');
+  for(let i=0;i<100;i++){
+    if(await rawFetch(origin+'/health').then(r=>r.ok).catch(()=>false))break;
+    await sleep(250);
+  }
+  await connect('A');
+  await wait(r=>r.state==='Отменено' && !r.active);
+  assert.equal((await submit(key,a)).id,slow.id);
+  await connect('B');
+  const finished=await wait(r=>!r.active);
+  assert.equal(finished.state,'Рынок завершён');
+  assert.equal(finished.sequence,2);
+  assert.equal((await submit(key,b)).id,fast.id);
+  assert.equal((await overview()).archive.filter(r=>r.id===fast.id).length,1);
+  const authHeaders={Cookie:cookie,'X-Research-Auth':'1',Origin:origin};
+  const api=origin+'/api/v1/auth/';
+  const identity=await rawFetch(api+'status',{method:'POST',headers:authHeaders});
+  authHeaders['X-Research-Attempt']=(await identity.json()).attempt;
+  assert.equal((await rawFetch(api+'end',{method:'POST',headers:authHeaders})).status,204);
+  for(const headers of [{},{Cookie:cookie}]) {
+    for(const suffix of ['', '/'+fast.id, '/'+fast.id+'/market']) {
+      assert.equal((await rawFetch(url+suffix,{headers})).status,401);
+    }
+    assert.equal((await rawFetch(url+'/'+fast.id+'/cancel',{method:'POST',headers})).status,401);
+  }
+  await connect('A');
+  assert(!(await overview()).archive.some(r=>r.id===fast.id));
+  assert.equal((await fetch(url+'/'+fast.id+'/market')).status,404);
+  one.check(); two.check();
+  event('A отменён, B завершён один раз');
 }
 async function visual(browser) {
   const conditions={...form,start:'2026-03-01T00:00+03:00',end:'2026-07-01T00:00+03:00'};
   const archive=['SOLUSDT','ETHUSDT','BTCUSDT','XRPUSDT'].map((symbol,i)=>({
-    id:String(i),conditions:{...conditions,symbol,side:i%2?'SHORT':'LONG'},
+    id:String(i+1).padStart(32,'0'),conditions:{...conditions,symbol,side:i%2?'SHORT':'LONG'},
     state:i===1?'Ошибка':'Завершено',results:Array([12,0,0,1][i]).fill('Стратегия'),
     stage:-1,reason:'Не удалось восстановить соединение с Codex.',finished:'2026-12-17T14:32+03:00'
   }));

@@ -1,7 +1,33 @@
+using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
+
 namespace Simulator.Application.Storage;
 
 internal sealed partial class History
 {
+    internal static async IAsyncEnumerable<Minute> Aggregate(IAsyncEnumerable<Minute> rows, long scale, long? decision)
+    {
+        var bucket = new List<Minute>();
+        await foreach (var row in rows)
+        {
+            if (row.Opened % scale == 0)
+            {
+                bucket.Clear();
+            }
+
+            bucket.Add(row);
+            if (row.Closed % scale == 0)
+            {
+                foreach (var result in Aggregate(bucket, scale, decision))
+                {
+                    yield return result;
+                }
+
+                bucket.Clear();
+            }
+        }
+    }
+
     internal static IEnumerable<Minute> Aggregate(IEnumerable<Minute> rows, long scale, long? decision)
     {
         Minute? first = null;
@@ -43,53 +69,60 @@ internal sealed partial class History
         }
     }
 
-    internal long? Pinned(string id, string symbol, long from, long to)
+    internal async Task<long?> Pinned(string id, string symbol, long from, long to, CancellationToken token = default)
     {
-        using var db = store.Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT revision FROM supplements WHERE run=$id AND symbol=$symbol AND start<=$from AND finish>=$to LIMIT 1";
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.Parameters.AddWithValue("$symbol", symbol);
-        cmd.Parameters.AddWithValue("$from", from);
-        cmd.Parameters.AddWithValue("$to", to);
-        return cmd.ExecuteScalar() as long?;
+        await using var db = store.Open();
+        return await Ranges(db, id, symbol).Where(r => r.StartAt <= from && r.EndAt >= to)
+            .Select(r => (long?)r.RevisionLimit).SingleOrDefaultAsync(token);
     }
 
-    internal void Pin(string id, string symbol, long from, long to, long revision, string digest)
+    private static IQueryable<RangeRow> Ranges(ResearchDb db, string id, string symbol)
     {
-        using var db = store.Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "INSERT INTO supplements VALUES($id,$symbol,$from,$to,$revision,$hash)";
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.Parameters.AddWithValue("$symbol", symbol);
-        cmd.Parameters.AddWithValue("$from", from);
-        cmd.Parameters.AddWithValue("$to", to);
-        cmd.Parameters.AddWithValue("$revision", revision);
-        cmd.Parameters.AddWithValue("$hash", digest);
-        cmd.ExecuteNonQuery();
+        var run = Guid.Parse(id);
+        return db.Set<RangeRow>().Where(r => r.RunId == run && db.Instruments(symbol).Any(i => i.Id == r.InstrumentId));
     }
 
-    internal IEnumerable<(long From, long To, long? Revision)> Parts(string id, string symbol, long from, long to)
+    private static async Task CheckSession(ResearchDb db, string id, Studies.Research expected, CancellationToken token)
+    {
+        await db.LockJournal(-1, token);
+        var key = Guid.Parse(id);
+        if (expected.Id != id || expected.Session == null || !await db.Set<RunRow>().AnyAsync(r =>
+            r.Id == key && r.Active && !r.Cancelling && r.ContextRead &&
+            r.Generation == expected.Generation && r.CoordinatorSessionId == expected.Session, token))
+        {
+            throw new InvalidDataException("Сессия исследования больше не активна.");
+        }
+    }
+
+    internal async Task Pin(string id, string symbol, long from, long to, long revision, string digest, CancellationToken token, Studies.Research expected)
+    {
+        await using var db = store.Open();
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await CheckSession(db, id, expected, token);
+        db.Add(new RangeRow
+        {
+            RunId = Guid.Parse(id), InstrumentId = (await db.Instruments(symbol).SingleAsync(token)).Id, StartAt = from,
+            EndAt = to, RevisionLimit = revision, Digest = digest,
+        });
+        await db.SaveChangesAsync(token);
+        await tx.CommitAsync(token);
+    }
+
+    internal async Task<List<(long From, long To, long? Revision)>> Parts(string id, string symbol, long from, long to, CancellationToken token = default)
     {
         var segments = new List<(long From, long To, long? Revision)>();
-        using var db = store.Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT start,finish,revision FROM supplements WHERE run=$id AND symbol=$symbol AND finish>$from AND start<$to ORDER BY start";
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.Parameters.AddWithValue("$symbol", symbol);
-        cmd.Parameters.AddWithValue("$from", from);
-        cmd.Parameters.AddWithValue("$to", to);
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
+        await using var db = store.Open();
+        var ranges = Ranges(db, id, symbol).Where(r => r.EndAt > from && r.StartAt < to).OrderBy(r => r.StartAt);
+        await foreach (var range in ranges.AsAsyncEnumerable().WithCancellation(token))
         {
-            var start = Math.Max(from, reader.GetInt64(0));
+            var start = Math.Max(from, range.StartAt);
             if (from < start)
             {
                 segments.Add((from, start, null));
             }
 
-            from = Math.Min(to, reader.GetInt64(1));
-            segments.Add((start, from, reader.GetInt64(2)));
+            from = Math.Min(to, range.EndAt);
+            segments.Add((start, from, range.RevisionLimit));
         }
 
         if (from < to)
@@ -100,27 +133,31 @@ internal sealed partial class History
         return segments;
     }
 
-    internal string? Page(string run, string filter, string? cursor, bool previous = false)
+    internal async Task<string?> Page(string run, string filter, string? cursor, bool previous = false, CancellationToken token = default)
     {
-        using var db = store.Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT body FROM historyPages WHERE run=$run AND filter=$filter AND " +
-            (previous ? "json_extract(body,'$.next')=$cursor" : "cursor=$cursor");
-        cmd.Parameters.AddWithValue("$run", run);
-        cmd.Parameters.AddWithValue("$filter", filter);
-        cmd.Parameters.AddWithValue("$cursor", cursor ?? "");
-        return cmd.ExecuteScalar() as string;
+        await using var db = store.Open();
+        if (!Guid.TryParseExact(run, "N", out var id))
+        {
+            return null;
+        }
+
+        var key = cursor ?? "";
+        return await db.Set<PageRow>().Where(p => p.RunId == id && p.FilterKey == filter &&
+            (previous ? p.NextCursor == key : p.CursorKey == key)).Select(p => p.ResponseBody).FirstOrDefaultAsync(token);
     }
 
-    internal void RecordPage(string run, string filter, string? cursor, string text)
+    internal async Task RecordPage(string run, string filter, string? cursor, string text, CancellationToken token, Studies.Research expected)
     {
-        using var db = store.Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "INSERT INTO historyPages VALUES($run,$filter,$cursor,$body,unixepoch())";
-        cmd.Parameters.AddWithValue("$run", run);
-        cmd.Parameters.AddWithValue("$filter", filter);
-        cmd.Parameters.AddWithValue("$cursor", cursor ?? "");
-        cmd.Parameters.AddWithValue("$body", text);
-        cmd.ExecuteNonQuery();
+        await using var db = store.Open();
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await CheckSession(db, run, expected, token);
+        using var doc = JsonDocument.Parse(text);
+        db.Add(new PageRow
+        {
+            RunId = Guid.Parse(run), FilterKey = filter, CursorKey = cursor ?? "", ResponseBody = text,
+            NextCursor = doc.RootElement.TryGetProperty("next", out var next) ? next.GetString() : null, IssuedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync(token);
+        await tx.CommitAsync(token);
     }
 }

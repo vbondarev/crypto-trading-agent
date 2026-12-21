@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Simulator.Application.Studies;
 
@@ -9,56 +8,46 @@ using Research = Simulator.Application.Studies.Research;
 
 internal sealed partial class History(ResearchStore store) : IHistoryReader
 {
-    public void Import(IEnumerable<string> lines)
+    public async Task Import(IEnumerable<string> lines, CancellationToken token = default)
     {
-        using var db = store.Open();
-        foreach (var portion in lines.Chunk(250))
+        foreach (var batch in lines.Chunk(250))
         {
-            InsertBatch(db, portion);
-            // Даём второму писателю SQLite возможность получить блокировку между пакетами.
-            Thread.Sleep(3);
+            await ImportAsync(batch, token);
         }
     }
 
     public async Task ImportAsync(IReadOnlyList<string> portion, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        using (var db = store.Open())
+        var bars = portion.Select(line => JsonSerializer.Deserialize<Minute>(line, ResearchStore.Json)
+            ?? throw new InvalidDataException()).ToArray();
+        await using var db = store.Open();
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await db.LockJournal(-2, token);
+        var ids = new Dictionary<string, long>();
+        foreach (var symbol in bars.Select(b => b.Symbol).Distinct())
         {
-            InsertBatch(db, portion);
+            ids[symbol] = (await db.Resolve(symbol, token)).Id;
         }
 
-        await Task.Delay(3, token);
-    }
-
-    private static void InsertBatch(Microsoft.Data.Sqlite.SqliteConnection db, IEnumerable<string> portion)
-    {
-        using var tx = db.BeginTransaction();
-        using var cmd = db.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = "INSERT INTO candles(symbol,opened,body) VALUES($symbol,$opened,$body)";
-        foreach (var line in portion)
+        foreach (var bar in bars)
         {
-            var minute = JsonSerializer.Deserialize<Minute>(line, ResearchStore.Json) ?? throw new InvalidDataException();
-            cmd.Parameters.Clear();
-            cmd.Parameters.AddWithValue("$symbol", minute.Symbol);
-            cmd.Parameters.AddWithValue("$opened", minute.Opened);
-            cmd.Parameters.AddWithValue("$body", line);
-            cmd.ExecuteNonQuery();
+            db.Add(new CandleRow
+            {
+                InstrumentId = ids[bar.Symbol], OpenedAt = bar.Opened, ClosedAt = bar.Closed,
+                AvailableAt = bar.Available, Open = bar.Open ?? throw new InvalidDataException(),
+                High = bar.High ?? throw new InvalidDataException(), Low = bar.Low ?? throw new InvalidDataException(),
+                Close = bar.Close ?? throw new InvalidDataException(), Volume = bar.Volume, Source = bar.Source,
+            });
         }
 
-        tx.Commit();
+        await db.SaveChangesAsync(token);
+        await tx.CommitAsync(token);
     }
 
-    public Research Prepare(Research run, CancellationToken token)
+    public async Task<Research> Prepare(Research run, CancellationToken token)
     {
-        using var db = store.Open();
-        using var tx = db.BeginTransaction(deferred: true);
-        using var cmd = db.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = "SELECT coalesce(max(id),0) FROM candles";
-        // Версии только добавляются, поэтому по этой границе можно восстановить даже заменённые строки.
-        var revision = (long)cmd.ExecuteScalar()!;
+        var revision = await Revision(token);
         var start = run.Conditions.Start.ToUnixTimeMilliseconds();
         var end = run.Conditions.End.ToUnixTimeMilliseconds();
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -66,57 +55,11 @@ internal sealed partial class History(ResearchStore store) : IHistoryReader
         var gaps = new List<string>();
         foreach (var symbol in run.Instruments())
         {
-            cmd.Parameters.Clear();
-            cmd.Parameters.AddWithValue("$symbol", symbol);
-            cmd.Parameters.AddWithValue("$end", end);
-            cmd.Parameters.AddWithValue("$revision", revision);
-            // Контрольная сумма охватывает и прежние версии для исторических решений.
-            cmd.CommandText = """
-                SELECT body FROM candles WHERE symbol=$symbol AND opened<$end AND id<=$revision ORDER BY opened,id
-                """;
-            using (var versions = cmd.ExecuteReader())
-            {
-                while (versions.Read())
-                {
-                    token.ThrowIfCancellationRequested();
-                    digest.AppendData(Encoding.UTF8.GetBytes(versions.GetString(0) + "\n"));
-                }
-            }
-
-            cmd.CommandText = """
-                SELECT body, opened FROM candles WHERE id IN
-                  (SELECT max(id) FROM candles WHERE symbol=$symbol AND opened<$end AND id<=$revision GROUP BY opened)
-                ORDER BY opened
-                """;
-            using var reader = cmd.ExecuteReader();
             long? previous = null;
             var expected = start;
             var earlierGap = false;
-            while (reader.Read())
+            await foreach (var bar in Versions(symbol, long.MinValue, end, revision, token, digest))
             {
-                token.ThrowIfCancellationRequested();
-                var raw = reader.GetString(0);
-                var opened = reader.GetInt64(1);
-                Minute? bar;
-                try
-                {
-                    bar = JsonSerializer.Deserialize<Minute>(raw, ResearchStore.Json);
-                }
-                catch (JsonException)
-                {
-                    bar = null;
-                }
-
-                if (bar == null || opened != bar.Opened)
-                {
-                    if (opened >= start)
-                    {
-                        return Missing(run, symbol, opened, "повреждена запись свечи");
-                    }
-
-                    earlierGap = true;
-                    continue;
-                }
                 var error = Check(bar, symbol, now);
                 if (bar.Opened < start)
                 {

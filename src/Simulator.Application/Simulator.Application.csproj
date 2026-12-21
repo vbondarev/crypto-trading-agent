@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="Simulator.WebApi" />
-    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" Condition="'$(MigrationDesign)' == 'true'" />
     <PackageReference Include="OpenTelemetry" />
     <PackageReference Include="Serilog" />
     <ProjectReference Include="../Simulator.Core/Simulator.Core.csproj" />

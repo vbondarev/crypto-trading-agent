@@ -4,7 +4,7 @@ namespace Simulator.WebApi.Integrations;
 
 internal sealed class MarketMcp(MarketSource source, ResearchStore store, ResearchJournal log)
 {
-    internal IResult Invoke(Research run, JsonElement call, string tool, JsonElement args, CancellationToken token)
+    internal async Task<IResult> Invoke(Research run, JsonElement call, string tool, JsonElement args, CancellationToken token)
     {
         IResult Error() => Results.Json(new { jsonrpc = ResearchContract.JsonRpc, id = call,
             error = new { code = -32602, message = "Recheck market digest, keys and conclusions" } });
@@ -15,14 +15,14 @@ internal sealed class MarketMcp(MarketSource source, ResearchStore store, Resear
         {
             return Error();
         }
-        var json = store.Calculation(run.Id);
+        var json = await store.Calculation(run.Id, token);
         if (tool == "market" && json == null)
         {
-            var calculated = MarketAnalysis.Calculate(run, source.Inputs(run, token), token);
+            var calculated = MarketAnalysis.Calculate(run, await source.Inputs(run, token), token);
             json = JsonSerializer.Serialize(calculated, ResearchStore.Json);
-            store.SaveCalculation(run.Id, json);
+            await store.SaveCalculation(run.Id, json, token);
         }
-        if (json == null || store.Read(run.Id) is not { Active: true, Cancelling: false } current ||
+        if (json == null || await store.Read(run.Id, token) is not { Active: true, Cancelling: false } current ||
             current.Generation != run.Generation || current.Session != run.Session || current.Sequence != 1)
         {
             return Error();
@@ -57,7 +57,7 @@ internal sealed class MarketMcp(MarketSource source, ResearchStore store, Resear
                 return Error();
             }
         }
-        if (MarketInterpretation.Apply(report, choices) is not { } accepted || !store.AcceptMarket(current, digest, accepted))
+        if (MarketInterpretation.Apply(report, choices) is not { } accepted || !await store.AcceptMarket(current, digest, accepted, token))
         {
             return Error();
         }

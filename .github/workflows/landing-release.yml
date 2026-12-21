@@ -66,6 +66,7 @@ jobs:
       digest: ${{ steps.build.outputs.digest }}
       image: ${{ steps.build.outputs.image }}
       artifact: ${{ steps.save.outputs.artifact-id }}
+      probe: ${{ steps.probe.outputs.artifact-id }}
     steps:
       - name: Получить код выпускаемой ревизии
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -116,6 +117,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
+      - name: Передать только конфигурацию проверки этой ревизии
+        id: probe
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: probe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .github/landing/ready.ps1
+            .github/landing/test-env.ps1
+            compose.yaml
+            landing.env
+            docker/init.sh
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
 
   publish:
     needs: candidate
@@ -197,6 +213,11 @@ jobs:
       SERVICE_DIGEST: ${{ needs.candidate.outputs.codex_digest }}
       SERVICE_ID: ${{ needs.candidate.outputs.codex_image }}
     steps:
+      - name: Получить конфигурацию проверки этой ревизии
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.probe }}
+          merge-multiple: true
       - name: Скачать опубликованные образы без учётных данных
         run: |
           echo "anonymous · Проверить выпуск без авторизации в реестре" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -215,16 +236,20 @@ jobs:
           docker pull --platform linux/amd64 "$IMAGE@$SERVICE_DIGEST"
           test "$(docker image inspect "$IMAGE@$SERVICE_DIGEST" --format '{{.Id}}')" = "$SERVICE_ID"
           echo 'Сверить идентификаторы и проверить совместный запуск'
-          docker network create research
-          service=$(docker run --pull=never -d --network research --network-alias coordinator -e CODEX_SIMULATION=1 "$IMAGE@$SERVICE_DIGEST")
-          trap 'docker rm -f "$service" ${cid:-} || true; docker network rm research' EXIT
-          cid=$(docker run --network research --network-alias web --pull=never -d -p 127.0.0.1:8080:8080 "$IMAGE@$DIGEST")
-          for i in {1..30}; do
-            if docker exec "$service" bash -c 'exec 3<>/dev/tcp/localhost/8080; printf "GET /health HTTP/1.0\r\n\r\n" >&3; head -1 <&3 | grep 200'; then break; fi
-            test "$i" -lt 30 && sleep 1 || exit 1
-          done
-          test "$(docker port "$cid" 8080/tcp)" = 127.0.0.1:8080
-          test "$(curl -sS --retry 8 --retry-connrefused --retry-all-errors --retry-delay 1 --max-time 4 -o page.html -w '%{http_code}' http://127.0.0.1:8080/)" = 200
+          export WEB_IMAGE="$IMAGE@$DIGEST" COORDINATOR_IMAGE="$IMAGE@$SERVICE_DIGEST"
+          export COMPOSE_PROJECT_NAME=research-ci CODEX_SIMULATION=1 RESEARCH_PORT=8080
+          pwsh -NoProfile -Command '
+            $ErrorActionPreference = "Stop"
+            ./.github/landing/test-env.ps1
+            ./.github/landing/ready.ps1 -Mode TestStart
+            try {
+              ./.github/landing/ready.ps1
+              $cid = docker ps -q --filter label=com.docker.compose.project=research-ci --filter label=com.docker.compose.service=web
+              if (!$cid -or (docker port $cid 8080/tcp) -ne "127.0.0.1:8080") { throw "Incorrect binding" }
+              $code = curl -sS --max-time 4 -o page.html -w "%{http_code}" http://127.0.0.1:8080/
+              if ($LASTEXITCODE -or $code -ne "200") { throw "Landing unavailable" }
+            } finally { ./.github/landing/ready.ps1 -Mode TestCleanup }
+          '
           grep -Fq 'id="sol-research-ui"' page.html
           echo "Verified $REVISION $IMAGE@$DIGEST ID $ID" >> "$GITHUB_STEP_SUMMARY"
           echo "Verified coordinator $IMAGE@$SERVICE_DIGEST ID $SERVICE_ID" >> "$GITHUB_STEP_SUMMARY"
