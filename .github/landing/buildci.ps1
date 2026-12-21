@@ -25,11 +25,17 @@ $env:COORDINATOR_IMAGE = "pair-codex:$([guid]::NewGuid())"
 docker tag ($images | Where-Object Role -eq 'coordinator').Image $env:COORDINATOR_IMAGE
 $env:COMPOSE_PROJECT_NAME = "pair-$([guid]::NewGuid())"
 $env:CODEX_SIMULATION = '1'
-if (!$env:RESEARCH_PORT -or $env:RESEARCH_PORT -eq '58195') { $env:RESEARCH_PORT = '58095' }
+if ($null -eq $env:RESEARCH_PORT) {
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    try {
+        $listener.Start()
+        $env:RESEARCH_PORT = $listener.LocalEndpoint.Port
+    } finally { $listener.Stop() }
+}
+& "$PSScriptRoot/ready.ps1" -Mode TestStart
 try {
-    docker compose up -d --no-build --pull never
     & "$PSScriptRoot/ready.ps1"
 } finally {
-    docker compose down -v
+    & "$PSScriptRoot/ready.ps1" -Mode TestCleanup
 }
 if ($env:GITHUB_OUTPUT) { "archive=$pair" >> $env:GITHUB_OUTPUT }
