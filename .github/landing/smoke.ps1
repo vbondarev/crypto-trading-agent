@@ -1,7 +1,7 @@
-param([Parameter(Mandatory)][string]$Image)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$id = docker run -d --pull=never --cap-drop=ALL --security-opt=no-new-privileges -p 127.0.0.1::8080 $Image
+$id = docker ps -q --filter "label=com.docker.compose.project=$env:COMPOSE_PROJECT_NAME" --filter "label=com.docker.compose.service=web"
+if (!$id) { throw 'Missing web container' }
 try {
     $endpoint = docker port $id 8080/tcp
     if ($endpoint -notmatch '^127\.0\.0\.1:\d+$') { throw 'Non-loopback mapping' }
@@ -19,11 +19,10 @@ try {
         if (-not $response.Content.ReadAsStringAsync().Result.Contains('id="sol-research-ui"')) {
             throw 'Landing marker missing'
         }
-        Write-Host "Landing OK: $Image"
+        Write-Host "Landing OK: $id"
         return
     }
     throw 'Readiness timeout'
 } finally {
     if ($client) { $client.Dispose() }
-    docker rm -f $id | Out-Null
 }

@@ -5,11 +5,9 @@ namespace Simulator.Application.Studies;
 
 internal sealed class ResearchService(IResearchStore store, IInstructions instructions)
 {
-    public object Overview() => new { current = store.Read(), archive = store.Archive() };
+    public Task<Research?> Read(string id, CancellationToken token) => store.Read(id, token);
 
-    public Research? Read(string id) => store.Read(id);
-
-    public (int Status, Research? Run) Start(string key, JsonElement body, Dictionary<string, string[]> errors, string? trace = null, string? owner = null, Guid profile = default)
+    public Task<(int Status, Research? Run)> Start(string key, JsonElement body, Dictionary<string, string[]> errors, string? trace = null, string? owner = null, Guid profile = default, CancellationToken token = default)
     {
         if (string.IsNullOrWhiteSpace(key) || key.Length > 128)
         {
@@ -17,19 +15,19 @@ internal sealed class ResearchService(IResearchStore store, IInstructions instru
         }
 
         var conditions = Conditions.Parse(body, errors);
-        return store.Create(key, body, errors.Count == 0 ? conditions : null, instructions.Pin, trace, owner, profile);
+        return store.Create(key, body, errors.Count == 0 ? conditions : null, instructions.Pin, trace, owner, profile, token);
     }
 
-    public Research? Cancel(string id)
+    public async Task<Research?> Cancel(string id, CancellationToken token)
     {
-        while (store.Read(id) is { } run)
+        while (await store.Read(id, token) is { } run)
         {
             if (!run.Active || run.Cancelling)
             {
                 return run;
             }
 
-            if (store.Change(run, run with { Cancelling = true }) is { } pending)
+            if (await store.Change(run, run with { Cancelling = true }, token) is { } pending)
             {
                 return pending;
             }

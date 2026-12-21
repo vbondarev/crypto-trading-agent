@@ -2,7 +2,7 @@ namespace Simulator.Application.Storage;
 
 internal interface IInstructions
 {
-    string Pin();
+    Task<string> Pin(CancellationToken token = default);
 
     Task<string> ReadAsync(string hash, CancellationToken token);
 }

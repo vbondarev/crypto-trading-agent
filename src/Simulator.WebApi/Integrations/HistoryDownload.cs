@@ -1,0 +1,107 @@
+using System.Text.Json;
+
+namespace Simulator.WebApi.Integrations;
+
+internal sealed class HistoryDownload(History history, IBybitMinutes market, HistoryLoader loader)
+{
+    private readonly Queue<(string Symbol, long From, long To, bool Repeated)> pending = new();
+    private string? current;
+    private const long MinuteMs = 60000;
+
+    private async Task<Preparation> Scan(Research run, CancellationToken token)
+    {
+        pending.Clear();
+        var from = run.Conditions.Start.ToUnixTimeMilliseconds();
+        var to = run.Conditions.End.ToUnixTimeMilliseconds();
+        var required = (to - from) / MinuteMs;
+        var counts = new Dictionary<string, long>();
+        foreach (var symbol in run.Instruments())
+        {
+            counts[symbol] = required;
+            await foreach (var gap in History.Gaps(history.Read(symbol, from, to, long.MaxValue, token), from, to).WithCancellation(token))
+            {
+                counts[symbol] -= (gap.To - gap.From) / MinuteMs;
+                pending.Enqueue((symbol, gap.From, gap.To, false));
+            }
+        }
+
+        current = run.Id;
+        return new(counts, required, Resumed: run.Preparation != null || counts.Values.Any(n => n > 1));
+    }
+
+    public async Task<Research> Step(Research run, CancellationToken token)
+    {
+        if (run.Preparation?.Retry == true)
+        {
+            return run;
+        }
+
+        var progress = current != run.Id || run.Preparation == null ? await Scan(run, token) : run.Preparation;
+        if (!pending.TryPeek(out var part))
+        {
+            current = null;
+            return await history.Prepare(run with { Preparation = progress with { Symbol = null }, Reason = null }, token);
+        }
+
+        var (symbol, from, end, repeated) = part;
+        var to = Math.Min(end, from + 1000 * MinuteMs);
+        var next = progress with { Symbol = symbol, From = from, To = end };
+        if (run.Preparation == null || progress.Symbol != symbol || progress.From != from)
+        {
+            return run with { Preparation = next, Reason = null };
+        }
+
+        var remaining = progress.Counts.Sum(x => progress.Required - x.Value);
+        var requesting = false;
+        try
+        {
+            if (loader.Space(remaining) != null)
+            {
+                return loader.DiskFull(run with { Preparation = next });
+            }
+
+            var defects = new Dictionary<long, string>();
+            requesting = true;
+            var bars = await market.Page(symbol, from, to, token, defects);
+            requesting = false;
+            await loader.Save(bars, token);
+            pending.Dequeue();
+            var counts = new Dictionary<string, long>(next.Counts);
+            counts[symbol] += bars.Count;
+            next = next with { Counts = counts, From = to };
+            foreach (var gap in History.Gaps(bars, from, to))
+            {
+                if (repeated)
+                {
+                    return History.Missing(run with { Preparation = next with { From = gap.From, To = gap.To } },
+                        symbol, gap.From, defects.GetValueOrDefault(gap.From, "пропуск свечи") + " после повтора");
+                }
+
+                pending.Enqueue((symbol, gap.From, gap.To, true));
+            }
+
+            if (to < end)
+            {
+                pending.Enqueue((symbol, to, end, repeated));
+            }
+
+            if (pending.TryPeek(out var upcoming))
+            {
+                next = next with { Symbol = upcoming.Symbol, From = upcoming.From, To = upcoming.To };
+            }
+
+            return run with { Preparation = next };
+        }
+        catch (Exception error) when (HistoryLoader.NoSpace(error))
+        {
+            return loader.DiskFull(run with { Preparation = next });
+        }
+        catch (Exception error) when (requesting && !token.IsCancellationRequested && error is HttpRequestException or TaskCanceledException
+            or JsonException or KeyNotFoundException or InvalidOperationException or InvalidDataException)
+        {
+            current = null;
+            var reason = error is TaskCanceledException ? "Превышено время ожидания ответа" : "Не удалось получить данные";
+            return run with { Reason = $"{reason} Bybit для {symbol}", Preparation = next with { Retry = true } };
+        }
+    }
+}

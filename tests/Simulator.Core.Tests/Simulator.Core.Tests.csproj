@@ -5,14 +5,23 @@
     <IsTestProject>true</IsTestProject>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(PostgresTests)' == 'true'">
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>Simulator.Postgres.Tests</AssemblyName>
+    <OutputPath>bin/$(Configuration)/postgres/</OutputPath>
+    <IntermediateOutputPath>obj/$(Configuration)/postgres/</IntermediateOutputPath>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" />
-    <ProjectReference Include="../../src/Simulator.Core/Simulator.Core.csproj" />
     <ProjectReference Include="../../src/Simulator.Application/Simulator.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(PostgresTests)' == 'true'">
+    <Compile Include="../Simulator.Postgres.Tests/*.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(PostgresTests)' != 'true'">
+    <ProjectReference Include="../../src/Simulator.Core/Simulator.Core.csproj" />
     <None Include="../../tools/parallel_research/examples/*" Link="Examples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\..\src\Analytics\Analytics.csproj" />
   </ItemGroup>
 </Project>

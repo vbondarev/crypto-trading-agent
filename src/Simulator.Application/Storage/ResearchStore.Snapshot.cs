@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using Simulator.Application.Studies;
 
@@ -7,45 +8,45 @@ using Research = Simulator.Application.Studies.Research;
 
 internal sealed partial class ResearchStore
 {
-    internal string? Snapshot(string id, string owner)
+    internal async Task<string?> Snapshot(string id, string owner, CancellationToken token = default)
     {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = """
-            SELECT snapshot FROM marketResults m JOIN ownership o ON o.researchId=m.run
-            JOIN research r ON r.id=m.run WHERE m.run=$id AND o.owner=$owner AND r.active=0
-            AND json_extract(r.record,'$.state')=json_extract($state,'$') AND json_extract(r.record,'$.marketDigest')=m.digest
-            """;
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.Parameters.AddWithValue("$owner", owner);
-        cmd.Parameters.AddWithValue("$state", JsonSerializer.Serialize(ResearchStatus.MarketReady, Json));
-        return cmd.ExecuteScalar() as string;
+        await using var db = Open();
+        if (!Guid.TryParseExact(id, "N", out var key))
+        {
+            return null;
+        }
+
+        return await (from result in db.Set<ResultRow>()
+                join run in Runs(db, owner) on result.RunId equals run.Id
+                where run.Id == key && !run.Active && run.Status == "MarketReady" && run.MarketDigest == result.CalculationDigest
+                select result.Snapshot).SingleOrDefaultAsync(token);
     }
 
-    internal string? Calculation(string id)
+    internal async Task<string?> Calculation(string id, CancellationToken token = default)
     {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT calculation FROM marketResults WHERE run=$id";
-        cmd.Parameters.AddWithValue("$id", id);
-        return cmd.ExecuteScalar() as string;
+        await using var db = Open();
+        return (await db.Set<ResultRow>().FindAsync([Guid.Parse(id)], token))?.Calculation;
     }
 
-    internal void SaveCalculation(string id, string json)
+    internal async Task SaveCalculation(string id, string json, CancellationToken token = default)
     {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = """
-            INSERT OR IGNORE INTO marketResults(run,digest,calculation)
-            SELECT id,$digest,$json FROM research WHERE id=$id AND active=1
-            """;
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.Parameters.AddWithValue("$digest", Hash(json));
-        cmd.Parameters.AddWithValue("$json", json);
-        cmd.ExecuteNonQuery();
+        await using var db = Open();
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await db.LockJournal(-1, token);
+        var key = Guid.Parse(id);
+        if (await db.Set<RunRow>().AnyAsync(r => r.Id == key && r.Active && !r.Cancelling, token) && await db.Set<ResultRow>().FindAsync([key], token) == null)
+        {
+            db.Add(new ResultRow
+            {
+                RunId = key, CalculationDigest = Hash(json), Calculation = json, CalculatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync(token);
+        }
+
+        await tx.CommitAsync(token);
     }
 
-    internal bool AcceptMarket(Research expected, string digest, MarketAnalysis.Report report)
+    internal async Task<bool> AcceptMarket(Research expected, string digest, MarketAnalysis.Report report, CancellationToken token = default)
     {
         if (expected is not { Active: true, Cancelling: false, Sequence: 1, ContextRead: true, Session: not null } ||
             expected.Id != report.Run || expected.DataVersion != report.Version ||
@@ -53,25 +54,25 @@ internal sealed partial class ResearchStore
         {
             return false;
         }
-        using var db = Open();
-        using var tx = db.BeginTransaction();
-        using var cmd = db.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = "SELECT record FROM research WHERE id=$id AND active=1";
-        cmd.Parameters.AddWithValue("$id", expected.Id);
-        if (cmd.ExecuteScalar() is not string json || Decode(json) is not { Cancelling: false } run ||
-            run.Session != expected.Session || run.Generation != expected.Generation || run.Sequence != 1)
+        await using var db = Open();
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await db.LockJournal(-1, token);
+        var key = Guid.Parse(expected.Id);
+        var row = await db.Set<RunRow>().FindAsync([key], token);
+        var result = await db.Set<ResultRow>().FindAsync([key], token);
+        if (row == null || !row.Active || row.Cancelling || row.Version != expected.Version || !row.ContextRead ||
+            row.CoordinatorSessionId != expected.Session || row.Generation != expected.Generation || row.SequenceNo != 1 ||
+            row.DataVersion != report.Version || row.InstructionVersion != report.Instructions || row.MethodologyVersion != report.Method ||
+            result == null || result.Snapshot != null || result.CalculationDigest != digest || Hash(result.Calculation) != digest)
         {
             return false;
         }
-        cmd.CommandText = "UPDATE marketResults SET snapshot=$snapshot WHERE run=$id AND digest=$digest AND snapshot IS NULL";
-        cmd.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(report, Json));
-        cmd.Parameters.AddWithValue("$digest", digest);
-        if (cmd.ExecuteNonQuery() != 1)
-        {
-            return false;
-        }
-        Save(cmd, run with { Sequence = 2, MarketDigest = digest, Action = "Результат рынка принят" });
+
+        var current = Decode((await db.Set<ChangeRow>().FindAsync([row.Version], token))!.State);
+        result.Snapshot = JsonSerializer.Serialize(report, Json);
+        result.AcceptedAt = DateTime.UtcNow;
+        await Save(db, row, current with { Sequence = 2, MarketDigest = digest, Action = "Результат рынка принят" }, token);
+        await tx.CommitAsync(token);
         return true;
     }
 }

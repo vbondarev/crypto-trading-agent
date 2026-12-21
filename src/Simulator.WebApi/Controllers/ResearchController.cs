@@ -9,10 +9,10 @@ internal sealed partial class ResearchController(ResearchService research, IRese
     ResearchJournal journal) : ControllerBase
 {
     [HttpGet]
-    public IActionResult Overview()
+    public async Task<IActionResult> Overview()
     {
         var owner = HttpContext.Viewer().Owner!;
-        var current = store.Latest(owner);
+        var current = await store.Latest(owner, HttpContext.RequestAborted);
         if (current != null)
         {
             current = current with { Session = null };
@@ -22,27 +22,27 @@ internal sealed partial class ResearchController(ResearchService research, IRese
             journal.Write(Operation.HttpSnapshot, current);
         }
 
-        return Ok(new { current, archive = store.Archive(owner).Select(item => item with { Session = null }) });
+        return Ok(new { current, archive = (await store.Archive(owner, HttpContext.RequestAborted)).Select(item => item with { Session = null }) });
     }
 
     [HttpGet("{id}/market")]
-    public IActionResult Market(string id, [FromServices] ResearchStore database) =>
-        database.Snapshot(id, HttpContext.Viewer().Owner!) is { } json ? Content(json, "application/json") : NotFound();
+    public async Task<IActionResult> Market(string id, [FromServices] ResearchStore database) =>
+        await database.Snapshot(id, HttpContext.Viewer().Owner!, HttpContext.RequestAborted) is { } json ? Content(json, "application/json") : NotFound();
 
     [HttpPost("{id}/received")]
-    public IActionResult Received(string id, [FromBody] Receipt receipt) =>
-        research.Read(id) is { } run && receipts.Confirm(receipt.Ticket, run, receipt.Version, receipt.Signal)
+    public async Task<IActionResult> Received(string id, [FromBody] Receipt receipt) =>
+        await research.Read(id, HttpContext.RequestAborted) is { } run && receipts.Confirm(receipt.Ticket, run, receipt.Version, receipt.Signal)
             ? NoContent() : NotFound();
 
     [HttpGet("{id}")]
-    public IActionResult Read(string id) => research.Read(id) is { } run ? Ok(run with { Session = null }) : NotFound();
+    public async Task<IActionResult> Read(string id) => await research.Read(id, HttpContext.RequestAborted) is { } run ? Ok(run with { Session = null }) : NotFound();
 
     [HttpPost]
-    public IActionResult Start([FromBody] JsonElement body)
+    public async Task<IActionResult> Start([FromBody] JsonElement body)
     {
         var errors = new Dictionary<string, string[]>();
-        var result = research.Start(Request.Headers["Idempotency-Key"].ToString(), body, errors,
-            Response.Headers[JournalExtensions.Header].ToString(), HttpContext.Viewer().Owner, HttpContext.Viewer().Profile);
+        var result = await research.Start(Request.Headers["Idempotency-Key"].ToString(), body, errors,
+            Response.Headers[JournalExtensions.Header].ToString(), HttpContext.Viewer().Owner, HttpContext.Viewer().Profile, HttpContext.RequestAborted);
         if (result.Status == 422)
         {
             journal.Write(errors.ContainsKey("key") ? Operation.InvalidRequestKey : Operation.InvalidConditions,
@@ -64,20 +64,20 @@ internal sealed partial class ResearchController(ResearchService research, IRese
     }
 
     [HttpPost("{id}/retry")]
-    public IActionResult Retry(string id, [FromQuery] long version)
+    public async Task<IActionResult> Retry(string id, [FromQuery] long version)
     {
-        if (store.Read(id) is not { Active: true, Cancelling: false, Preparation.Retry: true } run ||
+        if (await store.Read(id, HttpContext.RequestAborted) is not { Active: true, Cancelling: false, Preparation.Retry: true } run ||
             run.Version != version)
         {
             return Conflict();
         }
 
-        return store.Change(run, run with { Preparation = run.Preparation with { Retry = false }, Reason = null })
+        return await store.Change(run, run with { Preparation = run.Preparation with { Retry = false }, Reason = null }, HttpContext.RequestAborted)
             is { } saved ? Accepted(saved) : Conflict();
     }
 
     [HttpPost("{id}/cancel")]
-    public IActionResult Cancel(string id) => research.Cancel(id) switch
+    public async Task<IActionResult> Cancel(string id) => (await research.Cancel(id, HttpContext.RequestAborted)) switch
     {
         null => NotFound(),
         { Active: true } pending => Accepted(pending with { Session = null }),

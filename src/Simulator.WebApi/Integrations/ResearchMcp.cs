@@ -14,23 +14,23 @@ internal static class ResearchMcp
             name.GetString() is "history" or "market" or "submitMarket" && body.TryGetProperty("id", out var call) &&
             parameters.TryGetProperty("arguments", out var args))
         {
-            if (store.Read(id) is not { Active: true, Cancelling: false, DataVersion: not null, ContextRead: true } run ||
-                run.Session != session || run.Generation != generation || store.Access(id) == null)
+            if (await store.Read(id, token) is not { Active: true, Cancelling: false, DataVersion: not null, ContextRead: true } run ||
+                run.Session != session || run.Generation != generation || await store.Access(id, token) == null)
             {
                 return Results.NotFound();
             }
 
             return name.GetString() == "history" ? await access.Query(run, call, args, token)
-                : market.Invoke(run, call, name.GetString()!, args, token);
+                : await market.Invoke(run, call, name.GetString()!, args, token);
         }
 
-        return Process(id, generation, session, body, store, log, 3);
+        return await Process(id, generation, session, body, store, log, 3, token);
     }
 
-    private static IResult Process(string id, int generation, string session, JsonElement body,
-        IResearchStore store, ResearchJournal log, int retries)
+    private static async Task<IResult> Process(string id, int generation, string session, JsonElement body,
+        IResearchStore store, ResearchJournal log, int retries, CancellationToken token)
     {
-        var run = store.Read(id);
+        var run = await store.Read(id, token);
         if (run is not { Active: true, Cancelling: false, DataVersion: not null } ||
             run.Session != session || run.Generation != generation)
         {
@@ -102,9 +102,9 @@ internal static class ResearchMcp
         string text;
         if (name == ResearchContract.Context)
         {
-            if (!run.ContextRead && store.Change(run, run with { ContextRead = true }) == null)
+            if (!run.ContextRead && await store.Change(run, run with { ContextRead = true }, token) == null)
             {
-                return retries == 0 ? Error(-32001) : Process(id, generation, session, body, store, log, retries - 1);
+                return retries == 0 ? Error(-32001) : await Process(id, generation, session, body, store, log, retries - 1, token);
             }
 
             text = JsonSerializer.Serialize(new { context = run.Context(), contextHash = hash }, ResearchStore.Json);
@@ -114,12 +114,12 @@ internal static class ResearchMcp
             fields.TryGetProperty(ResearchContract.ContextHash, out var digest) && digest.GetString() == hash &&
             fields.TryGetProperty("message", out var action) && action.GetString() == ResearchContract.Confirmed)
         {
-            if (run.Sequence == 0 && store.Change(run, run with
+            if (run.Sequence == 0 && await store.Change(run, run with
             {
                 Sequence = 1, Stage = 0, Action = action.GetString(), Reason = null, State = ResearchStatus.Analysis,
-            }) == null)
+            }, token) == null)
             {
-                return retries == 0 ? Error(-32001) : Process(id, generation, session, body, store, log, retries - 1);
+                return retries == 0 ? Error(-32001) : await Process(id, generation, session, body, store, log, retries - 1, token);
             }
 
             text = "1";

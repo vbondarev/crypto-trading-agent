@@ -10,6 +10,7 @@ $inputsForBuild = @(
     "src/Simulator.WebApi/Extensions/CodexExtensions.cs"
     "src/Simulator.WebApi/Extensions/ResearchExtensions.cs"
     "src/Simulator.WebApi/Integrations/CodexService.cs"
+    "src/Simulator.WebApi/Integrations/CodexRun.cs"
     "src/Simulator.WebApi/Integrations/Launch.cs"
     "src/Simulator.WebApi/Integrations/ResearchMcp.cs"
     "src/Simulator.WebApi/Integrations/ResearchHub.cs"
@@ -17,6 +18,8 @@ $inputsForBuild = @(
     "src/Simulator.WebApi/Integrations/DeliveryReceipts.cs"
     "src/Simulator.WebApi/Extensions/JournalExtensions.cs"
     "src/Simulator.WebApi/Background/ResearchWorker.cs"
+    "src/Simulator.WebApi/Background/ResearchDelivery.cs"
+    "src/Simulator.WebApi/Integrations/CoordinatorClient.cs"
     "src/Simulator.WebApi/appsettings.json"
     "src/Simulator.WebApi/Configuration/CodexOptions.cs"
     "src/Simulator.WebApi/Configuration/CoordinatorOptions.cs"
@@ -35,7 +38,10 @@ $inputsForBuild = @(
     "src/Simulator.WebApi/Integrations/CodexProfile.cs"
     "src/Simulator.WebApi/Integrations/LoginState.cs"
     "src/Simulator.WebApi/Integrations/BybitMinutes.cs"
+    "src/Simulator.WebApi/Integrations/IBybitMinutes.cs"
+    "src/Simulator.WebApi/Integrations/SimulatedMinutes.cs"
     "src/Simulator.WebApi/Integrations/HistoryLoader.cs"
+    "src/Simulator.WebApi/Integrations/HistoryDownload.cs"
     "src/Simulator.WebApi/Integrations/HistoryAccess.cs"
     "src/Simulator.WebApi/Integrations/MarketSource.cs"
     "src/Simulator.WebApi/Integrations/MarketMcp.cs"
@@ -44,6 +50,9 @@ $inputsForBuild = @(
         foreach ($file in git ls-files -- "src/$project/*/*.cs") {
             if ($file -cmatch "^src/$project/[A-Za-z0-9]+/[A-Za-z0-9.]+\.cs$") { $file }
         }
+    }
+    foreach ($file in git ls-files -- 'src/Simulator.Application/Storage/Migrations/*.cs') {
+        if ($file -cmatch '^src/Simulator.Application/Storage/Migrations/[A-Za-z0-9_.]+\.cs$') { $file }
     }
     foreach ($asset in $staticFiles) { "src/Simulator.WebApi/wwwroot/$asset" }
 )

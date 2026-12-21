@@ -1,197 +1,219 @@
+using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using Simulator.Application.Studies;
 
 namespace Simulator.Application.Storage;
 
 using Research = Simulator.Application.Studies.Research;
 
-internal sealed partial class ResearchStore : IResearchStore
+internal sealed partial class ResearchStore(string connection) : IResearchStore, IResearchFeed
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private readonly string connection;
 
-    public ResearchStore(string directory)
-    {
-        Directory.CreateDirectory(directory);
-        connection = new SqliteConnectionStringBuilder { DataSource = Path.Combine(directory, "research.db"), DefaultTimeout = 5 }.ToString();
-        using var db = Open();
-        using var schema = db.CreateCommand();
-        schema.CommandText = """
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE IF NOT EXISTS research(
-              id TEXT PRIMARY KEY, requestKey TEXT UNIQUE NOT NULL, fingerprint TEXT NOT NULL,
-              active INTEGER NOT NULL, record TEXT NOT NULL);
-            CREATE UNIQUE INDEX IF NOT EXISTS one_active ON research(active) WHERE active=1;
-            CREATE TABLE IF NOT EXISTS ownership(researchId TEXT PRIMARY KEY, owner TEXT NOT NULL, profile TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS owner_runs ON ownership(owner);
-            CREATE TABLE IF NOT EXISTS supplements(run TEXT, symbol TEXT, start INTEGER, finish INTEGER,
-              revision INTEGER, digest TEXT, PRIMARY KEY(run,symbol,start));
-            CREATE TABLE IF NOT EXISTS historyPages(run TEXT, filter TEXT, cursor TEXT, body TEXT,
-              issued INTEGER, PRIMARY KEY(run,filter,cursor));
-            CREATE TABLE IF NOT EXISTS marketInputs(run TEXT, symbol TEXT, edge INTEGER, body TEXT,
-                PRIMARY KEY(run,symbol,edge));
-            CREATE TABLE IF NOT EXISTS marketResults(run TEXT PRIMARY KEY, digest TEXT, calculation TEXT, snapshot TEXT);
-            CREATE TABLE IF NOT EXISTS changes(version INTEGER PRIMARY KEY AUTOINCREMENT, researchId TEXT, record TEXT);
-            CREATE TABLE IF NOT EXISTS candles(id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, opened INTEGER, body TEXT);
-            CREATE INDEX IF NOT EXISTS market ON candles(symbol,opened,id);
-            """;
-        schema.ExecuteNonQuery();
-    }
+    internal ResearchDb Open() => new(connection);
 
     public static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    public SqliteConnection Open()
+    internal static string ScopedKey(string owner, string key) => "profile:" + Hash(owner + ":" + key);
+
+    private static Research Decode(string json) => JsonSerializer.Deserialize<Research>(json, Json)!;
+
+    private static IQueryable<RunRow> Runs(ResearchDb db, string? owner = null) =>
+        db.Set<RunRow>().Where(r => owner == null ||
+            db.Set<AccountRow>().Any(a => a.Id == r.AccountId && a.CodexOwnerKey == owner));
+
+    private static IQueryable<string> States(ResearchDb db, IQueryable<RunRow> runs) =>
+        runs.OrderByDescending(r => r.RunNo).Select(r =>
+            db.Set<ChangeRow>().Where(c => c.Version == r.Version && c.RunId == r.Id).Select(c => c.State).Single());
+
+    private static async Task<Research?> First(ResearchDb db, IQueryable<RunRow> runs, CancellationToken token) =>
+        await States(db, runs).FirstOrDefaultAsync(token) is string state ? Decode(state) : null;
+
+    public async Task<Research?> FindRequest(string key, CancellationToken token = default)
     {
-        var db = new SqliteConnection(connection);
-        db.Open();
-        return db;
+        await using var db = Open();
+        return await First(db, Runs(db).Where(r => r.RequestKey == key), token);
     }
 
-    public Research? FindRequest(string key)
+    public async Task<(int Status, Research? Run)> Create(string key, JsonElement body, Conditions? conditions, Func<CancellationToken, Task<string>> archive,
+        string? trace = null, string? owner = null, Guid profile = default, CancellationToken token = default)
     {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT record FROM research WHERE requestKey=$key";
-        cmd.Parameters.AddWithValue("$key", key);
-        return cmd.ExecuteScalar() is string json ? Decode(json) : null;
-    }
-
-    public (int Status, Research? Run) Create(string key, JsonElement body, Conditions? conditions, Func<string> archive, string? trace = null,
-        string? owner = null, Guid profile = default)
-    {
-        using var db = Open();
-        using var tx = db.BeginTransaction();
-        using var cmd = db.CreateCommand();
-        cmd.Transaction = tx;
+        var hash = Hash(body.GetRawText());
+        var identity = owner ?? "";
         if (owner != null)
         {
             key = ScopedKey(owner, key);
         }
 
-        cmd.CommandText = "SELECT fingerprint,record FROM research WHERE requestKey=$key AND ($owner IS NULL OR EXISTS (SELECT 1 FROM ownership WHERE researchId=research.id AND owner=$owner))";
-        cmd.Parameters.AddWithValue("$owner", (object?)owner ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$key", key);
-        var hash = Hash(body.GetRawText());
-        using (var row = cmd.ExecuteReader())
+        await using var db = Open();
+        var runs = Runs(db, identity);
+        var previous = runs.Where(r => r.RequestKey == key);
+        // Не держим блокировку журнала во время чтения и закрепления комплекта инструкций.
+        var instructions = conditions != null && !await previous.AnyAsync(token)
+            ? await archive(token) : null;
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await db.LockJournal(-1, token);
+        if (await previous.Select(r => r.Fingerprint).SingleOrDefaultAsync(token) is string fingerprint)
         {
-            if (row.Read())
-            {
-                return row.GetString(0) == hash ? (202, Decode(row.GetString(1))) : (409, null);
-            }
+            return fingerprint == hash ? (202, await First(db, previous, token)) : (409, null);
         }
 
-        if (conditions is null)
+        if (conditions == null || instructions == null)
         {
             return (422, null);
         }
 
-        cmd.CommandText = "SELECT 1 FROM research WHERE active=1";
-        if (cmd.ExecuteScalar() != null)
+        if (await runs.AnyAsync(r => r.Active, token))
         {
             return (409, null);
         }
 
-        var run = new Research(Guid.NewGuid().ToString("N"), conditions, archive(), 0) { OriginalTraceId = trace };
-        cmd.CommandText = "INSERT INTO research VALUES($id,$key,$hash,1,'')";
-        cmd.Parameters.AddWithValue("$hash", hash);
-        cmd.Parameters.AddWithValue("$id", run.Id);
-        cmd.ExecuteNonQuery();
-        if (owner != null)
+        var instrument = await db.Resolve(conditions.Symbol, token);
+        var account = await db.Set<AccountRow>().SingleOrDefaultAsync(x => x.CodexOwnerKey == identity, token);
+        if (account == null)
         {
-            cmd.CommandText = "INSERT INTO ownership VALUES($id,$owner,$profile)";
-            cmd.Parameters.AddWithValue("$profile", profile.ToString("N"));
-            cmd.ExecuteNonQuery();
+            account = new() { CodexOwnerKey = identity, CreatedAt = DateTime.UtcNow };
+            db.Add(account);
+            await db.SaveChangesAsync(token);
         }
 
-        return (202, Save(cmd, run));
-    }
-
-    internal static string ScopedKey(string owner, string key) => "profile:" + Hash(owner + ":" + key);
-
-    public (string Owner, Guid Profile)? Access(string id)
-    {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT owner,profile FROM ownership WHERE researchId=$id";
-        cmd.Parameters.AddWithValue("$id", id);
-        using var reader = cmd.ExecuteReader();
-        return reader.Read() ? (reader.GetString(0), Guid.Parse(reader.GetString(1))) : null;
-    }
-
-    public Research? Latest(string owner)
-    {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT record FROM research JOIN ownership ON researchId=id WHERE owner=$owner ORDER BY research.rowid DESC LIMIT 1";
-        cmd.Parameters.AddWithValue("$owner", owner);
-        return cmd.ExecuteScalar() is string json ? Decode(json) : null;
-    }
-
-    private static Research Decode(string json) => JsonSerializer.Deserialize<Research>(json, Json)!;
-
-    public Research? Read(string? id = null)
-    {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = id == null ? "SELECT record FROM research ORDER BY rowid DESC LIMIT 1"
-            : "SELECT record FROM research WHERE id=$id";
-        cmd.Parameters.AddWithValue("$id", id ?? "");
-        return cmd.ExecuteScalar() is string json ? Decode(json) : null;
-    }
-
-    public List<Research> Archive(string? owner = null)
-    {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = """
-            SELECT record FROM research WHERE active=0 AND json_extract(record,'$.probe')=0
-            AND ($owner IS NULL OR EXISTS (SELECT 1 FROM ownership WHERE researchId=research.id AND owner=$owner))
-            ORDER BY rowid DESC
-            """;
-        cmd.Parameters.AddWithValue("$owner", (object?)owner ?? DBNull.Value);
-        using var reader = cmd.ExecuteReader();
-        var result = new List<Research>();
-        while (reader.Read())
+        var id = Guid.NewGuid();
+        var run = new Research(id.ToString("N"), conditions, instructions, 0) { OriginalTraceId = trace };
+        var row = new RunRow
         {
-            var run = Decode(reader.GetString(0));
-            if (run.State is ResearchStatus.Completed or ResearchStatus.Error or ResearchStatus.MarketReady)
-            {
-                result.Add(run);
-            }
+            Id = id, AccountId = account.Id, InstrumentId = instrument.Id, ProfileId = profile,
+            RequestKey = key, Fingerprint = hash, CreatedAt = DateTime.UtcNow,
+        };
+        db.Add(row);
+        db.Add(new ParametersRow
+        {
+            RunId = id, Side = conditions.Side, StartAt = conditions.Start.UtcDateTime, EndAt = conditions.End.UtcDateTime,
+            Deposit = conditions.Deposit, Capital = conditions.Capital, Leverage = conditions.Leverage,
+            Reinvest = conditions.Reinvest, Gain = conditions.Gain, Loss = conditions.Loss, Sensitivity = conditions.Sensitivity,
+        });
+        var saved = await Save(db, row, run, token);
+        await tx.CommitAsync(token);
+        return (202, saved);
+    }
+
+    public async Task<(string Owner, Guid Profile)?> Access(string id, CancellationToken token = default)
+    {
+        if (!Guid.TryParseExact(id, "N", out var key))
+        {
+            return null;
         }
 
-        return result;
+        await using var db = Open();
+        var access = await (from run in db.Set<RunRow>()
+                      join account in db.Set<AccountRow>() on run.AccountId equals account.Id
+                      where run.Id == key && account.CodexOwnerKey != ""
+                      select new { account.CodexOwnerKey, run.ProfileId }).SingleOrDefaultAsync(token);
+        return access == null ? null : (access.CodexOwnerKey, access.ProfileId);
     }
 
-    // Условное обновление не позволяет запоздалому ответу сети отменить решение об остановке.
-    public Research? Change(Research expected, Research next)
+    public async Task<Research?> Latest(string owner, CancellationToken token = default)
     {
-        using var db = Open();
-        using var tx = db.BeginTransaction();
-        using var cmd = db.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.Parameters.AddWithValue("$id", expected.Id);
-        cmd.CommandText = "SELECT record FROM research WHERE id=$id AND active=1";
-        return cmd.ExecuteScalar() is string value && Decode(value).Version == expected.Version
-            ? Save(cmd, next) : null;
+        await using var db = Open();
+        return await First(db, Runs(db, owner), token);
     }
 
-    private static Research Save(SqliteCommand cmd, Research run)
+    public async Task<Research?> Read(string? id = null, CancellationToken token = default)
     {
-        cmd.CommandText = "INSERT INTO changes(researchId) VALUES($id); SELECT last_insert_rowid()";
-        var saved = run with { Version = (long)cmd.ExecuteScalar()! };
-        cmd.Parameters.AddWithValue("$record", JsonSerializer.Serialize(saved, Json));
-        cmd.Parameters.AddWithValue("$active", saved.Active);
-        cmd.Parameters.AddWithValue("$version", saved.Version);
-        cmd.CommandText = """
-            UPDATE research SET record=$record,active=$active WHERE id=$id;
-            UPDATE changes SET record=$record WHERE version=$version;
-            """;
-        cmd.ExecuteNonQuery();
-        cmd.Transaction!.Commit();
+        await using var db = Open();
+        if (id == null)
+        {
+            return await First(db, Runs(db), token);
+        }
+
+        return Guid.TryParseExact(id, "N", out var key) ? await First(db, Runs(db).Where(r => r.Id == key), token) : null;
+    }
+
+    public async Task<List<Research>> Archive(string owner, CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        await using var db = Open();
+        return (await States(db, Runs(db, owner).Where(r => !r.Active && !r.IsProbe &&
+            (r.Status == "Completed" || r.Status == "Error" || r.Status == "MarketReady"))).ToListAsync(token)).Select(Decode).ToList();
+    }
+
+    public async Task<List<Research>> ActiveRuns(CancellationToken token = default)
+    {
+        await using var db = Open();
+        return (await States(db, Runs(db).Where(r => r.Active)).ToListAsync(token)).Select(Decode).ToList();
+    }
+
+    public async Task<List<Research>> Changes(long after, string owner, CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        await using var db = Open();
+        var runs = Runs(db, owner);
+        return (await db.Set<ChangeRow>().Where(c => c.Version > after && runs.Any(r => r.Id == c.RunId))
+            .OrderBy(c => c.Version).Take(100).Select(c => c.State).ToListAsync(token)).Select(Decode).ToList();
+    }
+
+    public async Task<long> LatestVersion(CancellationToken token = default)
+    {
+        await using var db = Open();
+        return await Last(db, token);
+    }
+
+    private static async Task<long> Last(ResearchDb db, CancellationToken token) =>
+        await db.Set<ChangeRow>().MaxAsync(c => (long?)c.Version, token) ?? 0;
+
+    public async Task<Research?> Change(Research expected, Research next, CancellationToken token = default)
+    {
+        await using var db = Open();
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await db.LockJournal(-1, token);
+        var id = Guid.Parse(expected.Id);
+        var row = await db.Set<RunRow>().SingleOrDefaultAsync(r => r.Id == id && r.Active && r.Version == expected.Version, token);
+        if (row == null || expected.Id != next.Id || expected.Conditions != next.Conditions)
+        {
+            return null;
+        }
+
+        var saved = await Save(db, row, next, token);
+        await tx.CommitAsync(token);
+        return saved;
+    }
+
+    private static async Task<Research> Save(ResearchDb db, RunRow row, Research run, CancellationToken token)
+    {
+        var saved = run with { Version = checked(await Last(db, token) + 1) };
+        row.Version = saved.Version;
+        row.OriginalTraceId = run.OriginalTraceId;
+        row.Status = run.State.ToString();
+        row.Active = run.Active;
+        row.IsProbe = run.Probe;
+        row.Cancelling = run.Cancelling;
+        row.DataVersion = run.DataVersion;
+        row.BaseRevision = long.TryParse(run.DataVersion?.Split('-')[0], out var revision) ? revision : null;
+        row.InstructionVersion = run.InstructionVersion;
+        row.MethodologyVersion = run.MethodologyVersion;
+        row.ApiVersion = run.ApiVersion;
+        row.Preparation = run.Preparation == null ? null : JsonSerializer.Serialize(run.Preparation, Json);
+        row.CoordinatorSessionId = run.Session;
+        row.Generation = run.Generation;
+        row.SequenceNo = run.Sequence;
+        row.ContextRead = run.ContextRead;
+        row.Stage = run.Stage;
+        row.Done = run.Done;
+        row.Total = run.Total;
+        row.CurrentAction = run.Action;
+        row.Reason = run.Reason;
+        row.Warning = run.Warning;
+        row.RetryAt = run.RetryAt?.UtcDateTime;
+        row.MarketCursor = run.MarketCursor == null ? null : JsonSerializer.Serialize(run.MarketCursor, Json);
+        row.MarketDigest = run.MarketDigest;
+        row.Results = JsonSerializer.Serialize(run.Results, Json);
+        row.FinishedAt = run.Finished?.UtcDateTime;
+        db.Add(new ChangeRow
+        {
+            Version = saved.Version, RunId = row.Id, RecordedAt = DateTime.UtcNow, State = JsonSerializer.Serialize(saved, Json),
+        });
+        await db.SaveChangesAsync(token);
         return saved;
     }
 }

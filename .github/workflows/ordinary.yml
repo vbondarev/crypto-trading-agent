@@ -36,7 +36,7 @@ jobs:
           echo "Проверить ревизию и состав проектов" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Подготовить .NET SDK и восстановить зависимости" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Собрать проекты и запустить тесты симулятора" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "Проверить форму, SQLite и защиту от повторного запуска" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Проверить форму и защиту от повторного запуска" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Проверить отмену, восстановление и лимит попыток" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Сформировать итог тестов .NET" | tee -a "$GITHUB_STEP_SUMMARY"
           node .github/ci/worker.mjs

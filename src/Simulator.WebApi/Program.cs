@@ -8,6 +8,12 @@ public static class Program
         {
             var builder = WebApplication.CreateBuilder(args);
             var settings = builder.LoadResearchSettings();
+            if (args is ["migrate"])
+            {
+                await DatabaseAccess.MigrateAsync(await settings.DatabaseConnection(migrate: true));
+                return;
+            }
+
             using var journal = builder.AddResearchLogging(settings, args is ["coordinator"]);
             try
             {
@@ -44,22 +50,16 @@ public static class Program
             service.UseJournal(journal);
             service.UseExceptionHandler();
             service.MapControllers();
-            service.MapPost("/profiles/{action}", (string action, ProfileDirectory profiles, ProfileKey input) =>
-                profiles.Exchange(input.Key, action));
+            service.MapPost("/profiles/{action}", (string action, ProfileDirectory profiles, ProfileKey input, CancellationToken token) =>
+                profiles.Exchange(input.Key, action, token));
             journal.Write(Operation.ServiceStarted);
             await service.RunAsync();
             return;
         }
 
-        if (args is ["measure-storage"])
-        {
-            await StorageMeasurement.MeasureAsync();
-            return;
-        }
-
         var storage = settings.StorageSettings(args is ["import"]);
         builder.Services.AddSingleton(storage);
-        builder.Services.AddResearchStorage(storage);
+        builder.Services.AddResearchStorage(storage, await settings.DatabaseConnection());
         if (args is ["import"])
         {
             await using var importer = builder.Build();
@@ -72,7 +72,14 @@ public static class Program
         builder.Services.AddSingleton(settings.WorkerSettings());
         builder.Services.AddHttpClient("bybit", client => client.Timeout = TimeSpan.FromSeconds(15))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-        builder.Services.AddSingleton<BybitMinutes>();
+        if (Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1")
+        {
+            builder.Services.AddSingleton<IBybitMinutes, SimulatedMinutes>();
+        }
+        else
+        {
+            builder.Services.AddSingleton<IBybitMinutes, BybitMinutes>();
+        }
         builder.Services.AddSingleton<HistoryLoader>();
         builder.Services.AddSingleton<HistoryAccess>();
         builder.Services.AddSingleton<MarketSource>();

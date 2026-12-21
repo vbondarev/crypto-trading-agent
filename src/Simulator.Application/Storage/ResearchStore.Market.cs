@@ -1,34 +1,44 @@
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
 namespace Simulator.Application.Storage;
 
 internal sealed partial class ResearchStore
 {
-    internal void PinHours(string id, string symbol, long edge, Minute[] rows)
+    internal async Task PinHours(string id, string symbol, long edge, Minute[] rows, CancellationToken token = default)
     {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "INSERT OR IGNORE INTO marketInputs VALUES($id,$symbol,$edge,$body)";
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.Parameters.AddWithValue("$symbol", symbol);
-        cmd.Parameters.AddWithValue("$edge", edge);
-        cmd.Parameters.AddWithValue("$body", JsonSerializer.Serialize(rows, Json));
-        cmd.ExecuteNonQuery();
+        await using var db = Open();
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await db.LockJournal(-1, token);
+        var key = Guid.Parse(id);
+        var instrument = await db.Resolve(symbol, token);
+        if (await db.Set<InputRow>().FindAsync([key, instrument.Id, edge], token) == null)
+        {
+            db.Add(new InputRow
+            {
+                RunId = key, InstrumentId = instrument.Id, EdgeAt = edge, InputBody = JsonSerializer.Serialize(rows, Json),
+            });
+            await db.SaveChangesAsync(token);
+        }
+
+        await tx.CommitAsync(token);
     }
 
-    internal List<Minute> Earlier(string id, string symbol)
+    internal async Task<Minute[]?> Hours(string id, string symbol, long edge, CancellationToken token)
     {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT body FROM marketInputs WHERE run=$id AND symbol=$symbol ORDER BY edge";
-        cmd.Parameters.AddWithValue("$id", id);
-        cmd.Parameters.AddWithValue("$symbol", symbol);
-        using var reader = cmd.ExecuteReader();
-        var bars = new List<Minute>();
-        while (reader.Read())
-        {
-            bars.AddRange(JsonSerializer.Deserialize<Minute[]>(reader.GetString(0), Json)!);
-        }
-        return bars;
+        await using var db = Open();
+        var key = Guid.Parse(id);
+        var body = await db.Set<InputRow>().Where(x => x.RunId == key && x.EdgeAt == edge &&
+            db.Instruments(symbol).Any(i => i.Id == x.InstrumentId)).Select(x => x.InputBody).SingleOrDefaultAsync(token);
+        return body == null ? null : JsonSerializer.Deserialize<Minute[]>(body, Json)!;
+    }
+
+    internal async Task<List<Minute>> Earlier(string id, string symbol, CancellationToken token = default)
+    {
+        await using var db = Open();
+        var key = Guid.Parse(id);
+        return (await db.Set<InputRow>().Where(x => x.RunId == key && db.Instruments(symbol).Any(i => i.Id == x.InstrumentId))
+            .OrderBy(x => x.EdgeAt).Select(x => x.InputBody).ToListAsync(token))
+            .SelectMany(body => JsonSerializer.Deserialize<Minute[]>(body, Json)!).ToList();
     }
 }

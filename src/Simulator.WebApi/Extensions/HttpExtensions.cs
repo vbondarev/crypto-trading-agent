@@ -48,7 +48,7 @@ internal static partial class HttpExtensions
                 }
 
                 if (context.Request.RouteValues["id"] is string id &&
-                    context.RequestServices.GetRequiredService<IResearchStore>().Access(id)?.Owner != session.Owner)
+                    (await context.RequestServices.GetRequiredService<IResearchStore>().Access(id, context.RequestAborted))?.Owner != session.Owner)
                 {
                     context.Response.StatusCode = 404;
                     return;

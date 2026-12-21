@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class BybitMinutes(IHttpClientFactory clients)
+internal sealed class BybitMinutes(IHttpClientFactory clients) : IBybitMinutes
 {
     private async Task<(JsonElement Result, long Snapshot)> Request(string resource, string symbol, string query, CancellationToken token)
     {
@@ -40,11 +40,6 @@ internal sealed class BybitMinutes(IHttpClientFactory clients)
     public async Task<List<Minute>> Page(string symbol, long from, long to, CancellationToken token,
         Dictionary<long, string>? defects = null, int minutes = 1)
     {
-        if (Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1")
-        {
-            return [];
-        }
-
         var (response, snapshot) = await Request("kline", symbol, $"&interval={minutes}&start={from}&end={to - 1}&limit=1000", token);
         if (response.GetProperty("symbol").GetString() != symbol)
         {

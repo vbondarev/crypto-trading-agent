@@ -19,10 +19,11 @@ internal sealed class CodexProfile(string directory) : IAsyncDisposable
             "features.shell_tool=false", "features.multi_agent=false"],
     });
 
-    public async Task<LoginState> Begin()
+    public async Task<LoginState> Begin(CancellationToken token)
     {
-        await Client.InitializeAsync();
-        handle = await Client.StartChatGptDeviceCodeLoginAsync(stop.Token);
+        using var start = CancellationTokenSource.CreateLinkedTokenSource(token, stop.Token);
+        await Client.InitializeAsync(start.Token);
+        handle = await Client.StartChatGptDeviceCodeLoginAsync(start.Token);
         var url = new Uri(handle.VerificationUrl);
         if (url.Scheme != "https" || url.Host is not ("auth.openai.com" or "chatgpt.com"))
         {
@@ -71,7 +72,8 @@ internal sealed class CodexProfile(string directory) : IAsyncDisposable
         {
             try
             {
-                await handle.CancelAsync(CancellationToken.None);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                await handle.CancelAsync(timeout.Token);
             }
             catch (Exception)
             {
@@ -79,7 +81,7 @@ internal sealed class CodexProfile(string directory) : IAsyncDisposable
             }
         }
 
-        if (signOut && (confirmation == null || (confirmation.IsCompletedSuccessfully && confirmation.Result != null)))
+        if (signOut && (confirmation == null || (confirmation.IsCompletedSuccessfully && await confirmation != null)))
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             try

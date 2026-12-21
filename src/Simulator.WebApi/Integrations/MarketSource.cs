@@ -1,8 +1,8 @@
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class MarketSource(BybitMinutes bybit, ResearchStore store, History history, HistoryLoader loader)
+internal sealed class MarketSource(IBybitMinutes bybit, ResearchStore store, History history, HistoryLoader loader)
 {
-    // One bounded request per worker step keeps cancellation and restart observable.
+    // За шаг выполняем один ограниченный запрос, чтобы вовремя обработать отмену и восстановление.
     internal async Task<Research> Load(Research run, CancellationToken token)
     {
         var cursor = run.MarketCursor ?? new MarketCursor(0, null, [], 0);
@@ -29,41 +29,42 @@ internal sealed class MarketSource(BybitMinutes bybit, ResearchStore store, Hist
             };
         }
 
-        if (Environment.GetEnvironmentVariable("CODEX_SIMULATION") == "1")
-        {
-            return Advance(null, true);
-        }
+        var requesting = false;
         try
         {
-            if (atEdge)
+            if (!atEdge && cursor.Next == null)
             {
-                var (left, right) = edges[cursor.Edge];
-                var count = (right - left) / 60000;
-                if (loader.Space(count) is { } issue)
-                {
-                    return run.Finish(ResearchStatus.Error, issue);
-                }
-                var minutes = await bybit.Page(symbol, left, right, token);
-                // Negative slots keep minute edges separate from H1 page timestamps.
-                store.PinHours(run.Id, symbol, -1L - cursor.Edge, minutes.ToArray());
-                return Advance(null, minutes.Count != count);
-            }
-            if (cursor.Next is not { } from)
-            {
+                requesting = true;
                 var listing = await bybit.Listing(symbol, token);
+                requesting = false;
                 var first = (listing + MarketInput.Hour - 1) / MarketInput.Hour * MarketInput.Hour;
                 return first >= end ? Advance(null, true) : Advance(first, false);
             }
-            var until = Math.Min(end, from + 1000 * MarketInput.Hour);
-            if (loader.Space((until - from) / MarketInput.Hour) is { } problem)
+
+            var from = atEdge ? edges[cursor.Edge].From : cursor.Next!.Value;
+            var until = atEdge ? edges[cursor.Edge].To : Math.Min(end, from + 1000 * MarketInput.Hour);
+            // Отрицательные ключи отделяют края минутных интервалов от времени страниц H1.
+            var edge = atEdge ? -1L - cursor.Edge : from;
+            var count = (until - from) / (atEdge ? 60000 : MarketInput.Hour);
+            var saved = await store.Hours(run.Id, symbol, edge, token);
+            if (saved == null)
             {
-                return run.Finish(ResearchStatus.Error, problem);
+                if (loader.Space(count) is { } problem)
+                {
+                    return run.Finish(ResearchStatus.Error, problem);
+                }
+
+                requesting = true;
+                var rows = await bybit.Page(symbol, from, until, token, minutes: atEdge ? 1 : 60);
+                requesting = false;
+                await store.PinHours(run.Id, symbol, edge, rows.ToArray(), token);
+                // При гонке учитываем именно закреплённый набор, включая пустую страницу.
+                saved = await store.Hours(run.Id, symbol, edge, token) ?? throw new InvalidDataException();
             }
-            var rows = await bybit.Page(symbol, from, until, token, minutes: 60);
-            store.PinHours(run.Id, symbol, from, rows.ToArray());
-            return Advance(until == end ? null : until, rows.Count != (until - from) / MarketInput.Hour);
+
+            return Advance(atEdge || until == end ? null : until, saved.Length != count);
         }
-        catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or
+        catch (Exception ex) when (requesting && !token.IsCancellationRequested && ex is HttpRequestException or
             InvalidDataException or System.Text.Json.JsonException or TaskCanceledException or FormatException or KeyNotFoundException or InvalidOperationException or OverflowException)
         {
             return cursor.Attempt < 2
@@ -72,7 +73,16 @@ internal sealed class MarketSource(BybitMinutes bybit, ResearchStore store, Hist
         }
     }
 
-    internal MarketInput[] Inputs(Research run, CancellationToken token) =>
-        run.Instruments().Select(symbol => MarketInput.Read(history, run, symbol, store.Earlier(run.Id, symbol),
-            run.MarketCursor?.Gaps.Contains(symbol) != false, token)).ToArray();
+    internal async Task<MarketInput[]> Inputs(Research run, CancellationToken token)
+    {
+        var inputs = new List<MarketInput>();
+        foreach (var symbol in run.Instruments())
+        {
+            var earlier = await store.Earlier(run.Id, symbol, token);
+            inputs.Add(await MarketInput.Read(history, run, symbol, earlier,
+                run.MarketCursor?.Gaps.Contains(symbol) != false, token));
+        }
+
+        return inputs.ToArray();
+    }
 }

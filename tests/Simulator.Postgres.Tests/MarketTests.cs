@@ -1,0 +1,161 @@
+using System.Text.Json;
+using Simulator.Application.Storage;
+using Simulator.Application.Studies;
+using Xunit;
+
+namespace Simulator.Postgres.Tests;
+
+using History = Simulator.Application.Storage.History;
+using Research = Simulator.Application.Studies.Research;
+
+public sealed class MarketTests : TestDatabase
+{
+    private const long Hour = MarketInput.Hour;
+
+    [Fact]
+    public async Task InputBoundariesAndImmutableRevisions()
+    {
+        var store = new ResearchStore(Connection);
+        var history = new History(store);
+        var bar = new Minute("SOLUSDT", 0, Hour, Hour, 1, 2, 1, 1, 0, MarketInput.HourSource);
+        Assert.Null(MarketInput.Check(bar, bar.Symbol, Hour, 60));
+        Assert.NotNull(MarketInput.Check(bar, bar.Symbol, Hour - 1, 60));
+        Assert.NotNull(MarketInput.Check(bar with { Volume = null }, bar.Symbol, Hour, 60));
+        var inputId = (await store.Create("input", JsonSerializer.SerializeToElement(1), Calculate(4).Conditions, _ => Task.FromResult("v"), token: TestContext.Current.CancellationToken)).Run!.Id;
+        await store.PinHours(inputId, bar.Symbol, 0, [bar], token: TestContext.Current.CancellationToken);
+        await store.PinHours(inputId, bar.Symbol, 0, [], token: TestContext.Current.CancellationToken);
+        var restored = new ResearchStore(Connection);
+        Assert.Equal(bar, Assert.Single((await restored.Hours(inputId, bar.Symbol, 0, TestContext.Current.CancellationToken))!));
+        Assert.Equal(bar, Assert.Single((await store.Earlier(inputId, bar.Symbol, token: TestContext.Current.CancellationToken))));
+        var rows = Enumerable.Range(60, 61).Select(i => bar with
+        {
+            Opened = i * 60000L, Closed = (i + 1) * 60000L, Available = 3 * Hour, Source = ResearchContract.Source,
+        }).ToArray();
+        await history.Import(rows.Select(x => JsonSerializer.Serialize(x)), token: TestContext.Current.CancellationToken);
+        var conditions = new Conditions(bar.Symbol, "LONG", DateTimeOffset.UnixEpoch.AddHours(1),
+            DateTimeOffset.UnixEpoch.AddHours(2), 50, 500, 5, 50, 10, 10, 20);
+        var run = new Research("test", conditions, "v", 1) { DataVersion = (await history.Revision(token: TestContext.Current.CancellationToken)) + "-pin" };
+        await history.Import([JsonSerializer.Serialize(rows[0] with { Close = 2 })], token: TestContext.Current.CancellationToken);
+        var input = await MarketInput.Read(history, run, bar.Symbol, [bar], false, TestContext.Current.CancellationToken);
+        Assert.Equal(2, input.Hours.Length);
+        Assert.Equal(2 * Hour, input.Graph.Last().Closed);
+        Assert.Equal(1m, input.Graph.First().Close);
+    }
+
+    [Fact]
+    public async Task SnapshotIsBoundToOwnerGenerationAndAcceptedVersion()
+    {
+        var store = new ResearchStore(Connection);
+        var report = Calculate(4);
+        var run = (await store.Create("key", JsonSerializer.SerializeToElement(new { }), report.Conditions,
+            _ => Task.FromResult("v"), owner: "owner", profile: Guid.NewGuid(), token: TestContext.Current.CancellationToken)).Run!;
+        run = (await store.Change(run, run with { DataVersion = "1", Sequence = 1, ContextRead = true, Session = "session" }, token: TestContext.Current.CancellationToken))!;
+        report = report with { Run = run.Id };
+        var json = JsonSerializer.Serialize(report, ResearchStore.Json);
+        await store.SaveCalculation(run.Id, json, token: TestContext.Current.CancellationToken);
+        var digest = ResearchStore.Hash(json);
+        Assert.False((await store.AcceptMarket(run, "wrong", report, token: TestContext.Current.CancellationToken)));
+        Assert.False((await store.AcceptMarket(run with { Generation = 2 }, digest, report, token: TestContext.Current.CancellationToken)));
+        Assert.False((await store.AcceptMarket(run, digest, report with { Version = "2" }, token: TestContext.Current.CancellationToken)));
+        Assert.True((await store.AcceptMarket(run, digest, report, token: TestContext.Current.CancellationToken)));
+        Assert.False((await store.AcceptMarket(run, digest, report, token: TestContext.Current.CancellationToken)));
+        Assert.Null((await store.Snapshot(run.Id, "owner", token: TestContext.Current.CancellationToken)));
+        var accepted = (await store.Read(run.Id, token: TestContext.Current.CancellationToken))!;
+        await store.Change(accepted, (accepted with { Probe = false }).Finish(ResearchStatus.MarketReady), token: TestContext.Current.CancellationToken);
+        var restarted = new ResearchStore(Connection);
+        Assert.Null((await restarted.Snapshot(run.Id, "other", token: TestContext.Current.CancellationToken)));
+        Assert.Empty((await restarted.Archive("other", token: TestContext.Current.CancellationToken)));
+        Assert.Equal(run.Id, Assert.Single((await restarted.Archive("owner", token: TestContext.Current.CancellationToken))).Id);
+        await restarted.SaveCalculation(run.Id, "{}", token: TestContext.Current.CancellationToken);
+        Assert.Equal(json, (await restarted.Snapshot(run.Id, "owner", token: TestContext.Current.CancellationToken)));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    [InlineData(59)]
+    public async Task MinuteEdgesPreserveWarmupAndExactContext(int offset)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var start = new DateTimeOffset(2024, 3, 31, 10, offset, 0, TimeSpan.FromHours(3));
+        var t = start.ToUnixTimeMilliseconds();
+        var floor = t - offset * 60000L;
+        var conditions = new Conditions("SOLUSDT", "LONG", start, start.AddHours(48), 50, 500, 5, 50, 10, 10, 20);
+        var store = new ResearchStore(Connection);
+        var history = new History(store);
+        var run = (await store.Create("edges", JsonSerializer.SerializeToElement(1), conditions, _ => Task.FromResult("v"), token: TestContext.Current.CancellationToken)).Run!;
+        var edges = MarketInput.Edges(start);
+        Assert.Empty(MarketInput.Edges(start.AddMinutes(-offset)));
+        Assert.Equal((floor, t), edges[0]);
+        Assert.Equal(start.AddDays(-7).ToUnixTimeMilliseconds() - 60000, edges[1].From);
+        Assert.Equal(start.AddMonths(-1).ToUnixTimeMilliseconds() - 60000, edges[2].From);
+        foreach (var symbol in run.Instruments())
+        {
+            Minute M(long time, decimal price) => new(symbol, time, time + 60000, time + 60000,
+                price, price, price, price, 1, ResearchContract.Source);
+            await history.Import(Enumerable.Range(0, 2881).Select(i => JsonSerializer.Serialize(M(t + i * 60000L, 200 + i))), token: TestContext.Current.CancellationToken);
+            await store.PinHours(run.Id, symbol, floor - 800 * Hour, Enumerable.Range(0, 800).Select(i =>
+            {
+                var open = floor - (800 - i) * Hour;
+                return new Minute(symbol, open, open + Hour, open + Hour, 100, 100, 100, 100, 60, MarketInput.HourSource);
+            }).ToArray(), token: TestContext.Current.CancellationToken);
+            for (var i = 0; i < edges.Length; i++)
+            {
+                var (a, b) = edges[i];
+                await store.PinHours(run.Id, symbol, -1L - i, Enumerable.Range(0, (int)((b - a) / 60000))
+                    .Select(j => M(a + j * 60000L, i == 0 ? 120 : i == 1 ? 100 : 80)).ToArray(), token: TestContext.Current.CancellationToken);
+            }
+        }
+        run = run with { DataVersion = (await history.Revision(token: TestContext.Current.CancellationToken)) + "-pin" };
+        async Task<MarketInput> Read(string symbol, Research study, long? missing) =>
+            await MarketInput.Read(history, study, symbol, (await store.Earlier(run.Id, symbol, token: TestContext.Current.CancellationToken))
+                .Where(b => b.Source == MarketInput.HourSource || b.Opened != missing).ToList(),
+                missing.HasValue, token);
+        async Task<MarketAnalysis.Report> Report(long? gap) =>
+            MarketAnalysis.Calculate(run, await Task.WhenAll(run.Instruments().Select(s => Read(s, run, gap))), token);
+        var full = await Report(null);
+        Assert.Equal(new[] { 47, 44, 24 }, full.Horizons.Select(h => h.Observations));
+        Assert.All(full.Chart, s =>
+        {
+            Assert.Equal(20m, s.Week);
+            Assert.Equal(50m, s.Month);
+            Assert.Equal(t + 60000, s.Points[0].Time);
+            Assert.Equal(0m, s.Points[0].Percent);
+            Assert.Equal(t + 48 * Hour, s.Points[^1].Time);
+        });
+        var boundary = (await Read(conditions.Symbol, run, null)).Hours[800];
+        Assert.Equal(60m, boundary.Volume);
+        Assert.Equal(120m, boundary.Open);
+        Assert.Equal(259m - offset, boundary.Close);
+        Assert.Equal(floor + Hour, boundary.Available);
+        Assert.All((await Report(floor)).Horizons, h => Assert.Equal(0, h.Observations));
+        var weekGap = (await Report(edges[1].From)).Chart[0];
+        Assert.Null(weekGap.Week);
+        Assert.Equal(50m, weekGap.Month);
+        var monthGap = (await Report(edges[2].From)).Chart[0];
+        Assert.Equal(20m, monthGap.Week);
+        Assert.Null(monthGap.Month);
+        var shortRun = run with { Conditions = conditions with { End = start.AddMinutes(1) } };
+        var single = await Read(conditions.Symbol, shortRun, null);
+        Assert.Single(single.Graph);
+        Assert.True(single.Hours[^1].Closed <= t + 60000);
+    }
+
+    private static MarketAnalysis.Report Calculate(int positive, bool late = false, string symbol = "SOLUSDT")
+    {
+        var start = DateTimeOffset.UnixEpoch.AddHours(1679);
+        var run = new Research("test", new(symbol, "LONG", start, start.AddHours(48), 50, 500, 5, 50, 10, 10, 20),
+            "v", 1) { DataVersion = "1" };
+        MarketInput Series(string name)
+        {
+            var bars = Enumerable.Range(1, 1727).Select(i =>
+            {
+                var price = i % 240 == 0 ? 110 : i > 1 && i % 240 == 1 && (i / 240 <= positive || i == 1681) ? 111 : 100;
+                return new Minute(name, (i - 1) * Hour, i * Hour, (late ? 1800 : i) * Hour,
+                    100, price, 100, price, 1, MarketInput.HourSource);
+            }).ToArray();
+            return new(name, bars, [bars[1678], bars[1679], bars[^1]], "h", false);
+        }
+        return MarketAnalysis.Calculate(run, run.Instruments().Select(Series).ToArray(), TestContext.Current.CancellationToken);
+    }
+}

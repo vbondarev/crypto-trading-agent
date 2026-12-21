@@ -1,27 +1,76 @@
 services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      PGDATA: /var/lib/postgresql/data/cluster
+      POSTGRES_USER: research_owner
+      POSTGRES_DB: research
+      POSTGRES_PASSWORD_FILE: /run/secrets/owner
+    secrets: [owner, app]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    ports:
+      - host_ip: 127.0.0.1
+        published: "${POSTGRES_PORT:?Supply the database port}"
+        target: 5432
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "research_owner", "-d", "research"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrate:
+    image: ${WEB_IMAGE:-research195-web}
+    command: ["migrate"]
+    secrets: [owner]
+    depends_on:
+      db:
+        condition: service_healthy
   web:
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
     image: ${WEB_IMAGE:-research195-web}
     environment:
       CODEX_SIMULATION: ${CODEX_SIMULATION:-0}
+      POSTGRES_SPACE_PATH: /pgspace
+    secrets: [app]
     ports:
       - host_ip: 127.0.0.1
         published: "${LANDING_PORT:?Supply the verified Landing port}"
         target: 8080
     volumes:
-      - data:/data
-      - archive:/archive
+      - web-logs:/data
+      - instructions:/archive
+      - type: volume
+        source: pgdata
+        target: /pgspace
+        read_only: true
+        volume:
+          subpath: space
     depends_on:
-      - coordinator
+      coordinator:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
   coordinator:
     restart: "on-failure:3"
     image: ${COORDINATOR_IMAGE:-research195-coordinator}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     environment:
       CODEX_SIMULATION: ${CODEX_SIMULATION:-0}
     volumes:
-      - codex:/home/app/.codex
-      - coordinator-logs:/data
+      - profiles:/home/app/.codex
+      - service-logs:/data
 volumes:
-  coordinator-logs:
-  data:
-  archive:
-  codex:
+  service-logs:
+  web-logs:
+  instructions:
+  profiles:
+  pgdata:
+secrets:
+  owner:
+    file: ${POSTGRES_OWNER_FILE:?Supply owner secret path}
+  app:
+    file: ${POSTGRES_APP_FILE:?Supply application secret path}

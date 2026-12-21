@@ -4,5 +4,5 @@ using Research = Simulator.Application.Studies.Research;
 
 internal interface IHistoryReader
 {
-    Research Prepare(Research run, CancellationToken token);
+    Task<Research> Prepare(Research run, CancellationToken token);
 }

@@ -59,11 +59,11 @@ docker() {
     *) return 1 ;;
   esac
 }
-curl() {
+pwsh() {
   echo 'id="sol-research-ui"' > page.html
   echo 200
 }
-export -f docker curl
+export -f docker pwsh
 export TMPDIR="$tmp"
 if mode=broken bash -eu -o pipefail verify.sh; then exit 1; fi
 test ! -s summary

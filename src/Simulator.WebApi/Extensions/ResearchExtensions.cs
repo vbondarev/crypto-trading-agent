@@ -2,11 +2,13 @@ namespace Simulator.WebApi.Extensions;
 
 internal static class ResearchExtensions
 {
-    public static IServiceCollection AddResearchStorage(this IServiceCollection services, StorageOptions options)
+    public static IServiceCollection AddResearchStorage(this IServiceCollection services, StorageOptions options, string connection)
     {
-        services.AddSingleton(_ => new ResearchStore(options.Directory));
+        services.AddSingleton(_ => new ResearchStore(connection));
         if (options.Bundle != null && options.Archive != null)
         {
+            services.AddSingleton<IResearchFeed>(sp => sp.GetRequiredService<ResearchStore>());
+            services.AddSingleton<IResearchJournal>(sp => sp.GetRequiredService<ResearchStore>());
             services.AddSingleton<IResearchStore>(sp => sp.GetRequiredService<ResearchStore>());
             services.AddSingleton<IHistoryReader>(sp => sp.GetRequiredService<History>());
             services.AddSingleton<IInstructions>(new Instructions(options.Bundle, options.Archive));
@@ -18,6 +20,8 @@ internal static class ResearchExtensions
     public static IServiceCollection AddResearchProcessing(this IServiceCollection services)
     {
         services.AddSingleton<ResearchService>();
+        services.AddSingleton<CoordinatorClient>();
+        services.AddHostedService<ResearchDelivery>();
         return services.AddHostedService<ResearchWorker>();
     }
 

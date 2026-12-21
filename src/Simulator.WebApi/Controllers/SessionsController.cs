@@ -8,13 +8,13 @@ internal sealed class SessionsController(ISessions sessions) : ControllerBase
 {
     [HttpGet]
     public Task<IResult> Status(string id, int generation, string session, bool confirmed = false) =>
-        sessions.Handle(id, generation, session, null, false, confirmed);
+        sessions.Handle(id, generation, session, null, false, confirmed, token: HttpContext.RequestAborted);
 
     [HttpPost]
     public Task<IResult> Start(string id, int generation, string session, [FromBody] Launch input) =>
-        sessions.Handle(id, generation, session, input, false);
+        sessions.Handle(id, generation, session, input, false, token: HttpContext.RequestAborted);
 
     [HttpDelete]
     public Task<IResult> Stop(string id, int generation, string session) =>
-        sessions.Handle(id, generation, session, null, true);
+        sessions.Handle(id, generation, session, null, true, token: HttpContext.RequestAborted);
 }

@@ -1,3 +1,5 @@
+using Npgsql;
+
 namespace Simulator.WebApi.Extensions;
 
 internal static class SettingsExtensions
@@ -31,6 +33,29 @@ internal static class SettingsExtensions
         }
 
         return config.AddEnvironmentVariables().Build();
+    }
+
+    internal static async Task<string> DatabaseConnection(this IConfiguration config, bool migrate = false, CancellationToken token = default)
+    {
+        var role = migrate ? "Migrations" : "Application";
+        string Required(string name) => config["Postgres:" + name] is { Length: > 0 } value
+            ? value : throw new InvalidSetting("Postgres:" + name, "значение обязательно");
+        var connection = new NpgsqlConnectionStringBuilder
+        {
+            Host = Required("Host"),
+            Port = int.TryParse(Required("Port"), out var port) && port is > 0 and <= 65535
+                ? port : throw new InvalidSetting("Postgres:Port", "недопустимый порт"),
+            Database = Required("Database"),
+            Username = Required(role + ":Username"),
+        };
+        var secret = (await File.ReadAllTextAsync(Required(role + ":SecretFile"), token)).TrimEnd('\r', '\n');
+        if (string.IsNullOrEmpty(secret))
+        {
+            throw new InvalidSetting("Postgres:" + role, "пустой файл секрета");
+        }
+
+        connection["Password"] = secret;
+        return connection.ConnectionString;
     }
 
     public static StorageOptions StorageSettings(this IConfiguration config, bool import) =>

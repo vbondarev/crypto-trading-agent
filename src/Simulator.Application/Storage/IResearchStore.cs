@@ -5,20 +5,14 @@ namespace Simulator.Application.Storage;
 
 using Research = Simulator.Application.Studies.Research;
 
-internal interface IResearchStore
+internal interface IResearchStore : IResearchJournal
 {
-    Research? FindRequest(string key);
+    Task<Research?> FindRequest(string key, CancellationToken token = default);
 
-    Research? Read(string? id = null);
+    Task<List<Research>> Archive(string owner, CancellationToken token = default);
 
-    List<Research> Archive(string? owner = null);
+    Task<(int Status, Research? Run)> Create(string key, JsonElement body, Conditions? conditions, Func<CancellationToken, Task<string>> archive,
+        string? trace = null, string? owner = null, Guid profile = default, CancellationToken token = default);
 
-    Research? Change(Research expected, Research next);
-
-    (int Status, Research? Run) Create(string key, JsonElement body, Conditions? conditions, Func<string> archive,
-        string? trace = null, string? owner = null, Guid profile = default);
-
-    (string Owner, Guid Profile)? Access(string id);
-
-    Research? Latest(string owner);
+    Task<Research?> Latest(string owner, CancellationToken token = default);
 }

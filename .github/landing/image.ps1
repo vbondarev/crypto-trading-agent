@@ -38,9 +38,7 @@ if ($IsLinux) {
     $image = $Matches[1]
 }
 if ($image -notin $info.Manifest,$info.Config) { throw 'Image identity mismatch' }
-if ($role -eq 'landing') {
-    & "$PSScriptRoot/smoke.ps1" $image
-} else {
+if ($role -eq 'coordinator') {
     docker run --rm --entrypoint codex $image --version | Write-Host
 }
 [pscustomobject]@{ Role=$role; Hash=$info.Archive; Digest=$info.Manifest; Image=$image }
