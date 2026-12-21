@@ -40,7 +40,7 @@ internal sealed partial class ResearchJournal : IDisposable
     public void Write(Operation operation, Studies.Research? run = null, LogEventLevel level = LogEventLevel.Information,
         string? original = null, string? id = null, long? version = null, string? method = null,
         string? route = null, int? status = null, long? elapsed = null, Exception? error = null,
-        Studies.CoordinatorStatus? coordinatorStatus = null, CandleProgress? candles = null)
+        Studies.CoordinatorStatus? coordinatorStatus = null, CandleProgress? candles = null, long? resident = null, long? cutoff = null, long? budget = null)
     {
         if (!logger.IsEnabled(level))
         {
@@ -85,7 +85,19 @@ internal sealed partial class ResearchJournal : IDisposable
             properties["ExpectedBars"] = page.Expected;
             properties["CoveredBars"] = page.Covered;
         }
-        var entry = new LogEvent(clock.GetUtcNow(), level, null, candles.HasValue ? CandleTemplate : Template,
+        var template = candles.HasValue ? CandleTemplate : Template;
+        if (cutoff.HasValue)
+        {
+            properties["ResidentBlocks"] = resident;
+            properties["ClosedThroughUtcMs"] = cutoff;
+            template = SeriesTemplate;
+        }
+        if (budget.HasValue)
+        {
+            properties["BudgetBytes"] = budget;
+            template = BudgetTemplate;
+        }
+        var entry = new LogEvent(clock.GetUtcNow(), level, null, template,
             properties.Select(pair => new LogEventProperty(pair.Key, new ScalarValue(pair.Value))),
             span?.TraceId ?? default, span?.SpanId ?? default);
         logger.Write(entry);
@@ -94,6 +106,11 @@ internal sealed partial class ResearchJournal : IDisposable
     private static readonly MessageTemplate Template = new Serilog.Parsing.MessageTemplateParser().Parse("{Operation:l}");
     private static readonly MessageTemplate CandleTemplate = new Serilog.Parsing.MessageTemplateParser().Parse(
         "{Operation:l} InstrumentRole={InstrumentRole:l} Minutes={Minutes} ExpectedBars={ExpectedBars} CoveredBars={CoveredBars}");
+
+    private static readonly MessageTemplate SeriesTemplate = new Serilog.Parsing.MessageTemplateParser().Parse(
+        CandleTemplate.Text + " ResidentBlocks={ResidentBlocks} ClosedThroughUtcMs={ClosedThroughUtcMs}");
+    private static readonly MessageTemplate BudgetTemplate = new Serilog.Parsing.MessageTemplateParser().Parse(
+        "{Operation:l} BudgetBytes={BudgetBytes}");
 
     private static string? Identifier(string? value) =>
         Guid.TryParseExact(value, "N", out var guid) && value!.Length == 32 && guid != Guid.Empty ? guid.ToString("N") : null;

@@ -65,7 +65,7 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
             }
         }
         var attempted = Attempted(symbol, minutes, from, to, true);
-        var started = Stopwatch.GetTimestamp();
+        var measurement = log?.Measure();
         var waiting = false;
         var page = new CandleProgress(symbol, minutes, from, to);
         var idle = Stopwatch.StartNew();
@@ -82,8 +82,8 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
             }
             if (lease == null && !busy)
             {
-                log?.Write(Operation.PageAvailable, run, LogEventLevel.Debug,
-                    elapsed: (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, candles: page with { Covered = bars.Count });
+                measurement?.Finish(Operation.PageAvailable, run, LogEventLevel.Debug,
+                    candles: page with { Covered = bars.Count });
                 return bars;
             }
             if (busy && !waiting)
@@ -99,7 +99,7 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
                     await Release(lease.Id, timeout, run);
                 }
                 token.ThrowIfCancellationRequested();
-                log?.Write(Operation.PageTimeout, run, LogEventLevel.Warning, elapsed: idle.ElapsedMilliseconds,
+                measurement?.Finish(Operation.PageTimeout, run, LogEventLevel.Warning, idle: idle,
                     candles: page with { Covered = bars.Count });
                 throw timeout;
             }
@@ -165,26 +165,24 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
     private async Task<HashSet<long>?> Fetch(string symbol, CandleLease lease, Dictionary<long, string>? defects, Research? run)
     {
         var page = new CandleProgress(symbol, lease.Minutes, lease.StartAt, lease.EndAt);
-        var started = Stopwatch.GetTimestamp();
-        using var span = log?.Begin(Operation.PageRequested);
+        using var measurement = log?.Start(Operation.PageRequested, run, LogEventLevel.Debug, candles: page);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         try
         {
-            log?.Write(Operation.PageRequested, run, LogEventLevel.Debug, candles: page);
             var rows = await download(symbol, lease.StartAt, lease.EndAt, timeout.Token, defects, lease.Minutes)
                 .WaitAsync(timeout.Token);
             var saved = await history.Publish(symbol, lease, rows, timeout.Token);
             var operation = saved == null ? Operation.ReservationExpired :
                 saved.Count == page.Expected ? Operation.PageCommitted : Operation.PageIncomplete;
-            log?.Write(operation, run, operation == Operation.PageCommitted ? LogEventLevel.Debug : LogEventLevel.Warning,
-                elapsed: (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, candles: page with { Covered = saved?.Count });
+            measurement?.Finish(operation, run, operation == Operation.PageCommitted ? LogEventLevel.Debug : LogEventLevel.Warning,
+                candles: page with { Covered = saved?.Count });
             return saved;
         }
         catch (Exception failure)
         {
             await Release(lease.Id, failure, run);
-            log?.Write(Operation.PageFailed, run, SourceFailure(failure) ? LogEventLevel.Warning : LogEventLevel.Error,
-                elapsed: (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, error: failure, candles: page);
+            measurement?.Finish(Operation.PageFailed, run, SourceFailure(failure) ? LogEventLevel.Warning : LogEventLevel.Error,
+                error: failure, candles: page);
             throw;
         }
     }

@@ -31,10 +31,10 @@ internal sealed class DeliveryReceipts(ResearchJournal journal) : IDisposable
             return;
         }
 
-        using var span = journal.Begin(Operation.SignalRSent);
+        using var span = journal.Defer(Operation.SignalRSent);
         var ticket = Issue(run, true);
         await clients.SendAsync(ResearchContract.Snapshot, run with { Session = null }, ticket, token);
-        journal.Write(Operation.SignalRSent, run);
+        span.Record(run);
     }
 
     internal bool Confirm(string ticket, Research run, long version, bool signal)
