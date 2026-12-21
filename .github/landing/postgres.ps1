@@ -58,7 +58,8 @@ try {
     }
 } finally {
     docker network rm $network | Out-Null
-    Remove-Item -LiteralPath $secret
+    # PowerShell требует -Force для удаления временного файла с правами 0444.
+    Remove-Item -LiteralPath $secret -Force
     Remove-Item -LiteralPath $private.FullName
     docker image rm $tag | Out-Null
 }
