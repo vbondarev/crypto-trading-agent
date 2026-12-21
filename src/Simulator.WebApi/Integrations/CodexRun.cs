@@ -135,7 +135,7 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
         var inFlight = false;
         try
         {
-            var url = new Uri(settings.McpAddress, $"/mcp/{key}").AbsoluteUri;
+            var url = new Uri(settings.Endpoint, $"/mcp/{key}").AbsoluteUri;
             if (settings.Simulated)
             {
                 var path = Guid.TryParse(input.Run.Id, out _) && File.Exists("/tmp/scenario-" + input.Run.Id)

@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class CodexService(ProfileDirectory profiles, ResearchJournal log, IHttpClientFactory clients, CodexOptions settings) : ISessions, IAsyncDisposable
+internal sealed class CodexService(ProfileDirectory profiles, ResearchJournal log, IHttpClientFactory clients, IOptions<CodexOptions> settings) : ISessions, IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, CodexRun> turns = new(StringComparer.Ordinal);
 
@@ -16,7 +16,7 @@ internal sealed class CodexService(ProfileDirectory profiles, ResearchJournal lo
             {
                 return Task.FromResult<IResult>(Results.NotFound());
             }
-            turn = turns.GetOrAdd(id, _ => new CodexRun(profiles, log, clients, settings));
+            turn = turns.GetOrAdd(id, _ => new CodexRun(profiles, log, clients, settings.Value));
         }
 
         return turn.Handle(id, generation, session, start, stop, confirmed, token);

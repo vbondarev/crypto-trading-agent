@@ -3,6 +3,5 @@
     <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
     <ProjectReference Include="../Simulator.Application/Simulator.Application.csproj" />
     <PackageReference Include="Incursa.OpenAI.Codex" />
-    <PackageReference Include="Serilog.Settings.Configuration" />
   </ItemGroup>
 </Project>

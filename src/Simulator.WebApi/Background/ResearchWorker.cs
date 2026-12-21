@@ -1,7 +1,7 @@
 namespace Simulator.WebApi.Background;
 
 internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader history, MarketSource market,
-    CoordinatorClient coordinator, ResearchJournal log, ResearchWorkerOptions options) : BackgroundService
+    CoordinatorClient coordinator, ResearchJournal log, IOptions<ResearchWorkerOptions> options) : BackgroundService
 {
     private sealed class Job(HistoryDownload loader) : IDisposable
     {
@@ -76,7 +76,7 @@ internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader histo
                     log.Write(Operation.Retry, level: LogEventLevel.Warning, error: ex);
                 }
 
-                await Task.Delay(options.Poll, stoppingToken);
+                await Task.Delay(options.Value.Poll, stoppingToken);
             }
         }
         finally

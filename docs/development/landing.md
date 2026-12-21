@@ -196,18 +196,23 @@ Information показывает штатные операции и отмену
 
 | Параметр | Значение поставки и единицы | Применимость и прежнее имя |
 |---|---|---|
+| Postgres:Host, Postgres:Port, Postgres:Database | db, 5432, research | Web API, import и migrate |
+| Postgres:Application:Username, Postgres:Application:SecretFile | research_app, /run/secrets/app | Web API и import |
+| Postgres:Migrations:Username, Postgres:Migrations:SecretFile | research_owner, /run/secrets/owner | migrate |
 | Storage:Directory | /data | Web API и import, RESEARCH_HOME |
 | Storage:Bundle, Storage:Archive | /app/bundle.json и /archive | Web API, BUNDLE и ARCHIVE |
 | Coordinator:Address, Coordinator:TimeoutSeconds | http://coordinator:8080 и 5 секунд | Web API |
 | ResearchWorker:PollMilliseconds | 500 мс | Web API |
 | Codex:McpAddress | http://web:8081 | coordinator, только внутренняя сеть и порт 8081 |
 | Codex:InterruptSeconds, Codex:CompletionSeconds | 10 и 15 секунд | coordinator |
-| Serilog:MinimumLevel | Information или Debug | Все режимы, RESEARCH_DEBUG=true включает Debug, false возвращает Information |
-| Serilog:WriteTo:Research:Args:directory | /data/logs | Все режимы, RESEARCH_LOGS |
+| Serilog:MinimumLevel | Information или Debug | Web API, coordinator и import, RESEARCH_DEBUG=true включает Debug, false возвращает Information |
+| Serilog:WriteTo:Research:Args:directory | /data/logs | Web API, coordinator и import, RESEARCH_LOGS |
 | Serilog:WriteTo:Research:Args:outputTemplate | Единая строка из файла поставки | Консоль и файл с ротацией по Москве |
-| Serilog:WriteTo:Research:Args:jsonLines | false | Все режимы, RESEARCH_JSON |
+| Serilog:WriteTo:Research:Args:jsonLines | false | Web API, coordinator и import, RESEARCH_JSON |
 
-Интервалы задаются положительным целым числом. В режиме coordinator CODEX_SIMULATION=1 включает имитацию, для реального запуска нужен CODEX_HOME с выделенным томом. Для import настройки координатора не требуются. Замер 50 записей выполняется в отдельном тестовом профиле PostgreSQL. Порт публикации и тома остаются настройками Compose.
+Интервалы задаются положительным целым числом. [SettingsExtensions](../../src/Simulator.WebApi/Extensions/SettingsExtensions.cs) привязывает настройки запуска к типам Options один раз. Режим migrate читает только параметры БД и секрет владельца схемы. Web API и import читают только секрет приложения. Для coordinator подключение PostgreSQL не требуется.
+
+Только через окружение задаются режим имитации Web API и coordinator (`CODEX_SIMULATION=1`), каталог реального сеанса coordinator (`CODEX_HOME`), путь проверки свободного места (`POSTGRES_SPACE_PATH`) и признак контейнера (`DOTNET_RUNNING_IN_CONTAINER=true`) для оценки бюджета кэша. Показатели доступной памяти обновляются во время работы. Для import настройки координатора не требуются. Замер 50 записей выполняется в отдельном тестовом профиле PostgreSQL. Порт публикации и тома остаются настройками Compose.
 
 Пример внешнего файла для Web API
 

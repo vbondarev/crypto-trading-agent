@@ -1,3 +1,4 @@
+global using Microsoft.Extensions.Options;
 global using Serilog.Events;
 global using Simulator.Application.Diagnostics;
 global using Simulator.Application.Storage;
