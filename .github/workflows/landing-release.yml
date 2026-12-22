@@ -131,6 +131,7 @@ jobs:
           name: probe-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             .github/landing/ready.ps1
+            .github/landing/bootstrap.ps1
             .github/landing/test-env.ps1
             compose.yaml
             landing.env
