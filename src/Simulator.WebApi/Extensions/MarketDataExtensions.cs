@@ -2,6 +2,16 @@ namespace Simulator.WebApi.Extensions;
 
 internal static class MarketDataExtensions
 {
+    internal static void AddCandleCache(this IServiceCollection services)
+    {
+        services.AddSingleton<CandleBudget>();
+        services.AddSingleton(sp => new CandleCache(sp.GetRequiredService<CandleBudget>(),
+            sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping, sp.GetRequiredService<ResearchJournal>()));
+        services.AddSingleton<ICandleCache>(sp => sp.GetRequiredService<CandleCache>());
+        services.AddHostedService<CandleMonitor>();
+        services.AddHostedService<CandleWarmup>();
+    }
+
     public static void AddMarketData(this IServiceCollection services)
     {
         services.AddHttpClient("bybit", client => client.Timeout = TimeSpan.FromSeconds(15))

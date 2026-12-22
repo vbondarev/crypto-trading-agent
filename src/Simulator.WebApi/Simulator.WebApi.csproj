@@ -2,6 +2,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
     <ProjectReference Include="../Simulator.Application/Simulator.Application.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
     <PackageReference Include="Incursa.OpenAI.Codex" />
   </ItemGroup>
 </Project>

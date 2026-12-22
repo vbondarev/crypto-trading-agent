@@ -46,7 +46,7 @@ internal sealed class MarketSource(IBybitMinutes bybit, ResearchStore store, His
             // Отрицательные ключи отделяют края минутных интервалов от времени страниц H1.
             var edge = atEdge ? -1L - cursor.Edge : from;
             var count = (until - from) / (atEdge ? 60000 : MarketInput.Hour);
-            var saved = await store.Hours(run.Id, symbol, edge, token);
+            var saved = await store.Hours(run.Id, symbol, edge, token, history.Metrics);
             if (saved == null)
             {
                 if (loader.Space(count) is { } problem)
@@ -60,9 +60,7 @@ internal sealed class MarketSource(IBybitMinutes bybit, ResearchStore store, His
                 var revision = await history.Revision(token);
                 var rows = await history.Read(symbol, from, until, revision, token,
                     run.Conditions.End.ToUnixTimeMilliseconds(), minutes: atEdge ? 1 : 60).ToArrayAsync(token);
-                await store.PinHours(run.Id, symbol, edge, rows, token);
-                // При гонке учитываем именно закреплённый набор, включая пустую страницу.
-                saved = await store.Hours(run.Id, symbol, edge, token) ?? throw new InvalidDataException();
+                saved = await store.PinHours(run.Id, symbol, edge, rows, token, history.Metrics);
             }
 
             return Advance(atEdge || until == end ? null : until, saved.Length != count);
@@ -80,7 +78,7 @@ internal sealed class MarketSource(IBybitMinutes bybit, ResearchStore store, His
         var inputs = new List<MarketInput>();
         foreach (var symbol in run.Instruments())
         {
-            var earlier = await store.Earlier(run.Id, symbol, token);
+            var earlier = await store.Earlier(run, symbol, history, token);
             inputs.Add(await MarketInput.Read(history, run, symbol, earlier,
                 run.MarketCursor?.Gaps.Contains(symbol) != false, token));
         }

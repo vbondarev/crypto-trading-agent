@@ -33,5 +33,8 @@ internal sealed class HistoryLoader(History history, IBybitMinutes market, strin
         return SpaceBudget.Check(remaining, free, free, true);
     }
 
+    internal Task<List<Minute>> Stored(string symbol, int minutes, long from, long to, CancellationToken token) =>
+        history.Read(symbol, from, to, long.MaxValue, token, minutes: minutes).ToListAsync(token).AsTask();
+
     internal SharedPage CreatePages() => new(history, market.Page, count => Space(count) == null, log);
 }

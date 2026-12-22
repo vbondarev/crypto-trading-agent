@@ -64,6 +64,14 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
                 failure.Error.Throw();
             }
         }
+        if (history.Cached)
+        {
+            var cached = await history.Read(symbol, from, to, long.MaxValue, token, minutes: minutes).ToListAsync(token);
+            if (cached.Count == (to - from) / (minutes * 60000L))
+            {
+                return cached;
+            }
+        }
         var attempted = Attempted(symbol, minutes, from, to, true);
         var measurement = log?.Measure();
         var waiting = false;
@@ -172,6 +180,11 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
             var rows = await download(symbol, lease.StartAt, lease.EndAt, timeout.Token, defects, lease.Minutes)
                 .WaitAsync(timeout.Token);
             var saved = await history.Publish(symbol, lease, rows, timeout.Token);
+            if (saved != null && history.Cached)
+            {
+                await history.Read(symbol, lease.StartAt, lease.EndAt, long.MaxValue, timeout.Token,
+                    minutes: lease.Minutes).CountAsync(timeout.Token);
+            }
             var operation = saved == null ? Operation.ReservationExpired :
                 saved.Count == page.Expected ? Operation.PageCommitted : Operation.PageIncomplete;
             measurement?.Finish(operation, run, operation == Operation.PageCommitted ? LogEventLevel.Debug : LogEventLevel.Warning,

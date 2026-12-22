@@ -30,6 +30,7 @@ public static class Program
                     builder.Services.AddResearchPresentation();
                     builder.Services.AddCoordinatorClient();
                     builder.Services.AddMarketData();
+                    builder.Services.AddCandleCache();
                     builder.Services.AddResearchProcessing();
                 }
             }

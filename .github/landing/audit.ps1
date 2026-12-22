@@ -61,7 +61,7 @@ if ($config.os -ne 'linux' -or $config.architecture -ne 'amd64' -or
 $expected = @('Simulator.WebApi','Simulator.WebApi.dll','Simulator.WebApi.runtimeconfig.json',
     'Serilog.dll','appsettings.json','OpenTelemetry.dll','OpenTelemetry.Api.dll','OpenTelemetry.Api.ProviderBuilderExtensions.dll',
     'Simulator.Application.dll','Simulator.Core.dll','Simulator.WebApi.deps.json','Simulator.WebApi.staticwebassets.endpoints.json',
-    'Microsoft.EntityFrameworkCore.dll','Microsoft.EntityFrameworkCore.Abstractions.dll','Microsoft.EntityFrameworkCore.Relational.dll',
+    'Microsoft.Extensions.Caching.Hybrid.dll','Microsoft.EntityFrameworkCore.dll','Microsoft.EntityFrameworkCore.Abstractions.dll','Microsoft.EntityFrameworkCore.Relational.dll',
     'Npgsql.dll','Npgsql.EntityFrameworkCore.PostgreSQL.dll','Incursa.OpenAI.Codex.dll')
 $allowed = @($expected | ForEach-Object { "app/$_" })
 if ($Coordinator) {
