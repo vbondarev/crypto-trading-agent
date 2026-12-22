@@ -30,6 +30,22 @@ internal static class PublicationPhases
         return FormattableString.Invariant($"{venue}/{symbol}/{market}/{action}/{occurred}");
     }
 
+    internal static Publication ClassifyPublic(Publication item)
+    {
+        var match = Listing.Match(item.Title.Trim());
+        if (!match.Success)
+        {
+            match = Reschedule.Match(item.Title.Trim());
+        }
+        if (!match.Success)
+        {
+            return item;
+        }
+        var asset = match.Groups["asset"].Value.ToUpperInvariant();
+        var symbol = asset.EndsWith("USDT", StringComparison.Ordinal) ? asset : asset + "USDT";
+        return Classify(item, symbol) with { Asset = symbol };
+    }
+
     internal static Publication Classify(Publication item, string symbol)
     {
         if (item.Topic != null || item.Source is not ("Bybit" or "OKX" or "Project"))

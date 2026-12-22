@@ -44,3 +44,4 @@ coverage.cobertura.xml
 coverage.opencover.xml
 BenchmarkDotNet.Artifacts/
 /s01-benchmark.json
+appsettings.secrets.json

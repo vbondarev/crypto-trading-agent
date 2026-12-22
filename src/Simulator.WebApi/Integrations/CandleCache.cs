@@ -1,17 +1,13 @@
 using Microsoft.Extensions.Caching.Hybrid;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace Simulator.WebApi.Integrations;
 
 // Один экземпляр принадлежит одному ResearchStore. Других клиентов и общего L2 нет.
 internal sealed class CandleCache(CandleBudget budget, CancellationToken stopping, ResearchJournal? journal = null) : HybridCache, ICandleCache, IDisposable
 {
-    private sealed record Entry(BlockKey Key, long Weight, long Access, bool Demand);
     private sealed record Request(BlockKey Key, long Weight, Func<CancellationToken, ValueTask<CandleBlock?>> Factory);
-    // Память с единственным владельцем и явным вытеснением по весу.
-    private readonly MemoryCache memory = new(new MemoryCacheOptions());
-    private readonly Lock gate = new();
-    private readonly Dictionary<string, Entry> entries = [];
+    private readonly BlockMemory memory = budget.Memory;
+    private bool disposed;
     private sealed class Flight(BlockKey key) : TaskCompletionSource<CandleBlock?>(TaskCreationOptions.RunContinuationsAsynchronously)
     {
         internal BlockKey Key => key;
@@ -21,11 +17,11 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
     private readonly Dictionary<string, Flight> loading = [];
     private int active;
     private readonly AsyncLocal<bool> warming = new();
-    private long tick, weight, pending;
-    internal long Hits, Misses, Waits, Evictions;
+    internal long Hits, Misses, Waits;
+    internal long Evictions { get { lock (memory.Gate) { return memory.CandleEvictions; } } }
     internal bool Warming { get => warming.Value; set => warming.Value = value; }
-    internal long Weight { get { lock (gate) { return weight + pending; } } }
-    internal BlockKey[] Keys { get { lock (gate) { return entries.Values.Select(x => x.Key).ToArray(); } } }
+    internal long Weight { get { lock (memory.Gate) { return memory.Weight; } } }
+    internal BlockKey[] Keys { get { lock (memory.Gate) { return memory.Candles.ToArray(); } } }
     public bool Enabled => budget.Limit > 0;
 
     public async ValueTask<CandleBlock?> Read(BlockKey key, long size, Func<CancellationToken, ValueTask<CandleBlock?>> load,
@@ -56,15 +52,12 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
         var minutes = request.Key.Minutes;
         Flight promise;
         bool owner;
-        lock (gate)
+        lock (memory.Gate)
         {
-            Trim(Math.Max(0, budget.Limit - pending));
-            if (memory.TryGetValue<CandleBlock>(key, out var block) && block != null)
+            memory.Trim(budget.Limit);
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (memory.Find<CandleBlock>(key, !background) is { } block)
             {
-                if (!background)
-                {
-                    entries[key] = entries[key] with { Access = ++tick, Demand = true };
-                }
                 Hits++;
                 CandleMetrics.Count("hit", minutes);
                 return (T)(object)block;
@@ -75,14 +68,13 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
             {
                 Misses++;
                 CandleMetrics.Count("miss", minutes);
-                if (active >= 8 || !Reserve(request.Key, request.Weight, background))
+                if (active >= 8 || !memory.Reserve(budget.Limit, request.Weight, background ? request.Key.End : null))
                 {
                     return default!;
                 }
                 promise = new(request.Key);
                 active++;
                 loading.Add(key, promise);
-                pending += request.Weight;
             }
             else
             {
@@ -109,14 +101,11 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
         try
         {
             var block = await load(timeout.Token);
-            lock (gate)
+            lock (memory.Gate)
             {
-                if (block != null && loading.GetValueOrDefault(key) == promise && weight + pending <= budget.Limit)
+                if (!disposed && block != null && loading.GetValueOrDefault(key) == promise &&
+                    memory.Commit(key, block, block.Weight, request.Weight, budget.Limit, promise.Demand, block.Key.End))
                 {
-                    memory.Set(key, block);
-                    entries.Add(key, new(block.Key, block.Weight, ++tick, promise.Demand));
-                    weight += request.Weight;
-                    pending -= request.Weight;
                     reserved = false;
                 }
             }
@@ -138,11 +127,11 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
         }
         finally
         {
-            lock (gate)
+            lock (memory.Gate)
             {
                 if (reserved)
                 {
-                    pending -= request.Weight;
+                    memory.Release(request.Weight);
                 }
                 active--;
                 if (loading.GetValueOrDefault(key) == promise)
@@ -153,74 +142,17 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
         }
     }
 
-    private bool Reserve(BlockKey key, long size, bool background)
-    {
-        var target = budget.Limit - pending - size;
-        if (target < 0)
-        {
-            return false;
-        }
-        if (background && weight > target)
-        {
-            var candidates = entries.Where(x => !x.Value.Demand && x.Value.Key.End < key.End)
-                .OrderBy(x => x.Value.Key.End).ToArray();
-            if (candidates.Sum(x => x.Value.Weight) < weight - target)
-            {
-                return false;
-            }
-            foreach (var victim in candidates)
-            {
-                Remove(victim.Key);
-                if (weight <= target)
-                {
-                    break;
-                }
-            }
-        }
-        Trim(target);
-        return true;
-    }
-
     internal void CheckPressure()
     {
-        lock (gate)
+        lock (memory.Gate)
         {
-            Trim(Math.Max(0, budget.Limit - pending));
-        }
-    }
-
-    private void Trim(long target)
-    {
-        if (weight <= target)
-        {
-            return;
-        }
-        var ordered = entries.OrderBy(x => x.Value.Demand)
-            .ThenBy(x => x.Value.Demand ? x.Value.Access : x.Value.Key.End).ToArray();
-        foreach (var victim in ordered)
-        {
-            Remove(victim.Key);
-            if (weight <= target)
-            {
-                break;
-            }
-        }
-    }
-
-    private void Remove(string key)
-    {
-        if (entries.Remove(key, out var entry))
-        {
-            memory.Remove(key);
-            weight -= entry.Weight;
-            Evictions++;
-            CandleMetrics.Count("eviction", entry.Key.Minutes);
+            memory.Trim(budget.Limit);
         }
     }
 
     public void Invalidate(string symbol, int minutes, long opened)
     {
-        lock (gate)
+        lock (memory.Gate)
         {
             // Старые читатели могут дождаться своей версии, но она уже не попадёт в хранилище.
             foreach (var flight in loading.Values.Where(x => x.Key.Symbol == symbol && x.Key.Minutes == minutes &&
@@ -228,19 +160,19 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
             {
                 loading.Remove(flight.Key.ToString());
             }
-            foreach (var item in entries.Where(x => x.Value.Key.Symbol == symbol && x.Value.Key.Minutes == minutes &&
-                x.Value.Key.Start <= opened && opened < x.Value.Key.End).ToArray())
+            foreach (var item in memory.Candles.Where(x => x.Symbol == symbol && x.Minutes == minutes &&
+                x.Start <= opened && opened < x.End).ToArray())
             {
-                Remove(item.Key);
+                memory.Remove(item.ToString());
             }
         }
     }
 
     public override ValueTask RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
-        lock (gate)
+        lock (memory.Gate)
         {
-            Remove(key);
+            memory.Remove(key);
         }
         return ValueTask.CompletedTask;
     }
@@ -250,5 +182,15 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
 
     public override ValueTask RemoveByTagAsync(string tag, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-    public void Dispose() => memory.Dispose();
+    public void Dispose()
+    {
+        lock (memory.Gate)
+        {
+            disposed = true;
+            foreach (var key in memory.Candles.ToArray())
+            {
+                memory.Remove(key.ToString());
+            }
+        }
+    }
 }

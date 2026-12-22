@@ -1,0 +1,40 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Simulator.Application.Storage;
+
+internal sealed partial class ResearchStore
+{
+    internal async Task<NewsSelection> SelectNewsAsync(string symbol, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        await using var db = Open();
+        await using var read = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
+        var version = await db.Database.SqlQueryRaw<DirectoryVersion>("""
+            SELECT storage_id AS "Storage", generation AS "Generation" FROM news_directory
+            """).SingleAsync(token);
+        var channels = await db.Database.SqlQuery<NewsChannel>($"""
+            WITH matches AS (
+                SELECT * FROM project_sources WHERE symbol={symbol} AND status='verified' AND btrim(proof)<>''
+            ), links AS (
+                SELECT * FROM matches WHERE (SELECT count(DISTINCT asset) FROM matches)=1
+            )
+            SELECT c.id AS "Id", p.id AS "Publisher", p.name AS "Name", p.category AS "Category",
+                (c.verification='trial') AS "Trial", c.limitations AS "Limitations",
+                p.purpose AS "Purpose", p.competence AS "Competence", c.topic AS "Topic", c.format AS "Format", c.url AS "Url",
+                c.parameters::text AS "Parameters", c.revision AS "Revision",
+                coalesce(e.generation,0) AS "Epoch", l.asset AS "Asset", coalesce(l.proof,c.proof) AS "Proof"
+            FROM news_channels c JOIN news_publishers p ON p.id=c.publisher
+            LEFT JOIN news_epochs e ON e.revision=c.revision
+            LEFT JOIN links l ON p.category='project' AND l.channel_id=c.id AND l.url=c.url AND l.format=c.format
+                AND lower(l.host)=lower(split_part(c.url,'/',3))
+            WHERE c.enabled AND ((c.automatic AND c.verification='verified') OR c.verification='trial') AND NOT p.reserve
+                AND p.purpose IS NOT NULL AND c.format<>'unknown'
+                AND (p.category<>'project' OR l.asset IS NOT NULL)
+            ORDER BY c.id
+            """).ToArrayAsync(token);
+        await read.CommitAsync(token);
+        return new(version.Storage, version.Generation, [.. channels.Where(channel => channel.Permitted())]);
+    }
+
+    private sealed record DirectoryVersion(Guid Storage, long Generation);
+}

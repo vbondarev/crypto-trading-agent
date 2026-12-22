@@ -5,9 +5,12 @@ if ($env:CODEX_SIMULATION -ne '1' -or $env:POSTGRES_OWNER_FILE -or $env:POSTGRES
     throw 'Expected isolated test environment'
 }
 $dir = [IO.Directory]::CreateTempSubdirectory('landing-test-')
-foreach ($role in 'OWNER','APP') {
+$app = @{ Username='research_app'; Password=[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) }
+$owner = @{ Username='research_owner'; Password=[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) }
+foreach ($role in 'OWNER','APP','WEB') {
     $file = Join-Path $dir.FullName $role
-    [IO.File]::WriteAllText($file,[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)))
+    $projection = if ($role -eq 'OWNER') { $owner } else { $app }
+    [IO.File]::WriteAllText($file,($projection | ConvertTo-Json -Compress))
     if (!$IsWindows) { chmod 444 $file }
     Set-Item "Env:POSTGRES_${role}_FILE" $file
     if ($Export) { "POSTGRES_${role}_FILE=$file" >> $env:GITHUB_ENV }

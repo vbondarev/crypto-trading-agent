@@ -31,7 +31,8 @@ internal static class LandingFixture
         await using var settings = File.OpenRead("/app/appsettings.json");
         using var config = await JsonDocument.ParseAsync(settings, cancellationToken: token);
         var pg = config.RootElement.GetProperty("Postgres");
-        var role = pg.GetProperty("Migrations");
+        using var projection = JsonDocument.Parse(await File.ReadAllTextAsync("/run/secrets/owner", token));
+        var role = projection.RootElement;
         var connection = new NpgsqlConnectionStringBuilder
         {
             Host = pg.GetProperty("Host").GetString(),
@@ -41,12 +42,12 @@ internal static class LandingFixture
             Pooling = false,
         };
         if (connection.Host != "db" || connection.Port != 5432 || connection.Database != "research" ||
-            connection.Username != "research_owner" || role.GetProperty("SecretFile").GetString() != "/run/secrets/owner")
+            connection.Username != "research_owner")
         {
             throw new InvalidDataException();
         }
 
-        connection["Password"] = (await File.ReadAllTextAsync("/run/secrets/owner", token)).TrimEnd('\r', '\n');
+        connection["Password"] = role.GetProperty("Password").GetString();
         await using var db = new ResearchDb(connection.ConnectionString);
         await ApplyAsync(db, mode, rows, token);
     }
@@ -69,7 +70,7 @@ internal static class LandingFixture
                 await ArchiveAsync(db, rows, token);
                 // Перед проверкой двух аккаунтов подготовить общее публичное сообщение в первом минутном окне.
                 var time = new DateTimeOffset(2023, 12, 31, 21, 0, 1, TimeSpan.Zero).ToUnixTimeMilliseconds();
-                var item = new Simulator.Application.Studies.Publication("Fed", "https://www.federalreserve.gov/test",
+                var item = new Simulator.Application.Studies.Publication("Fed", "https://www.federalreserve.gov/newsevents/pressreleases/test",
                     "Synthetic release", "test", "Fed", time);
                 var json = JsonSerializer.Serialize(item, ResearchStore.Json);
                 var key = ResearchStore.Hash(json);
@@ -77,7 +78,21 @@ internal static class LandingFixture
                 {
                     db.Add(new PublicationRow { Id = key, Body = json });
                     db.Add(new PublicationObservationRow { PublicationId = key, Observed = time });
+                    await db.SaveChangesAsync(token);
                 }
+                await db.Database.ExecuteSqlRawAsync("""
+                    UPDATE news_channels SET enabled=true,automatic=true,verification='verified',
+                        proof='Synthetic release',checked_at=now() WHERE id='Fed' AND proof IS DISTINCT FROM 'Synthetic release'
+                    """, token);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO news_evidence(revision,publication_id,observed,available,phase_at)
+                    SELECT revision,{key},{time},{time},{time} FROM news_channels WHERE id='Fed' ON CONFLICT DO NOTHING
+                    """, token);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase)
+                    SELECT revision,{key},{key},{time},{time},publisher,{item.Title},topic,{item.Phase}
+                    FROM news_channels WHERE id='Fed' ON CONFLICT DO NOTHING
+                    """, token);
                 break;
             case "incompatible":
             case "obsolete":

@@ -3,19 +3,15 @@ services:
     image: postgres:16-alpine
     environment:
       PGDATA: /var/lib/postgresql/data/cluster
-      POSTGRES_USER: research_owner
-      POSTGRES_DB: research
-      POSTGRES_PASSWORD_FILE: /run/secrets/owner
-    secrets: [owner, app]
+    entrypoint: ["gosu", "postgres", "postgres"]
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./docker/init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
     ports:
       - host_ip: 127.0.0.1
         published: "${POSTGRES_PORT:?Supply the database port}"
         target: 5432
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "research_owner", "-d", "research"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-d", "research"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -41,7 +37,7 @@ services:
     environment:
       CODEX_SIMULATION: ${CODEX_SIMULATION:-0}
       POSTGRES_SPACE_PATH: /pgspace
-    secrets: [app]
+    secrets: [web]
     ports:
       - host_ip: 127.0.0.1
         published: "${LANDING_PORT:?Supply the verified Landing port}"
@@ -82,3 +78,5 @@ secrets:
     file: ${POSTGRES_OWNER_FILE:?Supply owner secret path}
   app:
     file: ${POSTGRES_APP_FILE:?Supply application secret path}
+  web:
+    file: ${POSTGRES_WEB_FILE:?Supply Web projection path}

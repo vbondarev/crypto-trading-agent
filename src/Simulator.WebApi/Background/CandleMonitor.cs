@@ -31,7 +31,14 @@ internal sealed class CandleMonitor(CandleCache cache, CandleBudget budget, Rese
     {
         using var meter = new System.Diagnostics.Metrics.Meter("Simulator.Candles.Memory");
         meter.CreateObservableGauge("candles.limit", () => budget.Limit, "By");
-        meter.CreateObservableGauge("candles.weight", () => cache.Weight, "By");
+        meter.CreateObservableGauge("market.cache.weight", () => cache.Weight, "By");
+        meter.CreateObservableGauge("market.cache.reserved", () =>
+        {
+            lock (budget.Memory.Gate)
+            {
+                return budget.Memory.Pending;
+            }
+        }, "By");
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         var enabled = budget.Limit > 0;
         using var operation = log.Start(enabled ? Operation.CacheBudget : Operation.CacheUnavailable,

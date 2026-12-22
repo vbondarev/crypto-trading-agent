@@ -9,10 +9,15 @@ public static class Program
             throw new InvalidSetting("Команда", "используйте отдельное приложение");
         }
 
+        Simulator.Hosting.Extensions.SettingsExtensions.CheckHostInputs(args);
         WebApplicationBuilder builder;
         try
         {
-            builder = WebApplication.CreateBuilder(args);
+            builder = WebApplication.CreateBuilder(new WebApplicationOptions
+            {
+                Args = args,
+                WebRootPath = OperatingSystem.IsWindows() ? Path.Combine(AppContext.BaseDirectory, "wwwroot") : null,
+            });
         }
         catch (InvalidDataException)
         {

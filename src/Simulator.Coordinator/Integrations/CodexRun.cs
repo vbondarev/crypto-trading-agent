@@ -203,7 +203,7 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
 
             token.ThrowIfCancellationRequested();
             inFlight = true;
-            var turn = await thread.StartTurnAsync("Выполни context, progress, market, submitMarket, events и submitEvents по инструкции. " + ResearchProtocol.ContextText(input.Run),
+            var turn = await thread.StartTurnAsync("Выполни context, progress, market, submitMarket, повторный context, events и submitEvents по инструкции. " + ResearchProtocol.ContextText(input.Run),
                 cancellationToken: token);
             // После отмены дожидаемся подтверждения остановки в пределах заданных таймаутов.
             var completion = turn.RunToResultAsync(CancellationToken.None);
@@ -346,7 +346,12 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
             c.GetProperty("key").GetString() + ":" + (c.GetProperty("count").GetInt32() == 0 ? "empty" : "limited")).ToArray();
         await Call("submitMarket", new { digest = report.GetProperty("digest").GetString(), choices });
         await Task.Delay(1200, token);
-        var events = JsonSerializer.Deserialize<JsonElement>(await Call("events", new { sources = new[] { "Bybit", "OKX", "Fed", "CPI", "Jobs", "Project" } }));
+        var directory = JsonSerializer.Deserialize<JsonElement>(await Call(ResearchContract.Context, new { }));
+        var events = JsonSerializer.Deserialize<JsonElement>(await Call("events", new
+        {
+            sources = directory.GetProperty("sources"),
+            selection = directory.GetProperty("selection"),
+        }));
         await Call("submitEvents", new { digest = events.GetProperty("digest").GetString(),
             conclusion = events.GetProperty("count").GetInt32() == 0 ? "insufficient" : "descriptive" });
         return new(scenario == "failed-after-submit" ? CoordinatorStatus.Failed : CoordinatorStatus.Done);

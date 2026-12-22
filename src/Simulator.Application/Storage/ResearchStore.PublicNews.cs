@@ -1,0 +1,143 @@
+using Microsoft.EntityFrameworkCore;
+using Simulator.Application.Studies;
+using System.Text.Json;
+
+namespace Simulator.Application.Storage;
+
+internal sealed partial class ResearchStore
+{
+    private sealed record EvidenceRow(string Id, string Body, long Observed, long Available);
+
+    internal async Task<long[]> NewsDaysAsync(Guid revision, long start, long end, CancellationToken token)
+    {
+        await using var db = Open();
+        return await db.Database.SqlQuery<long>($"""
+            SELECT DISTINCT (stamp/86400000)*86400000 AS "Value" FROM (
+                SELECT phase_at AS stamp FROM news_evidence WHERE revision={revision}
+                UNION ALL SELECT available FROM news_evidence WHERE revision={revision}
+                UNION ALL SELECT phase_at FROM news_facts WHERE revision={revision}
+                UNION ALL SELECT available FROM news_facts WHERE revision={revision}
+                UNION ALL SELECT greatest(from_ms,{start}) FROM news_intervals
+                    WHERE revision={revision} AND to_ms>{start} AND from_ms<{end}
+            ) d WHERE stamp>={start} AND stamp<{end} ORDER BY 1
+            """).ToArrayAsync(token);
+    }
+
+    internal async Task<long?> NewsEpochAsync(Guid revision, long selection, CancellationToken token)
+    {
+        await using var db = Open();
+        return await db.Database.SqlQuery<long?>($"""
+            SELECT coalesce(e.generation,0) AS "Value" FROM news_channels c
+            JOIN news_publishers p ON p.id=c.publisher CROSS JOIN news_directory d
+            LEFT JOIN news_epochs e ON e.revision={revision}
+            WHERE c.revision={revision} AND d.generation={selection} AND c.enabled AND ((c.automatic AND c.verification='verified') OR c.verification='trial') AND NOT p.reserve
+            """).SingleOrDefaultAsync(token);
+    }
+
+    internal async Task<NewsDay?> ReadDayAsync(Guid revision, long epoch, long day, CancellationToken token)
+    {
+        var end = checked(day + NewsDay.Width);
+        await using var db = Open();
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
+        if (await db.Database.SqlQuery<long>($"""
+            SELECT coalesce((SELECT generation FROM news_epochs WHERE revision={revision}),0) AS "Value"
+            """).SingleAsync(token) != epoch)
+        {
+            return null;
+        }
+        var rows = await db.Database.SqlQuery<EvidenceRow>($"""
+            SELECT p.id AS "Id", p.body AS "Body", min(o.observed) AS "Observed", min(o.available) AS "Available"
+            FROM news_evidence o JOIN publication_versions p ON o.publication_id=p.id
+            WHERE o.revision={revision} AND ((o.phase_at>={day} AND o.phase_at<{end})
+                OR (o.available>={day} AND o.available<{end}))
+            GROUP BY p.id ORDER BY p.id
+            """).ToArrayAsync(token);
+        var claims = await db.Database.SqlQuery<NewsDay.Claim>($"""
+            SELECT id AS "Id",publication_id AS "Evidence", author AS "Author",action AS "Action",scope AS "Scope",
+                phase AS "Phase",phase_at AS "At",available AS "Available",supersedes AS "Supersedes",withdrawn AS "Withdrawn"
+            FROM news_facts WHERE revision={revision} AND
+              ((phase_at>={day} AND phase_at<{end}) OR (available>={day} AND available<{end}))
+            ORDER BY available,id
+            """).ToArrayAsync(token);
+        var scans = await db.Database.SqlQuery<NewsDay.Scan>($"""
+            SELECT from_ms AS "From",to_ms AS "Until",observed AS "Observed",expires AS "Expires",complete AS "Complete",
+                reason AS "Reason",pages AS "Pages",items AS "Items"
+            FROM news_intervals WHERE revision={revision} AND from_ms<{end} AND to_ms>{day}
+            ORDER BY from_ms,to_ms,observed
+            """).ToArrayAsync(token);
+        await tx.CommitAsync(token);
+        return new([.. rows.Select(r => new Publication.Revision(r.Id,
+            Hash(r.Body) == r.Id ? JsonSerializer.Deserialize<Publication>(r.Body, Json)! : throw new InvalidDataException(),
+            r.Observed, r.Available, "Первое наблюдение этой редакции в архиве"))], [.. claims], [.. scans]);
+    }
+
+    internal async Task<long?> RecordDayAsync(Guid revision, long selection, NewsDay data, CancellationToken token)
+    {
+        await using var db = Open();
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
+        if (await db.Database.SqlQuery<long>($"""
+            SELECT generation AS "Value" FROM news_directory WHERE generation={selection}
+            """).SingleOrDefaultAsync(token) != selection || !await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT FROM news_channels c JOIN news_publishers p ON c.publisher=p.id
+                WHERE c.revision={revision} AND c.enabled AND ((c.automatic AND c.verification='verified') OR c.verification='trial') AND NOT p.reserve) AS "Value"
+            """).SingleAsync(token))
+        {
+            return null;
+        }
+        if (!data.Versions.IsEmpty)
+        {
+            // One page per transaction. Keep insertion order stable across concurrent writers.
+            var ordered = data.Versions.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray();
+            var ids = ordered.Select(x => x.Id).ToArray();
+            var bodies = ordered.Select(x => JsonSerializer.Serialize(x.Item, Json)).ToArray();
+            var stamps = ordered.Select(x => x.Observed).ToArray();
+            var phases = ordered.Select(x => x.Item.Occurred ?? x.Item.Published ?? x.Observed).ToArray();
+            for (var i = 0; i < ordered.Length; i++)
+            {
+                if (Hash(bodies[i]) != ids[i] || ordered[i].Available != stamps[i])
+                {
+                    throw new InvalidDataException();
+                }
+            }
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO publication_versions(id,body)
+                SELECT id,body FROM unnest({ids},{bodies}) AS v(id,body) ORDER BY id ON CONFLICT DO NOTHING
+                """, token);
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO publication_observations(publication_id,observed)
+                SELECT id,stamp FROM unnest({ids},{stamps}) AS v(id,stamp) ORDER BY id,stamp ON CONFLICT DO NOTHING
+                """, token);
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO news_evidence(revision,publication_id,observed,available,phase_at)
+                SELECT {revision},id,stamp,stamp,phase FROM unnest({ids},{stamps},{phases}) AS v(id,stamp,phase)
+                ORDER BY id,stamp ON CONFLICT DO NOTHING
+                """, token);
+        }
+        foreach (var fact in data.Facts.OrderBy(x => x.Id))
+        {
+            if (!data.Versions.Any(x => x.Id == fact.Evidence && x.Available <= fact.Available))
+            {
+                throw new InvalidDataException();
+            }
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn)
+                VALUES({revision},{fact.Id},{fact.Evidence},{fact.At},{fact.Available},{fact.Author},{fact.Action},{fact.Scope},
+                    {fact.Phase},{fact.Supersedes},{fact.Withdrawn}) ON CONFLICT DO NOTHING
+                """, token);
+        }
+        foreach (var scan in data.Coverage)
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items)
+                VALUES({revision},{scan.From},{scan.Until},{scan.Observed},{scan.Expires},{scan.Complete},
+                    {scan.Reason},{scan.Pages},{scan.Items}) ON CONFLICT DO NOTHING
+                """, token);
+        }
+        var epoch = await db.Database.SqlQuery<long>($"""
+            SELECT generation AS "Value" FROM news_epochs WHERE revision={revision}
+            """).SingleOrDefaultAsync(token);
+        await tx.CommitAsync(token);
+        return epoch;
+    }
+}

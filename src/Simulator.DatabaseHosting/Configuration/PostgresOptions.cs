@@ -6,6 +6,7 @@ internal sealed class PostgresOptions
     public string Database { get; set; } = string.Empty;
     internal int Port { get; set; }
     internal string Role { get; set; } = string.Empty;
-    internal string Username { get; set; } = string.Empty;
-    internal string SecretFile { get; set; } = string.Empty;
+    internal bool Web { get; set; }
+    internal RoleProjection? Credentials { get; set; }
+    internal Func<Stream>? OpenProjection { get; set; }
 }

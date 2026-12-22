@@ -16,7 +16,7 @@ public sealed class MigrationTests : TestDatabase
         var target = IsolatedConnection();
         await using var db = new ResearchDb(target);
         var migrations = db.Database.GetMigrations().ToArray();
-        Assert.Equal(3, migrations.Length);
+        Assert.Equal(4, migrations.Length);
         var init = migrations[0];
         Assert.EndsWith("_Init", init);
         Assert.False(db.Database.HasPendingModelChanges());

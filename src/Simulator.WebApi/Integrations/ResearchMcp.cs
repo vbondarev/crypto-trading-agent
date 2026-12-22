@@ -66,10 +66,10 @@ internal static class ResearchMcp
             {
                 tools = new object[]
                 {
-                    new { name = "events", description = "Choose official channels after market acceptance",
-                        inputSchema = new { type = "object", properties = new { sources = new { type = "array",
-                            items = new { type = "string", @enum = NewsSource.Channels } } },
-                            required = new[] { "sources" }, additionalProperties = false } },
+                    new { name = "events", description = "Use the exact source IDs and selection from context after market acceptance",
+                        inputSchema = new { type = "object", properties = new { selection = new { type = "string" },
+                            sources = new { type = "array", uniqueItems = true, items = new { type = "string" } } },
+                            required = new[] { "sources", "selection" }, additionalProperties = false } },
                     new { name = "submitEvents", description = "Confirm event assessment",
                         inputSchema = new { type = "object", properties = new { digest = new { type = "string" },
                             conclusion = new { type = "string" } }, required = new[] { "digest", "conclusion" }, additionalProperties = false } },
@@ -115,9 +115,16 @@ internal static class ResearchMcp
             }
 
             var pinned = run.Sequence == 2 && store is ResearchStore database ? await database.News(id, token) : null;
+            var selection = pinned == null && run.Sequence == 2 && run.MarketDigest != null && store is ResearchStore catalog
+                ? await catalog.SelectNewsAsync(run.Conditions.Symbol, token) : null;
+            var saved = pinned?.Sources.Split(',', StringSplitOptions.RemoveEmptyEntries);
             text = JsonSerializer.Serialize(new
             {
-                context = run.Context(), contextHash = hash, pinnedSources = pinned?.Sources.Split(','),
+                context = run.Context(), contextHash = hash, pinnedSources = saved,
+                sources = saved ?? selection?.Channels.Select(x => x.Id).ToArray(),
+                selection = pinned == null ? selection?.Key(run.Id, run.MarketDigest!) : MarketMcp.PinnedSelection(pinned),
+                roles = pinned == null ? selection?.Channels.Select(NewsAnalysis.SourceRole.Of).ToArray()
+                    : MarketMcp.ReadReport(pinned).Roles,
                 acceptedExplanation = run.NewsConclusion,
             }, ResearchStore.Json);
         }

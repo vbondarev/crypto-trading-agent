@@ -140,6 +140,41 @@ public sealed class StartupSettingsTests
     }
 
     [Theory]
+    [InlineData(false, """{"Username":"test","Password":"synthetic","Bls":"PRIVATE-MARKER"}""")]
+    [InlineData(false, """{"Username":"test","Password":"synthetic","Fred":"PRIVATE-MARKER"}""")]
+    [InlineData(true, """{"Username":"test","Password":"synthetic","Fred":"PRIVATE-MARKER","Fred":"second"}""")]
+    [InlineData(true, """{"Username":"test","Password":"synthetic","Migrations":"PRIVATE-MARKER"}""")]
+    [InlineData(true, """{"Username":"test","Password":"synthetic","Bls":""}""")]
+    [InlineData(true, """{"Username":"PRIVATE-MARKER"}""")]
+    [InlineData(true, """{"Username":"test","Password":null}""")]
+    [InlineData(true, """{"Username":""")]
+    public async Task ProjectionRejectsExcessAndMalformedValues(bool web, string input)
+    {
+        var options = new PostgresOptions
+        {
+            Web = web,
+            OpenProjection = () => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(input)),
+        };
+        var error = await Assert.ThrowsAsync<InvalidSetting>(() =>
+            RoleProjection.ReadAsync(options, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("PRIVATE-MARKER", error.ToString());
+    }
+
+    [Fact]
+    public async Task NewsKeysBelongOnlyToWebProjection()
+    {
+        var options = new PostgresOptions
+        {
+            Web = true,
+            OpenProjection = () => new MemoryStream(
+                """{"Username":"test","Password":"synthetic","Bls":"one","Fred":"two"}"""u8.ToArray()),
+        };
+        var projection = await RoleProjection.ReadAsync(options, TestContext.Current.CancellationToken);
+        Assert.Equal("one", projection.Bls);
+        Assert.Equal("two", projection.Fred);
+    }
+
+    [Theory]
     [InlineData(true, "Migrations", "research_owner")]
     [InlineData(false, "Application", "research_app")]
     public async Task DatabaseReadsOnlySelectedSecret(bool migrate, string role, string username)
@@ -149,22 +184,20 @@ public sealed class StartupSettingsTests
         try
         {
             var config = SettingsExtensions.LoadSettings(Settings(), ".");
-            config["Postgres:Application:SecretFile"] = path + "-missing";
-            config["Postgres:Migrations:SecretFile"] = path + "-missing";
-            config[$"Postgres:{role}:SecretFile"] = path;
             var services = new ServiceCollection();
             Register(services, config, Settings(), migrate ? "migrate" : "import");
             using var provider = services.BuildServiceProvider();
             await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(token);
             var options = provider.GetRequiredService<PostgresOptions>();
-            await File.WriteAllTextAsync(path, "synthetic;value\r\n", token);
+            options.OpenProjection = () => File.OpenRead(path);
+            await File.WriteAllTextAsync(path, System.Text.Json.JsonSerializer.Serialize(new { Username = username, Password = "synthetic;value" }), token);
             var connection = new Npgsql.NpgsqlConnectionStringBuilder(await PostgresConnection.CreateAsync(options, token));
             Assert.Equal(username, connection.Username);
             Assert.True(connection.Password == "synthetic;value");
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PostgresConnection.CreateAsync(options, new CancellationToken(true)));
             File.Delete(path);
             var error = await Assert.ThrowsAsync<InvalidSetting>(() => PostgresConnection.CreateAsync(options, token));
-            Assert.Contains($"Postgres:{role}:SecretFile", error.Message);
+            Assert.Contains($"Postgres:{role}", error.Message);
             Assert.DoesNotContain(path, error.ToString());
         }
         finally
@@ -223,6 +256,39 @@ public sealed class StartupSettingsTests
             await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(TestContext.Current.CancellationToken));
         Assert.Contains(key, error.Message);
         Assert.DoesNotContain("PRIVATE-MARKER", error.ToString());
+    }
+
+    [Theory]
+    [InlineData("Fred")]
+    [InlineData("BLS_API_KEY")]
+    [InlineData("Postgres:Password")]
+    [InlineData("Application:Password")]
+    [InlineData("News:Bls")]
+    public void PublicSettingsCannotSupplyLocalCredentials(string key)
+    {
+        var settings = Settings();
+        settings[key] = "PRIVATE-MARKER";
+        var error = Assert.Throws<InvalidSetting>(() => SettingsExtensions.LoadSettings(settings, "."));
+        Assert.DoesNotContain("PRIVATE-MARKER", error.ToString());
+    }
+
+    [Theory]
+    [InlineData("OperationSeconds", "1")]
+    [InlineData("Parallelism", "33")]
+    [InlineData("Sources", "0")]
+    [InlineData("Items", "1")]
+    [InlineData("ResponseBytes", "16777217")]
+    [InlineData("ContextHours", "0")]
+    public async Task RejectInvalidNewsBudget(string key, string value)
+    {
+        var environment = Settings();
+        environment["News:" + key] = value;
+        var services = new ServiceCollection();
+        services.AddWebSettings(SettingsExtensions.LoadSettings(environment, "."), environment);
+        using var provider = services.BuildServiceProvider();
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(async () =>
+            await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("News", error.Message);
     }
 
     [Theory]
@@ -287,9 +353,8 @@ public sealed class StartupSettingsTests
         var path = Path.GetTempFileName();
         try
         {
-            await File.WriteAllTextAsync(path, "synthetic", token);
+            await File.WriteAllTextAsync(path, """{"Username":"test","Password":"synthetic"}""", token);
             var environment = Settings();
-            environment["Postgres:Application:SecretFile"] = path;
             var services = new ServiceCollection();
             Register(services, SettingsExtensions.LoadSettings(environment, "."), environment, mode);
             if (mode == "web")
@@ -303,7 +368,8 @@ public sealed class StartupSettingsTests
             await using var provider = services.BuildServiceProvider();
             await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(token);
             var options = provider.GetRequiredService<PostgresOptions>();
-            var before = (options.Host, options.Port, options.Database, options.Role, options.Username, options.SecretFile);
+            options.OpenProjection = () => File.OpenRead(path);
+            var before = (options.Host, options.Port, options.Database, options.Role, options.Web, options.OpenProjection);
             await provider.PrepareDatabaseAsync(token);
             File.Delete(path);
             if (historyFirst)
@@ -313,7 +379,7 @@ public sealed class StartupSettingsTests
             var store = provider.GetRequiredService<Simulator.Application.Storage.ResearchStore>();
             Assert.NotNull(provider.GetRequiredService<Simulator.Application.Storage.History>());
             Assert.Same(store, provider.GetRequiredService<Simulator.Application.Storage.ResearchStore>());
-            Assert.Equal(before, (options.Host, options.Port, options.Database, options.Role, options.Username, options.SecretFile));
+            Assert.Equal(before, (options.Host, options.Port, options.Database, options.Role, options.Web, options.OpenProjection));
         }
         finally
         {

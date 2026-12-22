@@ -22,3 +22,4 @@
 /.github/landing/** text eol=lf
 /docker/*.sh text eol=lf
 /.env.local export-ignore
+appsettings.secrets.json export-ignore

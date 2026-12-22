@@ -19,7 +19,7 @@ public sealed class NewsArchiveTests : TestDatabase
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var firstPage = request.RequestUri!.AbsoluteUri == NewsSource.Address("Bybit");
+            var firstPage = request.RequestUri!.AbsoluteUri == NewsFixture.Address("Bybit");
             if (!firstPage && failSecond)
             {
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
@@ -31,20 +31,44 @@ public sealed class NewsArchiveTests : TestDatabase
         }
     }
 
+    private static async Task<string[]> CollectAsync(IHttpClientFactory factory, ResearchStore store, CancellationToken token)
+    {
+        var selected = await store.SelectNewsAsync("ATOMUSDT", token);
+        var channel = selected.Channels.Single(x => x.Id == "Bybit");
+        var cache = new NewsCache(store, new CandleBudget(), NewsFixture.Limits, token);
+        var source = new NewsSource(factory, NewsFixture.Limits, cache);
+        await source.CollectAsync(selected, channel, 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), token);
+        return (await store.Revisions(long.MaxValue, token)).Select(x => x.Id).ToArray();
+    }
+
+    private async Task ApproveAsync(CancellationToken token)
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE news_channels SET automatic=false;
+            UPDATE news_channels SET automatic=true, verification='verified', checked_at=now(), proof='test'
+            WHERE id='Bybit'
+            """, token);
+    }
+
     [Fact]
     public async Task FivePartialReadsCannotProveExchangeCoverage()
     {
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
         using var index = new ExchangeIndex(21, failSecond: true);
-        var source = new NewsSource(index);
+        await ApproveAsync(token);
         for (var i = 0; i < 5; i++)
         {
-            var partial = await source.Collect("Bybit", [], 0, store, token);
-            Assert.Equal(20, partial.ids.Length);
+            var partial = await CollectAsync(index, store, token);
+            Assert.Equal(20, partial.Length);
         }
         Assert.Equal(20, (await store.Revisions(long.MaxValue, token)).Length);
-        Assert.Empty(await store.CoverageTimes(long.MaxValue, "ATOMUSDT", token));
+        var selection = await store.SelectNewsAsync("ATOMUSDT", token);
+        var cache = new NewsCache(store, new CandleBudget(), NewsFixture.Limits, token);
+        var block = await cache.RangeAsync(selection, selection.Channels.Single(), 0, long.MaxValue, token);
+        Assert.NotEmpty(block!.Coverage);
+        Assert.DoesNotContain(block.Coverage, interval => interval.Complete);
     }
 
     [Theory]
@@ -57,13 +81,18 @@ public sealed class NewsArchiveTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
         using var index = new ExchangeIndex(total);
-        var result = await new NewsSource(index).Collect("Bybit", [], 0, store, token);
-        Assert.Equal(total, result.ids.Length);
+        await ApproveAsync(token);
+        var result = await CollectAsync(index, store, token);
+        Assert.Equal(total, result.Length);
         var restarted = new ResearchStore(Connection);
-        var scans = await restarted.CoverageTimes(long.MaxValue, "ATOMUSDT", token);
-        var completed = Assert.Single(scans["Bybit"]);
-        Assert.Empty(await restarted.CoverageTimes(completed, "ATOMUSDT", token));
-        Assert.Equal(completed, Assert.Single((await restarted.CoverageTimes(completed + 1, "ATOMUSDT", token))["Bybit"]));
+        var selection = await restarted.SelectNewsAsync("ATOMUSDT", token);
+        var cache = new NewsCache(restarted, new CandleBudget(), NewsFixture.Limits, token);
+        var block = await cache.RangeAsync(selection, selection.Channels.Single(), 0, long.MaxValue, token);
+        var completed = Assert.Single(block!.Coverage, x => x.Complete).Observed;
+        var at = await cache.RangeAsync(selection, selection.Channels.Single(), 0, completed, token);
+        var after = await cache.RangeAsync(selection, selection.Channels.Single(), 0, completed + 1, token);
+        Assert.DoesNotContain(at!.Coverage, x => x.Complete);
+        Assert.Equal(completed, Assert.Single(after!.Coverage, x => x.Complete).Observed);
     }
 
     private sealed class Pages(ResearchStore store) : HttpMessageHandler, IHttpClientFactory
@@ -72,7 +101,7 @@ public sealed class NewsArchiveTests : TestDatabase
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var number = request.RequestUri!.AbsoluteUri == NewsSource.Address("Bybit") ? 1 : 2;
+            var number = request.RequestUri!.AbsoluteUri == NewsFixture.Address("Bybit") ? 1 : 2;
             if (number == 2)
             {
                 var first = Assert.Single(await store.Revisions(long.MaxValue, token));
@@ -91,9 +120,14 @@ public sealed class NewsArchiveTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
         using var pages = new Pages(store);
-        var result = await new NewsSource(pages).Collect("Bybit", [], 0, store, token);
-        Assert.Equal(2, result.ids.Length);
-        Assert.Empty(await store.CoverageTimes(long.MaxValue, "ATOMUSDT", token));
+        await ApproveAsync(token);
+        var result = await CollectAsync(pages, store, token);
+        Assert.Equal(2, result.Length);
+        var selection = await store.SelectNewsAsync("ATOMUSDT", token);
+        var cache = new NewsCache(store, new CandleBudget(), NewsFixture.Limits, token);
+        var block = await cache.RangeAsync(selection, selection.Channels.Single(), 0, long.MaxValue, token);
+        Assert.NotEmpty(block!.Coverage);
+        Assert.DoesNotContain(block.Coverage, interval => interval.Complete);
         var rows = (await store.Revisions(long.MaxValue, token)).OrderBy(x => x.Item.Title, StringComparer.Ordinal).ToArray();
         Assert.Equal(2, rows.Length);
         Assert.True(rows[0].Observed < rows[1].Observed);

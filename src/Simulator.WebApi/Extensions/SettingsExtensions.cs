@@ -7,11 +7,13 @@ internal static class WebSettings
     internal static void AddWebSettings(this IServiceCollection services, IConfiguration settings, IConfiguration environment)
     {
         services.AddJournalOptions(settings, environment, "web");
-        services.AddPostgresOptions(settings, "Application");
+        services.AddPostgresOptions(settings, "Application", web: true);
         services.AddStorageOptions(settings, environment, web: true);
         AddCoordinatorOptions(services, settings);
         AddWorkerOptions(services, settings);
         AddCacheOptions(services, settings, environment);
+        services.StartupOptions<NewsOptions>().Bind(settings.GetSection("News"), o => o.ErrorOnUnknownConfiguration = true)
+            .Validate(o => o.Valid, "News — проверьте обязательные параметры, диапазоны и соотношение лимитов.");
     }
 
     private static void AddCoordinatorOptions(IServiceCollection services, IConfiguration settings)

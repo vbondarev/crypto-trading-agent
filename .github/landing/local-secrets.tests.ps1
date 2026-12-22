@@ -1,87 +1,83 @@
-# Запускать в чистой сессии PowerShell на Windows. Реальные файлы стенда не используются.
+# Windows, disposable files only. Never use the current checkout as the test input.
 $ErrorActionPreference = 'Stop'
-if (!$IsWindows -or $env:POSTGRES_OWNER_FILE -or $env:POSTGRES_APP_FILE) { throw 'Нужна чистая сессия' }
+if (!$IsWindows -or $env:POSTGRES_OWNER_FILE -or $env:POSTGRES_APP_FILE -or $env:POSTGRES_WEB_FILE) { throw 'Нужна чистая сессия' }
 . "$PSScriptRoot/local-secrets.ps1"
-$dir = [IO.Directory]::CreateTempSubdirectory('local219-').FullName
-$project = Join-Path $dir 'project'
-$root = Join-Path $dir 'store'
-[void][IO.Directory]::CreateDirectory($project)
-$source = Join-Path $project '.env.local'
-$a = [guid]::NewGuid().ToString('N')
-$b = [guid]::NewGuid().ToString('N')
-$c = [guid]::NewGuid().ToString('N')
-$fourth = [guid]::NewGuid().ToString('N')
-function Write-TestPair($x,$y) {
-    [IO.File]::WriteAllText($source,"POSTGRES_OWNER_PASSWORD=$x`nPOSTGRES_APP_PASSWORD=$y")
-}
-function Assert-LocalRefusal([string]$Action='Use') {
-    try { Initialize-LandingSecrets $project $root $Action } catch {
-        if ($_.Exception.Message -cnotlike 'Секреты PostgreSQL*' -or $_.Exception.Message -match "$a|$b|$c|$fourth") {
-            throw 'Ошибка маскирования'
-        }
+$base = [IO.Directory]::CreateTempSubdirectory('local231-').FullName
+$project = Join-Path $base 'project'
+$parent = Join-Path $project 'src'
+[void][IO.Directory]::CreateDirectory($parent)
+$hosting = Join-Path $parent 'Simulator.Hosting'
+$root = Join-Path $base 'projections'
+$source = Join-Path $hosting 'appsettings.secrets.json'
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+function Assert-LocalRefusal {
+    $lease=$null
+    try { Initialize-LandingSecrets $project $root ([ref]$lease) } catch {
+        if ($_.Exception.Message -cne 'Подготовка локальных учётных данных отклонена [***]') { throw 'Ошибка маскирования' }
         return
     }
+    Close-LandingSecrets $lease
     throw 'Ожидался отказ'
 }
+function Test-Isolation {
+    $lease=$null
+    Initialize-LandingSecrets $project $root ([ref]$lease)
+    try {
+        $web=Get-Content -Raw -LiteralPath $env:POSTGRES_WEB_FILE | ConvertFrom-Json
+        $app=Get-Content -Raw -LiteralPath $env:POSTGRES_APP_FILE | ConvertFrom-Json
+        $owner=Get-Content -Raw -LiteralPath $env:POSTGRES_OWNER_FILE | ConvertFrom-Json
+        if ($web.Fred -cne $inputData.Fred -or $web.Bls -cne $inputData.Bls -or $owner.Password -cne $inputData.Migrations.Password -or
+            $app.Password -cne $inputData.Application.Password -or $web.Password -cne $app.Password -or $app.Fred -or $owner.Bls) {
+            throw 'Несоответствие роли'
+        }
+        return $lease.Directory
+    } finally { Close-LandingSecrets $lease }
+}
 try {
+    New-ProtectedDirectory $hosting $sid
     Assert-LocalRefusal
-    Write-TestPair $a ''
+    [IO.File]::WriteAllText($source,'{')
     Assert-LocalRefusal
-    Write-TestPair $a $a
+    $inputData = @{Application=@{Username='synthetic_app';Password='app-marker'};Migrations=@{Username='synthetic_owner';Password='owner-marker'};Fred='test-one'}
+    [IO.File]::WriteAllText($source,($inputData | ConvertTo-Json))
+    $first=Test-Isolation
+    if (Test-Path $first) {throw 'Не очищено'}
+    $inputData.Fred='test-two'
+    [IO.File]::WriteAllText($source,($inputData | ConvertTo-Json))
+    $second=Test-Isolation
+    if ($first -eq $second -or (Test-Path $second)) { throw 'Повторное использование' }
+    # A crash can leave a closed projection directory behind. Never consume its contents.
+    $stale = Join-Path $root ('run-'+[guid]::NewGuid().ToString('N'))
+    New-ProtectedDirectory $stale $sid
+    [IO.File]::WriteAllText((Join-Path $stale 'web'),'stale')
+    $null = Test-Isolation
+    if (Test-Path $stale) { throw 'Сохранён старый комплект' }
+
+    $link = Join-Path $hosting 'alias'
+    [void](New-Item -ItemType HardLink -Path $link -Target $source)
+    try { Assert-LocalRefusal } finally { [IO.File]::Delete($link) }
+
+    $folderInfo = [IO.DirectoryInfo]::new($hosting)
+    $original = [IO.FileSystemAclExtensions]::GetAccessControl($folderInfo)
+    $unsafe = [IO.FileSystemAclExtensions]::GetAccessControl($folderInfo)
+    $unsafe.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new('S-1-5-32-545'),'Read','Allow'))
+    [IO.FileSystemAclExtensions]::SetAccessControl($folderInfo,$unsafe)
+    try { Assert-LocalRefusal } finally { $unsafe.SetSecurityDescriptorBinaryForm($original.GetSecurityDescriptorBinaryForm(),'Access')
+        [IO.FileSystemAclExtensions]::SetAccessControl($folderInfo,$unsafe) }
+
+    $backup=$env:OneDrive
+    try { $env:OneDrive=$project; Assert-LocalRefusal } finally { $env:OneDrive=$backup }
+    $env:POSTGRES_APP_FILE='synthetic'
+    try { Assert-LocalRefusal } finally { $env:POSTGRES_APP_FILE=$null }
+    $acl=Get-Acl $source
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new('S-1-5-32-545'),'Read','Allow'))
+    Set-Acl $source $acl
     Assert-LocalRefusal
-    Write-TestPair $a $b
-    [IO.File]::AppendAllText($source,"`nPOSTGRES_APP_PASSWORD=$c")
-    Assert-LocalRefusal
-    Write-TestPair $a $b
-    [IO.File]::AppendAllText($source,"`nPOSTGRES_PORT=12345")
-    Assert-LocalRefusal
-    Write-TestPair $a $b
-    Initialize-LandingSecrets $project $root
-    $old = $env:POSTGRES_OWNER_FILE
-    $app = $env:POSTGRES_APP_FILE
-    Initialize-LandingSecrets $project $root
-    if ($old -cne $env:POSTGRES_OWNER_FILE -or $app -cne $env:POSTGRES_APP_FILE) { throw 'Сменились пути' }
-    $env:POSTGRES_APP_FILE = $old
-    Assert-LocalRefusal
-    $env:POSTGRES_APP_FILE = $app
-    $lock = $null
-    Initialize-LandingSecrets $project $root -Lease ([ref]$lock)
-    try { Assert-LocalRefusal } finally { $lock.Dispose() }
-    Write-TestPair $c $b
-    Assert-LocalRefusal
-    Assert-LocalRefusal Stage
-    Write-TestPair $b $a
-    Assert-LocalRefusal Stage
-    Write-TestPair $c $fourth
-    Initialize-LandingSecrets $project $root Stage
-    Write-TestPair $fourth $c
-    Assert-LocalRefusal Stage
-    Write-TestPair $a $b
-    Assert-LocalRefusal
-    Initialize-LandingSecrets $project $root CancelStage
-    Write-TestPair $c $fourth
-    Initialize-LandingSecrets $project $root Stage
-    if ($old -cne $env:POSTGRES_OWNER_FILE) { throw 'Преждевременное переключение' }
-    Assert-LocalRefusal
-    Initialize-LandingSecrets $project $root Activate
-    if ($old -ceq $env:POSTGRES_OWNER_FILE -or [IO.File]::ReadAllText($env:POSTGRES_OWNER_FILE) -cne $c) {
-        throw 'Версия не сменилась'
-    }
-    Write-TestPair $a $b
-    Initialize-LandingSecrets $project $root Rollback
-    if ($old -cne $env:POSTGRES_OWNER_FILE) { throw 'Ошибка отката' }
-    $acl = Get-Acl -LiteralPath $old
-    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-        [Security.Principal.SecurityIdentifier]::new('S-1-5-18'),'Read','Allow'))
-    Set-Acl -LiteralPath $old -AclObject $acl
-    Assert-LocalRefusal
-    'Проверки локальных секретов пройдены'
+    'Local input and cleanup PASS'
 } finally {
-    $env:POSTGRES_OWNER_FILE = $null
-    $env:POSTGRES_APP_FILE = $null
-    if ((Resolve-Path -LiteralPath $dir).Path -eq $dir -and
-        [IO.Directory]::GetParent($dir).FullName -eq [IO.Path]::GetTempPath().TrimEnd('\') -and
-        (Split-Path $dir -Leaf) -match '^local219-[a-z0-9.]+$' -and !(Get-Item -LiteralPath $dir).LinkType) {
-        Remove-Item -LiteralPath $dir -Force -Recurse
+    [IO.File]::Delete($source)
+    [IO.File]::Delete((Join-Path $root 'launch.lock'))
+    foreach ($folder in $hosting,$parent,$project,$root,$base) {
+        if ([IO.Directory]::Exists($folder)) { [IO.Directory]::Delete($folder,$false) }
     }
 }
