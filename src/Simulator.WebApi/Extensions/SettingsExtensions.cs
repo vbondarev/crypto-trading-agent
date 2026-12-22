@@ -7,22 +7,13 @@ internal static class SettingsExtensions
     private const string Sink = "Serilog:WriteTo:Research";
     private const string Args = Sink + ":Args";
 
-    internal static async Task<string?> AddResearchSettingsAsync(this WebApplicationBuilder builder, string[] args,
-        CancellationToken token = default)
+    internal static void AddResearchSettings(this WebApplicationBuilder builder, string[] args)
     {
         var environment = new ConfigurationBuilder().AddEnvironmentVariables().Build();
         var root = builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
         var settings = LoadSettings(environment, root);
         builder.Logging.ClearProviders();
         builder.Services.AddResearchOptions(settings, environment, args);
-        if (args is ["coordinator"])
-        {
-            return null;
-        }
-
-        // Подключение нужно до сборки контейнера. Асинхронное чтение не выполняется в фабрике DI.
-        var database = settings.GetRequiredSection("Postgres").Get<PostgresOptions>()!;
-        return await database.ConnectionAsync(args is ["migrate"], token);
     }
 
     internal static IConfigurationRoot LoadSettings(IConfiguration environment, string webRoot)
@@ -54,6 +45,10 @@ internal static class SettingsExtensions
     internal static void AddResearchOptions(this IServiceCollection services, IConfiguration settings,
         IConfiguration environment, string[] args)
     {
+        if (args is not ["coordinator"])
+        {
+            services.AddOptions<PostgresOptions>().Bind(settings.GetSection("Postgres"));
+        }
         if (args is ["migrate"])
         {
             return;

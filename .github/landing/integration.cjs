@@ -20,10 +20,14 @@ function checkSettings() {
     const result=execute(mode,settings,overrides);
     assert.equal(result.status,1);
     assert(result.stderr.includes(field));
-    assert(!result.stderr.includes('PRIVATE-MARKER'));
+    assert(!(result.stdout + result.stderr).includes('PRIVATE-MARKER'));
+    if (field.startsWith('Postgres:') && mode[0] !== 'migrate') {
+      assert.equal(result.stdout.match(/ServiceFailed/g)?.length, 1);
+    }
   };
   rejects('RESEARCH_SETTINGS',{},[],{RESEARCH_SETTINGS:'/app/wwwroot/PRIVATE-MARKER.json'});
   rejects('Postgres:Port',{Postgres:{Port:'PRIVATE-MARKER'}},['import']);
+  rejects('Postgres:Application:SecretFile',{Postgres:{Application:{SecretFile:'/tmp/PRIVATE-MARKER'}}});
   rejects('Postgres:Port',{},['import'],{Postgres__Port:'65536'});
   const database=JSON.parse(compose('exec','-T','web','cat','/app/appsettings.json')).Postgres;
   assert.deepEqual(database,{Host:'db',Port:5432,Database:'research',

@@ -2,9 +2,9 @@ namespace Simulator.WebApi.Extensions;
 
 internal static class ResearchExtensions
 {
-    public static IServiceCollection AddResearchStorage(this IServiceCollection services, string connection, bool import)
+    public static IServiceCollection AddResearchStorage(this IServiceCollection services, bool import)
     {
-        services.AddSingleton(_ => new ResearchStore(connection));
+        services.AddSingleton(sp => new ResearchStore(sp.GetRequiredService<IOptions<PostgresOptions>>().Value.ConnectionString));
         if (!import)
         {
             services.AddSingleton<IResearchFeed>(sp => sp.GetRequiredService<ResearchStore>());

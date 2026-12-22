@@ -54,7 +54,8 @@ public sealed class StartupSettingsTests
         services.AddResearchOptions(SettingsExtensions.LoadSettings(environment, "."), environment, []);
         services.AddResearchPresentation();
         services.AddCoordinatorClient();
-        services.AddResearchStorage("Host=localhost", import: true);
+        services.Configure<PostgresOptions>(options => options.ConnectionString = "Host=localhost");
+        services.AddResearchStorage(import: true);
         services.AddMarketData();
         await using var provider = services.BuildServiceProvider();
         var source = provider.GetRequiredService<IBybitMinutes>();

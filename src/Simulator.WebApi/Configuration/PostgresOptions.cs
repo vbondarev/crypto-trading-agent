@@ -8,6 +8,8 @@ internal sealed class PostgresOptions
     public Credentials Application { get; set; } = new();
     public Credentials Migrations { get; set; } = new();
 
+    internal string ConnectionString { get; set; } = null!;
+
     internal sealed class Credentials
     {
         public string Username { get; set; } = "";

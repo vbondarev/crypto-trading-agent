@@ -7,10 +7,12 @@ public static class Program
         try
         {
             var builder = WebApplication.CreateBuilder(args);
-            var connection = await builder.AddResearchSettingsAsync(args);
+            builder.AddResearchSettings(args);
             if (args is ["migrate"])
             {
-                await DatabaseAccess.MigrateAsync(connection!);
+                await using var migration = builder.Build();
+                var database = migration.Services.GetRequiredService<IOptions<PostgresOptions>>().Value;
+                await DatabaseAccess.MigrateAsync(await database.ConnectionAsync(true, migration.Lifetime.ApplicationStopping));
                 return;
             }
 
@@ -24,7 +26,7 @@ public static class Program
             }
             else
             {
-                builder.Services.AddResearchStorage(connection!, import);
+                builder.Services.AddResearchStorage(import);
                 if (!import)
                 {
                     builder.Services.AddResearchPresentation();
@@ -39,6 +41,11 @@ public static class Program
             var journal = app.Services.GetRequiredService<ResearchJournal>();
             try
             {
+                if (!coordinator)
+                {
+                    var database = app.Services.GetRequiredService<IOptions<PostgresOptions>>().Value;
+                    database.ConnectionString = await database.ConnectionAsync(false, app.Lifetime.ApplicationStopping);
+                }
                 app.Services.ValidateResearchSettings(args);
                 if (import)
                 {
