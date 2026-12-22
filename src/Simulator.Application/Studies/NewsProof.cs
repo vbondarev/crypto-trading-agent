@@ -5,7 +5,13 @@ namespace Simulator.Application.Studies;
 internal static class NewsProof
 {
     internal static string DocumentId(NewsChannel channel, string url) =>
-        ResearchStore.Hash($"{channel.Revision:N}:{url}");
+        // A publisher can retract a specialist bulletin in its general feed. Topic and
+        // feed revision identify the delivery route, not the authority over the document.
+        ResearchStore.Hash(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            channel.Publisher, channel.Competence, channel.Category, channel.Asset,
+            document = new Uri(url).GetLeftPart(UriPartial.Query),
+        }));
 
     internal static NewsAnalysis.Confirmation Check(NewsAnalysis.Fact fact, NewsAnalysis.PhaseWindow phase,
         NewsChannel[] channels, List<NewsDay.Claim> claims, string symbol, long cutoff)
@@ -32,8 +38,8 @@ internal static class NewsProof
                 x.Action == item.Title && x.Scope == (channel.Asset ?? channel.Topic) && x.Available < cutoff &&
                 x.At == at && !x.Withdrawn && x.Phase == expected);
             if (evidence == null || claims.Any(x => x.Available < cutoff && x.Author == channel.Publisher &&
-                    x.Scope == evidence.Scope && (x.Supersedes == evidence.Id ||
-                        x.Supersedes == DocumentId(channel, item.Url) && x.At >= at)) ||
+                    (x.Supersedes == evidence.Id && x.Scope == evidence.Scope ||
+                     x.Supersedes != null && x.Supersedes == DocumentId(channel, item.Url) && x.At >= at)) ||
                 fact.Versions.Any(v => v.Item.Url == item.Url && v.Id != version.Id && v.Available >= version.Available && v.Available < cutoff))
             {
                 continue;

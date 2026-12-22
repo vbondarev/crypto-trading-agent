@@ -22,9 +22,11 @@ public sealed class NewsArchiveTests : TestDatabase
     }
 
     [Theory]
-    [InlineData("Retraction:", true)]
-    [InlineData("Correction:", false)]
-    public async Task ExplicitReplacementAcrossUrlsChangesOnlyLaterDecisions(string prefix, bool withdrawn)
+    [InlineData("Retraction:", true, "Fed")]
+    [InlineData("Correction:", false, "Fed")]
+    [InlineData("Retraction:", true, "FedAll")]
+    [InlineData("Correction:", false, "FedAll")]
+    public async Task ExplicitReplacementAcrossUrlsChangesOnlyLaterDecisions(string prefix, bool withdrawn, string secondFeed)
     {
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
@@ -34,28 +36,46 @@ public sealed class NewsArchiveTests : TestDatabase
         budget.Update(256L * 1024 * 1024, 50);
         var cache = new NewsCache(store, budget, options, token);
         const string url = "https://www.federalreserve.gov/newsevents/pressreleases/policy";
-        async Task<(NewsChannel Channel, NewsDay Data)> Load(string item)
+        async Task<(NewsChannel Channel, NewsDay Data)> Load(string item, string feed)
         {
             var selection = await store.SelectNewsAsync("ETHUSDT", token);
             using var factory = new Response($"<rss xmlns:dct='http://purl.org/dc/terms/'><channel>{item}</channel></rss>");
             var source = new NewsSource(factory, options, cache);
-            await source.CollectAsync(selection, selection.Channels.Single(x => x.Id == "Fed"), 0,
+            await source.CollectAsync(selection, selection.Channels.Single(x => x.Id == feed), 0,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), token);
             selection = await store.SelectNewsAsync("ETHUSDT", token);
-            var channel = selection.Channels.Single(x => x.Id == "Fed");
+            var channel = selection.Channels.Single(x => x.Id == feed);
             return (channel, (await cache.RangeAsync(selection, channel, 0, long.MaxValue, token))!);
         }
 
-        var first = await Load($"<item><title>Decision</title><link>{url}</link><pubDate>Sat, 1 Jun 2024 12:00:00 GMT</pubDate></item>");
+        var first = await Load($"<item><title>Decision</title><link>{url}</link><pubDate>Sat, 1 Jun 2024 12:00:00 GMT</pubDate></item>", "Fed");
         var original = Assert.Single(first.Data.Versions);
+        var initial = new NewsAnalysis.Fact("fact", original.Available, [original]);
+        var phase = new NewsAnalysis.PhaseWindow("Сообщение", original.Available, null, null);
+        var proof = NewsProof.Check(initial, phase, [first.Channel], [.. first.Data.Facts], "ETHUSDT", original.Available + 1);
+        Assert.Equal(original.Id, proof.Evidence);
+        var form = new Conditions("ETHUSDT", "LONG", DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 50, 500, 5, 50, 10, 10, 20);
+        var run = (await store.Create("prior", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
+            owner: "prior", profile: Guid.NewGuid(), token: token)).Run!;
+        run = (await store.Change(run, run with { ContextRead = true, Sequence = 2, Session = "prior", MarketDigest = "market" }, token))!;
+        var saved = JsonSerializer.Serialize(initial with { Phases = [phase with { Confirmation = proof }] }, ResearchStore.Json);
+        var pinned = (await store.PinNews(run, "Fed", [original.Id], [], [], saved, token))!;
+
         var later = await Load($"<item><title>{prefix} Decision</title><link>{url}2</link><dct:replaces>{url}</dct:replaces>" +
-            "<pubDate>Sun, 2 Jun 2024 12:00:00 +0000</pubDate></item>");
+            "<pubDate>Sun, 2 Jun 2024 12:00:00 +0000</pubDate></item>", secondFeed);
         var change = Assert.Single(later.Data.Facts, x => x.Supersedes != null);
         Assert.Equal(withdrawn, change.Withdrawn);
         string? Check(NewsDay day, long end) => NewsProof.Check(new("fact", original.Available, [original]),
             new("Сообщение", original.Available, null, null), [first.Channel], [.. day.Facts], "ETHUSDT", end).Evidence;
-        Assert.Equal(original.Id, Check(later.Data, change.Available));
-        Assert.Null(Check(later.Data, change.Available + 1));
+        var combined = first.Data with { Facts = [.. first.Data.Facts, change] };
+        Assert.Equal(original.Id, Check(combined, change.Available));
+        Assert.Null(Check(combined, change.Available + 1));
+        Assert.Equal(original.Id, Check(first.Data with { Facts = [.. first.Data.Facts, change with { Author = "other" }] },
+            change.Available + 1));
+        Assert.NotEqual(change.Supersedes, NewsProof.DocumentId(later.Channel with { Asset = "other" }, url));
+        var reopened = (await new ResearchStore(Connection).News(run.Id, token))!;
+        Assert.Equal(pinned.Digest, reopened.Digest);
+        Assert.Equal(saved, reopened.Report);
         Assert.Equal(original.Id, Check(first.Data, change.Available + 1));
     }
 
