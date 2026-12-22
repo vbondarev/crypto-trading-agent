@@ -27,9 +27,7 @@ public partial class _20261222134545_NewsArchive : Migration
             columns: table => new
             {
                 id = table.Column<string>(type: "text", nullable: false),
-                body = table.Column<string>(type: "text", nullable: false),
-                observed = table.Column<long>(type: "bigint", nullable: false),
-                available = table.Column<long>(type: "bigint", nullable: false)
+                body = table.Column<string>(type: "text", nullable: false)
             },
             constraints: table =>
             {
@@ -57,6 +55,13 @@ public partial class _20261222134545_NewsArchive : Migration
                     onDelete: ReferentialAction.Cascade);
             });
         migrationBuilder.Sql("""
+            CREATE TABLE publication_observations (
+                publication_id text NOT NULL,
+                observed bigint NOT NULL,
+                CONSTRAINT "PK_publication_observations" PRIMARY KEY (publication_id, observed),
+                CONSTRAINT "FK_publication_observations_publication_versions_publication_id"
+                    FOREIGN KEY (publication_id) REFERENCES publication_versions(id) ON DELETE CASCADE
+            );
             CREATE TABLE project_sources (
                 symbol text NOT NULL, asset text NOT NULL, url text NOT NULL, host text NOT NULL,
                 format text NOT NULL, proof text NOT NULL, status text NOT NULL, last_success bigint,
@@ -74,12 +79,13 @@ public partial class _20261222134545_NewsArchive : Migration
             ) AS seed(symbol,asset,url,host,format,proof);
             GRANT SELECT, UPDATE(last_success) ON project_sources TO research_app;
             """);
-        migrationBuilder.Sql("GRANT SELECT, INSERT ON publication_versions, event_versions, research_news TO research_app");
+        migrationBuilder.Sql("GRANT SELECT, INSERT ON publication_versions, publication_observations, event_versions, research_news TO research_app");
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropTable(name: "publication_observations");
         migrationBuilder.DropTable(name: "project_sources");
         migrationBuilder.DropTable(
             name: "event_versions");

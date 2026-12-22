@@ -25,7 +25,24 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
         ex is HttpRequestException or OperationCanceledException or JsonException or XmlException or InvalidDataException
             or IndexOutOfRangeException or FormatException or InvalidOperationException or KeyNotFoundException or ArgumentException or OverflowException;
 
-    internal async Task<Publication.Batch> Load(string source, ProjectSourceRow[] directory, long start, CancellationToken token)
+    internal async Task<(Publication.Coverage Coverage, string[] ids)> Collect(string source, ProjectSourceRow[] directory,
+        long start, ResearchStore store, CancellationToken token)
+    {
+        var ids = new HashSet<string>();
+        async Task Save(Publication[] items, long received, ProjectSourceRow? entry)
+        {
+            ids.UnionWith(await store.Archive(items, received, token));
+            if (entry != null)
+            {
+                await store.Observed(entry, received, token);
+            }
+        }
+        var batch = await Load(source, directory, start, token, Save);
+        return (batch.Coverage, ids.ToArray());
+    }
+
+    internal async Task<Publication.Batch> Load(string source, ProjectSourceRow[] directory, long start, CancellationToken token,
+        Func<Publication[], long, ProjectSourceRow?, Task>? save = null)
     {
         if (clients == null)
         {
@@ -34,7 +51,7 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
         using var client = clients.CreateClient("news");
         if (source is "Bybit" or "OKX")
         {
-            return await Exchange(client, source, start - Context, token);
+            return await Exchange(client, source, start - Context, token, save);
         }
         var items = new List<Publication>();
         var successes = new List<string>();
@@ -52,10 +69,13 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
                 continue;
             }
             var url = entry?.Url ?? Address(source);
+            Publication[] page;
+            long received;
             try
             {
-                var text = await Read(client, url, token);
-                var page = Parse(source, url, text, entry);
+                var response = await Read(client, url, token);
+                received = response.Received;
+                page = Parse(source, url, response.Text, entry);
                 if (page.Length == 0)
                 {
                     status = "Выдача пуста, полнота периода не доказана";
@@ -67,15 +87,23 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
             catch (Exception ex) when (!token.IsCancellationRequested && Recoverable(ex))
             {
                 status = "Источник или страница недоступны, покрытие неполное.";
+                continue;
+            }
+            if (save != null)
+            {
+                await save(page, received, entry);
             }
         }
         if (source is "CPI" or "Jobs" && items.Count == 0)
         {
             var series = source == "CPI" ? "CUUR0000SA0" : "CES0000000001";
             var url = "https://api.bls.gov/publicAPI/v1/timeseries/data/" + series;
+            long received = 0;
             try
             {
-                var text = await Read(client, url, token);
+                var response = await Read(client, url, token);
+                received = response.Received;
+                var text = response.Text;
                 using var doc = JsonDocument.Parse(text);
                 var root = doc.RootElement;
                 var result = root.GetProperty("Results").GetProperty("series")[0];
@@ -95,18 +123,25 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
             {
                 status += " Справочный ряд BLS недоступен.";
             }
+            if (items.Count != 0 && save != null)
+            {
+                await save(items.ToArray(), received, null);
+            }
         }
         return new(items.ToArray(), new(source, status), successes.ToArray());
     }
 
-    private static async Task<string> Read(HttpClient client, string url, CancellationToken token)
+    private static async Task<(string Text, long Received)> Read(HttpClient client, string url, CancellationToken token)
     {
         using var response = await client.GetAsync(url, token);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsStringAsync(token);
+        // GetAsync завершается после буферизации всего ответа. Разбор и последующие страницы не меняют его время.
+        var received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return (await response.Content.ReadAsStringAsync(token), received);
     }
 
-    internal static async Task<Publication.Batch> Exchange(HttpClient client, string source, long from, CancellationToken token)
+    internal static async Task<Publication.Batch> Exchange(HttpClient client, string source, long from, CancellationToken token,
+        Func<Publication[], long, ProjectSourceRow?, Task>? save = null)
     {
         var items = new Dictionary<string, Publication>();
         var seen = new HashSet<string>();
@@ -119,6 +154,9 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
         for (var number = 1; ; number++)
         {
             token.ThrowIfCancellationRequested();
+            long received;
+            Publication[] page;
+            var last = int.MaxValue;
             try
             {
                 if (number > 1)
@@ -126,8 +164,10 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
                     await Task.Delay(250, budget.Token);
                 }
                 var url = Address(source, number);
-                var text = await Read(client, url, budget.Token);
-                var page = Parse(source, url, text);
+                var response = await Read(client, url, budget.Token);
+                var text = response.Text;
+                received = response.Received;
+                page = Parse(source, url, text);
                 if (page.Length == 0)
                 {
                     status = number == 1 ? "Пустая выдача" : "Конец выдачи";
@@ -137,35 +177,10 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
                 var root = doc.RootElement;
                 var bybit = source == "Bybit";
                 var meta = bybit ? root.GetProperty("result") : root.GetProperty("data")[0];
-                var last = int.MaxValue;
                 if (meta.TryGetProperty(bybit ? "total" : "totalPage", out var total) &&
                     int.TryParse(total.ToString(), out var count) && count > 0)
                 {
                     last = bybit ? (count - 1) / PageSize + 1 : count;
-                }
-                var fresh = 0;
-                foreach (var pub in page)
-                {
-                    items.TryAdd(ResearchStore.Hash(pub.Text), pub);
-                    if (seen.Add(pub.Url))
-                    {
-                        fresh++;
-                    }
-                }
-                if (fresh == 0)
-                {
-                    status = "Повтор страницы";
-                    break;
-                }
-                var newest = page.Max(p => p.Published!.Value);
-                gap |= fresh < page.Length || (page.Length < PageSize && number < last) || newest > previous;
-                previous = newest;
-                // Одна старая запись недостаточна. Bybit закрепляет объявления, OKX учитывает businessPTime.
-                oldPages = newest < from ? oldPages + 1 : 0;
-                if (number >= last || oldPages >= 2)
-                {
-                    status = number >= last ? "Достигнут конец списка" : "Две страницы старше границы предыстории";
-                    break;
                 }
             }
             catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
@@ -176,6 +191,34 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
             catch (Exception ex) when (!token.IsCancellationRequested && Recoverable(ex))
             {
                 status = budget.IsCancellationRequested ? status : "Ошибка чтения страницы";
+                break;
+            }
+            if (save != null)
+            {
+                await save(page, received, null);
+            }
+            var fresh = 0;
+            foreach (var pub in page)
+            {
+                items.TryAdd(ResearchStore.Hash(pub.Text), pub);
+                if (seen.Add(pub.Url))
+                {
+                    fresh++;
+                }
+            }
+            if (fresh == 0)
+            {
+                status = "Повтор страницы";
+                break;
+            }
+            var newest = page.Max(p => p.Published!.Value);
+            gap |= fresh < page.Length || (page.Length < PageSize && number < last) || newest > previous;
+            previous = newest;
+            // Одна старая запись недостаточна. Bybit закрепляет объявления, OKX учитывает businessPTime.
+            oldPages = newest < from ? oldPages + 1 : 0;
+            if (number >= last || oldPages >= 2)
+            {
+                status = number >= last ? "Достигнут конец списка" : "Две страницы старше границы предыстории";
                 break;
             }
         }

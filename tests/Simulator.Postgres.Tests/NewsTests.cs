@@ -114,6 +114,28 @@ public sealed class NewsTests : TestDatabase
     }
 
     [Fact]
+    public void HiddenPagesCannotChangeTheModelResponse()
+    {
+        static string Model(string status)
+        {
+            var coverage = NewsAnalysis.Coverage([], ["Bybit"], 0, 100);
+            var result = NewsAnalysis.Calculate([], coverage, [], 0, 100, TestContext.Current.CancellationToken)
+                with { Acquisition = [new("Bybit", status)] };
+            var json = JsonSerializer.Serialize(result, ResearchStore.Json);
+            return MarketMcp.Model(new NewsRow
+            {
+                RunId = Guid.Empty, Digest = ResearchStore.Hash(json), Evidence = "hidden", Report = json, Sources = "Bybit",
+            });
+        }
+        var empty = Model("Пустая выдача");
+        Assert.Equal(empty, Model("Повтор страницы"));
+        Assert.DoesNotContain("hidden", empty);
+        using var body = JsonDocument.Parse(empty);
+        Assert.Equal(0, body.RootElement.GetProperty("count").GetInt32());
+        Assert.Equal(0, body.RootElement.GetProperty("controls").GetInt32());
+    }
+
+    [Fact]
     public async Task RepeatedPageLimitAndCancellationAreDistinct()
     {
         using var feed = new Feed(_ => new(HttpStatusCode.OK)

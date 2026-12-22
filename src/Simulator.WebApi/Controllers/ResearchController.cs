@@ -38,7 +38,15 @@ internal sealed partial class ResearchController(ResearchService research, IRese
         {
             return NotFound();
         }
-        return Content(row.Report, "application/json");
+        var run = await database.Read(id, token);
+        var report = JsonSerializer.Deserialize<NewsAnalysis.Report>(row.Report, ResearchStore.Json)!;
+        if (run?.NewsDigest != MarketMcp.Fingerprint(report))
+        {
+            return NotFound();
+        }
+        var body = System.Text.Json.Nodes.JsonNode.Parse(row.Report)!.AsObject();
+        body["explanation"] = run.NewsConclusion;
+        return Ok(body);
     }
 
     [HttpPost("{id}/received")]

@@ -5,45 +5,89 @@ namespace Simulator.Application.Studies;
 
 internal static class NewsAnalysis
 {
-    internal sealed record Fact(string Key, long Time, Publication.Revision[] Versions);
+    internal sealed record PhaseWindow(string Phase, long Time, Move? Before, Move? After);
+    internal sealed record Fact(string Key, long Time, Publication.Revision[] Versions)
+    {
+        public PhaseWindow[] Phases { get; init; } = [];
+    }
     internal sealed record Move(decimal Price, decimal? Volume);
     internal sealed record Comparison(string Name, Move? Value, Move? Difference);
     internal sealed record Reaction(Move? Before, Move? After, Comparison[] Comparisons, int Controls, Move? Placebo);
     internal sealed record Entry(Fact Fact, Reaction Reaction, bool Mixed);
-    internal sealed record Report(long Start, long End, Publication.Coverage[] Coverage, Entry[] Events, string Summary);
+    internal sealed record Report(long Start, long End, Publication.Coverage[] Coverage, Entry[] Events, string Summary, Publication.Coverage[]? Acquisition = null);
 
     private const long Hour = MarketInput.Hour;
+
+    private static bool Eligible(Publication.Revision revision, long end) =>
+        revision.Available < end && revision.Observed < end && (revision.Item.Published == null || revision.Item.Published < end) &&
+        revision.Item.Source != "BLS-Series" && revision.Item.Phase != "Снимок страницы" &&
+        (revision.Item.Source != "Project" || (!string.IsNullOrWhiteSpace(revision.Item.Identity) && revision.Item.Asset != null));
+
+    // Область наблюдения, а не обещание полного архива. Не соединяем наблюдения через пропущенные часы.
+    internal static Publication.Coverage[] Coverage(Publication.Revision[] archive, string[] channels, long start, long end,
+        Dictionary<string, long[]>? observations = null)
+    {
+        var candidates = archive.Where(x => Eligible(x, end)).ToLookup(x => x.Item.Source);
+        return channels.Select(source =>
+        {
+            var times = candidates[source].SelectMany(x => (observations?.GetValueOrDefault(x.Id) ?? [x.Observed])
+                .Where(t => t >= x.Available && t >= start && t < end)).Distinct().Order().ToArray();
+            var windows = new List<Publication.Interval>();
+            for (var i = 0; i < times.Length; i++)
+            {
+                var first = times[i];
+                while (i + 1 < times.Length && times[i + 1] - times[i] <= Hour)
+                {
+                    i++;
+                }
+                if (times[i] > first)
+                {
+                    windows.Add(new(first, times[i]));
+                }
+            }
+            var status = windows.Count == 0 ? "Нет последовательных архивных наблюдений" :
+                "Частичное покрытие. Между наблюдениями не более часа, полнота редакций не доказана";
+            return new Publication.Coverage(source, status, windows.FirstOrDefault()?.From, windows.LastOrDefault()?.Until)
+            {
+                Windows = windows.ToArray(),
+            };
+        }).ToArray();
+    }
 
     internal static Fact[] Select(Publication.Revision[] archive, string[] channels, string symbol, long start, long cutoff)
     {
         var asset = symbol.EndsWith("USDT", StringComparison.Ordinal) ? symbol[..^4] : symbol;
         var match = new Regex(@"(?<![A-Z0-9])" + Regex.Escape(asset) + @"(?:USDT)?(?![A-Z0-9])",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
-        var permitted = archive.Where(x => channels.Contains(x.Item.Source) && x.Available < cutoff &&
-                (x.Item.Published == null || x.Item.Published < cutoff) &&
+        var permitted = archive.Where(x => channels.Contains(x.Item.Source) && Eligible(x, cutoff) &&
                 (x.Item.Asset != null ? x.Item.Asset == symbol : x.Item.Source is "Fed" or "CPI" or "Jobs" || match.IsMatch(x.Item.Title)))
+            .Select(x => x with { Item = PublicationPhases.Classify(x.Item, symbol) })
             .Where(x => x.Item.Phase != "Факт" || x.Item.Occurred < cutoff)
-            .OrderBy(x => x.Available).ThenBy(x => x.Id, StringComparer.Ordinal).ToArray();
+            .OrderBy(x => x.Available).ThenBy(x => x.Id, StringComparer.Ordinal).DistinctBy(x => x.Id).ToArray();
         var originals = permitted.GroupBy(x => x.Item.Url).ToDictionary(x => x.Key, x => x.First());
-        return permitted.GroupBy(x =>
+        var facts = new List<Fact>();
+        foreach (var group in permitted.GroupBy(x => originals[x.Item.Url].Item.Topic ?? x.Item.Url))
+        {
+            var versions = group.Select(x => x.Id != originals[x.Item.Url].Id && x.Item.Phase == "Сообщение"
+                ? x with { Item = x.Item with { Phase = "Новая редакция" } } : x).ToArray();
+            // Первое сообщение сохраняет приоритет. Внутри периода отдельно видны пересмотр и исполнение
+            // события, объявленного до начала исследования. Позднее подтверждение не становится признаком в прошлом.
+            var phases = versions.GroupBy(x => (x.Item.Phase, x.Item.Occurred))
+                .Select(g => new PhaseWindow(g.Key.Phase, g.First().Available, null, null))
+                .Where(p => p.Time >= start).ToList();
+            foreach (var at in versions.Where(v => v.Item.Phase == "Факт").Select(v => v.Item.Occurred!.Value).Distinct())
             {
-                var initial = originals[x.Item.Url];
-                return initial.Item.Topic ?? initial.Item.Title.Trim().ToUpperInvariant() + "|" +
-                    DateTimeOffset.FromUnixTimeMilliseconds(initial.Item.Published ?? initial.Available).UtcDateTime.Date.Ticks;
-            })
-            .Select(g =>
-            {
-                var versions = g.DistinctBy(x => x.Id).OrderBy(x => x.Available).ThenBy(x => x.Id, StringComparer.Ordinal).ToArray();
-                for (var i = 0; i < versions.Length; i++)
+                if (at >= start && versions.Any(x => x.Item.Phase == "Анонс" && x.Available < at))
                 {
-                    var item = versions[i].Item;
-                    if (originals[item.Url].Id != versions[i].Id && item.Phase == "Сообщение")
-                    {
-                        versions[i] = versions[i] with { Item = item with { Phase = "Новая редакция" } };
-                    }
+                    phases.Add(new("Реализация · ретроспективно", at, null, null));
                 }
-                return new Fact(versions[0].Id, versions[0].Available, versions);
-            }).Where(x => x.Time >= start).OrderBy(x => x.Time).ThenBy(x => x.Key, StringComparer.Ordinal).ToArray();
+            }
+            if (phases.Count > 0)
+            {
+                facts.Add(new(versions[0].Id, phases[0].Time, versions) { Phases = phases.OrderBy(p => p.Time).ToArray() });
+            }
+        }
+        return facts.OrderBy(x => x.Time).ThenBy(x => x.Key, StringComparer.Ordinal).ToArray();
     }
 
     internal static Move? Movement(Dictionary<long, Minute> bars, long at, long end)
@@ -77,7 +121,11 @@ internal static class NewsAnalysis
         }
         var data = inputs.ToDictionary(x => x.Symbol, x => x.Hours.ToDictionary(m => m.Opened));
         var own = data[inputs[0].Symbol];
-        bool Covered(long at) => coverage.Length > 0 && coverage.All(c => c.From <= at - 2 * Hour && c.Until >= at + 2 * Hour);
+        bool Covered(long at, string? channel) => coverage.Length > 0 && (channel == null
+            ? coverage.All(c => c.Contains(at - 2 * Hour, at + 2 * Hour))
+            : coverage.Any(c => c.Source == channel && c.Contains(at - 2 * Hour, at + 2 * Hour)));
+        static bool Near(Fact other, long t, long distance) =>
+            Math.Abs(other.Time - t) < distance || other.Phases.Any(p => Math.Abs(p.Time - t) < distance);
         // Режим BTC и диапазон актива берутся из закрытого часа до точки отсчёта.
         (int Direction, int Range)? Regime(long time)
         {
@@ -92,6 +140,8 @@ internal static class NewsAnalysis
         }
 
         var entries = new List<Entry>();
+        var completeControls = 0;
+        var partialControls = 0;
         foreach (var fact in facts)
         {
             token.ThrowIfCancellationRequested();
@@ -106,20 +156,34 @@ internal static class NewsAnalysis
             var comparisons = data.Where(x => x.Key != inputs[0].Symbol)
                 .Select(x => Compare(x.Key, ownMove, Window(x.Value, after))).ToList();
             var controls = new List<long>();
-            var regime = Regime(fact.Time);
+            var channel = fact.Versions.FirstOrDefault()?.Item.Source;
+            var regime = Regime(fact.Versions.FirstOrDefault()?.Available ?? fact.Time);
             if (regime != null)
             {
                 for (long t = fact.Time - 168 * Hour; t >= start + 2 * Hour; t -= 168 * Hour)
                 {
-                    if (Covered(t) && !facts.Any(x => Math.Abs(x.Time - t) < 4 * Hour) && Regime(t) == regime)
+                    if (Covered(t, channel) && !facts.Any(x => Near(x, t, 4 * Hour)) && Regime(t) == regime)
                     {
                         controls.Add(t - (fact.Time - after));
+                        if (Covered(t, null))
+                        {
+                            completeControls++;
+                        }
+                        else
+                        {
+                            partialControls++;
+                        }
                     }
                 }
             }
             comparisons.Add(Compare("Похожие периоды", ownMove, Median(controls.Select(t => Movement(own, t, end)))));
-            var mixed = facts.Any(other => other.Key != fact.Key && Math.Abs(other.Time - fact.Time) < 3 * Hour);
-            entries.Add(new(fact, new(Window(own, edge - Hour),
+            var mixed = facts.Any(other => other.Key != fact.Key && Near(other, fact.Time, 3 * Hour));
+            var phases = fact.Phases.Select(p =>
+            {
+                var floor = p.Time - p.Time % Hour;
+                return p with { Before = Window(own, floor - Hour), After = Window(own, floor == p.Time ? floor : floor + Hour) };
+            }).ToArray();
+            entries.Add(new(fact with { Phases = phases }, new(Window(own, edge - Hour),
                 ownMove, comparisons.ToArray(), controls.Count, Median(controls.Where((_, i) => i % 2 == 0)
                     .Select(t => Movement(own, t, end)))), mixed));
         }
@@ -128,7 +192,7 @@ internal static class NewsAnalysis
         var sizes = clean.Select(x => x.Reaction.After!.Price).ToArray();
         var summary = sizes.Length == 0 ? "Нет обособленных событий с полным окном." :
             FormattableString.Invariant($"Рост в {sizes.Count(x => x > 0)} из {sizes.Length} окон. Среднее изменение {sizes.Average():0.##}%.");
-        if (sizes.Length > 1 && clean.All(x => x.Reaction.Controls >= 2) && Covered(start + 2 * Hour) && Covered(end - 2 * Hour))
+        if (sizes.Length > 1 && clean.All(x => x.Reaction.Controls >= 2) && completeControls > 0 && partialControls == 0)
         {
             var excluded = sizes.Select(x => (sizes.Sum() - x) / (sizes.Length - 1)).ToArray();
             summary += FormattableString.Invariant($" При исключении по одному эпизоду от {excluded.Min():0.##}% до {excluded.Max():0.##}%.");
@@ -136,6 +200,10 @@ internal static class NewsAnalysis
         else
         {
             summary += " Недостаточно покрытия или наблюдений для проверки устойчивости.";
+        }
+        if (partialControls > 0)
+        {
+            summary += FormattableString.Invariant($" При требовании наблюдений всех выбранных каналов остаётся {completeControls} из {completeControls + partialControls} контролей. Сравнение ограничено каналом первого сообщения.");
         }
         return new(start, end, coverage, entries.ToArray(), summary);
     }

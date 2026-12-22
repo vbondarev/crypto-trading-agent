@@ -34,18 +34,33 @@ internal sealed partial class ResearchStore
         {
             var key = Hash(body);
             await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO publication_versions (id, body, observed, available) VALUES ({key}, {body}, {observed}, {observed}) ON CONFLICT DO NOTHING", token);
+                $"INSERT INTO publication_versions (id, body) VALUES ({key}, {body}) ON CONFLICT DO NOTHING", token);
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO publication_observations (publication_id, observed) VALUES ({key}, {observed}) ON CONFLICT DO NOTHING", token);
         }
         await tx.CommitAsync(token);
         return ids;
     }
 
+    internal async Task<Dictionary<string, long[]>> ObservationTimes(long before, CancellationToken token)
+    {
+        await using var db = Open();
+        var observations = await db.Set<PublicationObservationRow>().AsNoTracking()
+            .Where(x => x.Observed < before).OrderBy(x => x.Observed).ToArrayAsync(token);
+        return observations.GroupBy(x => x.PublicationId).ToDictionary(g => g.Key, g => g.Select(x => x.Observed).ToArray());
+    }
+
     internal async Task<Publication.Revision[]> Revisions(long before, CancellationToken token)
     {
         await using var db = Open();
-        var rows = await db.Set<PublicationRow>().AsNoTracking().Where(x => x.Available < before).ToArrayAsync(token);
+        // Два клиента могут завершить запись в обратном порядке. Сохраняем все наблюдения, время берём по получению.
+        var first = db.Set<PublicationObservationRow>().Where(x => x.Observed < before)
+            .GroupBy(x => x.PublicationId).Select(g => new { Id = g.Key, Observed = g.Min(x => x.Observed) });
+        var rows = await (from publication in db.Set<PublicationRow>()
+                          join observation in first on publication.Id equals observation.Id
+                          select new { publication.Id, publication.Body, observation.Observed }).ToArrayAsync(token);
         return rows.Select(x => new Publication.Revision(x.Id, JsonSerializer.Deserialize<Publication>(x.Body, Json)!,
-            x.Observed, x.Available, "Первое наблюдение этой редакции в архиве")).ToArray();
+            x.Observed, x.Observed, "Первое наблюдение этой редакции в архиве")).ToArray();
     }
 
     internal async Task<NewsRow?> News(string id, CancellationToken token)

@@ -432,24 +432,31 @@ partial class _20261222134545_NewsArchive
                 b.ToTable("project_sources");
             });
 
+        modelBuilder.Entity("Simulator.Application.Storage.PublicationObservationRow", b =>
+            {
+                b.Property<string>("PublicationId")
+                    .HasColumnType("text")
+                    .HasColumnName("publication_id");
+
+                b.Property<long>("Observed")
+                    .HasColumnType("bigint")
+                    .HasColumnName("observed");
+
+                b.HasKey("PublicationId", "Observed");
+
+                b.ToTable("publication_observations");
+            });
+
         modelBuilder.Entity("Simulator.Application.Storage.PublicationRow", b =>
             {
                 b.Property<string>("Id")
                     .HasColumnType("text")
                     .HasColumnName("id");
 
-                b.Property<long>("Available")
-                    .HasColumnType("bigint")
-                    .HasColumnName("available");
-
                 b.Property<string>("Body")
                     .IsRequired()
                     .HasColumnType("text")
                     .HasColumnName("body");
-
-                b.Property<long>("Observed")
-                    .HasColumnType("bigint")
-                    .HasColumnName("observed");
 
                 b.HasKey("Id");
 
@@ -769,6 +776,15 @@ partial class _20261222134545_NewsArchive
                 b.HasOne("Simulator.Application.Storage.RunRow", null)
                     .WithMany()
                     .HasForeignKey("RunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Simulator.Application.Storage.PublicationObservationRow", b =>
+            {
+                b.HasOne("Simulator.Application.Storage.PublicationRow", null)
+                    .WithMany()
+                    .HasForeignKey("PublicationId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

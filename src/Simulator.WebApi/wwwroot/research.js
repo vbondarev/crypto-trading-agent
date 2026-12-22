@@ -995,6 +995,8 @@
   const market = find('#market-result');
   let marketRequest = 0;
   function clearMarket() {
+    market.stopNews?.();
+    market.stopNews=null;
     marketRequest++;
     market.hidden = true;
     market.replaceChildren();
@@ -1055,8 +1057,10 @@
     box.innerHTML=`<h3>События и новости</h3>
       <p>Публикаций — ${all.reduce((s,e)=>s+count(e),0)} · Событий — ${all.length}</p>
       <p>${escaped(data.summary)}</p>
+      ${data.explanation?`<aside>Вывод Codex · ${escaped(data.explanation)}</aside>`:''}
       <p>${date(data.start)} — ${date(data.end)} · Конец периода не включён</p>
       <details><summary>Покрытие источников и ограничения</summary>
+      ${(data.acquisition||[]).map(c=>`<p>${escaped(name(c.source))} · Загрузка · ${escaped(c.status)}</p>`).join('')}
       ${data.coverage.map(c=>`<p>${escaped(name(c.source))} · ${escaped(c.status)}</p>`).join('')}
       <p>Пробелы не означают отсутствия событий. X, Telegram и агрегаторы не проверялись. Совпадение во времени не доказывает причинную связь.</p></details>
       <label>Источник <select><option value="">Все источники</option>${channels.map(s=>`<option value="${escaped(s)}">${escaped(name(s))}</option>`).join('')}</select></label>
@@ -1079,6 +1083,7 @@
       const r=e.reaction;
       detail.innerHTML=`<aside><h3 tabindex="-1">${title(e)}</h3>
         <p>Первая подтверждённая доступность · ${date(e.fact.time)}</p>
+        ${(e.fact.phases||[]).map(p=>`<p>${escaped(p.phase)} · ${date(p.time)}<br>До · ${pair(p.before)}<br>После · ${pair(p.after)}</p>`).join('')}
         <p>Bybit · Цена и объём</p><p>До события · ${pair(r.before)}<br>После · ${pair(r.after)}</p>
         ${r.comparisons.map(c=>`<p>${escaped(c.name)} · ${pair(c.value)}<br>Разница · ${pair(c.difference,' п. п.')}</p>`).join('')}
         <p>${e.mixed?'Смешанный эпизод. Исключён из общей статистики.':!r.after?'Окно неполное.':r.after.price>0?'После сообщения цена выросла.':r.after.price<0?'После сообщения цена снизилась.':'Цена не изменилась.'} Причинная связь не установлена.</p>
@@ -1087,14 +1092,36 @@
         ${escaped(v.item.author)} · ${escaped(v.item.phase)}<br>Публикация · ${date(v.item.published)}<br>Событие · ${date(v.item.occurred)}<br>
         Доступность · ${date(v.available)}<br>Получено · ${date(v.observed)}<br>${escaped(v.proof)}<br>SHA-256 · ${escaped(v.id)}</p>`).join('')}
         <p>Полные часы UTC до и после сообщения. Цена — изменение от открытия к закрытию, объём — к предыдущему часу. Разница в процентных пунктах. Сопоставимых периодов — ${r.controls}. Контрольные даты · ${pair(r.placebo)}.</p></details></aside>`;
-      const pin=document.createElement('button');
-      pin.type='button'; pin.className='news-pin'; pin.textContent='◆';
-      pin.setAttribute('aria-label','Открыть событие '+versions(e)[0].item.title);
-      const x=Math.min(1,Math.max(0,(e.fact.time-points[0].time)/(points.at(-1).time-points[0].time||1)));
-      pin.style.left=`calc(58px + (100% - 58px) * ${0.008+0.984*x})`;
-      pin.onclick=()=>detail.querySelector('h3').focus();
-      chart.append(pin);
+      markers();
     }
+    function markers() {
+      chart.querySelectorAll('.news-pin').forEach(pin=>pin.remove());
+      const width=chart.clientWidth-58;
+      if(width<=0||!items.length) return;
+      const groups=[];
+      items.forEach((entry,i)=>{
+        const x=(entry.fact.time-points[0].time)/(points.at(-1).time-points[0].time||1);
+        const left=Math.min(width-16,Math.max(16,(0.008+0.984*x)*width));
+        const group=groups.at(-1);
+        if(group&&group.left-left<34) group.ids.push(i);
+        else groups.push({left,ids:[i]});
+      });
+      for(const {left,ids} of groups) {
+        const pin=document.createElement('button');
+        const current=ids.indexOf(index);
+        const next=ids[(current+1)%ids.length];
+        pin.type='button'; pin.className='news-pin';
+        pin.textContent=ids.length>1?String(ids.length):'◆';
+        pin.setAttribute('aria-pressed',String(current>=0));
+        pin.setAttribute('aria-label','Открыть событие '+versions(items[next])[0].item.title);
+        pin.style.left=(58+left)+'px';
+        pin.onclick=()=>{select(next);detail.querySelector('h3').focus()};
+        chart.append(pin);
+      }
+    }
+    const resize=new ResizeObserver(markers);
+    resize.observe(chart);
+    market.stopNews=()=>resize.disconnect();
     filter.onchange=()=>{items=all.filter(e=>!filter.value||sources(e).includes(filter.value));select(0)};
     list.onclick=ev=>{
       const b=ev.target.closest('button');

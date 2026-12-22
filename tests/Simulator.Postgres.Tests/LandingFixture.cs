@@ -67,6 +67,17 @@ internal static class LandingFixture
                 break;
             case "archive":
                 await ArchiveAsync(db, rows, token);
+                // Перед проверкой двух аккаунтов подготовить общее публичное сообщение в первом минутном окне.
+                var time = new DateTimeOffset(2023, 12, 31, 21, 0, 1, TimeSpan.Zero).ToUnixTimeMilliseconds();
+                var item = new Simulator.Application.Studies.Publication("Fed", "https://www.federalreserve.gov/test",
+                    "Synthetic release", "test", "Fed", time);
+                var json = JsonSerializer.Serialize(item, ResearchStore.Json);
+                var key = ResearchStore.Hash(json);
+                if (!await db.Set<PublicationRow>().AnyAsync(x => x.Id == key, token))
+                {
+                    db.Add(new PublicationRow { Id = key, Body = json });
+                    db.Add(new PublicationObservationRow { PublicationId = key, Observed = time });
+                }
                 break;
             case "incompatible":
             case "obsolete":

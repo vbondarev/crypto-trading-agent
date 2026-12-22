@@ -25,6 +25,10 @@ internal sealed class ResearchDb(string? connection) : DbContext
         model.Entity<ResultRow>().ToTable("market_results");
 
         model.Entity<PublicationRow>().ToTable("publication_versions");
+        var observations = model.Entity<PublicationObservationRow>();
+        observations.ToTable("publication_observations");
+        observations.HasKey(x => new { x.PublicationId, x.Observed });
+        observations.HasOne<PublicationRow>().WithMany().HasForeignKey(x => x.PublicationId);
         model.Entity<EventRow>().ToTable("event_versions");
         var sources = model.Entity<ProjectSourceRow>();
         sources.ToTable("project_sources");
