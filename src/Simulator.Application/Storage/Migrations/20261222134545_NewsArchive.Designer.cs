@@ -180,6 +180,33 @@ partial class _20261222134545_NewsArchive
                 b.ToTable("research_changes");
             });
 
+        modelBuilder.Entity("Simulator.Application.Storage.CoverageScanRow", b =>
+            {
+                b.Property<string>("Source")
+                    .HasColumnType("text")
+                    .HasColumnName("source");
+
+                b.Property<long>("Completed")
+                    .HasColumnType("bigint")
+                    .HasColumnName("completed");
+
+                b.Property<int>("Pages")
+                    .HasColumnType("integer")
+                    .HasColumnName("pages");
+
+                b.Property<int>("Publications")
+                    .HasColumnType("integer")
+                    .HasColumnName("publications");
+
+                b.Property<long>("Started")
+                    .HasColumnType("bigint")
+                    .HasColumnName("started");
+
+                b.HasKey("Source", "Completed");
+
+                b.ToTable("coverage_scans");
+            });
+
         modelBuilder.Entity("Simulator.Application.Storage.EventRow", b =>
             {
                 b.Property<string>("Id")

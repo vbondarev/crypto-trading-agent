@@ -1061,7 +1061,9 @@
       <p>${date(data.start)} — ${date(data.end)} · Конец периода не включён</p>
       <details><summary>Покрытие источников и ограничения</summary>
       ${(data.acquisition||[]).map(c=>`<p>${escaped(name(c.source))} · Загрузка · ${escaped(c.status)}</p>`).join('')}
-      ${data.coverage.map(c=>`<p>${escaped(name(c.source))} · ${escaped(c.status)}</p>`).join('')}
+      ${data.coverage.map(c=>`<p>${escaped(name(c.source))} · ${escaped(c.status)}
+        ${(c.windows||[]).map(w=>`<br>${date(w.from)} — ${date(w.until)}`).join('')}</p>`).join('')}
+      <p>Интервалы выше ограничены последовательными завершёнными обходами. В остальное время покрытие не доказано.</p>
       <p>Пробелы не означают отсутствия событий. X, Telegram и агрегаторы не проверялись. Совпадение во времени не доказывает причинную связь.</p></details>
       <label>Источник <select><option value="">Все источники</option>${channels.map(s=>`<option value="${escaped(s)}">${escaped(name(s))}</option>`).join('')}</select></label>
       <div class="news-columns"><div class="news-list"></div><div class="news-detail" aria-live="polite"></div></div>`;

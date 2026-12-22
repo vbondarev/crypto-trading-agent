@@ -55,6 +55,11 @@ public partial class _20261222134545_NewsArchive : Migration
                     onDelete: ReferentialAction.Cascade);
             });
         migrationBuilder.Sql("""
+            CREATE TABLE coverage_scans (
+                source text NOT NULL, completed bigint NOT NULL, started bigint NOT NULL,
+                pages integer NOT NULL, publications integer NOT NULL,
+                CONSTRAINT "PK_coverage_scans" PRIMARY KEY (source, completed)
+            );
             CREATE TABLE publication_observations (
                 publication_id text NOT NULL,
                 observed bigint NOT NULL,
@@ -79,12 +84,13 @@ public partial class _20261222134545_NewsArchive : Migration
             ) AS seed(symbol,asset,url,host,format,proof);
             GRANT SELECT, UPDATE(last_success) ON project_sources TO research_app;
             """);
-        migrationBuilder.Sql("GRANT SELECT, INSERT ON publication_versions, publication_observations, event_versions, research_news TO research_app");
+        migrationBuilder.Sql("GRANT SELECT, INSERT ON coverage_scans, publication_versions, publication_observations, event_versions, research_news TO research_app");
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropTable(name: "coverage_scans");
         migrationBuilder.DropTable(name: "publication_observations");
         migrationBuilder.DropTable(name: "project_sources");
         migrationBuilder.DropTable(

@@ -13,6 +13,59 @@ using Research = Simulator.Contracts.Studies.Research;
 
 public sealed class NewsArchiveTests : TestDatabase
 {
+    private sealed class ExchangeIndex(int total, bool failSecond = false) : HttpMessageHandler, IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(this, false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var firstPage = request.RequestUri!.AbsoluteUri == NewsSource.Address("Bybit");
+            if (!firstPage && failSecond)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+            var list = Enumerable.Range(1, total).Skip(firstPage ? 0 : 20).Take(20).Select(index =>
+                new { url = "https://announcements.bybit.com/article" + index, title = "ATOM " + index, publishTime = 100 - index });
+            var json = JsonSerializer.Serialize(new { retCode = 0, result = new { list, total } });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+        }
+    }
+
+    [Fact]
+    public async Task FivePartialReadsCannotProveExchangeCoverage()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new ResearchStore(Connection);
+        using var index = new ExchangeIndex(21, failSecond: true);
+        var source = new NewsSource(index);
+        for (var i = 0; i < 5; i++)
+        {
+            var partial = await source.Collect("Bybit", [], 0, store, token);
+            Assert.Equal(20, partial.ids.Length);
+        }
+        Assert.Equal(20, (await store.Revisions(long.MaxValue, token)).Length);
+        Assert.Empty(await store.CoverageTimes(long.MaxValue, "ATOMUSDT", token));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(20)]
+    [InlineData(21)]
+    public async Task ConfirmedIndexBecomesEvidenceOnlyAfterCompletion(int total)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new ResearchStore(Connection);
+        using var index = new ExchangeIndex(total);
+        var result = await new NewsSource(index).Collect("Bybit", [], 0, store, token);
+        Assert.Equal(total, result.ids.Length);
+        var restarted = new ResearchStore(Connection);
+        var scans = await restarted.CoverageTimes(long.MaxValue, "ATOMUSDT", token);
+        var completed = Assert.Single(scans["Bybit"]);
+        Assert.Empty(await restarted.CoverageTimes(completed, "ATOMUSDT", token));
+        Assert.Equal(completed, Assert.Single((await restarted.CoverageTimes(completed + 1, "ATOMUSDT", token))["Bybit"]));
+    }
+
     private sealed class Pages(ResearchStore store) : HttpMessageHandler, IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(this, false);
@@ -40,6 +93,7 @@ public sealed class NewsArchiveTests : TestDatabase
         using var pages = new Pages(store);
         var result = await new NewsSource(pages).Collect("Bybit", [], 0, store, token);
         Assert.Equal(2, result.ids.Length);
+        Assert.Empty(await store.CoverageTimes(long.MaxValue, "ATOMUSDT", token));
         var rows = (await store.Revisions(long.MaxValue, token)).OrderBy(x => x.Item.Title, StringComparer.Ordinal).ToArray();
         Assert.Equal(2, rows.Length);
         Assert.True(rows[0].Observed < rows[1].Observed);

@@ -44,19 +44,23 @@ public sealed class NewsPhaseTests : TestDatabase
         var background = Exchange("SOL update", "sol", Start);
         foreach (var i in new[] { -2, -1, 1, 2 })
         {
-            await store.Archive([background], control + i * Hour, token);
+            var time = control + i * Hour;
+            await store.Archive([background], time, token);
+            await store.RecordCoverage("Bybit", time - 1, time, 1, 1, token);
         }
         await store.Archive([Exchange("BTC announcement", "btc", at)], at, token);
         async Task<int> Controls()
         {
             var archive = await store.Revisions(cutoff, token);
-            var coverage = NewsAnalysis.Coverage(archive, ["Bybit"], Start, cutoff, await store.ObservationTimes(cutoff, token));
+            var coverage = NewsAnalysis.Coverage(await store.CoverageTimes(cutoff, "BTCUSDT", token), ["Bybit"], Start, cutoff);
             var facts = NewsAnalysis.Select(archive, ["Bybit"], "BTCUSDT", Start, cutoff);
             var report = NewsAnalysis.Calculate(facts, coverage, Bars(at), Start, cutoff, token);
             return Assert.Single(report.Events, e => e.Fact.Time == at).Reaction.Controls;
         }
         Assert.Equal(0, await Controls());
         await store.Archive([background], control, token);
+        Assert.Equal(0, await Controls());
+        await store.RecordCoverage("Bybit", control - 1, control, 1, 1, token);
         Assert.Equal(1, await Controls());
         await store.Archive([Exchange("BTC second announcement", "btc2", control)], control, token);
         Assert.Equal(0, await Controls());
@@ -87,6 +91,69 @@ public sealed class NewsPhaseTests : TestDatabase
         var late = Assert.Single(NewsAnalysis.Select(archive, ["Bybit"], "BTCUSDT", at + Hour, end));
         Assert.Equal(at + 5 * Hour, late.Time);
         Assert.Equal("Факт", late.Versions.Last().Item.Phase);
+    }
+
+    private static Publication ProjectCopy(string title, string original)
+    {
+        var source = new ProjectSourceRow("BTCUSDT", "bitcoin", "https://example.org/feed", "example.org", "rss", "proof", "verified", null);
+        var xml = $"<rss><channel><item><title>{title}</title><link>https://example.org/copy</link>" +
+            $"<guid isPermaLink=\"true\">{original}</guid></item></channel></rss>";
+        return Assert.Single(NewsSource.Parse("Project", source.Url, xml, source));
+    }
+
+    [Fact]
+    public async Task ExplicitRescheduleJoinsReprintAndFactButNotOtherVenueOrIndependentDate()
+    {
+        var store = new ResearchStore(Connection);
+        var token = TestContext.Current.CancellationToken;
+        var at = Start + Week;
+        var announcement = Exchange("Bybit will list BTCUSDT Spot at 2026-12-08 04:00 UTC", "plan", at);
+        var copy = ProjectCopy(announcement.Title, announcement.Url);
+        var move = Exchange("Bybit postpones BTCUSDT Spot listing from 2026-12-08 04:00 UTC to 2026-12-08 06:00 UTC", "delay", at + Hour);
+        var actual = Exchange("Bybit has listed BTCUSDT Spot at 2026-12-08 06:00 UTC", "done", at + 7 * Hour);
+        var independent = Exchange("Bybit will list BTCUSDT Spot at 2026-12-08 08:00 UTC", "separate", at);
+        const string other = """{"code":"0","data":[{"details":[{"title":"OKX will list BTCUSDT Spot at 2026-12-08 04:00 UTC","url":"https://www.okx.com/own","pTime":"123"}]}]}""";
+        var okx = Assert.Single(NewsSource.Parse("OKX", NewsSource.Address("OKX"), other));
+        await store.Archive([announcement, independent, okx], at, token);
+        await store.Archive([copy], at + 1, token);
+        await store.Archive([move], at + Hour, token);
+        await store.Archive([actual], at + 7 * Hour, token);
+        var end = at + 9 * Hour;
+        var revisions = await store.Revisions(end, token);
+        var channels = new[] { "Bybit", "Project", "OKX" };
+        var early = NewsAnalysis.Select(revisions, channels, "BTCUSDT", Start, at + Hour);
+        Assert.Equal(2, Assert.Single(early, e => e.Versions[0].Item.Url == announcement.Url).Versions.Length);
+        var events = NewsAnalysis.Select(revisions, channels, "BTCUSDT", Start, end);
+        Assert.Equal(3, events.Length);
+        var listing = Assert.Single(events, e => e.Versions.Length == 4);
+        Assert.Equal(["Bybit", "Project", "Bybit", "Bybit"], listing.Versions.Select(x => x.Item.Source));
+        Assert.Equal(["Анонс", "Перенос", "Реализация · ретроспективно", "Факт"], listing.Phases.Select(x => x.Phase));
+        Assert.Equal(at + 6 * Hour, listing.Phases[2].Time);
+        Assert.DoesNotContain(listing.Phases, x => x.Time == at + 4 * Hour);
+    }
+
+    [Fact]
+    public void EachUndatedRevisionRetainsItsWindowAndOnlyProvenCopiesAreJoined()
+    {
+        var first = Exchange("BTC Update", "original", Start);
+        var copy = ProjectCopy(first.Title, first.Url);
+        var unrelated = Exchange("BTC Update", "other", Start);
+        var second = Exchange("BTC Update v2", "original", Start);
+        var third = Exchange("BTC Update v3", "original", Start);
+        Publication.Revision[] archive =
+        [
+            new("1", first, Start, Start, "test"),
+            new("2", copy, Start + 1, Start + 1, "test"),
+            new("3", unrelated, Start, Start, "test"),
+            new("4", second, Start + Hour, Start + Hour, "test"),
+            new("5", third, Start + 2 * Hour, Start + 2 * Hour, "test"),
+        ];
+        var events = NewsAnalysis.Select(archive, ["Bybit", "Project"], "BTCUSDT", Start, Start + 3 * Hour);
+        Assert.Equal(2, events.Length);
+        var updated = Assert.Single(events, e => e.Versions.Length == 4);
+        Assert.Equal([Start, Start + Hour, Start + 2 * Hour], updated.Phases.Select(p => p.Time));
+        var withoutLink = archive.Select(v => v.Id == "2" ? v with { Item = ProjectCopy(first.Title, "https://example.org/unrelated") } : v).ToArray();
+        Assert.Equal(3, NewsAnalysis.Select(withoutLink, ["Bybit", "Project"], "BTCUSDT", Start, Start + 3 * Hour).Length);
     }
 
     [Fact]

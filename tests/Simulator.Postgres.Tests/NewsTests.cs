@@ -118,7 +118,7 @@ public sealed class NewsTests : TestDatabase
     {
         static string Model(string status)
         {
-            var coverage = NewsAnalysis.Coverage([], ["Bybit"], 0, 100);
+            var coverage = NewsAnalysis.Coverage(new(), ["Bybit"], 0, 100);
             var result = NewsAnalysis.Calculate([], coverage, [], 0, 100, TestContext.Current.CancellationToken)
                 with { Acquisition = [new("Bybit", status)] };
             var json = JsonSerializer.Serialize(result, ResearchStore.Json);

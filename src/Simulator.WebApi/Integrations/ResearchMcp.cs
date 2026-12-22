@@ -114,7 +114,12 @@ internal static class ResearchMcp
                 return retries == 0 ? Error(-32001) : await Process(id, generation, session, body, store, log, retries - 1, token);
             }
 
-            text = JsonSerializer.Serialize(new { context = run.Context(), contextHash = hash }, ResearchStore.Json);
+            var pinned = run.Sequence == 2 && store is ResearchStore database ? await database.News(id, token) : null;
+            text = JsonSerializer.Serialize(new
+            {
+                context = run.Context(), contextHash = hash, pinnedSources = pinned?.Sources.Split(','),
+                acceptedExplanation = run.NewsConclusion,
+            }, ResearchStore.Json);
         }
         else if (name == ResearchContract.Progress && run.ContextRead &&
             parameters.TryGetProperty("arguments", out var fields) &&

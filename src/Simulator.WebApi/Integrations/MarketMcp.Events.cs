@@ -45,7 +45,7 @@ internal sealed partial class MarketMcp
                     throw;
                 }
             }
-            if (row?.Sources != key || await store.Read(run.Id, token) is not { Active: true, Cancelling: false } current ||
+            if (row == null || await store.Read(run.Id, token) is not { Active: true, Cancelling: false } current ||
                 current.Session != run.Session || current.Generation != run.Generation)
             {
                 return null;
@@ -116,7 +116,7 @@ internal sealed partial class MarketMcp
         var report = ReadReport(row);
         return JsonSerializer.Serialize(new
         {
-            digest = Fingerprint(report), count = report.Events.Length, controls = report.Events.Sum(e => e.Reaction.Controls),
+            sources = row.Sources.Split(','), digest = Fingerprint(report), count = report.Events.Length, controls = report.Events.Sum(e => e.Reaction.Controls),
             report.Summary, coverage = report.Coverage.Select(x => new { x.Source, x.Status, x.From, x.Until }),
             choices = Explanations(report),
             observations = report.Events.Take(20).Select(x => new { x.Fact.Time, x.Mixed, x.Reaction.After }),
@@ -136,7 +136,7 @@ internal sealed partial class MarketMcp
         var acquisition = batches.Select(x => x.Coverage).Concat(NewsSource.Channels.Except(channels)
             .Select(x => new Publication.Coverage(x, "Не запрошен"))).ToArray();
         var inputs = facts.Length == 0 ? [] : await source.Inputs(run, token);
-        var coverage = NewsAnalysis.Coverage(revisions, channels, start, end, await store.ObservationTimes(end, token));
+        var coverage = NewsAnalysis.Coverage(await store.CoverageTimes(end, run.Conditions.Symbol, token), channels, start, end);
         var report = NewsAnalysis.Calculate(facts, coverage, inputs, start, end, token);
         // Полный текст остаётся в неизменяемом архиве. Отчёт содержит только проверяемые реквизиты.
         report = report with

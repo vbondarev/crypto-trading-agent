@@ -37,12 +37,15 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
                 await store.Observed(entry, received, token);
             }
         }
-        var batch = await Load(source, directory, start, token, Save);
+        Task Complete(long started, long completed, int pages, int publications) =>
+            store.RecordCoverage(source, started, completed, pages, publications, token);
+        var batch = await Load(source, directory, start, token, Save, Complete);
         return (batch.Coverage, ids.ToArray());
     }
 
     internal async Task<Publication.Batch> Load(string source, ProjectSourceRow[] directory, long start, CancellationToken token,
-        Func<Publication[], long, ProjectSourceRow?, Task>? save = null)
+        Func<Publication[], long, ProjectSourceRow?, Task>? save = null,
+        Func<long, long, int, int, Task>? complete = null)
     {
         if (clients == null)
         {
@@ -51,7 +54,7 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
         using var client = clients.CreateClient("news");
         if (source is "Bybit" or "OKX")
         {
-            return await Exchange(client, source, start - Context, token, save);
+            return await Exchange(client, source, start - Context, token, save, complete);
         }
         var items = new List<Publication>();
         var successes = new List<string>();
@@ -141,12 +144,17 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
     }
 
     internal static async Task<Publication.Batch> Exchange(HttpClient client, string source, long from, CancellationToken token,
-        Func<Publication[], long, ProjectSourceRow?, Task>? save = null)
+        Func<Publication[], long, ProjectSourceRow?, Task>? save = null,
+        Func<long, long, int, int, Task>? complete = null)
     {
         var items = new Dictionary<string, Publication>();
         var seen = new HashSet<string>();
         var oldPages = 0;
-        var previous = long.MaxValue;
+        var started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var previous = started;
+        int? declared = null;
+        var finished = false;
+        var pages = 0;
         var gap = false;
         var status = "Истёк бюджет запроса";
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -168,19 +176,47 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
                 var text = response.Text;
                 received = response.Received;
                 page = Parse(source, url, text);
-                if (page.Length == 0)
-                {
-                    status = number == 1 ? "Пустая выдача" : "Конец выдачи";
-                    break;
-                }
                 using var doc = JsonDocument.Parse(text);
                 var root = doc.RootElement;
                 var bybit = source == "Bybit";
-                var meta = bybit ? root.GetProperty("result") : root.GetProperty("data")[0];
-                if (meta.TryGetProperty(bybit ? "total" : "totalPage", out var total) &&
-                    int.TryParse(total.ToString(), out var count) && count > 0)
+                var meta = bybit ? root.GetProperty("result") : root.GetProperty("data").EnumerateArray().FirstOrDefault();
+                pages = number;
+                if (meta.ValueKind == JsonValueKind.Object && meta.TryGetProperty(bybit ? "total" : "totalPage", out var total) &&
+                    int.TryParse(total.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var count))
                 {
-                    last = bybit ? (count - 1) / PageSize + 1 : count;
+                    declared ??= count;
+                    gap |= declared != count;
+                    if (count == 0)
+                    {
+                        finished = number == 1 && page.Length == 0;
+                        if (page.Length != 0)
+                        {
+                            gap = true;
+                            last = number;
+                        }
+                        else
+                        {
+                            status = finished ? "Подтверждён пустой список" : "Счётчик расходится с выдачей";
+                            gap |= !finished;
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        last = bybit ? (count - 1) / PageSize + 1 : count;
+                        gap |= number > last || page.Length > PageSize ||
+                            (bybit && number == last && page.Length != (count - 1) % PageSize + 1);
+                    }
+                }
+                else
+                {
+                    gap = true;
+                }
+                if (page.Length == 0)
+                {
+                    status = number == 1 ? "Пустая выдача" : "Конец выдачи";
+                    gap = true;
+                    break;
                 }
             }
             catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
@@ -212,12 +248,17 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
                 break;
             }
             var newest = page.Max(p => p.Published!.Value);
-            gap |= fresh < page.Length || (page.Length < PageSize && number < last) || newest > previous;
-            previous = newest;
+            gap |= fresh < page.Length || (page.Length < PageSize && number < last);
+            foreach (var item in page)
+            {
+                gap |= item.Published == null || item.Published > previous;
+                previous = item.Published ?? previous;
+            }
             // Одна старая запись недостаточна. Bybit закрепляет объявления, OKX учитывает businessPTime.
             oldPages = newest < from ? oldPages + 1 : 0;
             if (number >= last || oldPages >= 2)
             {
+                finished = number == last;
                 status = number >= last ? "Достигнут конец списка" : "Две страницы старше границы предыстории";
                 break;
             }
@@ -226,6 +267,12 @@ internal sealed class NewsSource(IHttpClientFactory? clients)
         if (gap)
         {
             status += ". Возможны пропуски или нарушение порядка";
+        }
+        // Доказательство охватывает только этот обход индекса, не доступность старых редакций.
+        var completed = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (complete != null && finished && !gap && completed >= started && !budget.IsCancellationRequested)
+        {
+            await complete(started, completed, pages, seen.Count);
         }
         return new(items.Values.ToArray(), new(source, status + ". Полнота редакций не доказана"));
     }

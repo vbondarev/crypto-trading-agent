@@ -42,6 +42,31 @@ internal sealed partial class ResearchStore
         return ids;
     }
 
+    internal async Task RecordCoverage(string source, long started, long completed, int pages, int publications, CancellationToken token)
+    {
+        if (source is not ("Bybit" or "OKX") || started > completed || publications < 0 ||
+            pages != (publications == 0 ? 1 : (publications - 1) / 20 + 1))
+        {
+            throw new InvalidDataException();
+        }
+        await using var db = Open();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO coverage_scans (source, started, completed, pages, publications)
+            VALUES ({source}, {started}, {completed}, {pages}, {publications}) ON CONFLICT DO NOTHING
+            """, token);
+    }
+
+    internal async Task<Dictionary<string, long[]>> CoverageTimes(long before, string symbol, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        // Биржевые списки общие для всех инструментов. Для адресов проекта полнота не установлена.
+        await using var db = Open();
+        var rows = await db.Set<CoverageScanRow>().AsNoTracking()
+            .Where(x => (x.Source == "Bybit" || x.Source == "OKX") && x.Started <= x.Completed && x.Completed < before)
+            .OrderBy(x => x.Completed).Select(x => new { x.Source, x.Completed }).ToArrayAsync(token);
+        return rows.GroupBy(x => x.Source).ToDictionary(g => g.Key, g => g.Select(x => x.Completed).ToArray());
+    }
+
     internal async Task<Dictionary<string, long[]>> ObservationTimes(long before, CancellationToken token)
     {
         await using var db = Open();

@@ -24,14 +24,12 @@ internal static class NewsAnalysis
         (revision.Item.Source != "Project" || (!string.IsNullOrWhiteSpace(revision.Item.Identity) && revision.Item.Asset != null));
 
     // Область наблюдения, а не обещание полного архива. Не соединяем наблюдения через пропущенные часы.
-    internal static Publication.Coverage[] Coverage(Publication.Revision[] archive, string[] channels, long start, long end,
-        Dictionary<string, long[]>? observations = null)
+    internal static Publication.Coverage[] Coverage(Dictionary<string, long[]> completed, string[] channels, long start, long end)
     {
-        var candidates = archive.Where(x => Eligible(x, end)).ToLookup(x => x.Item.Source);
         return channels.Select(source =>
         {
-            var times = candidates[source].SelectMany(x => (observations?.GetValueOrDefault(x.Id) ?? [x.Observed])
-                .Where(t => t >= x.Available && t >= start && t < end)).Distinct().Order().ToArray();
+            var times = (completed.GetValueOrDefault(source) ?? [])
+                .Where(t => t >= start && t < end).Distinct().Order().ToArray();
             var windows = new List<Publication.Interval>();
             for (var i = 0; i < times.Length; i++)
             {
@@ -45,8 +43,8 @@ internal static class NewsAnalysis
                     windows.Add(new(first, times[i]));
                 }
             }
-            var status = windows.Count == 0 ? "Нет последовательных архивных наблюдений" :
-                "Частичное покрытие. Между наблюдениями не более часа, полнота редакций не доказана";
+            var status = windows.Count == 0 ? "Нет последовательных завершённых обходов" :
+                "Частичное покрытие. Между завершёнными обходами не более часа, полнота редакций не доказана";
             return new Publication.Coverage(source, status, windows.FirstOrDefault()?.From, windows.LastOrDefault()?.Until)
             {
                 Windows = windows.ToArray(),
@@ -66,13 +64,13 @@ internal static class NewsAnalysis
             .OrderBy(x => x.Available).ThenBy(x => x.Id, StringComparer.Ordinal).DistinctBy(x => x.Id).ToArray();
         var originals = permitted.GroupBy(x => x.Item.Url).ToDictionary(x => x.Key, x => x.First());
         var facts = new List<Fact>();
-        foreach (var group in permitted.GroupBy(x => originals[x.Item.Url].Item.Topic ?? x.Item.Url))
+        foreach (var group in PublicationPhases.Group(permitted, symbol))
         {
             var versions = group.Select(x => x.Id != originals[x.Item.Url].Id && x.Item.Phase == "Сообщение"
                 ? x with { Item = x.Item with { Phase = "Новая редакция" } } : x).ToArray();
             // Первое сообщение сохраняет приоритет. Внутри периода отдельно видны пересмотр и исполнение
             // события, объявленного до начала исследования. Позднее подтверждение не становится признаком в прошлом.
-            var phases = versions.GroupBy(x => (x.Item.Phase, x.Item.Occurred))
+            var phases = versions.GroupBy(x => (x.Item.Phase, x.Item.Occurred, Revision: x.Id == originals[x.Item.Url].Id ? null : x.Id))
                 .Select(g => new PhaseWindow(g.Key.Phase, g.First().Available, null, null))
                 .Where(p => p.Time >= start).ToList();
             foreach (var at in versions.Where(v => v.Item.Phase == "Факт").Select(v => v.Item.Occurred!.Value).Distinct())
