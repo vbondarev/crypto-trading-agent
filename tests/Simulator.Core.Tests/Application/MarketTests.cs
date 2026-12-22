@@ -1,10 +1,11 @@
 using Simulator.Application.Storage;
 using Simulator.Application.Studies;
+using Simulator.Contracts.Studies;
 using Xunit;
 
 namespace Simulator.Core.Tests.Application;
 
-using Research = Simulator.Application.Studies.Research;
+using Research = Simulator.Contracts.Studies.Research;
 
 public sealed class MarketTests
 {

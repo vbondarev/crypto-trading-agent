@@ -3,9 +3,10 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 . "$PSScriptRoot/policy.ps1"
 $file = if ($role -eq 'coordinator') { 'Codex.Dockerfile' } else { 'Dockerfile' }
+$target = if ($role -in 'migrator','importer') { @('--target',$role) } else { @() }
 function Invoke-ImageBuild([string[]]$CacheOptions) {
     $PSNativeCommandUseErrorActionPreference = $false
-    $log = docker buildx build --platform linux/amd64 --provenance=false --progress=plain @CacheOptions `
+    $log = docker buildx build --platform linux/amd64 --provenance=false --progress=plain @target @CacheOptions `
         --output "type=oci,dest=$archive" -f "$ctx/src/Simulator.WebApi/$file" $ctx 2>&1
     $code = $LASTEXITCODE
     $log | Where-Object { "$_" -match '^#\d+ (CACHED|DONE|.*RUN dotnet restore)' } | Write-Host
@@ -25,7 +26,7 @@ if (!(Invoke-ImageBuild $opts)) {
     Write-Warning 'Cache unavailable. Retrying without cache.'
     $null = Invoke-ImageBuild @()
 }
-$info = & "$PSScriptRoot/audit.ps1" $archive $ctx -Coordinator:($role -eq "coordinator")
+$info = & "$PSScriptRoot/audit.ps1" $archive $ctx -Role $role
 # Классическое хранилище Docker на облачном исполнителе не всегда поддерживает загрузку архива OCI.
 # Преобразуем только копию для службы Docker, исходный архив выпуска сохраняем.
 if ($IsLinux) {

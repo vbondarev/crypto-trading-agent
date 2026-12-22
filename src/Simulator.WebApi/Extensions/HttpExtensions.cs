@@ -1,24 +1,14 @@
 namespace Simulator.WebApi.Extensions;
 
-internal static partial class HttpExtensions
+internal static class HttpExtensions
 {
     public static void AddResearchPresentation(this IServiceCollection services)
     {
         services.AddHttpPresentation<ResearchController>();
         services.AddSingleton(sp => new BrowserSessions(sp.GetRequiredService<IHttpClientFactory>(),
-            sp.GetRequiredService<IOptions<StorageOptions>>().Value.Simulated));
+            sp.GetRequiredService<StorageOptions>().Simulated));
         services.AddSignalR();
         services.AddSingleton<DeliveryReceipts>();
-    }
-
-    public static void AddHttpPresentation<TController>(this IServiceCollection services)
-    {
-        services.AddProblemDetails();
-        services.AddControllers().ConfigureApplicationPartManager(manager =>
-        {
-            manager.FeatureProviders.Clear();
-            manager.FeatureProviders.Add(new RoleControllers<TController>());
-        });
     }
 
     public static void UseResearchNetworkBoundary(this WebApplication app) =>

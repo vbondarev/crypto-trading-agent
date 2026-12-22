@@ -2,9 +2,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using Serilog;
-using Simulator.Application.Diagnostics;
+using Simulator.Contracts.Diagnostics;
 using Simulator.Application.Storage;
 using Simulator.WebApi.Background;
 using Simulator.WebApi.Configuration;
@@ -16,8 +15,8 @@ namespace Simulator.Postgres.Tests;
 
 public sealed partial class CandleCacheTests
 {
-    private static IOptions<CandleCacheOptions> DefaultOptions() =>
-        Options.Create(new CandleCacheOptions { WarmupSymbols = ["BTCUSDT", "ETHUSDT"] });
+    private static CandleCacheOptions DefaultOptions() =>
+        new() { WarmupSymbols = ["BTCUSDT", "ETHUSDT"] };
 
     [Fact]
     public async Task WarmupUsesConfiguredSymbols()
@@ -40,10 +39,10 @@ public sealed partial class CandleCacheTests
         builder.Services.AddSingleton(new ResearchStore(Connection));
         builder.Services.AddSingleton<History>();
         builder.Services.AddSingleton(sp => new HistoryLoader(sp.GetRequiredService<History>(), source, null));
-        builder.Services.AddResearchOptions(configuration, configuration, []);
+        builder.Services.AddWebSettings(configuration, configuration);
         builder.Services.AddCandleCache();
         await using var app = builder.Build();
-        Assert.Equal("35", app.Services.GetRequiredService<IOptions<CandleCacheOptions>>().Value.Percent);
+        Assert.Equal(35, app.Services.GetRequiredService<CandleCacheOptions>().Percent);
         var worker = Assert.Single(app.Services.GetServices<IHostedService>().OfType<CandleWarmup>());
         configuration["CandleCache:WarmupSymbols:0"] = "XRPUSDT";
         await worker.Warm(token);

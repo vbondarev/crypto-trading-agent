@@ -1,9 +1,8 @@
 using System.Text.Json;
-using Simulator.Application.Studies;
 
 namespace Simulator.Application.Storage;
 
-using Research = Simulator.Application.Studies.Research;
+using Research = Simulator.Contracts.Studies.Research;
 
 internal interface IResearchStore : IResearchJournal
 {

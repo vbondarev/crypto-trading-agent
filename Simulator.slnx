@@ -4,4 +4,10 @@
   <Project Path="src/Simulator.Application/Simulator.Application.csproj" />
   <Project Path="src/Simulator.WebApi/Simulator.WebApi.csproj" />
   <Project Path="tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj" />
+  <Project Path="src/Simulator.Contracts/Simulator.Contracts.csproj" />
+  <Project Path="src/Simulator.Hosting/Simulator.Hosting.csproj" />
+  <Project Path="src/Simulator.DatabaseHosting/Simulator.DatabaseHosting.csproj" />
+  <Project Path="src/Simulator.Coordinator/Simulator.Coordinator.csproj" />
+  <Project Path="src/Simulator.Importer/Simulator.Importer.csproj" />
+  <Project Path="src/Simulator.Migrator/Simulator.Migrator.csproj" />
 </Solution>

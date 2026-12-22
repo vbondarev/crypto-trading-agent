@@ -1,10 +1,9 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Simulator.Application.Studies;
 
 namespace Simulator.Application.Storage;
 
-using Research = Simulator.Application.Studies.Research;
+using Research = Simulator.Contracts.Studies.Research;
 
 internal sealed partial class History(ResearchStore store, ICandleCache? cache = null) : IHistoryReader
 {

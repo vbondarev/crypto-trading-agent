@@ -1,20 +1,17 @@
 using Microsoft.EntityFrameworkCore;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
-using Simulator.Application.Studies;
 
 namespace Simulator.Application.Storage;
 
-using Research = Simulator.Application.Studies.Research;
+using Research = Simulator.Contracts.Studies.Research;
 
 internal sealed partial class ResearchStore(string connection) : IResearchStore, IResearchFeed
 {
-    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    internal static readonly JsonSerializerOptions Json = ResearchProtocol.Json;
 
     internal ResearchDb Open() => new(connection);
 
-    public static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    public static string Hash(string value) => ResearchProtocol.Hash(value);
 
     internal static string ScopedKey(string owner, string key) => "profile:" + Hash(owner + ":" + key);
 
@@ -41,7 +38,7 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
         string? trace = null, string? owner = null, Guid profile = default, CancellationToken token = default)
     {
         var hash = Hash(body.GetRawText());
-        var identity = owner ?? "";
+        var identity = owner ?? string.Empty;
         if (owner != null)
         {
             key = ScopedKey(owner, key);
@@ -108,7 +105,7 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
         await using var db = Open();
         var access = await (from run in db.Set<RunRow>()
                       join account in db.Set<AccountRow>() on run.AccountId equals account.Id
-                      where run.Id == key && account.CodexOwnerKey != ""
+                      where run.Id == key && account.CodexOwnerKey != string.Empty
                       select new { account.CodexOwnerKey, run.ProfileId }).SingleOrDefaultAsync(token);
         return access == null ? null : (access.CodexOwnerKey, access.ProfileId);
     }

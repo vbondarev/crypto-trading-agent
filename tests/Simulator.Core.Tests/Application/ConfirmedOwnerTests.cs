@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Xunit;
-using Simulator.Application.Studies;
+using Simulator.Contracts.Studies;
 
 namespace Simulator.Core.Tests.Application;
 

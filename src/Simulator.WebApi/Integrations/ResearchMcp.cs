@@ -4,7 +4,7 @@ namespace Simulator.WebApi.Integrations;
 
 internal static class ResearchMcp
 {
-    internal static string ContextText(Research run) => JsonSerializer.Serialize(run.Context(), ResearchStore.Json);
+    internal static string ContextText(Research run) => ResearchProtocol.ContextText(run);
 
     internal static async Task<IResult> Invoke(string id, int generation, string session, JsonElement body,
         IResearchStore store, ResearchJournal log, HistoryAccess access, MarketMcp market, CancellationToken token)

@@ -2,7 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Simulator.Application.Storage;
-using Simulator.Application.Studies;
+using Simulator.Contracts.Studies;
 
 namespace Simulator.Postgres.Tests;
 

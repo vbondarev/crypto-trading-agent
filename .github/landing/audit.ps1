@@ -1,7 +1,7 @@
 using namespace System.IO
 using namespace System.Security.Cryptography
 using namespace System.Formats.Tar
-param([Parameter(Mandatory)][string]$Archive, [Parameter(Mandatory)][string]$Context, [switch]$Coordinator)
+param([Parameter(Mandatory)][string]$Archive, [Parameter(Mandatory)][string]$Context, [ValidateSet('landing','coordinator','migrator','importer')][string]$Role='landing')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/policy.ps1"
 
@@ -51,23 +51,30 @@ if ($index.manifests.Count -ne 1) { throw 'Single manifest required' }
 $manifestDigest = $index.manifests[0].digest
 $manifest = Read-Json $blobs[$manifestDigest]
 $config = Read-Json $blobs[$manifest.config.digest]
-if ($config.os -ne 'linux' -or $config.architecture -ne 'amd64' -or
+$app = @{landing='Simulator.WebApi'; coordinator='Simulator.Coordinator'; migrator='Simulator.Migrator'; importer='Simulator.Importer'}[$Role]
+if ($config.config.Cmd.Count -or $config.os -ne 'linux' -or $config.architecture -ne 'amd64' -or
     $config.config.Entrypoint.Count -ne 2 -or $config.config.Entrypoint[0] -cne 'dotnet' -or
-    $config.config.Entrypoint[1] -cne 'Simulator.WebApi.dll' -or
+    $config.config.Entrypoint[1] -cne "$app.dll" -or
     $config.config.User -ne '1654' -or $manifest.layers.Count -lt ($base.Count + 1) -or
     $config.rootfs.diff_ids.Count -ne $manifest.layers.Count -or
     $blobs.Count -ne ($manifest.layers.Count + 2)) { throw 'Invalid image layout' }
 
-$expected = @('Simulator.WebApi','Simulator.WebApi.dll','Simulator.WebApi.runtimeconfig.json',
-    'Serilog.dll','appsettings.json','OpenTelemetry.dll','OpenTelemetry.Api.dll','OpenTelemetry.Api.ProviderBuilderExtensions.dll',
-    'Simulator.Application.dll','Simulator.Core.dll','Simulator.WebApi.deps.json','Simulator.WebApi.staticwebassets.endpoints.json',
-    'Microsoft.Extensions.Caching.Hybrid.dll','Microsoft.EntityFrameworkCore.dll','Microsoft.EntityFrameworkCore.Abstractions.dll','Microsoft.EntityFrameworkCore.Relational.dll',
-    'Npgsql.dll','Npgsql.EntityFrameworkCore.PostgreSQL.dll','Incursa.OpenAI.Codex.dll')
-$allowed = @($expected | ForEach-Object { "app/$_" })
-if ($Coordinator) {
-    $allowed += 'usr/local/bin/codex','usr/local/bin/codex-code-mode-host'
-    if ($config.config.Cmd.Count -ne 1 -or $config.config.Cmd[0] -cne 'coordinator') { throw 'Unexpected service command' }
+$expected = @($app,"$app.dll","$app.runtimeconfig.json","$app.deps.json",
+    'Simulator.Hosting.dll','Simulator.Contracts.dll','Serilog.dll','appsettings.json',
+    'OpenTelemetry.dll','OpenTelemetry.Api.dll','OpenTelemetry.Api.ProviderBuilderExtensions.dll')
+if ($Role -in 'landing','coordinator') { $expected += "$app.staticwebassets.endpoints.json" }
+if ($Role -eq 'coordinator') {
+    $expected += 'Incursa.OpenAI.Codex.dll'
 } else {
+    $expected += 'Simulator.Application.dll','Simulator.Core.dll','Simulator.DatabaseHosting.dll',
+        'Microsoft.EntityFrameworkCore.dll','Microsoft.EntityFrameworkCore.Abstractions.dll','Microsoft.EntityFrameworkCore.Relational.dll',
+        'Npgsql.dll','Npgsql.EntityFrameworkCore.PostgreSQL.dll'
+}
+if ($Role -eq 'landing') { $expected += 'Microsoft.Extensions.Caching.Hybrid.dll' }
+$allowed = @($expected | ForEach-Object { "app/$_" })
+if ($Role -eq 'coordinator') {
+    $allowed += 'usr/local/bin/codex','usr/local/bin/codex-code-mode-host'
+} elseif ($Role -eq 'landing') {
     $allowed += 'app/bundle.json'
     $allowed += @($staticFiles | ForEach-Object { "app/wwwroot/$_" })
 }
@@ -104,7 +111,7 @@ for ($i=0; $i -lt $manifest.layers.Count; $i++) {
                 if ((Get-Digest $data) -cne 'sha256:b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0') { throw 'Codex digest mismatch' }
                 continue
             }
-            if ($name -eq 'app/appsettings.json' -and (Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes((Join-Path $Context 'src/Simulator.WebApi/appsettings.json'))))) { throw 'Settings mismatch' }
+            if ($name -eq 'app/appsettings.json' -and (Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes((Join-Path $Context 'src/Simulator.Hosting/appsettings.json'))))) { throw 'Settings mismatch' }
             if ($name -eq 'app/bundle.json' -and (Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes((Join-Path $Context 'bundle.json'))))) { throw 'Instruction mismatch' }
             Assert-PublicText ([Text.Encoding]::UTF8.GetString($data))
             Assert-PublicText ([Text.Encoding]::Unicode.GetString($data))

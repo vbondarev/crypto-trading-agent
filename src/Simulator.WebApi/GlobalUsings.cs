@@ -1,10 +1,15 @@
-global using Microsoft.Extensions.Options;
 global using Serilog.Events;
-global using Simulator.Application.Diagnostics;
+global using Simulator.Contracts.Diagnostics;
 global using Simulator.Application.Storage;
 global using Simulator.Application.Studies;
+global using Simulator.Contracts.Studies;
 global using Simulator.WebApi.Background;
 global using Simulator.WebApi.Configuration;
 global using Simulator.WebApi.Controllers;
 global using Simulator.WebApi.Extensions;
 global using Simulator.WebApi.Integrations;
+global using Simulator.Hosting.Configuration;
+global using Simulator.Hosting.Extensions;
+global using Simulator.Hosting.Integrations;
+global using Simulator.DatabaseHosting.Configuration;
+global using Simulator.DatabaseHosting.Extensions;

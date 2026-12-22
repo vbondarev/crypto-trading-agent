@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Simulator.Application.Storage;
 using Simulator.Application.Studies;
+using Simulator.Contracts.Studies;
 using Xunit;
 
 namespace Simulator.Postgres.Tests;
@@ -176,7 +177,7 @@ public sealed class ResearchTests : TestDatabase
         Assert.Single(attempts, a => a.result.Status == 409);
         var run = accepted.result.Run!;
         Assert.Equal(run.Id, (await store.Create(accepted.key, Body, form, _ => throw new Exception(), token: TestContext.Current.CancellationToken)).Run!.Id);
-        Assert.Equal(409, (await store.Create(accepted.key, JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult(""), token: TestContext.Current.CancellationToken)).Status);
+        Assert.Equal(409, (await store.Create(accepted.key, JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult(string.Empty), token: TestContext.Current.CancellationToken)).Status);
         Assert.NotNull((await store.Change(run, run with { Cancelling = true }, token: TestContext.Current.CancellationToken)));
         Assert.Null((await store.Change(run, run.Finish(ResearchStatus.Completed), token: TestContext.Current.CancellationToken)));
         Assert.True((await new ResearchStore(Connection).Read(token: TestContext.Current.CancellationToken))!.Cancelling);

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
+    <ProjectReference Include="../Simulator.DatabaseHosting/Simulator.DatabaseHosting.csproj" />
+  </ItemGroup>
+</Project>

@@ -11,16 +11,25 @@
 | UI · [JavaScript](../../src/Simulator.WebApi/wwwroot/research.js) | Условия → POST /api/v1/research с Idempotency-Key, события /updates → статус | Только WEB. Браузер не управляет сессиями напрямую |
 | WEB · [ASP.NET Core](../../src/Simulator.WebApi/Controllers/ResearchController.cs) | HTTP → запуск, чтение состояния, отмена и квитанции | APP, [фоновая обработка](../../src/Simulator.WebApi/Background/ResearchWorker.cs) и SignalR. Не передавать браузеру учётные данные |
 | APP · [C#](../../src/Simulator.Application/Studies/ResearchService.cs) | Условия и идентификатор → состояние исследования | [Хранилище](../../src/Simulator.Application/Storage/ResearchStore.cs), предметные правила. Не переносить HTTP в расчёт |
-| SESSION · [контроллер](../../src/Simulator.WebApi/Controllers/SessionsController.cs) | POST, GET, DELETE sessions/{id}/{generation}/{session} → состояние | [Codex](../../src/Simulator.WebApi/Integrations/CodexService.cs) через внутренний интерфейс сессий |
+| SESSION · [контроллер](../../src/Simulator.Coordinator/Controllers/SessionsController.cs) | POST, GET, DELETE sessions/{id}/{generation}/{session} → состояние | [Codex](../../src/Simulator.Coordinator/Integrations/CodexService.cs) через внутренний интерфейс сессий |
 | CORE · [библиотека .NET](../../src/Simulator.Core) | Сценарий и рыночные данные → воспроизводимый расчёт | Вызывается прикладным слоем. Не связывать ядро с UI или запуском ботов |
 | CLI · [Analytics](../../src/Analytics) | Команда и исходный снимок → результат анализа | Использует расчёты ядра. Не подменять ожидания результатом проверяемого кода |
+
+### Границы процессов S03
+
+- Web API обслуживает Landing, HTTP, MCP, SignalR, фоновые задания и кэш. Для сеансов обращается к Coordinator по внутреннему HTTP.
+- Coordinator владеет SDK, CLI и профилями. Он использует Simulator.Hosting и Simulator.Contracts и не зависит от Simulator.Application, EF или Npgsql.
+- Migrator применяет миграции из Simulator.Application с правами владельца. Compose дожидается его успешного завершения перед запуском обеих служб.
+- Importer читает JSONL из stdin порциями до 250 строк с правами приложения. Как и Migrator, завершается после одной операции. Профиль tools исключает случайный импорт при общем запуске.
+
+Simulator.Contracts содержит общие модели, сериализацию и диагностику. Simulator.Hosting объединяет загрузку настроек и журналирование. Simulator.DatabaseHosting добавляет настройки PostgreSQL и подготовку подключения. Web API и Importer проверяют Options и готовят хранилище до разрешения потребителей. [Точки входа и замена команд](landing.md#замена-команд-запуска).
 
 ## Данные и потоки
 
 WEB через APP хранит записи исследований в PostgreSQL. Ограничение одного активного исследования действует на аккаунт. Внутри одного стенда независимые обработчики загружают историю и ведут сессии координатора по запуску. Отдельная фоновая служба доставляет события только владельцу. После перезапуска рабочий цикл читает все активные исследования. При восстановлении профиля требуется повторное подтверждение владельца. Доступ на запись принадлежит сервису через ResearchStore. Каталоги и доступ задают [настройки](../../src/Simulator.WebApi/Configuration). Снимки, личные данные и авторизация остаются локальными.
 
 1. UI → WEB → APP. При потере ответа сверить текущее состояние и ключ, не инициировать второй независимый запуск.
-2. ResearchWorker проверяет состояние сессии, передаёт задание SESSION и получает статусы. По [разделению ролей](../../src/Simulator.WebApi/Program.cs) SESSION запускает Codex. Codex обращается обратно в WEB через [маршрут MCP](../../src/Simulator.WebApi/Extensions/HttpExtensions.cs) `/mcp/{id}/{generation}/{session}`. [Обработчик](../../src/Simulator.WebApi/Integrations/ResearchMcp.cs) связывает статус с текущим запуском. WEB обновляет состояние через ResearchStore и доставляет прогресс через [ResearchHub](../../src/Simulator.WebApi/Integrations/ResearchHub.cs). При сбое проверить состояние, журнал и квитанцию. Не считать принятый запрос завершённым исследованием.
+2. ResearchWorker проверяет состояние сессии, передаёт задание SESSION и получает статусы. По [разделению ролей](../../src/Simulator.Coordinator/Program.cs) SESSION запускает Codex. Codex обращается обратно в WEB через [маршрут MCP](../../src/Simulator.WebApi/Extensions/HttpExtensions.cs) `/mcp/{id}/{generation}/{session}`. [Обработчик](../../src/Simulator.WebApi/Integrations/ResearchMcp.cs) связывает статус с текущим запуском. WEB обновляет состояние через ResearchStore и доставляет прогресс через [ResearchHub](../../src/Simulator.WebApi/Integrations/ResearchHub.cs). При сбое проверить состояние, журнал и квитанцию. Не считать принятый запрос завершённым исследованием.
 3. Для офлайн-сценария APP → CORE → отчёт. При отсутствии входа или эталона указать ограничение, не генерировать ожидание из результата.
 
 ## Архитектурные решения
@@ -29,7 +38,7 @@ WEB через APP хранит записи исследований в Postgre
 
 ### Хранение исследований
 
-Структуру задают [модель EF](../../src/Simulator.Application/Storage/ResearchDb.cs) и [миграции](../../src/Simulator.Application/Storage/Migrations). Прикладные запросы выполняются через Npgsql и EF Core. Первая миграция Init создаёт исходную схему. SharedCandles добавляет длительность свечи и временные резервы. Снимок EF описывает результат обеих миграций. Служебное применение миграций держит отдельную блокировку соединения на всё время обновления. Начальные права и ограничения задаются при развёртывании. Параметры сети и пути к раздельным секретам см. в [настройках](../../src/Simulator.WebApi/appsettings.json) и [инструкции запуска](landing.md#база-данных-и-чистый-старт).
+Структуру задают [модель EF](../../src/Simulator.Application/Storage/ResearchDb.cs) и [миграции](../../src/Simulator.Application/Storage/Migrations). Прикладные запросы выполняются через Npgsql и EF Core. Первая миграция Init создаёт исходную схему. SharedCandles добавляет длительность свечи и временные резервы. Снимок EF описывает результат обеих миграций. Служебное применение миграций держит отдельную блокировку соединения на всё время обновления. Начальные права и ограничения задаются при развёртывании. Параметры сети и пути к раздельным секретам см. в [настройках](../../src/Simulator.Hosting/appsettings.json) и [инструкции запуска](landing.md#база-данных-и-чистый-старт).
 
 - accounts связывает стабильный идентификатор Codex с research_runs. Запуск ссылается на instruments, снимок формы хранит research_parameters. Текущее состояние и полная запись research_changes меняются одной транзакцией. Последняя применяется для точного воспроизведения состояния, включая исходный часовой пояс.
 - candle_versions хранит только добавляемые версии с точными десятичными значениями и временными границами в миллисекундах UTC. Ряд определяется инструментом Bybit linear и длительностью 1 или 60 минут. Открытие выровнено по UTC. Нулевой объём допустим, отсутствие объёма означает пропуск.

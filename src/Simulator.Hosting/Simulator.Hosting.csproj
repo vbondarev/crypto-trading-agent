@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Simulator.WebApi" />
+    <InternalsVisibleTo Include="Simulator.Coordinator" />
+    <InternalsVisibleTo Include="Simulator.DatabaseHosting" />
+    <InternalsVisibleTo Include="Simulator.Migrator" />
+    <InternalsVisibleTo Include="Simulator.Importer" />
+    <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
+    <ProjectReference Include="../Simulator.Contracts/Simulator.Contracts.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -19,6 +19,8 @@ jobs:
       fixture: ${{ steps.build.outputs.fixture_hash }}
       web: ${{ steps.build.outputs.hash }}
       service: ${{ steps.build.outputs.codex_hash }}
+      migrator: ${{ steps.build.outputs.migrator_hash }}
+      importer: ${{ steps.build.outputs.importer_hash }}
     steps:
       - name: Получить код из PR
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -31,10 +33,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          echo "landing-image · Собрать и проверить оба образа" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "landing-image · Собрать и проверить четыре образа" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Сверить ревизии PR и основной ветки" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "Собрать образы Web API и службы Codex параллельно" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "Проверить содержимое и запуск обоих образов" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Собрать образы четырёх приложений параллельно" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Проверить содержимое и запуск четырёх образов" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           echo "HEAD $HEAD_SHA BASE $BASE_SHA event $GITHUB_SHA tree $(git rev-parse HEAD^{tree})"
       - name: Проверить документацию и определить объём проверок
@@ -100,13 +102,22 @@ jobs:
       RESEARCH_PORT: '58095'
       WEB_IMAGE: research-ci-web
       COORDINATOR_IMAGE: research-ci-coordinator
+      MIGRATOR_IMAGE: research-ci-migrator
+      IMPORTER_IMAGE: research-ci-importer
     steps:
       - name: Получить сценарии проверки из той же ревизии PR
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Скачать оба образа и сверить контрольные суммы
+      - name: Сверить HEAD интеграции
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          echo "HEAD $HEAD_SHA BASE $BASE_SHA checkout $(git rev-parse HEAD)"
+      - name: Скачать четыре образа и сверить контрольные суммы
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.landing-image.outputs.artifact }}
@@ -116,6 +127,8 @@ jobs:
           FIXTURE: ${{ needs.landing-image.outputs.fixture }}
           WEB: ${{ needs.landing-image.outputs.web }}
           SERVICE: ${{ needs.landing-image.outputs.service }}
+          MIGRATOR: ${{ needs.landing-image.outputs.migrator }}
+          IMPORTER: ${{ needs.landing-image.outputs.importer }}
         run: |
           echo "$FIXTURE  fixture.tar" | sha256sum --check
           fixture="$(mktemp -d)"
@@ -124,9 +137,13 @@ jobs:
           echo "LANDING_FIXTURE_DIR=$fixture" >> "$GITHUB_ENV"
           echo "$WEB  landing.tar" | sha256sum --check
           echo "$SERVICE  coordinator.tar" | sha256sum --check
+          echo "$MIGRATOR  migrator.tar" | sha256sum --check
+          echo "$IMPORTER  importer.tar" | sha256sum --check
           command -v skopeo || sudo apt-get install -y skopeo
           skopeo copy oci-archive:landing.tar docker-daemon:$WEB_IMAGE:latest
           skopeo copy oci-archive:coordinator.tar docker-daemon:$COORDINATOR_IMAGE:latest
+          skopeo copy oci-archive:migrator.tar docker-daemon:$MIGRATOR_IMAGE:latest
+          skopeo copy oci-archive:importer.tar docker-daemon:$IMPORTER_IMAGE:latest
       - name: Подготовить тестовую историю и имитацию Codex
         run: |
           mkdir -p evidence
@@ -142,7 +159,7 @@ jobs:
       - name: Дождаться готовности служб и загрузить историю
         run: |
           pwsh -File .github/landing/ready.ps1
-          POSTGRES_PORT="$RESEARCH_DB_PORT" LANDING_PORT="$RESEARCH_PORT" docker compose --env-file landing.env -f compose.yaml exec -T web dotnet Simulator.WebApi.dll import < "$RUNNER_TEMP/history.jsonl"
+          POSTGRES_PORT="$RESEARCH_DB_PORT" LANDING_PORT="$RESEARCH_PORT" docker compose --env-file landing.env -f compose.yaml run --rm --no-deps -T importer < "$RUNNER_TEMP/history.jsonl"
       - name: Отправить форму и проверить сохранение условий в PostgreSQL
         run: node .github/landing/integration.cjs 5
       - name: Получить условия исследования через MCP

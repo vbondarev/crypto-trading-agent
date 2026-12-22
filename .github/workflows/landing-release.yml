@@ -60,8 +60,14 @@ jobs:
       pull-requests: read
     outputs:
       codex_hash: ${{ steps.build.outputs.codex_hash }}
+      migrator_hash: ${{ steps.build.outputs.migrator_hash }}
+      importer_hash: ${{ steps.build.outputs.importer_hash }}
       codex_digest: ${{ steps.build.outputs.codex_digest }}
+      migrator_digest: ${{ steps.build.outputs.migrator_digest }}
+      importer_digest: ${{ steps.build.outputs.importer_digest }}
       codex_image: ${{ steps.build.outputs.codex_image }}
+      migrator_image: ${{ steps.build.outputs.migrator_image }}
+      importer_image: ${{ steps.build.outputs.importer_image }}
       hash: ${{ steps.build.outputs.hash }}
       digest: ${{ steps.build.outputs.digest }}
       image: ${{ steps.build.outputs.image }}
@@ -77,8 +83,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "candidate · Подготовить и проверить пару образов" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "Собрать оба образа из основной ветки параллельно" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "candidate · Подготовить и проверить четыре образа" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Собрать четыре образа из основной ветки параллельно" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Проверить содержимое образов и совместный запуск" | tee -a "$GITHUB_STEP_SUMMARY"
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
@@ -108,7 +114,7 @@ jobs:
         env:
           CACHE_MODE: ${{ steps.runtime.outcome == 'success' && 'write' || 'off' }}
         run: ./.github/landing/buildci.ps1 $env:CACHE_MODE
-      - name: Сохранить оба образа и контрольные суммы для публикации
+      - name: Сохранить четыре образа и контрольные суммы для публикации
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: save
         with:
@@ -137,8 +143,14 @@ jobs:
     needs: candidate
     env:
       SERVICE_DIGEST: ${{ needs.candidate.outputs.codex_digest }}
+      MIGRATOR_DIGEST: ${{ needs.candidate.outputs.migrator_digest }}
+      IMPORTER_DIGEST: ${{ needs.candidate.outputs.importer_digest }}
       SERVICE_ID: ${{ needs.candidate.outputs.codex_image }}
+      MIGRATOR_ID: ${{ needs.candidate.outputs.migrator_image }}
+      IMPORTER_ID: ${{ needs.candidate.outputs.importer_image }}
       SERVICE_HASH: ${{ needs.candidate.outputs.codex_hash }}
+      MIGRATOR_HASH: ${{ needs.candidate.outputs.migrator_hash }}
+      IMPORTER_HASH: ${{ needs.candidate.outputs.importer_hash }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -169,7 +181,19 @@ jobs:
           skopeo inspect --raw oci-archive:coordinator.tar > service.json
           test "sha256:$(sha256sum service.json | cut -d' ' -f1)" = "$SERVICE_DIGEST"
           [[ "$SERVICE_ID" == "$SERVICE_DIGEST" || "$SERVICE_ID" == "$(jq -er .config.digest service.json)" ]]
-      - name: Опубликовать оба образа без пересборки
+          [[ "$MIGRATOR_HASH" =~ ^[A-F0-9]{64}$ && "$MIGRATOR_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "$MIGRATOR_HASH  migrator.tar" | sha256sum --check
+          command -v skopeo || sudo apt-get install -y skopeo
+          skopeo inspect --raw oci-archive:migrator.tar > migrator.json
+          test "sha256:$(sha256sum migrator.json | cut -d' ' -f1)" = "$MIGRATOR_DIGEST"
+          [[ "$MIGRATOR_ID" == "$MIGRATOR_DIGEST" || "$MIGRATOR_ID" == "$(jq -er .config.digest migrator.json)" ]]
+          [[ "$IMPORTER_HASH" =~ ^[A-F0-9]{64}$ && "$IMPORTER_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "$IMPORTER_HASH  importer.tar" | sha256sum --check
+          command -v skopeo || sudo apt-get install -y skopeo
+          skopeo inspect --raw oci-archive:importer.tar > importer.json
+          test "sha256:$(sha256sum importer.json | cut -d' ' -f1)" = "$IMPORTER_DIGEST"
+          [[ "$IMPORTER_ID" == "$IMPORTER_DIGEST" || "$IMPORTER_ID" == "$(jq -er .config.digest importer.json)" ]]
+      - name: Опубликовать четыре образа без пересборки
         env:
           TOKEN: ${{ github.token }}
           DIGEST: ${{ needs.candidate.outputs.digest }}
@@ -199,8 +223,28 @@ jobs:
           skopeo inspect --raw "$destination" > remote.json
           cmp service.json remote.json
           echo "Pending anonymous verification: ${REVISION}-codex $SERVICE_DIGEST"
-      - name: Зафиксировать точные идентификаторы опубликованной пары
-        run: echo "Pair $REVISION ${{ needs.candidate.outputs.digest }} $SERVICE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          destination="docker://$IMAGE:${REVISION}-migrator"
+          if skopeo inspect --raw "$destination" > remote.json 2> lookup.log; then
+            cmp migrator.json remote.json || { echo 'Existing SHA has different content'; exit 1; }
+          else
+            grep -Eiq 'manifest unknown|name unknown|manifest_unknown|name_unknown' lookup.log || { echo 'Cannot establish tag absence'; exit 1; }
+            skopeo copy --preserve-digests oci-archive:migrator.tar "$destination"
+          fi
+          skopeo inspect --raw "$destination" > remote.json
+          cmp migrator.json remote.json
+          echo "Pending anonymous verification: ${REVISION}-migrator $MIGRATOR_DIGEST"
+          destination="docker://$IMAGE:${REVISION}-importer"
+          if skopeo inspect --raw "$destination" > remote.json 2> lookup.log; then
+            cmp importer.json remote.json || { echo 'Existing SHA has different content'; exit 1; }
+          else
+            grep -Eiq 'manifest unknown|name unknown|manifest_unknown|name_unknown' lookup.log || { echo 'Cannot establish tag absence'; exit 1; }
+            skopeo copy --preserve-digests oci-archive:importer.tar "$destination"
+          fi
+          skopeo inspect --raw "$destination" > remote.json
+          cmp importer.json remote.json
+          echo "Pending anonymous verification: ${REVISION}-importer $IMPORTER_DIGEST"
+      - name: Зафиксировать точные идентификаторы четырёх образов
+        run: echo "Images $REVISION ${{ needs.candidate.outputs.digest }} $SERVICE_DIGEST $MIGRATOR_DIGEST $IMPORTER_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
   anonymous:
     needs: [candidate, publish]
@@ -211,7 +255,11 @@ jobs:
       DIGEST: ${{ needs.candidate.outputs.digest }}
       ID: ${{ needs.candidate.outputs.image }}
       SERVICE_DIGEST: ${{ needs.candidate.outputs.codex_digest }}
+      MIGRATOR_DIGEST: ${{ needs.candidate.outputs.migrator_digest }}
+      IMPORTER_DIGEST: ${{ needs.candidate.outputs.importer_digest }}
       SERVICE_ID: ${{ needs.candidate.outputs.codex_image }}
+      MIGRATOR_ID: ${{ needs.candidate.outputs.migrator_image }}
+      IMPORTER_ID: ${{ needs.candidate.outputs.importer_image }}
     steps:
       - name: Получить конфигурацию проверки этой ревизии
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -235,13 +283,22 @@ jobs:
           test "sha256:$(sha256sum anonymous.json | cut -d' ' -f1)" = "$SERVICE_DIGEST"
           docker pull --platform linux/amd64 "$IMAGE@$SERVICE_DIGEST"
           test "$(docker image inspect "$IMAGE@$SERVICE_DIGEST" --format '{{.Id}}')" = "$SERVICE_ID"
+          skopeo inspect --no-creds --raw "docker://$IMAGE:${REVISION}-migrator" > anonymous.json
+          test "sha256:$(sha256sum anonymous.json | cut -d' ' -f1)" = "$MIGRATOR_DIGEST"
+          docker pull --platform linux/amd64 "$IMAGE@$MIGRATOR_DIGEST"
+          test "$(docker image inspect "$IMAGE@$MIGRATOR_DIGEST" --format '{{.Id}}')" = "$MIGRATOR_ID"
+          skopeo inspect --no-creds --raw "docker://$IMAGE:${REVISION}-importer" > anonymous.json
+          test "sha256:$(sha256sum anonymous.json | cut -d' ' -f1)" = "$IMPORTER_DIGEST"
+          docker pull --platform linux/amd64 "$IMAGE@$IMPORTER_DIGEST"
+          test "$(docker image inspect "$IMAGE@$IMPORTER_DIGEST" --format '{{.Id}}')" = "$IMPORTER_ID"
           echo 'Сверить идентификаторы и проверить совместный запуск'
           export WEB_IMAGE="$IMAGE@$DIGEST" COORDINATOR_IMAGE="$IMAGE@$SERVICE_DIGEST"
+          export MIGRATOR_IMAGE="$IMAGE@$MIGRATOR_DIGEST" IMPORTER_IMAGE="$IMAGE@$IMPORTER_DIGEST"
           export COMPOSE_PROJECT_NAME=research-ci CODEX_SIMULATION=1 RESEARCH_PORT=8080
           pwsh -NoProfile -Command '
             $ErrorActionPreference = "Stop"
             ./.github/landing/test-env.ps1
-            ./.github/landing/ready.ps1 -Mode TestStart
+            ./.github/landing/ready.ps1 -Mode TestStart -CheckMigrationFailure
             try {
               ./.github/landing/ready.ps1
               $cid = docker ps -q --filter label=com.docker.compose.project=research-ci --filter label=com.docker.compose.service=web
@@ -253,6 +310,8 @@ jobs:
           grep -Fq 'id="sol-research-ui"' page.html
           echo "Verified $REVISION $IMAGE@$DIGEST ID $ID" >> "$GITHUB_STEP_SUMMARY"
           echo "Verified coordinator $IMAGE@$SERVICE_DIGEST ID $SERVICE_ID" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified migrator $IMAGE@$MIGRATOR_DIGEST ID $MIGRATOR_ID" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified importer $IMAGE@$IMPORTER_DIGEST ID $IMPORTER_ID" >> "$GITHUB_STEP_SUMMARY"
       - name: При ошибке показать причину и порядок повторной проверки
         if: failure()
         run: echo 'Unconfirmed. Check GHCR visibility and re-run only failed jobs for this digest. See runbook.' >> "$GITHUB_STEP_SUMMARY"
