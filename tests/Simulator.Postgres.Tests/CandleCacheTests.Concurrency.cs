@@ -23,6 +23,39 @@ public sealed partial class CandleCacheTests
         public void Emit(LogEvent logEvent) => Items.Add(logEvent);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UserJoiningWarmupProtectsBlockFromEviction(bool background)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var cache = new CandleCache(Budget(10000), token) { Warming = true };
+        var first = new BlockKey(Symbol, 1, 0, 1);
+        var second = first with { Start = first.End };
+        var third = first with { Start = second.End };
+        var ready = new TaskCompletionSource<CandleBlock?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var warmup = cache.Read(first, 5000, ct => new(ready.Task.WaitAsync(ct)), token);
+        cache.Warming = false;
+        var user = cache.Read(first, 5000, _ => throw new InvalidOperationException(), token);
+        cache.Warming = true;
+        var follower = cache.Read(first, 5000, _ => throw new InvalidOperationException(), token);
+        ready.SetResult(new(first, [], [], 5000));
+        var block = await warmup;
+        Assert.NotNull(block);
+        Assert.Same(block, await user);
+        Assert.Same(block, await follower);
+        Assert.Equal(1, cache.Misses);
+        Assert.Equal(2, cache.Waits);
+
+        await cache.Read(second, 5000, _ => ValueTask.FromResult<CandleBlock?>(new(second, [], [], 5000)), token);
+        cache.Warming = background;
+        await cache.Read(third, 5000, _ => ValueTask.FromResult<CandleBlock?>(new(third, [], [], 5000)), token);
+        Assert.Contains(first, cache.Keys);
+        Assert.DoesNotContain(second, cache.Keys);
+        Assert.Contains(third, cache.Keys);
+        Assert.Equal(1, cache.Evictions);
+    }
+
     [Fact]
     public async Task ReservationAndLateCompletion()
     {

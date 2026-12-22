@@ -15,6 +15,7 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
     private sealed class Flight(BlockKey key) : TaskCompletionSource<CandleBlock?>(TaskCreationOptions.RunContinuationsAsynchronously)
     {
         internal BlockKey Key => key;
+        internal bool Demand { get; set; }
     }
 
     private readonly Dictionary<string, Flight> loading = [];
@@ -88,16 +89,17 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
                 Waits++;
                 CandleMetrics.Count("wait", minutes);
             }
+            promise.Demand |= !background;
         }
 
         if (owner)
         {
-            _ = Complete(key, request, promise, background, async ct => (CandleBlock?)(object?)await factory(state, ct));
+            _ = Complete(key, request, promise, async ct => (CandleBlock?)(object?)await factory(state, ct));
         }
         return (T)(object)(await promise.Task.WaitAsync(cancellationToken))!;
     }
 
-    private async Task Complete(string key, Request request, TaskCompletionSource<CandleBlock?> promise, bool background,
+    private async Task Complete(string key, Request request, Flight promise,
         Func<CancellationToken, ValueTask<CandleBlock?>> load)
     {
         using var scope = journal?.Start(Operation.CacheFill, level: LogEventLevel.Debug);
@@ -112,7 +114,7 @@ internal sealed class CandleCache(CandleBudget budget, CancellationToken stoppin
                 if (block != null && loading.GetValueOrDefault(key) == promise && weight + pending <= budget.Limit)
                 {
                     memory.Set(key, block);
-                    entries.Add(key, new(block.Key, block.Weight, ++tick, !background));
+                    entries.Add(key, new(block.Key, block.Weight, ++tick, promise.Demand));
                     weight += request.Weight;
                     pending -= request.Weight;
                     reserved = false;
