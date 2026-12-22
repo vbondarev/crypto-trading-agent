@@ -42,6 +42,12 @@ try {
     $layout = & "$PSScriptRoot/layout.ps1" -Paths @($application,$api)
     if ($layout.Library -cne 'Simulator.Application' -or $layout.HostProject -cne 'Simulator.WebApi') { throw 'Incorrect project roles' }
     Test-Inventory $true
+    Write-Fixture 'src/Simulator.Coordinator/Simulator.Coordinator.csproj' '<Project Sdk="Microsoft.NET.Sdk.Web" />'
+    Test-Inventory $false
+    foreach ($name in 'Migrator','Importer') {
+        Write-Fixture "src/Simulator.$name/Simulator.$name.csproj" '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>'
+    }
+    Test-Inventory $true
     Write-Fixture 'src/Данные/Данные.csproj' $library
     Push-Location $root
     try {

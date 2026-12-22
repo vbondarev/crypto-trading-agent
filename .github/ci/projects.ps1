@@ -17,6 +17,9 @@ $layout = & "$PSScriptRoot/layout.ps1" -Paths $paths
 foreach ($name in $layout.Library, $layout.HostProject) {
     $known += "src/$name/$name.csproj"
 }
+# Контроллер из BASE должен принимать как прежнюю структуру, так и полный комплект S03.
+$apps = @('Coordinator','Migrator','Importer' | ForEach-Object { "src/Simulator.$_/Simulator.$_.csproj" })
+if ($paths | Where-Object { $_ -cin $apps }) { $known += $apps }
 foreach ($path in ($known + $AdditionalJobs)) {
     if ($paths -cnotcontains $path) { throw 'Missing project' }
 }
