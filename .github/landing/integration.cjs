@@ -437,7 +437,7 @@ async function run() {
     assert.equal(rows.filter(row=>row.includes(' Accepted ')).length,2);
     assert(rows.some(line=>line.includes(' Method=POST Route=api/v1/research Status=202 ElapsedMs=')));
     assert(rows.some(line=>line.includes(' Method=GET Route=api/v1/research Status=200 ElapsedMs=')));
-    for (const op of ['Accepted','PrepareHistory','HistoryReady','CoordinatorRequested','McpContext','McpProgress','McpMarket','McpMarketAccepted','HttpReceived'])
+    for (const op of ['Accepted','PrepareHistory','HistoryReady','CoordinatorRequested','McpContext','McpProgress','McpMarket','McpMarketAccepted','NewsStarted','NewsPinned','NewsAccepted','HttpReceived'])
       assert(rows.some(line=>line.includes(' '+op+' ')),op);
     assert(rows.some(line=>line.includes(' SignalRReceived Version='+frame.version+' ')));
     assert(rows.some(line=>line.includes(' SignalRSent Version='+frame.version+' ')));
@@ -546,6 +546,14 @@ async function run() {
     const success=await wait(r=>!r.active);
     assert.equal(success.state,'Рынок завершён');
     assert.equal(success.sequence,2);
+    assert.match(success.newsDigest,/^[A-F0-9]{64}$/);
+    assert.match(success.newsConclusion,/Нет подтверждённых редакций/);
+    const news=await fetch(url+'/'+success.id+'/events');
+    assert.equal(news.status,200);
+    const eventReport=await news.json();
+    assert.equal(eventReport.events.length,0);
+    assert.equal(eventReport.acquisition.length,6);
+    assert.equal(eventReport.explanation,success.newsConclusion);
     assert((await overview()).archive.some(r=>r.id===success.id && r.marketDigest && r.state==='Рынок завершён'));
     scenario('failed-after-submit');
     const interrupted=await submit();
@@ -553,6 +561,7 @@ async function run() {
     assert.equal(final.sequence,2);
     assert.equal(final.state,'Ошибка');
     assert.equal((await fetch(url+'/'+interrupted.id+'/market')).status,404);
+    assert.equal((await fetch(url+'/'+interrupted.id+'/events')).status,404);
     assert(!(await overview()).archive.some(r=>r.id===interrupted.id));
     scenario('ok');
   }
@@ -667,6 +676,17 @@ async function parallelOwners(browser) {
   const finished=await wait(r=>!r.active);
   assert.equal(finished.state,'Рынок завершён');
   assert.equal(finished.sequence,2);
+  const eventsUrl=url+'/'+fast.id+'/events';
+  const eventsReply=await fetch(eventsUrl);
+  assert.equal(eventsReply.status,200);
+  const pinned=await eventsReply.json();
+  assert.equal(pinned.events.length,1);
+  assert.equal(pinned.events[0].fact.versions[0].item.title,'Synthetic release');
+  cookie=await connect('A');
+  assert.equal((await fetch(eventsUrl)).status,404);
+  assert(!(await overview()).archive.some(r=>r.id===fast.id));
+  cookie=await connect('B');
+  assert.deepEqual(await (await fetch(eventsUrl)).json(),pinned);
   assert.equal((await submit(key,b)).id,fast.id);
   assert.equal((await overview()).archive.filter(r=>r.id===fast.id).length,1);
   const authHeaders={Cookie:cookie,'X-Research-Auth':'1',Origin:origin};
@@ -675,7 +695,7 @@ async function parallelOwners(browser) {
   authHeaders['X-Research-Attempt']=(await identity.json()).attempt;
   assert.equal((await rawFetch(api+'end',{method:'POST',headers:authHeaders})).status,204);
   for(const headers of [{},{Cookie:cookie}]) {
-    for(const suffix of ['', '/'+fast.id, '/'+fast.id+'/market']) {
+    for(const suffix of ['', '/'+fast.id, '/'+fast.id+'/market', '/'+fast.id+'/events']) {
       assert.equal((await rawFetch(url+suffix,{headers})).status,401);
     }
     assert.equal((await rawFetch(url+'/'+fast.id+'/cancel',{method:'POST',headers})).status,401);

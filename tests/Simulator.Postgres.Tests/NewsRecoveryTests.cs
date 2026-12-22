@@ -1,0 +1,53 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Serilog;
+using Simulator.Application.Storage;
+using Simulator.Contracts.Diagnostics;
+using Simulator.Contracts.Studies;
+using Simulator.WebApi.Integrations;
+using Xunit;
+
+namespace Simulator.Postgres.Tests;
+
+using History = Simulator.Application.Storage.History;
+
+public sealed class NewsRecoveryTests : TestDatabase
+{
+    [Fact]
+    public async Task LostSessionRetainsSubsetAndRejectsOldCaller()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new ResearchStore(Connection);
+        using var log = new ResearchJournal(new LoggerConfiguration());
+        var exchange = new SimulatedMinutes();
+        var history = new History(store);
+        var loader = new HistoryLoader(history, exchange, null);
+        var access = new HistoryAccess(history, exchange, loader, store);
+        var market = new MarketMcp(new NewsSource(null), new MarketSource(exchange, store, history, loader), store, log);
+        var start = DateTimeOffset.UnixEpoch.AddDays(1);
+        var form = new Conditions("ATOMUSDT", "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
+        var run = (await store.Create("test", JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult("v"),
+            owner: "owner", profile: Guid.NewGuid(), token: token)).Run!;
+        run = (await store.Change(run, run with
+        {
+            ContextRead = true, Sequence = 2, Session = "first", MarketDigest = "market", DataVersion = "1-pin",
+        }, token))!;
+        Task<IResult> Call(int generation, string session, string name, object arguments) =>
+            ResearchMcp.Invoke(run.Id, generation, session, JsonSerializer.SerializeToElement(new
+            {
+                method = "tools/call", id = 1, @params = new { name, arguments },
+            }), store, log, access, market, token);
+        static string Text(IResult reply) => JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(reply).Value)
+            .GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+        var selected = new { sources = new[] { "Bybit", "Fed" } };
+        var original = Text(await Call(1, "first", "events", selected));
+        run = (await store.Change(run, run with { Session = "second", Generation = 2, ContextRead = false }, token))!;
+        var context = JsonSerializer.Deserialize<JsonElement>(Text(await Call(2, "second", "context", new { })));
+        Assert.Equal(selected.sources, context.GetProperty("pinnedSources").Deserialize<string[]>());
+        Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Call(1, "first", "events", selected)).StatusCode);
+        Assert.Equal(original, Text(await Call(2, "second", "events", new { sources = new[] { "OKX" } })));
+        var digest = JsonSerializer.Deserialize<JsonElement>(original).GetProperty("digest").GetString();
+        Assert.Equal("accepted", Text(await Call(2, "second", "submitEvents", new { digest, conclusion = "coverage" })));
+        Assert.NotNull((await store.Read(run.Id, token))!.NewsConclusion);
+    }
+}

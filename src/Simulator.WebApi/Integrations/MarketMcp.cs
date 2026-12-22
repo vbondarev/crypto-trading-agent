@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class MarketMcp(MarketSource source, ResearchStore store, ResearchJournal log)
+internal sealed partial class MarketMcp(NewsSource news, MarketSource source, ResearchStore store, ResearchJournal log)
 {
     internal async Task<IResult> Invoke(Research run, JsonElement call, string tool, JsonElement args, CancellationToken token)
     {
@@ -11,7 +11,17 @@ internal sealed class MarketMcp(MarketSource source, ResearchStore store, Resear
         IResult Reply(string text) => Results.Json(new { jsonrpc = ResearchContract.JsonRpc, id = call,
             result = new { content = new[] { new { type = "text", text } } } });
 
-        if (run.Sequence != 1 || run.ApiVersion != ResearchContract.ApiVersion || args.ValueKind != JsonValueKind.Object)
+        if (tool is "events" or "submitEvents")
+        {
+            var answer = await Events(run, tool, args, token);
+            return answer == null ? Error() : Reply(answer);
+        }
+        if (run.Sequence == 2 && run.MarketDigest != null && tool == "submitMarket" &&
+            args.ValueKind == JsonValueKind.Object && args.TryGetProperty("digest", out var retry) && retry.ToString() == run.MarketDigest)
+        {
+            return Reply("accepted");
+        }
+        if (run.Sequence is not (1 or 2) || run.ApiVersion != ResearchContract.ApiVersion || args.ValueKind != JsonValueKind.Object)
         {
             return Error();
         }
@@ -23,7 +33,7 @@ internal sealed class MarketMcp(MarketSource source, ResearchStore store, Resear
             await store.SaveCalculation(run.Id, json, token);
         }
         if (json == null || await store.Read(run.Id, token) is not { Active: true, Cancelling: false } current ||
-            current.Generation != run.Generation || current.Session != run.Session || current.Sequence != 1)
+            current.Generation != run.Generation || current.Session != run.Session || current.Sequence != run.Sequence)
         {
             return Error();
         }

@@ -217,7 +217,7 @@ public sealed partial class CandleCacheTests : TestDatabase
             Assert.NotNull(run.Session);
             run = (await store.Change(original, run with { ContextRead = true, Sequence = 1 }, token))!;
             Assert.Null(await store.Calculation(run.Id, token));
-            var reply = Assert.IsAssignableFrom<IValueHttpResult>(await new MarketMcp(market, store, log)
+            var reply = Assert.IsAssignableFrom<IValueHttpResult>(await new MarketMcp(new NewsSource(null), market, store, log)
                 .Invoke(run, Call, "market", JsonSerializer.SerializeToElement(new { }), token));
             var analysis = JsonSerializer.Serialize(reply.Value);
             Assert.Contains("result", analysis);

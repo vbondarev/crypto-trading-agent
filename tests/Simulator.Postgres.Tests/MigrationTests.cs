@@ -16,7 +16,7 @@ public sealed class MigrationTests : TestDatabase
         var target = IsolatedConnection();
         await using var db = new ResearchDb(target);
         var migrations = db.Database.GetMigrations().ToArray();
-        Assert.Equal(2, migrations.Length);
+        Assert.Equal(3, migrations.Length);
         var init = migrations[0];
         Assert.EndsWith("_Init", init);
         Assert.False(db.Database.HasPendingModelChanges());
@@ -138,6 +138,6 @@ public sealed class MigrationTests : TestDatabase
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
         }
 
-        Assert.Equal(11, db.Model.GetEntityTypes().Count());
+        Assert.Equal(17, db.Model.GetEntityTypes().Count());
     }
 }

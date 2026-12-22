@@ -71,7 +71,7 @@ internal sealed partial class ResearchStore
         var current = Decode((await db.Set<ChangeRow>().FindAsync([row.Version], token))!.State);
         result.Snapshot = JsonSerializer.Serialize(report, Json);
         result.AcceptedAt = DateTime.UtcNow;
-        await Save(db, row, current with { Sequence = 2, MarketDigest = digest, Action = "Результат рынка принят" }, token);
+        await Save(db, row, current with { Sequence = 2, Stage = 1, MarketDigest = digest, Action = "Рынок принят. Проверяем события" }, token);
         await tx.CommitAsync(token);
         return true;
     }

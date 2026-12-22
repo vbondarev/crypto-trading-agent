@@ -76,7 +76,7 @@ public sealed class MarketTests
         var choices = report.Horizons.SelectMany(h => h.Cells).ToDictionary(c => c.Key, MarketInterpretation.Verdict);
         var run = new Research("test", report.Conditions, "v", 1) { Sequence = 1 };
         Assert.Equal(ResearchStatus.Error, ResearchTransitions.Transition(run, new(CoordinatorStatus.Done)).State);
-        var finished = ResearchTransitions.Transition(run with { Sequence = 2, MarketDigest = "pin" }, new(CoordinatorStatus.Done));
+        var finished = ResearchTransitions.Transition(run with { Sequence = 2, MarketDigest = "pin", ApiVersion = "v2-market" }, new(CoordinatorStatus.Done));
         Assert.False(finished.Active);
         Assert.False(finished.Probe);
         Assert.Equal(ResearchStatus.MarketReady, finished.State);

@@ -16,7 +16,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221211221_SharedCandles";
+    public override string LastMigrationId => "20261222134545_NewsArchive";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -182,6 +182,49 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("research_changes");
             });
 
+        modelBuilder.Entity("Simulator.Application.Storage.CoverageScanRow", b =>
+            {
+                b.Property<string>("Source")
+                    .HasColumnType("text")
+                    .HasColumnName("source");
+
+                b.Property<long>("Completed")
+                    .HasColumnType("bigint")
+                    .HasColumnName("completed");
+
+                b.Property<int>("Pages")
+                    .HasColumnType("integer")
+                    .HasColumnName("pages");
+
+                b.Property<int>("Publications")
+                    .HasColumnType("integer")
+                    .HasColumnName("publications");
+
+                b.Property<long>("Started")
+                    .HasColumnType("bigint")
+                    .HasColumnName("started");
+
+                b.HasKey("Source", "Completed");
+
+                b.ToTable("coverage_scans");
+            });
+
+        modelBuilder.Entity("Simulator.Application.Storage.EventRow", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("text")
+                    .HasColumnName("id");
+
+                b.Property<string>("Body")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("body");
+
+                b.HasKey("Id");
+
+                b.ToTable("event_versions");
+            });
+
         modelBuilder.Entity("Simulator.Application.Storage.InputRow", b =>
             {
                 b.Property<Guid>("RunId")
@@ -254,6 +297,37 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                         Market = "linear",
                         Symbol = "ETHUSDT"
                     });
+            });
+
+        modelBuilder.Entity("Simulator.Application.Storage.NewsRow", b =>
+            {
+                b.Property<Guid>("RunId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("run_id");
+
+                b.Property<string>("Digest")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("digest");
+
+                b.Property<string>("Evidence")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("evidence");
+
+                b.Property<string>("Report")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("report");
+
+                b.Property<string>("Sources")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("sources");
+
+                b.HasKey("RunId");
+
+                b.ToTable("research_news");
             });
 
         modelBuilder.Entity("Simulator.Application.Storage.PageRow", b =>
@@ -341,6 +415,81 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("valid_parameters", "side IN ('LONG','SHORT') AND end_at > start_at AND deposit > 0 AND capital >= deposit AND leverage BETWEEN 1 AND 5 AND reinvest BETWEEN 0 AND 100 AND gain >= 0 AND loss >= 0 AND sensitivity BETWEEN 0 AND 100");
                     });
+            });
+
+        modelBuilder.Entity("Simulator.Application.Storage.ProjectSourceRow", b =>
+            {
+                b.Property<string>("Symbol")
+                    .HasColumnType("text")
+                    .HasColumnName("symbol");
+
+                b.Property<string>("Url")
+                    .HasColumnType("text")
+                    .HasColumnName("url");
+
+                b.Property<string>("Asset")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("asset");
+
+                b.Property<string>("Format")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("format");
+
+                b.Property<string>("Host")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("host");
+
+                b.Property<long?>("LastSuccess")
+                    .HasColumnType("bigint")
+                    .HasColumnName("last_success");
+
+                b.Property<string>("Proof")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("proof");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("status");
+
+                b.HasKey("Symbol", "Url");
+
+                b.ToTable("project_sources");
+            });
+
+        modelBuilder.Entity("Simulator.Application.Storage.PublicationObservationRow", b =>
+            {
+                b.Property<string>("PublicationId")
+                    .HasColumnType("text")
+                    .HasColumnName("publication_id");
+
+                b.Property<long>("Observed")
+                    .HasColumnType("bigint")
+                    .HasColumnName("observed");
+
+                b.HasKey("PublicationId", "Observed");
+
+                b.ToTable("publication_observations");
+            });
+
+        modelBuilder.Entity("Simulator.Application.Storage.PublicationRow", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("text")
+                    .HasColumnName("id");
+
+                b.Property<string>("Body")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("body");
+
+                b.HasKey("Id");
+
+                b.ToTable("publication_versions");
             });
 
         modelBuilder.Entity("Simulator.Application.Storage.RangeRow", b =>
@@ -633,6 +782,15 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Simulator.Application.Storage.NewsRow", b =>
+            {
+                b.HasOne("Simulator.Application.Storage.RunRow", null)
+                    .WithMany()
+                    .HasForeignKey("RunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Simulator.Application.Storage.PageRow", b =>
             {
                 b.HasOne("Simulator.Application.Storage.RunRow", null)
@@ -647,6 +805,15 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.HasOne("Simulator.Application.Storage.RunRow", null)
                     .WithMany()
                     .HasForeignKey("RunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Simulator.Application.Storage.PublicationObservationRow", b =>
+            {
+                b.HasOne("Simulator.Application.Storage.PublicationRow", null)
+                    .WithMany()
+                    .HasForeignKey("PublicationId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

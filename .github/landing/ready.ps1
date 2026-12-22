@@ -148,7 +148,7 @@ try {
                 $probe | docker @compose run --rm --no-deps -T importer
                 docker @compose run --rm --no-deps -T migrate
                 $counts = docker @compose exec -T db psql -XAt -U research_owner -d research -c 'SELECT (SELECT count(*) FROM "__EFMigrationsHistory"), count(*) FROM candle_versions'
-                if ($counts -ne "2|$expected") { throw 'Unexpected history after migration or import' }
+                if ($counts -ne "3|$expected") { throw 'Unexpected history after migration or import' }
             }
             if (docker ps -q --filter $label --filter label=com.docker.compose.service=web) { throw 'Unexpected Web startup' }
             if (docker ps -q --filter $label --filter label=com.docker.compose.service=coordinator) { throw 'Unexpected coordinator startup' }

@@ -11,7 +11,7 @@ internal static class ResearchMcp
     {
         if (body.TryGetProperty("method", out var method) && method.GetString() == "tools/call" &&
             body.TryGetProperty("params", out var parameters) && parameters.TryGetProperty("name", out var name) &&
-            name.GetString() is "history" or "market" or "submitMarket" && body.TryGetProperty("id", out var call) &&
+            name.GetString() is "history" or "market" or "submitMarket" or "events" or "submitEvents" && body.TryGetProperty("id", out var call) &&
             parameters.TryGetProperty("arguments", out var args))
         {
             if (await store.Read(id, token) is not { Active: true, Cancelling: false, DataVersion: not null, ContextRead: true } run ||
@@ -66,6 +66,13 @@ internal static class ResearchMcp
             {
                 tools = new object[]
                 {
+                    new { name = "events", description = "Choose official channels after market acceptance",
+                        inputSchema = new { type = "object", properties = new { sources = new { type = "array",
+                            items = new { type = "string", @enum = NewsSource.Channels } } },
+                            required = new[] { "sources" }, additionalProperties = false } },
+                    new { name = "submitEvents", description = "Confirm event assessment",
+                        inputSchema = new { type = "object", properties = new { digest = new { type = "string" },
+                            conclusion = new { type = "string" } }, required = new[] { "digest", "conclusion" }, additionalProperties = false } },
                     new { name = "market", description = "Read frozen market statistics after progress",
                         inputSchema = new { type = "object", properties = new { }, additionalProperties = false } },
                     new { name = "submitMarket", description = "Submit interpretations as key:verdict for all market cells",
@@ -107,7 +114,12 @@ internal static class ResearchMcp
                 return retries == 0 ? Error(-32001) : await Process(id, generation, session, body, store, log, retries - 1, token);
             }
 
-            text = JsonSerializer.Serialize(new { context = run.Context(), contextHash = hash }, ResearchStore.Json);
+            var pinned = run.Sequence == 2 && store is ResearchStore database ? await database.News(id, token) : null;
+            text = JsonSerializer.Serialize(new
+            {
+                context = run.Context(), contextHash = hash, pinnedSources = pinned?.Sources.Split(','),
+                acceptedExplanation = run.NewsConclusion,
+            }, ResearchStore.Json);
         }
         else if (name == ResearchContract.Progress && run.ContextRead &&
             parameters.TryGetProperty("arguments", out var fields) &&

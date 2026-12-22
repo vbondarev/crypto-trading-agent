@@ -2,6 +2,8 @@ namespace Simulator.Contracts.Studies;
 
 internal sealed record Research(string Id, Conditions Conditions, string InstructionVersion, long Version)
 {
+    public string? NewsDigest { get; init; }
+    public string? NewsConclusion { get; init; }
     public string? MarketDigest { get; init; }
     public MarketCursor? MarketCursor { get; init; }
     public Preparation? Preparation { get; init; }
@@ -34,7 +36,7 @@ internal sealed record Research(string Id, Conditions Conditions, string Instruc
     {
         researchId = Id, Conditions, InstructionVersion, MethodologyVersion, ApiVersion, DataVersion,
         coverage = new { selectionComplete = DataVersion != null, instruments = Instruments(), earlierGaps = Warning },
-        availableOperations = new[] { ResearchContract.Context, ResearchContract.Progress, "history", "market", "submitMarket" },
+        availableOperations = new[] { ResearchContract.Context, ResearchContract.Progress, "history", "market", "submitMarket", "events", "submitEvents" },
     };
 
     public string[] Instruments() => new[] { Conditions.Symbol, "BTCUSDT", "ETHUSDT" }.Distinct().ToArray();

@@ -13,8 +13,8 @@ internal static class ResearchTransitions
 
         return status.Status switch
         {
-            CoordinatorStatus.Done when run.Sequence == 2 && run.MarketDigest != null =>
-                (run with { Probe = false, Stage = 0, Action = "Анализ рынка завершён" }).Finish(ResearchStatus.MarketReady),
+            CoordinatorStatus.Done when run.Sequence == 2 && run.MarketDigest != null && (run.ApiVersion == "v2-market" || run.NewsDigest != null) =>
+                (run with { Probe = false, Stage = run.NewsDigest == null ? 0 : 1, Action = run.NewsDigest == null ? "Анализ рынка завершён" : "Рынок и события проверены" }).Finish(ResearchStatus.MarketReady),
             CoordinatorStatus.Lost => run with { Session = null, Generation = run.Generation + 1, ContextRead = false, State = ResearchStatus.Recovery },
             CoordinatorStatus.Limit => run with { State = ResearchStatus.Recovery, Reason = "Ожидание лимита ChatGPT", RetryAt = status.RetryAt },
             CoordinatorStatus.Login => run with { State = ResearchStatus.Recovery, Reason = "Требуется вход в ChatGPT", RetryAt = null },
