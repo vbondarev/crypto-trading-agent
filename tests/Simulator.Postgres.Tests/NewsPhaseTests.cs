@@ -8,6 +8,19 @@ namespace Simulator.Postgres.Tests;
 
 public sealed class NewsPhaseTests : TestDatabase
 {
+    [Theory]
+    [InlineData("2024-06-01")]
+    [InlineData("2024-06-01T00:00:00")]
+    [InlineData("Sat, 1 Jun 2024 00:00:00")]
+    public void NeverAssumeMidnightOrLocalZone(string date)
+    {
+        var item = Assert.Single(NewsSource.Parse("example", "https://example.org/feed",
+            $"<rss><channel><item><title>Policy</title><link>https://example.org/post</link><pubDate>{date}</pubDate></item></channel></rss>"));
+        Assert.Null(item.Published);
+        Assert.Equal(date, item.Record!.PublishedAs);
+        Assert.Equal("Нет точного времени", item.Phase);
+    }
+
     private const long Hour = MarketInput.Hour;
     private const long Week = 168 * Hour;
     private static readonly long Start = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
@@ -16,7 +29,68 @@ public sealed class NewsPhaseTests : TestDatabase
     {
         var record = new { title, url = "https://announcements.bybit.com/" + slug, publishTime = at };
         var body = JsonSerializer.Serialize(new { retCode = 0, result = new { list = new[] { record } } });
-        return Assert.Single(NewsSource.Parse("Bybit", NewsSource.Address("Bybit"), body));
+        return Assert.Single(NewsSource.Parse("Bybit", NewsFixture.Address("Bybit"), body));
+    }
+
+    [Fact]
+    public void EditorialOnThePublishersSiteCannotProveARelease()
+    {
+        var source = NewsFixture.Exchange("Bybit") with
+        {
+            Id = "local", Publisher = "issuer", Category = "macro", Format = "rss",
+            Url = "https://example.org/feed", Competence = "release:/press/",
+        };
+        var item = new Publication("local", "https://example.org/press/1", "Release", "message", "issuer", 1);
+        var phase = new NewsAnalysis.PhaseWindow("Сообщение", 2, null, null);
+        string? Check(Publication candidate) => NewsProof.Check(new("test", 2, [new("id", candidate, 2, 2, "test")]),
+            phase, [source], [new("a", "id", "issuer", candidate.Title, "exchange", phase.Phase, 1, 2, null, false)],
+            "ETHUSDT", 3).Evidence;
+        Assert.Equal("id", Check(item));
+        Assert.Null(Check(item with { Url = "https://example.org/opinion/1" }));
+        Assert.Null(Check(item with { Title = "Op-ed on policy" }));
+        Assert.Null(Check(item with { Title = "Weekly review" }));
+        Assert.Null(Check(item with { Url = "https://other.org/press/1" }));
+    }
+
+    [Fact]
+    public void ConfirmationIsSpecificToPhaseMarketIssuerAndHistoricalCutoff()
+    {
+        var planned = PublicationPhases.ClassifyPublic(Exchange(
+            "Bybit will list BTCUSDT Perpetual Contract at 2026-12-01 04:00 UTC", "plan", Start));
+        var done = PublicationPhases.ClassifyPublic(Exchange(
+            "Bybit has listed BTCUSDT Perpetual Contract at 2026-12-01 04:00 UTC", "done", Start + 5 * Hour));
+        var channel = NewsFixture.Exchange("Bybit") with { Competence = "venue:BYBIT:PERPETUAL CONTRACT" };
+        var facts = new NewsAnalysis.Fact("plan", Start,
+            [new("plan", planned, Start, Start, "archive"), new("done", done, Start + 5 * Hour, Start + 5 * Hour, "archive")]);
+        var announcement = new NewsAnalysis.PhaseWindow("Анонс", Start, null, null);
+        var execution = new NewsAnalysis.PhaseWindow("Факт", Start + 5 * Hour, null, null);
+        var cutoff = Start + 6 * Hour;
+        var claims = new List<NewsDay.Claim>
+        {
+            new("a", "plan", "Bybit", planned.Title, "exchange", "Анонс", Start, Start, null, false),
+        };
+        Assert.Equal("plan", NewsProof.Check(facts, announcement, [channel], claims, "BTCUSDT", cutoff).Evidence);
+        Assert.Null(NewsProof.Check(facts, execution, [channel], claims, "BTCUSDT", cutoff).Evidence);
+        claims.Add(new("b", "done", "Bybit", done.Title, "exchange", "Факт", execution.Time, execution.Time, null, false));
+        Assert.Equal("done", NewsProof.Check(facts, execution, [channel], claims, "BTCUSDT", cutoff).Evidence);
+        Assert.Null(NewsProof.Check(facts, execution, [channel], claims, "BTCUSDT", execution.Time).Evidence);
+        var renamed = PublicationPhases.ClassifyPublic(Exchange(
+            "Bybit has listed BTCUSDT Perpetual Contract at 2026-12-01 04:00 UTC", "done", execution.Time)
+            with { Source = "another-channel" });
+        Assert.Equal("Факт", renamed.Phase);
+        Assert.Equal("done", NewsProof.Check(facts with { Versions = [facts.Versions[1] with { Item = renamed }] },
+            execution, [channel with { Id = renamed.Source }], claims, "BTCUSDT", cutoff).Evidence);
+        Assert.Null(NewsProof.Check(facts, execution, [channel], claims, "ETHUSDT", cutoff).Evidence);
+        foreach (var wrong in new[]
+        {
+            channel with { Trial = true }, channel with { Purpose = "context" }, channel with { Purpose = "discovery" },
+            channel with { Competence = "venue:BYBIT:SPOT" }, channel with { Publisher = "OKX" },
+        })
+        {
+            Assert.Null(NewsProof.Check(facts, execution, [wrong], claims, "BTCUSDT", cutoff).Evidence);
+        }
+        claims.Add(claims[1] with { Id = "c", Supersedes = "b", Withdrawn = true });
+        Assert.Null(NewsProof.Check(facts, execution, [channel], claims, "BTCUSDT", cutoff).Evidence);
     }
 
     private static MarketInput[] Bars(long at)
@@ -150,7 +224,7 @@ public sealed class NewsPhaseTests : TestDatabase
         var actual = Exchange("Bybit has listed BTCUSDT Spot at 2026-12-08 06:00 UTC", "done", at + 7 * Hour);
         var independent = Exchange("Bybit will list BTCUSDT Spot at 2026-12-08 08:00 UTC", "separate", at);
         const string other = """{"code":"0","data":[{"details":[{"title":"OKX will list BTCUSDT Spot at 2026-12-08 04:00 UTC","url":"https://www.okx.com/own","pTime":"123"}]}]}""";
-        var okx = Assert.Single(NewsSource.Parse("OKX", NewsSource.Address("OKX"), other));
+        var okx = Assert.Single(NewsSource.Parse("OKX", NewsFixture.Address("OKX"), other));
         await store.Archive([announcement, independent, okx], at, token);
         await store.Archive([copy], at + 1, token);
         await store.Archive([move], at + Hour, token);

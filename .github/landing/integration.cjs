@@ -38,9 +38,7 @@ function checkSettings() {
   rejects('Postgres:Migrations:SecretFile',{Postgres:{Migrations:{SecretFile:''}}},['migrate']);
   rejects('Postgres:Port',{Postgres:{Port:'PRIVATE-MARKER'}},['migrate']);
   const database=JSON.parse(compose('exec','-T','web','cat','/app/appsettings.json')).Postgres;
-  assert.deepEqual(database,{Host:'db',Port:5432,Database:'research',
-    Application:{Username:'research_app',SecretFile:'/run/secrets/app'},
-    Migrations:{Username:'research_owner',SecretFile:'/run/secrets/owner'}});
+  assert.deepEqual(database,{Host:'db',Port:5432,Database:'research'});
   rejects('Coordinator:Address',{Coordinator:{Address:'https://example.invalid'}});
   rejects('Codex:McpAddress',{Codex:{McpAddress:'https://example.invalid:8081'}},['coordinator'],{CODEX_SIMULATION:'1'});
   rejects('ResearchWorker:PollMilliseconds',{ResearchWorker:{PollMilliseconds:0}});
@@ -552,7 +550,10 @@ async function run() {
     assert.equal(news.status,200);
     const eventReport=await news.json();
     assert.equal(eventReport.events.length,0);
-    assert.equal(eventReport.acquisition.length,6);
+    const selectedSources=Object.keys(eventReport.sourceNames);
+    assert.equal(eventReport.acquisition.length,Math.max(1,selectedSources.length));
+    assert(!selectedSources.includes('source-3') && !selectedSources.includes('source-117'));
+    if(selectedSources.length) assert.deepEqual(eventReport.acquisition.map(c=>c.source).sort(),selectedSources.sort());
     assert.equal(eventReport.explanation,success.newsConclusion);
     assert((await overview()).archive.some(r=>r.id===success.id && r.marketDigest && r.state==='Рынок завершён'));
     scenario('failed-after-submit');
@@ -682,6 +683,8 @@ async function parallelOwners(browser) {
   const pinned=await eventsReply.json();
   assert.equal(pinned.events.length,1);
   assert.equal(pinned.events[0].fact.versions[0].item.title,'Synthetic release');
+  assert.equal(pinned.events[0].fact.phases[0].confirmation.evidence,pinned.events[0].fact.versions[0].id);
+  assert.deepEqual(await (await fetch(eventsUrl)).json(),pinned);
   cookie=await connect('A');
   assert.equal((await fetch(eventsUrl)).status,404);
   assert(!(await overview()).archive.some(r=>r.id===fast.id));

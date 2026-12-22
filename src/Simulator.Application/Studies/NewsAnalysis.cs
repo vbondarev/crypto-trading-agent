@@ -1,11 +1,25 @@
 using Simulator.Application.Storage;
 using System.Text.RegularExpressions;
+using System.Text.Json.Serialization;
 
 namespace Simulator.Application.Studies;
 
 internal static class NewsAnalysis
 {
-    internal sealed record PhaseWindow(string Phase, long Time, Move? Before, Move? After);
+    internal sealed record PhaseWindow(string Phase, long Time, Move? Before, Move? After)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Confirmation? Confirmation { get; init; }
+    }
+    internal sealed record SourceRole(string Id, string Purpose, string Category, string Competence, bool Trial, string Limitations)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Publisher { get; init; }
+        internal static SourceRole Of(NewsChannel channel) =>
+            new(channel.Id, channel.Purpose, channel.Category, channel.Competence, channel.Trial, channel.Limitations) { Publisher = channel.Publisher };
+    }
+
+    internal sealed record Confirmation(string? Evidence, string Reason);
     internal sealed record Fact(string Key, long Time, Publication.Revision[] Versions)
     {
         public PhaseWindow[] Phases { get; init; } = [];
@@ -14,13 +28,23 @@ internal static class NewsAnalysis
     internal sealed record Comparison(string Name, Move? Value, Move? Difference);
     internal sealed record Reaction(Move? Before, Move? After, Comparison[] Comparisons, int Controls, Move? Placebo);
     internal sealed record Entry(Fact Fact, Reaction Reaction, bool Mixed);
-    internal sealed record Report(long Start, long End, Publication.Coverage[] Coverage, Entry[] Events, string Summary, Publication.Coverage[]? Acquisition = null);
+    internal sealed record Report(long Start, long End, Publication.Coverage[] Coverage, Entry[] Events, string Summary, Publication.Coverage[]? Acquisition = null)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? ModelLimit { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SelectionKey { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SourceRole[]? Roles { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string>? SourceNames { get; init; }
+    }
 
     private const long Hour = MarketInput.Hour;
 
     private static bool Eligible(Publication.Revision revision, long end) =>
         revision.Available < end && revision.Observed < end && (revision.Item.Published == null || revision.Item.Published < end) &&
-        revision.Item.Source != "BLS-Series" && revision.Item.Phase != "Снимок страницы" &&
+        revision.Item.Source != "BLS-Series" && revision.Item.Phase is not ("Нет точного времени" or "Снимок страницы" or "Значение ряда" or "Запись реестра") &&
         (revision.Item.Source != "Project" || (!string.IsNullOrWhiteSpace(revision.Item.Identity) && revision.Item.Asset != null));
 
     // Область наблюдения, а не обещание полного архива. Не соединяем наблюдения через пропущенные часы.
@@ -52,13 +76,13 @@ internal static class NewsAnalysis
         }).ToArray();
     }
 
-    internal static Fact[] Select(Publication.Revision[] archive, string[] channels, string symbol, long start, long cutoff)
+    internal static Fact[] Select(Publication.Revision[] archive, string[] channels, string symbol, long start, long cutoff, IReadOnlySet<string>? macro = null)
     {
         var asset = symbol.EndsWith("USDT", StringComparison.Ordinal) ? symbol[..^4] : symbol;
         var match = new Regex(@"(?<![A-Z0-9])" + Regex.Escape(asset) + @"(?:USDT)?(?![A-Z0-9])",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
         var permitted = archive.Where(x => channels.Contains(x.Item.Source) && Eligible(x, cutoff) &&
-                (x.Item.Asset != null ? x.Item.Asset == symbol : x.Item.Source is "Fed" or "CPI" or "Jobs" || match.IsMatch(x.Item.Title)))
+                (x.Item.Asset != null ? x.Item.Asset == symbol : (macro?.Contains(x.Item.Source) ?? x.Item.Source is "Fed" or "CPI" or "Jobs") || match.IsMatch(x.Item.Title)))
             .Select(x => x with { Item = PublicationPhases.Classify(x.Item, symbol) })
             .Where(x => x.Item.Phase != "Факт" || x.Item.Occurred < cutoff)
             .OrderBy(x => x.Available).ThenBy(x => x.Id, StringComparer.Ordinal).DistinctBy(x => x.Id).ToArray();

@@ -1,6 +1,8 @@
 param([ValidateSet('Permanent','TestStart','TestCheck','TestCleanup','Wait')][string]$Mode = 'Wait',
-    [switch]$CheckMigrationFailure, [ValidateSet('Use','Stage','Activate','Rollback','CancelStage')][string]$SecretAction = 'Use',
-    [string]$StartAt, [switch]$Recreate)
+    [switch]$CheckMigrationFailure,
+    [string]$StartAt, [switch]$Recreate,
+    [ValidateSet('Pull','Import')][string]$Operation,
+    [string]$HistoryFile)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location "$PSScriptRoot/../.."
@@ -17,12 +19,32 @@ if ($null -ne $env:POSTGRES_PORT -or $null -ne $env:LANDING_PORT -or $null -ne $
 $compose = @('compose','--env-file','landing.env','-f','compose.yaml')
 $test = $Mode -ne 'Permanent'
 $address = "http://127.0.0.1:$port"
-if (($StartAt -and ($test -or $SecretAction -ne 'Use' -or $StartAt -cne $address)) -or ($Recreate -and !$StartAt)) {
+if (($Operation -and ($test -or $StartAt)) -or ([bool]$HistoryFile -ne ($Operation -eq 'Import')) -or
+    ($StartAt -and ($test -or $StartAt -cne $address)) -or ($Recreate -and !$StartAt)) {
     throw 'Проверьте режим запуска и адрес'
 }
 $lease = $null
+. "$PSScriptRoot/bootstrap.ps1"
+function Wait-LandingServices {
+    foreach ($i in 1..40) {
+        try {
+            $null = Invoke-RestMethod "http://127.0.0.1:$port/health" -TimeoutSec 2
+            $null = docker @compose exec -T coordinator bash -c 'exec 3<>/dev/tcp/localhost/8080; printf "GET /health HTTP/1.0\r\n\r\n" >&3; head -1 <&3 | grep "200"'
+            if (!$LASTEXITCODE) { return }
+        } catch { }
+        Start-Sleep 1
+    }
+    throw 'Compose readiness timeout'
+}
+function Initialize-ProjectVolume {
+    $volume = "${project}_pgdata"
+    $existing = docker volume ls --format '{{.Name}}'
+    if ($existing -cnotcontains $volume) {
+        docker volume create --label "com.docker.compose.project=$project" --label 'com.docker.compose.volume=pgdata' $volume | Out-Null
+    }
+    Initialize-ResearchCluster $volume
+}
 if ($test) {
-    if ($SecretAction -ne 'Use') { throw 'Ротация возможна только при локальном запуске' }
     if ($project -cnotmatch '\A(research-ci|research195tests|research207tests|research197-check|pair-[0-9a-f-]{36})\z' -or
         $env:CODEX_SIMULATION -ne '1' -or $env:RESEARCH_PORT -notmatch '\A[1-9][0-9]{0,4}\z' -or
         [int]$env:RESEARCH_PORT -gt 65535 -or $env:RESEARCH_PORT -in @($port,$dbPort,'58195') -or
@@ -36,9 +58,8 @@ if ($test) {
     throw 'Expected the permanent project'
 } else {
     . "$PSScriptRoot/local-secrets.ps1"
-    $store = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'CryptoAgent-research195'
-    Initialize-LandingSecrets -Project $PWD.Path -Root $store -Action $SecretAction -Lease ([ref]$lease)
-    if ($SecretAction -in 'Stage','CancelStage') { return }
+    $store = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'CryptoAgent-projections'
+    Initialize-LandingSecrets -Project $PWD.Path -Root $store -Lease ([ref]$lease)
 }
 try {
     if ($test) { $env:LANDING_PORT = $port; $env:POSTGRES_PORT = $dbPort }
@@ -48,7 +69,7 @@ try {
         try {
             $model = docker @compose --profile tools config --format json 2>$null | ConvertFrom-Json
             if ($LASTEXITCODE -or $model.secrets.owner.file -cne $env:POSTGRES_OWNER_FILE -or
-                $model.secrets.app.file -cne $env:POSTGRES_APP_FILE) { throw 'Подмена источника' }
+                $model.secrets.web.file -cne $env:POSTGRES_WEB_FILE -or $model.secrets.app.file -cne $env:POSTGRES_APP_FILE) { throw 'Подмена источника' }
         } catch { throw 'Ошибка проверки локальной конфигурации Compose [***]' }
     }
     $importer = $model.services.importer
@@ -79,12 +100,11 @@ try {
         db=@{'/var/lib/postgresql/data'='pgdata'}
         migrate=@{}
     }
-    $init = '/docker-entrypoint-initdb.d/10-roles.sh'
-    $secrets = @{web=@('app'); coordinator=@(); db=@('owner','app'); migrate=@('owner')}
+    $secrets = @{web=@('web'); coordinator=@(); db=@(); migrate=@('owner')}
     $volumes = @()
     foreach ($role in $paths.Keys) {
         $service = $model.services.$role
-        $count = $paths[$role].Count + [int]($role -eq 'db')
+        $count = $paths[$role].Count
         if (($role -in 'web','coordinator' -and $service.environment.CODEX_SIMULATION -ne $env:CODEX_SIMULATION) -or
             $service.volumes.Count -ne $count -or $service.secrets.Count -ne $secrets[$role].Count -or
             $service.networks.PSObject.Properties.Name -cnotcontains 'default' -or @($service.networks.PSObject.Properties).Count -ne 1 -or $service.network_mode) { throw 'Unexpected service configuration' }
@@ -92,8 +112,6 @@ try {
             if ($secret.source -cnotin $secrets[$role] -or ($secret.target -and $secret.target -cnotin @($secret.source,"/run/secrets/$($secret.source)"))) { throw 'Unexpected secret' }
         }
         foreach ($mount in $service.volumes) {
-            if ($role -eq 'db' -and $mount.target -ceq $init -and $mount.type -eq 'bind' -and $mount.read_only -and
-                [IO.Path]::GetFullPath($mount.source) -eq (Resolve-Path docker/init.sh).Path) { continue }
             if ($mount.target -eq '/pgspace' -and (!$mount.read_only -or $mount.volume.subpath -cne 'space')) { throw 'Unsafe space probe' }
             $key = $paths[$role][$mount.target]
             $volume = $model.volumes.$key
@@ -103,12 +121,28 @@ try {
         }
     }
     if (!$test) {
-        if ($StartAt) {
+        if ($Operation -eq 'Pull') {
+            docker @compose --profile tools pull
+            return
+        }
+        if ($StartAt -or $Operation -eq 'Import') {
+            Initialize-ProjectVolume
+            docker @compose up -d --no-build --pull never --wait db *> $null
+            foreach ($role in 'importer','migrate') {
+                docker @compose run --rm -T --no-deps $role --check-role *> $null
+                if ($LASTEXITCODE) { throw 'Проверка доступа к БД отклонена' }
+            }
+            if ($Operation -eq 'Import') {
+                docker @compose run --rm --no-deps -T migrate
+                Get-Content -Encoding utf8 -LiteralPath $HistoryFile | docker @compose run --rm --no-deps -T importer
+                return
+            }
             $options = @('up','-d','--no-build','--pull','never','--wait')
             if ($Recreate) { $options += '--force-recreate' }
             try {
                 docker @compose @options *> $null
                 if ($LASTEXITCODE) { throw 'Compose' }
+                Wait-LandingServices
             } catch { throw 'Локальный запуск не завершён. Секреты [***]' }
         }
         return $address
@@ -125,6 +159,7 @@ try {
             $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, [int]$address)
             try { $probe.Start() } finally { $probe.Stop() }
         }
+        Initialize-ProjectVolume
         if ($CheckMigrationFailure) {
             # Имитация неверной настройки только для мигратора в одноразовом проекте.
             $PSNativeCommandUseErrorActionPreference = $false
@@ -148,7 +183,7 @@ try {
                 $probe | docker @compose run --rm --no-deps -T importer
                 docker @compose run --rm --no-deps -T migrate
                 $counts = docker @compose exec -T db psql -XAt -U research_owner -d research -c 'SELECT (SELECT count(*) FROM "__EFMigrationsHistory"), count(*) FROM candle_versions'
-                if ($counts -ne "3|$expected") { throw 'Unexpected history after migration or import' }
+                if ($counts -ne "4|$expected") { throw 'Unexpected history after migration or import' }
             }
             if (docker ps -q --filter $label --filter label=com.docker.compose.service=web) { throw 'Unexpected Web startup' }
             if (docker ps -q --filter $label --filter label=com.docker.compose.service=coordinator) { throw 'Unexpected coordinator startup' }
@@ -170,14 +205,14 @@ try {
         $c = @($containers | Where-Object { $_.Config.Labels.'com.docker.compose.service' -ceq $role })
         if ($c.Count -ne 1) { throw 'Unexpected service identity' }
         $c = $c[0]
-        $count = $paths[$role].Count + [int]($role -eq 'db') + $secrets[$role].Count
+        $count = $paths[$role].Count + $secrets[$role].Count
         if (($role -in 'web','coordinator' -and $c.Config.Env -cnotcontains 'CODEX_SIMULATION=1') -or
             $c.Mounts.Count -ne $count -or ($role -eq 'migrate' -and ($c.State.Status -ne 'exited' -or $c.State.ExitCode)) -or
             ($role -ne 'migrate' -and (!$c.NetworkSettings.Networks.$network -or @($c.NetworkSettings.Networks.PSObject.Properties).Count -ne 1))) {
             throw 'Unexpected test container'
         }
         foreach ($m in $c.Mounts) {
-            if ($m.Type -eq 'bind' -and !$m.RW -and (($role -eq 'db' -and $m.Destination -ceq $init) -or
+            if ($m.Type -eq 'bind' -and !$m.RW -and (
                 $m.Destination -cin @($secrets[$role] | ForEach-Object { "/run/secrets/$_" }))) { continue }
             if ($m.Type -ne 'volume' -or $m.Name -cne "$($project)_$($paths[$role][$m.Destination])" -or
                 ($m.Destination -ceq '/pgspace' -and $m.RW)) { throw 'Unsafe mount' }
@@ -194,16 +229,8 @@ try {
         return
     }
     if ($Mode -eq 'TestCheck') { return }
-    foreach ($i in 1..40) {
-        try {
-            $null = Invoke-RestMethod "http://127.0.0.1:$port/health" -TimeoutSec 2
-            docker @compose exec -T coordinator bash -c 'exec 3<>/dev/tcp/localhost/8080; printf "GET /health HTTP/1.0\r\n\r\n" >&3; head -1 <&3 | grep "200"'
-            if (!$LASTEXITCODE) { return }
-        } catch { }
-        Start-Sleep 1
-    }
-    throw 'Compose readiness timeout'
+    Wait-LandingServices
 } finally {
-    if ($lease) { $lease.Dispose() }
+    if ($lease) { Close-LandingSecrets $lease }
     if ($test) { $env:LANDING_PORT = $null; $env:POSTGRES_PORT = $null }
 }

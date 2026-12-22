@@ -4,22 +4,23 @@ namespace Simulator.DatabaseHosting.Extensions;
 
 internal static class DatabaseSettings
 {
-    internal static void AddPostgresOptions(this IServiceCollection services, IConfiguration settings, string role)
+    internal static void AddPostgresOptions(this IServiceCollection services, IConfiguration settings, string role, bool web = false)
     {
-        var credentials = settings.GetSection("Postgres:" + role);
+        var name = web ? "web" : role == "Migrations" ? "owner" : "app";
         services.StartupOptions<PostgresOptions>().Bind(settings.GetSection("Postgres"))
             .Configure(o =>
             {
                 o.Port = Number(settings["Postgres:Port"]);
                 o.Role = role;
-                o.Username = credentials["Username"] ?? string.Empty;
-                o.SecretFile = credentials["SecretFile"] ?? string.Empty;
+                o.Web = web;
+                o.OpenProjection = OperatingSystem.IsWindows() ? null : () => new FileStream("/run/secrets/" + name, FileMode.Open, FileAccess.Read,
+                    FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
             })
             .Validate(o => !string.IsNullOrEmpty(o.Host), "Postgres:Host — значение обязательно.")
             .Validate(o => !string.IsNullOrEmpty(o.Database), "Postgres:Database — значение обязательно.")
             .Validate(o => o.Port is > 0 and <= 65535, "Postgres:Port — недопустимый порт.")
-            .Validate(o => o.Username.Length > 0, $"Postgres:{role}:Username — значение обязательно.")
-            .Validate(o => o.SecretFile.Length > 0, $"Postgres:{role}:SecretFile — значение обязательно.");
+            .Validate(_ => !settings.GetSection("Postgres:Application").Exists(), "Postgres:Application:Username, Postgres:Application:SecretFile — запрещено.")
+            .Validate(_ => !settings.GetSection("Postgres:Migrations").Exists(), "Postgres:Migrations:SecretFile — запрещено.");
     }
 
     internal static void AddStorageOptions(this IServiceCollection services, IConfiguration settings, IConfiguration environment, bool web)

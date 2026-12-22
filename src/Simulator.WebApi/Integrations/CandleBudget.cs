@@ -4,6 +4,7 @@ namespace Simulator.WebApi.Integrations;
 
 internal sealed class CandleBudget
 {
+    internal BlockMemory Memory { get; } = new();
     private long limit, initial, reserve;
     internal long Limit => Interlocked.Read(ref limit);
 
@@ -27,7 +28,11 @@ internal sealed class CandleBudget
         {
             next = Math.Min(initial, Limit + Math.Min(initial / 10, (available - reserve) / 2));
         }
-        Interlocked.Exchange(ref limit, next);
+        lock (Memory.Gate)
+        {
+            Interlocked.Exchange(ref limit, next);
+            Memory.Trim(next);
+        }
     }
 
     internal static async Task<long> Available(bool inContainer, CancellationToken token)

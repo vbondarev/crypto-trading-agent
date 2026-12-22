@@ -936,6 +936,7 @@ body { --landing-width: 100cqw; }
 #market-result .news small {color:#bfcbde}
 #market-result .news-detail aside {margin:0}
 #market-result .news a {color:#acc6ff}
+#market-result .news a[data-proof] {display:inline-block; max-width:100%; overflow-wrap:anywhere}
 #market-result .news-pin {position:absolute; top:0; transform:translateX(-50%); color:#fcd34d; padding:0 6px; background:#1b283cdd}
 @media(max-width:800px){#market-result .news-columns {grid-template-columns:minmax(0,1fr)}}
 #market-result .news-pin {width:30px; padding:0; font-size:12px}

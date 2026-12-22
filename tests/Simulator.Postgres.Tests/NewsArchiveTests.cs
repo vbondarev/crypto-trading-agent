@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
+using Simulator.DatabaseHosting.Integrations;
 using Simulator.WebApi.Integrations;
 using Xunit;
 
@@ -13,13 +14,166 @@ using Research = Simulator.Contracts.Studies.Research;
 
 public sealed class NewsArchiveTests : TestDatabase
 {
+    private sealed class Response(string text) : HttpMessageHandler, IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(this, false);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(text) });
+    }
+
+    [Theory]
+    [InlineData("Retraction:", true, "Fed")]
+    [InlineData("Correction:", false, "Fed")]
+    [InlineData("Retraction:", true, "FedAll")]
+    [InlineData("Correction:", false, "FedAll")]
+    public async Task ExplicitReplacementAcrossUrlsChangesOnlyLaterDecisions(string prefix, bool withdrawn, string secondFeed)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new ResearchStore(Connection);
+        var options = NewsFixture.Limits;
+        options.CacheEnabled = true;
+        var budget = new CandleBudget();
+        budget.Update(256L * 1024 * 1024, 50);
+        var cache = new NewsCache(store, budget, options, token);
+        const string url = "https://www.federalreserve.gov/newsevents/pressreleases/policy";
+        async Task<(NewsChannel Channel, NewsDay Data)> Load(string item, string feed)
+        {
+            var selection = await store.SelectNewsAsync("ETHUSDT", token);
+            using var factory = new Response($"<rss xmlns:dct='http://purl.org/dc/terms/'><channel>{item}</channel></rss>");
+            var source = new NewsSource(factory, options, cache);
+            await source.CollectAsync(selection, selection.Channels.Single(x => x.Id == feed), 0,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), token);
+            selection = await store.SelectNewsAsync("ETHUSDT", token);
+            var channel = selection.Channels.Single(x => x.Id == feed);
+            return (channel, (await cache.RangeAsync(selection, channel, 0, long.MaxValue, token))!);
+        }
+
+        var first = await Load($"<item><title>Decision</title><link>{url}</link><pubDate>Sat, 1 Jun 2024 12:00:00 GMT</pubDate></item>", "Fed");
+        var original = Assert.Single(first.Data.Versions);
+        var initial = new NewsAnalysis.Fact("fact", original.Available, [original]);
+        var phase = new NewsAnalysis.PhaseWindow("Сообщение", original.Available, null, null);
+        var proof = NewsProof.Check(initial, phase, [first.Channel], [.. first.Data.Facts], "ETHUSDT", original.Available + 1);
+        Assert.Equal(original.Id, proof.Evidence);
+        var form = new Conditions("ETHUSDT", "LONG", DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow, 50, 500, 5, 50, 10, 10, 20);
+        var run = (await store.Create("prior", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
+            owner: "prior", profile: Guid.NewGuid(), token: token)).Run!;
+        run = (await store.Change(run, run with { ContextRead = true, Sequence = 2, Session = "prior", MarketDigest = "market" }, token))!;
+        var saved = JsonSerializer.Serialize(initial with { Phases = [phase with { Confirmation = proof }] }, ResearchStore.Json);
+        var pinned = (await store.PinNews(run, "Fed", [original.Id], [], [], saved, token))!;
+
+        var later = await Load($"<item><title>{prefix} Decision</title><link>{url}2</link><dct:replaces>{url}</dct:replaces>" +
+            "<pubDate>Sun, 2 Jun 2024 12:00:00 +0000</pubDate></item>", secondFeed);
+        var change = Assert.Single(later.Data.Facts, x => x.Supersedes != null);
+        Assert.Equal(withdrawn, change.Withdrawn);
+        string? Check(NewsDay day, long end) => NewsProof.Check(new("fact", original.Available, [original]),
+            new("Сообщение", original.Available, null, null), [first.Channel], [.. day.Facts], "ETHUSDT", end).Evidence;
+        var combined = first.Data with { Facts = [.. first.Data.Facts, change] };
+        Assert.Equal(original.Id, Check(combined, change.Available));
+        Assert.Null(Check(combined, change.Available + 1));
+        Assert.Equal(original.Id, Check(first.Data with { Facts = [.. first.Data.Facts, change with { Author = "other" }] },
+            change.Available + 1));
+        Assert.NotEqual(change.Supersedes, NewsProof.DocumentId(later.Channel with { Asset = "other" }, url));
+        var reopened = (await new ResearchStore(Connection).News(run.Id, token))!;
+        Assert.Equal(pinned.Digest, reopened.Digest);
+        Assert.Equal(saved, reopened.Report);
+        Assert.Equal(original.Id, Check(first.Data, change.Available + 1));
+    }
+
+    [Fact]
+    public async Task AtomRejectsAmbiguousTimestampsAndNormalizesAnExplicitOffset()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new ResearchStore(Connection);
+        await using var owner = new ResearchDb(OwnerConnection);
+        await owner.Database.ExecuteSqlRawAsync("""
+            UPDATE news_channels SET format='atom' WHERE id='Fed';
+            UPDATE news_channels SET automatic=true,verification='verified',checked_at=now(),proof='test' WHERE id='Fed'
+            """, token);
+        const string feed = """
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry><title>Exact</title><link href="https://www.federalreserve.gov/a"/><published>2024-01-01T03:00:00+03:00</published></entry>
+              <entry><title>No offset</title><link href="https://www.federalreserve.gov/b"/><published>2024-01-01T00:00:00</published></entry>
+              <entry><title>Day</title><link href="https://www.federalreserve.gov/c"/><published>2024-01-01</published></entry>
+            </feed>
+            """;
+        var selection = await store.SelectNewsAsync("ETHUSDT", token);
+        var cache = new NewsCache(store, new CandleBudget(), NewsFixture.Limits, token);
+        using var handler = new Response(feed);
+        var source = new NewsSource(handler, NewsFixture.Limits, cache);
+        await source.CollectAsync(selection, selection.Channels.Single(x => x.Id == "Fed"), 0,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), token);
+        selection = await store.SelectNewsAsync("ETHUSDT", token);
+        var rows = await cache.RangeAsync(selection, selection.Channels.Single(x => x.Id == "Fed"), 0, long.MaxValue, token);
+        Assert.Equal(3, rows!.Versions.Length);
+        Assert.Equal(1704067200000L, Assert.Single(rows.Versions, r => r.Item.Published != null).Item.Published);
+        Assert.Equal("Exact", Assert.Single(rows.Facts).Action);
+    }
+
+    [Fact]
+    public async Task CorrectedRegisterDocumentRetainsDatePrecisionAndPredecessor()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new ResearchStore(Connection);
+        var selection = await store.SelectNewsAsync("ETHUSDT", token);
+        var cache = new NewsCache(store, new CandleBudget(), NewsFixture.Limits, token);
+        using var handler = new Response("""
+            {"total_pages":1,"count":2,"results":[
+              {"title":"Rule","html_url":"https://www.federalregister.gov/a","document_number":"A","publication_date":"2024-01-01"},
+              {"title":"Correction","html_url":"https://www.federalregister.gov/b","document_number":"B","publication_date":"2024-01-02",
+                "correction_of":{"document_number":"A"},"effective_on":"2024-02-01"}]}
+            """);
+        var source = new NewsSource(handler, NewsFixture.Limits, cache);
+        await source.CollectAsync(selection, selection.Channels.Single(x => x.Id == "source-register"), 0,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), token);
+        selection = await store.SelectNewsAsync("ETHUSDT", token);
+        var channel = selection.Channels.Single(x => x.Id == "source-register");
+        var versions = (await cache.RangeAsync(selection, channel, 0, long.MaxValue, token))!.Versions;
+        var corrected = Assert.Single(versions, x => x.Item.Identity == "B");
+        Assert.Equal(Assert.Single(versions, x => x.Item.Identity == "A").Item.Identity, corrected.Item.Record!.Replaces);
+        Assert.Equal(new DateOnly(2024, 2, 1), corrected.Item.Record.Effective);
+        Assert.Null(corrected.Item.Published);
+        Assert.Empty(NewsAnalysis.Select([.. versions], [channel.Id], "ETHUSDT", 0, long.MaxValue, new HashSet<string> { channel.Id }));
+    }
+
+    [Fact]
+    public async Task MatchVintageOnlyToTheSameMeasurementAndNeverInferReleaseTime()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var start = new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var channels = (await new ResearchStore(Connection).SelectNewsAsync("ETHUSDT", token)).Channels;
+        var employment = channels.Single(x => x.Id == "bls1-employment");
+        var fred = employment with
+        {
+            Format = "fred", Url = "https://api.stlouisfed.org/fred/series/observations",
+            Parameters = """{"series":"PAYEMS","originFor":"PAYEMS","originSeries":"CES0000000001","agency":"BLS","unit":"thousands of persons"}""",
+        };
+        using var first = new Response("""
+            {"status":"REQUEST_SUCCEEDED","Results":{"series":[{"seriesID":"CES0000000001","data":[{"year":"2024","period":"M05","value":"100"}]}]}}
+            """);
+        using var next = new Response("""
+            {"observations":[{"date":"2024-05-01","realtime_start":"2024-06-01","realtime_end":"2024-06-01","value":"100"},
+                {"date":"2024-05-01","realtime_start":"2024-06-02","realtime_end":"2024-06-02","value":"101"}]}
+            """);
+        using var blsClient = first.CreateClient("news");
+        using var fredClient = next.CreateClient("news");
+        var end = start + 2 * NewsDay.Width;
+        var bls = Assert.Single(await NewsSource.SeriesAsync(blsClient, employment, null, start, end, token));
+        var data = await NewsSource.SeriesAsync(fredClient, fred, new RoleProjection { Fred = "synthetic-only" }, start, end, token);
+        Publication.Revision[] rows = [new("B", bls, start, start, "test"), new("1", data[0], start, start, "test"),
+            new("2", data[1], end, end, "test")];
+        Assert.All(rows, row => Assert.Null(row.Item.Published));
+        Assert.Equal("same-level", Assert.Single(Publication.Compare(rows, end)).State);
+        Assert.Equal(new Publication.SeriesMatch("2", "B", "different-level"), Publication.Compare(rows, end + 1)[1]);
+        Assert.All(Publication.Compare(rows[1..], end + 1), match => Assert.Null(match.Origin));
+    }
+
     private sealed class ExchangeIndex(int total, bool failSecond = false) : HttpMessageHandler, IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(this, false);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var firstPage = request.RequestUri!.AbsoluteUri == NewsSource.Address("Bybit");
+            var firstPage = request.RequestUri!.AbsoluteUri == NewsFixture.Address("Bybit");
             if (!firstPage && failSecond)
             {
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
@@ -31,20 +185,44 @@ public sealed class NewsArchiveTests : TestDatabase
         }
     }
 
+    private static async Task<string[]> CollectAsync(IHttpClientFactory factory, ResearchStore store, CancellationToken token)
+    {
+        var selected = await store.SelectNewsAsync("ATOMUSDT", token);
+        var channel = selected.Channels.Single(x => x.Id == "Bybit");
+        var cache = new NewsCache(store, new CandleBudget(), NewsFixture.Limits, token);
+        var source = new NewsSource(factory, NewsFixture.Limits, cache);
+        await source.CollectAsync(selected, channel, 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), token);
+        return (await store.Revisions(long.MaxValue, token)).Select(x => x.Id).ToArray();
+    }
+
+    private async Task ApproveAsync(CancellationToken token)
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE news_channels SET automatic=false;
+            UPDATE news_channels SET automatic=true, verification='verified', checked_at=now(), proof='test'
+            WHERE id='Bybit'
+            """, token);
+    }
+
     [Fact]
     public async Task FivePartialReadsCannotProveExchangeCoverage()
     {
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
         using var index = new ExchangeIndex(21, failSecond: true);
-        var source = new NewsSource(index);
+        await ApproveAsync(token);
         for (var i = 0; i < 5; i++)
         {
-            var partial = await source.Collect("Bybit", [], 0, store, token);
-            Assert.Equal(20, partial.ids.Length);
+            var partial = await CollectAsync(index, store, token);
+            Assert.Equal(20, partial.Length);
         }
         Assert.Equal(20, (await store.Revisions(long.MaxValue, token)).Length);
-        Assert.Empty(await store.CoverageTimes(long.MaxValue, "ATOMUSDT", token));
+        var selection = await store.SelectNewsAsync("ATOMUSDT", token);
+        var cache = new NewsCache(store, new CandleBudget(), NewsFixture.Limits, token);
+        var block = await cache.RangeAsync(selection, selection.Channels.Single(), 0, long.MaxValue, token);
+        Assert.NotEmpty(block!.Coverage);
+        Assert.DoesNotContain(block.Coverage, interval => interval.Complete);
     }
 
     [Theory]
@@ -57,13 +235,18 @@ public sealed class NewsArchiveTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
         using var index = new ExchangeIndex(total);
-        var result = await new NewsSource(index).Collect("Bybit", [], 0, store, token);
-        Assert.Equal(total, result.ids.Length);
+        await ApproveAsync(token);
+        var result = await CollectAsync(index, store, token);
+        Assert.Equal(total, result.Length);
         var restarted = new ResearchStore(Connection);
-        var scans = await restarted.CoverageTimes(long.MaxValue, "ATOMUSDT", token);
-        var completed = Assert.Single(scans["Bybit"]);
-        Assert.Empty(await restarted.CoverageTimes(completed, "ATOMUSDT", token));
-        Assert.Equal(completed, Assert.Single((await restarted.CoverageTimes(completed + 1, "ATOMUSDT", token))["Bybit"]));
+        var selection = await restarted.SelectNewsAsync("ATOMUSDT", token);
+        var cache = new NewsCache(restarted, new CandleBudget(), NewsFixture.Limits, token);
+        var block = await cache.RangeAsync(selection, selection.Channels.Single(), 0, long.MaxValue, token);
+        var completed = Assert.Single(block!.Coverage, x => x.Complete).Observed;
+        var at = await cache.RangeAsync(selection, selection.Channels.Single(), 0, completed, token);
+        var after = await cache.RangeAsync(selection, selection.Channels.Single(), 0, completed + 1, token);
+        Assert.DoesNotContain(at!.Coverage, x => x.Complete);
+        Assert.Equal(completed, Assert.Single(after!.Coverage, x => x.Complete).Observed);
     }
 
     private sealed class Pages(ResearchStore store) : HttpMessageHandler, IHttpClientFactory
@@ -72,7 +255,7 @@ public sealed class NewsArchiveTests : TestDatabase
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var number = request.RequestUri!.AbsoluteUri == NewsSource.Address("Bybit") ? 1 : 2;
+            var number = request.RequestUri!.AbsoluteUri == NewsFixture.Address("Bybit") ? 1 : 2;
             if (number == 2)
             {
                 var first = Assert.Single(await store.Revisions(long.MaxValue, token));
@@ -91,9 +274,14 @@ public sealed class NewsArchiveTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
         using var pages = new Pages(store);
-        var result = await new NewsSource(pages).Collect("Bybit", [], 0, store, token);
-        Assert.Equal(2, result.ids.Length);
-        Assert.Empty(await store.CoverageTimes(long.MaxValue, "ATOMUSDT", token));
+        await ApproveAsync(token);
+        var result = await CollectAsync(pages, store, token);
+        Assert.Equal(2, result.Length);
+        var selection = await store.SelectNewsAsync("ATOMUSDT", token);
+        var cache = new NewsCache(store, new CandleBudget(), NewsFixture.Limits, token);
+        var block = await cache.RangeAsync(selection, selection.Channels.Single(), 0, long.MaxValue, token);
+        Assert.NotEmpty(block!.Coverage);
+        Assert.DoesNotContain(block.Coverage, interval => interval.Complete);
         var rows = (await store.Revisions(long.MaxValue, token)).OrderBy(x => x.Item.Title, StringComparer.Ordinal).ToArray();
         Assert.Equal(2, rows.Length);
         Assert.True(rows[0].Observed < rows[1].Observed);

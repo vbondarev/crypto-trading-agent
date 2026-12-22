@@ -8,6 +8,12 @@ internal static class Program
 {
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["--news-delivery", var channel, var url, var proof])
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            return await NewsDeliveryProbe.ExecuteAsync(channel, url, proof, timeout.Token);
+        }
+
         if (args is ["--shared-page"])
         {
             return await SharedPageTests.Child();

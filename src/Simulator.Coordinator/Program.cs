@@ -4,6 +4,7 @@ public static class Program
 {
     public static Task Main(string[] args) => Startup.RunAsync(async () =>
     {
+        Simulator.Hosting.Extensions.SettingsExtensions.CheckHostInputs(args);
         WebApplicationBuilder builder;
         try
         {

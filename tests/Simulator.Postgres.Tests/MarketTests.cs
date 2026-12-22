@@ -50,6 +50,8 @@ public sealed class MarketTests : TestDatabase
         var store = new ResearchStore(Connection);
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
+        // Recreate this test's disposable database at the historical version without downgrading the archive.
+        await db.Database.EnsureDeletedAsync(token);
         await db.Database.MigrateAsync(db.Database.GetMigrations().First(), token);
         var report = Calculate(4);
         var run = (await store.Create("key", JsonSerializer.SerializeToElement(new { }), report.Conditions,

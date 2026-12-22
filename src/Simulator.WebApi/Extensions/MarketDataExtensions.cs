@@ -25,12 +25,16 @@ internal static class MarketDataExtensions
             sp.GetRequiredService<ResearchJournal>()));
         services.AddSingleton<HistoryAccess>();
         services.AddSingleton<MarketSource>();
-        services.AddHttpClient("news", client =>
+        services.AddHttpClient("news", (sp, client) =>
         {
-            client.Timeout = TimeSpan.FromSeconds(5);
-            client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
-        }).ConfigurePrimaryHttpMessageHandler(NewsTransport.Handler);
-        services.AddSingleton(sp => new NewsSource(sp.GetRequiredService<StorageOptions>().Simulated ? null : sp.GetRequiredService<IHttpClientFactory>()));
+            var options = sp.GetRequiredService<NewsOptions>();
+            client.Timeout = TimeSpan.FromSeconds(options.RequestSeconds);
+            client.MaxResponseContentBufferSize = options.ResponseBytes;
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(NewsTransport.Handler);
+        services.AddSingleton(sp => new NewsSource(sp.GetRequiredService<StorageOptions>().Simulated ? null : sp.GetRequiredService<IHttpClientFactory>(),
+            sp.GetRequiredService<NewsOptions>(), sp.GetRequiredService<INewsArchive>(), sp.GetRequiredService<PostgresOptions>()));
+        services.AddSingleton<INewsArchive>(sp => new NewsCache(sp.GetRequiredService<ResearchStore>(), sp.GetRequiredService<CandleBudget>(),
+            sp.GetRequiredService<NewsOptions>(), sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         services.AddSingleton<MarketMcp>();
     }
 }

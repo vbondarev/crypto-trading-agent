@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
-using Simulator.Application.Studies;
 using System.Text.Json;
+using Simulator.Application.Studies;
 
 namespace Simulator.Application.Storage;
 
@@ -8,93 +8,73 @@ using Research = Simulator.Contracts.Studies.Research;
 
 internal sealed partial class ResearchStore
 {
-    internal async Task<ProjectSourceRow[]> Sources(string symbol, CancellationToken token)
-    {
-        await using var db = Open();
-        var rows = await db.Set<ProjectSourceRow>().AsNoTracking()
-            .Where(x => x.Symbol == symbol && x.Status == "verified").OrderBy(x => x.Url).ToArrayAsync(token);
-        return rows.Select(x => x.Asset).Distinct().Count() == 1 ? rows : [];
-    }
-
-    internal async Task Observed(ProjectSourceRow item, long at, CancellationToken token)
-    {
-        await using var db = Open();
-        await db.Set<ProjectSourceRow>().Where(x => x.Symbol == item.Symbol && x.Url == item.Url && x.Asset == item.Asset &&
-            x.Host == item.Host && x.Format == item.Format && x.Status == "verified" && x.Proof == item.Proof &&
-            (x.LastSuccess == null || x.LastSuccess < at)).ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSuccess, at), token);
-    }
-
-    internal async Task<string[]> Archive(Publication[] items, long observed, CancellationToken token)
-    {
-        await using var db = Open();
-        var bodies = items.Select(x => JsonSerializer.Serialize(x, Json)).Distinct().ToArray();
-        var ids = bodies.Select(Hash).ToArray();
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        foreach (var body in bodies.OrderBy(Hash))
-        {
-            var key = Hash(body);
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO publication_versions (id, body) VALUES ({key}, {body}) ON CONFLICT DO NOTHING", token);
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO publication_observations (publication_id, observed) VALUES ({key}, {observed}) ON CONFLICT DO NOTHING", token);
-        }
-        await tx.CommitAsync(token);
-        return ids;
-    }
-
-    internal async Task RecordCoverage(string source, long started, long completed, int pages, int publications, CancellationToken token)
-    {
-        if (source is not ("Bybit" or "OKX") || started > completed || publications < 0 ||
-            pages != (publications == 0 ? 1 : (publications - 1) / 20 + 1))
-        {
-            throw new InvalidDataException();
-        }
-        await using var db = Open();
-        await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO coverage_scans (source, started, completed, pages, publications)
-            VALUES ({source}, {started}, {completed}, {pages}, {publications}) ON CONFLICT DO NOTHING
-            """, token);
-    }
-
-    internal async Task<Dictionary<string, long[]>> CoverageTimes(long before, string symbol, CancellationToken token)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        // Биржевые списки общие для всех инструментов. Для адресов проекта полнота не установлена.
-        await using var db = Open();
-        var rows = await db.Set<CoverageScanRow>().AsNoTracking()
-            .Where(x => (x.Source == "Bybit" || x.Source == "OKX") && x.Started <= x.Completed && x.Completed < before)
-            .OrderBy(x => x.Completed).Select(x => new { x.Source, x.Completed }).ToArrayAsync(token);
-        return rows.GroupBy(x => x.Source).ToDictionary(g => g.Key, g => g.Select(x => x.Completed).ToArray());
-    }
-
-    internal async Task<Dictionary<string, long[]>> ObservationTimes(long before, CancellationToken token)
-    {
-        await using var db = Open();
-        var observations = await db.Set<PublicationObservationRow>().AsNoTracking()
-            .Where(x => x.Observed < before).OrderBy(x => x.Observed).ToArrayAsync(token);
-        return observations.GroupBy(x => x.PublicationId).ToDictionary(g => g.Key, g => g.Select(x => x.Observed).ToArray());
-    }
-
-    internal async Task<Publication.Revision[]> Revisions(long before, CancellationToken token)
-    {
-        await using var db = Open();
-        // Два клиента могут завершить запись в обратном порядке. Сохраняем все наблюдения, время берём по получению.
-        var first = db.Set<PublicationObservationRow>().Where(x => x.Observed < before)
-            .GroupBy(x => x.PublicationId).Select(g => new { Id = g.Key, Observed = g.Min(x => x.Observed) });
-        var rows = await (from publication in db.Set<PublicationRow>()
-                          join observation in first on publication.Id equals observation.Id
-                          select new { publication.Id, publication.Body, observation.Observed }).ToArrayAsync(token);
-        return rows.Select(x => new Publication.Revision(x.Id, JsonSerializer.Deserialize<Publication>(x.Body, Json)!,
-            x.Observed, x.Observed, "Первое наблюдение этой редакции в архиве")).ToArray();
-    }
-
     internal async Task<NewsRow?> News(string id, CancellationToken token)
     {
         await using var db = Open();
         return await db.Set<NewsRow>().FindAsync([Guid.Parse(id)], token);
     }
 
-    internal async Task<NewsRow?> PinNews(Research run, string sources, string[] evidence, string[] events, ProjectSourceRow[] directory, string report, CancellationToken token)
+    internal async Task<NewsSelection.Request?> RequestAsync(string run, CancellationToken token)
+    {
+        await using var db = Open();
+        var snapshot = await db.Database.SqlQuery<string>($"""
+            SELECT snapshot AS "Value" FROM news_requests WHERE run_id={Guid.Parse(run)}
+            """).SingleOrDefaultAsync(token);
+        return snapshot == null ? null : JsonSerializer.Deserialize<NewsSelection.Request>(snapshot, Json)
+            ?? throw new InvalidDataException();
+    }
+
+    internal async Task<NewsRow?> WithRequestAsync(Research run, NewsSelection.Request proposed,
+        Func<NewsSelection.Request, Task<NewsRow?>> collect, CancellationToken token)
+    {
+        // Session lock outlives the short snapshot transaction. No journal/row locks over HTTP.
+        await using var db = Open();
+        await db.Database.OpenConnectionAsync(token);
+        var id = Guid.Parse(run.Id);
+        if (!await db.Database.SqlQuery<bool>($"""
+            SELECT pg_try_advisory_lock(233,hashtext({id}::text)) AS "Value"
+            """).SingleAsync(token))
+        {
+            return null;
+        }
+        try
+        {
+            await using (var tx = await db.Database.BeginTransactionAsync(token))
+            {
+                await db.LockJournal(-1, token);
+                if (!await db.Set<RunRow>().AnyAsync(x => x.Id == id && x.Active && !x.Cancelling && x.SequenceNo == 2 &&
+                    x.Generation == run.Generation && x.CoordinatorSessionId == run.Session && x.ContextRead &&
+                    x.MarketDigest == run.MarketDigest, token))
+                {
+                    return null;
+                }
+                if (await db.Set<NewsRow>().FindAsync([id], token) is { } existing)
+                {
+                    return existing;
+                }
+                await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
+                var body = JsonSerializer.Serialize(proposed, Json);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO news_requests(run_id,snapshot)
+                    SELECT {id},{body} FROM news_directory WHERE generation={proposed.Selection.Generation}
+                        AND storage_id={proposed.Selection.Storage}
+                    ON CONFLICT DO NOTHING
+                    """, token);
+                await tx.CommitAsync(token);
+            }
+            var saved = await RequestAsync(run.Id, token);
+            return saved == null || saved.Selection.Generation != proposed.Selection.Generation ||
+                saved.Selection.Storage != proposed.Selection.Storage ||
+                !saved.Selection.Channels.Select(x => x.Id).SequenceEqual(proposed.Selection.Channels.Select(x => x.Id))
+                ? null : await collect(saved);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock(233,hashtext({id}::text))", CancellationToken.None);
+        }
+    }
+
+    internal async Task<NewsRow?> PinNews(Research run, string sources, string[] evidence, string[] events, ProjectSourceRow[] directory, string report, CancellationToken token, NewsSelection? selection = null, Publication.SeriesMatch[]? series = null)
     {
         await using var db = Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
@@ -108,6 +88,28 @@ internal sealed partial class ResearchStore
         var row = await db.Set<NewsRow>().FindAsync([id], token);
         if (row == null)
         {
+            if (selection != null)
+            {
+                await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
+                var current = await db.Database.SqlQuery<long>($"""
+                    SELECT generation AS "Value" FROM news_directory WHERE storage_id={selection.Storage}
+                    """).SingleOrDefaultAsync(token);
+                if (current != selection.Generation)
+                {
+                    return null;
+                }
+                foreach (var item in selection.Channels.OrderBy(x => x.Revision))
+                {
+                    await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(232,hashtext({item.Revision}::text))", token);
+                    var epoch = await db.Database.SqlQuery<long>($"""
+                        SELECT generation AS "Value" FROM news_epochs WHERE revision={item.Revision}
+                        """).SingleOrDefaultAsync(token);
+                    if (epoch != item.Epoch)
+                    {
+                        return null;
+                    }
+                }
+            }
             foreach (var body in events)
             {
                 await db.Database.ExecuteSqlAsync(
@@ -115,7 +117,7 @@ internal sealed partial class ResearchStore
             }
             row = new NewsRow
             {
-                RunId = id, Sources = sources, Evidence = JsonSerializer.Serialize(new { evidence, directory, versions = events.Select(Hash) }, Json),
+                RunId = id, Sources = sources, Evidence = JsonSerializer.Serialize(new { evidence, directory, selection, series, versions = events.Select(Hash) }, Json),
                 Report = report, Digest = Hash(report),
             };
             db.Add(row);

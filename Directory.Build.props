@@ -1,5 +1,6 @@
 <Project>
   <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);appsettings.secrets.json;**/appsettings.secrets.json</DefaultItemExcludes>
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -9,4 +10,10 @@
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
+  <Target Name="RejectLocalSecretItems" BeforeTargets="PrepareForBuild;ComputeFilesToPublish;Pack">
+    <ItemGroup>
+      <_ResearchInput Include="@(None);@(Content);@(Compile);@(EmbeddedResource);@(AdditionalFiles);@(ResolvedFileToPublish);@(FilesForPackagingFromProject)" />
+    </ItemGroup>
+    <Error Condition="'%(_ResearchInput.Filename)%(_ResearchInput.Extension)' == 'appsettings.secrets.json'" Text="Local credentials cannot be included in the project." />
+  </Target>
 </Project>

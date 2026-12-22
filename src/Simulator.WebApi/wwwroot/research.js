@@ -1043,8 +1043,15 @@
     const box=document.createElement('article');
     box.className='panel news';
     market.append(box);
-    const names={Fed:'ФРС / FOMC',CPI:'BLS · инфляция',Jobs:'BLS · занятость',Project:'Проект'};
-    const name=s=>names[s]||s;
+    const names=data.sourceNames??{};
+    const name=s=>Object.hasOwn(names,s)?names[s]:s;
+    const roleInfo=s=>{
+      const role=data.roles?.find(r=>r.id===s);
+      if(!role) return '';
+      const label=role.trial?'Техническая проверка':
+        ({primary:'Первоисточник в своей области',discovery:'Поиск и сверка',context:'Контекст'})[role.purpose];
+      return ' · '+escaped(label)+' · '+escaped(role.limitations);
+    };
     const date=t=>t==null?'неизвестно':new Date(t).toISOString().replace('T',' ').slice(0,19)+' UTC';
     const num=n=>n==null?'нет данных':n.toLocaleString('ru-RU',{maximumFractionDigits:2});
     const pair=(m,unit=' %')=>!m?'нет полного окна':num(m.price)+unit+' · '+num(m.volume)+(m.volume==null?'':unit);
@@ -1061,7 +1068,7 @@
       <p>${date(data.start)} — ${date(data.end)} · Конец периода не включён</p>
       <details><summary>Покрытие источников и ограничения</summary>
       ${(data.acquisition||[]).map(c=>`<p>${escaped(name(c.source))} · Загрузка · ${escaped(c.status)}</p>`).join('')}
-      ${data.coverage.map(c=>`<p>${escaped(name(c.source))} · ${escaped(c.status)}
+      ${data.coverage.map(c=>`<p>${escaped(name(c.source))}${roleInfo(c.source)} · ${escaped(c.status)}
         ${(c.windows||[]).map(w=>`<br>${date(w.from)} — ${date(w.until)}`).join('')}</p>`).join('')}
       <p>Интервалы выше ограничены последовательными завершёнными обходами. В остальное время покрытие не доказано.</p>
       <p>Пробелы не означают отсутствия событий. X, Telegram и агрегаторы не проверялись. Совпадение во времени не доказывает причинную связь.</p></details>
@@ -1083,17 +1090,32 @@
       if(!e) return;
       if(focus) list.querySelector('[aria-pressed=true]').focus({preventScroll:true});
       const r=e.reaction;
+      const confirmation=p=>{
+        const c=p.confirmation;
+        if(!c) return '';
+        const i=versions(e).findIndex(v=>v.id===c.evidence);
+        return i<0 ? ' · <span title="'+escaped(c.reason)+'">Требует подтверждения</span>'
+          : ' · <a href="#news-proof-'+i+'" data-proof="'+i+'">Подтверждено первоисточником</a>';
+      };
       detail.innerHTML=`<aside><h3 tabindex="-1">${title(e)}</h3>
         <p>Первая подтверждённая доступность · ${date(e.fact.time)}</p>
-        ${(e.fact.phases||[]).map(p=>`<p>${escaped(p.phase)} · ${date(p.time)}<br>До · ${pair(p.before)}<br>После · ${pair(p.after)}</p>`).join('')}
+        ${(e.fact.phases||[]).map(p=>`<p>${escaped(p.phase)} · ${date(p.time)}${confirmation(p)}<br>До · ${pair(p.before)}<br>После · ${pair(p.after)}</p>`).join('')}
         <p>Bybit · Цена и объём</p><p>До события · ${pair(r.before)}<br>После · ${pair(r.after)}</p>
         ${r.comparisons.map(c=>`<p>${escaped(c.name)} · ${pair(c.value)}<br>Разница · ${pair(c.difference,' п. п.')}</p>`).join('')}
         <p>${e.mixed?'Смешанный эпизод. Исключён из общей статистики.':!r.after?'Окно неполное.':r.after.price>0?'После сообщения цена выросла.':r.after.price<0?'После сообщения цена снизилась.':'Цена не изменилась.'} Причинная связь не установлена.</p>
         <details><summary>Источники и расчёт</summary>
-        ${versions(e).map(v=>`<p><a target="_blank" rel="noopener noreferrer" href="${escaped(v.item.url)}">${escaped(name(v.item.source))} · ${escaped(v.item.title)}</a><br>
-        ${escaped(v.item.author)} · ${escaped(v.item.phase)}<br>Публикация · ${date(v.item.published)}<br>Событие · ${date(v.item.occurred)}<br>
+        ${versions(e).map((v,i)=>`<p id="news-proof-${i}" tabindex="-1"><a target="_blank" rel="noopener noreferrer" href="${escaped(v.item.url)}">${escaped(name(v.item.source))} · ${escaped(v.item.title)}</a><br>
+        ${escaped(v.item.author)} · ${escaped(v.item.phase)}${roleInfo(v.item.source)}<br>Публикация · ${date(v.item.published)}<br>Событие · ${date(v.item.occurred)}<br>
         Доступность · ${date(v.available)}<br>Получено · ${date(v.observed)}<br>${escaped(v.proof)}<br>SHA-256 · ${escaped(v.id)}</p>`).join('')}
         <p>Полные часы UTC до и после сообщения. Цена — изменение от открытия к закрытию, объём — к предыдущему часу. Разница в процентных пунктах. Сопоставимых периодов — ${r.controls}. Контрольные даты · ${pair(r.placebo)}.</p></details></aside>`;
+      detail.querySelectorAll('a[data-proof]').forEach(link=>{
+        link.onclick=ev=>{
+          ev.preventDefault();
+          const proof=detail.querySelector('#news-proof-'+link.dataset.proof);
+          proof.closest('details').open=true;
+          proof.focus();
+        };
+      });
       markers();
     }
     function markers() {

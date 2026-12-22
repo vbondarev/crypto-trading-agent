@@ -5,6 +5,7 @@ using Npgsql;
 using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.WebApi.Integrations;
+using Simulator.DatabaseHosting.Integrations;
 using Xunit;
 
 namespace Simulator.Postgres.Tests;
@@ -78,7 +79,7 @@ public sealed class NewsTests : TestDatabase
         using var feed = new Feed(uri =>
         {
             requests++;
-            Assert.Equal(NewsSource.Address(source, requests), uri.AbsoluteUri);
+            Assert.Equal(NewsFixture.Address(source, requests), uri.AbsoluteUri);
             var time = requests is 1 or 6 or 7 ? 5 : 101;
             var list = Enumerable.Range(0, 20).Select(i => new
             {
@@ -90,7 +91,7 @@ public sealed class NewsTests : TestDatabase
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
         });
         using var client = feed.CreateClient("test");
-        var result = await NewsSource.Exchange(client, source, 100, TestContext.Current.CancellationToken);
+        var result = await NewsSource.Exchange(client, NewsFixture.Exchange(source), NewsFixture.Limits, 100, TestContext.Current.CancellationToken);
         Assert.Equal(7, requests);
         Assert.Equal(140, result.Items.Length);
         Assert.Contains("предыстории", result.Coverage.Status);
@@ -106,11 +107,92 @@ public sealed class NewsTests : TestDatabase
             {
                 status = "REQUEST_SUCCEEDED", Results = new { series = new[] { new { seriesID = series, data = new[] { new { value = "15" }, new { value = "-" } } } } },
             })) });
-        var batch = await new NewsSource(feed).Load(source, [], 0, TestContext.Current.CancellationToken);
-        var row = Assert.Single(batch.Items);
-        Assert.Equal("BLS-Series", row.Source);
+        using var client = feed.CreateClient("news");
+        var channel = NewsFixture.Exchange("Bybit") with
+        {
+            Id = source, Format = "bls1", Url = "https://api.bls.gov/publicAPI/v1/timeseries/data/" + series,
+            Parameters = "{}",
+        };
+        var row = Assert.Single(await NewsSource.SeriesAsync(client, channel, null, 0, 100, TestContext.Current.CancellationToken));
+        Assert.Equal("Значение ряда", row.Phase);
         Assert.Null(row.Published);
-        Assert.Empty(NewsAnalysis.Select([new("sample", row, 1, 1, "archive")], NewsSource.Channels, "SOLUSDT", 0, 100));
+        Assert.Empty(NewsAnalysis.Select([new("sample", row, 1, 1, "archive")], NewsFixture.Channels, "SOLUSDT", 0, 100));
+    }
+
+    private sealed class SeriesHandler(bool fred, bool denied) : HttpMessageHandler
+    {
+        internal int Requests;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Requests++;
+            string body;
+            if (fred)
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
+                Assert.Equal("synthetic-fred", query["api_key"].ToString());
+                Assert.Equal("PAYEMS", query["series_id"].ToString());
+                var date = query["realtime_start"].ToString();
+                var value = date == "2024-06-01" ? "100" : "101";
+                body = JsonSerializer.Serialize(new
+                {
+                    observations = new[] { new { date = "2024-05-01", realtime_start = date, realtime_end = date, value } },
+                });
+            }
+            else
+            {
+                Assert.Equal(HttpMethod.Post, request.Method);
+                Assert.Equal("https://api.bls.gov/publicAPI/v2/timeseries/data/", request.RequestUri!.AbsoluteUri);
+                using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+                Assert.Equal("synthetic-bls", payload.RootElement.GetProperty("registrationkey").GetString());
+                Assert.Equal("2024", payload.RootElement.GetProperty("startyear").GetString());
+                Assert.Equal("CES0000000001", payload.RootElement.GetProperty("seriesid")[0].GetString());
+                body = """{"status":"REQUEST_SUCCEEDED","Results":{"series":[{"seriesID":"CES0000000001","data":[{"year":"2024","period":"M05","value":"100"}]}]}}""";
+            }
+            return denied ? new(HttpStatusCode.Forbidden) { Content = new StringContent("synthetic-fred synthetic-bls") }
+                : new(HttpStatusCode.OK) { Content = new StringContent(body) };
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task KeyedSeriesRemainReferenceData(bool fred)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var channel = NewsFixture.Exchange("Bybit") with
+        {
+            Id = fred ? "PAYEMS" : "employment", Format = fred ? "fred" : "bls2",
+            Url = fred ? "https://api.stlouisfed.org/fred/series/observations" :
+                "https://api.bls.gov/publicAPI/v2/timeseries/data/CES0000000001",
+            Parameters = """{"series":"PAYEMS","agency":"BLS","unit":"thousands"}""",
+        };
+        var credentials = new RoleProjection { Bls = "synthetic-bls", Fred = "synthetic-fred" };
+        using var handler = new SeriesHandler(fred, false);
+        using var client = new HttpClient(handler);
+        var june = new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var july = june + 30 * NewsDay.Width;
+        Assert.Empty(await NewsSource.SeriesAsync(client, channel, null, june, july, token));
+        Assert.Equal(0, handler.Requests);
+        var first = Assert.Single(await NewsSource.SeriesAsync(client, channel, credentials, june, july, token));
+        Assert.DoesNotContain("synthetic-", JsonSerializer.Serialize(first));
+        Assert.Null(first.Published);
+        if (fred)
+        {
+            var revised = Assert.Single(await NewsSource.SeriesAsync(client, channel, credentials, july, july + NewsDay.Width, token));
+            Assert.NotEqual(ResearchStore.Hash(first.Text), ResearchStore.Hash(revised.Text));
+            using var old = JsonDocument.Parse(first.Text);
+            using var next = JsonDocument.Parse(revised.Text);
+            Assert.Equal("2024-05-01", next.RootElement.GetProperty("period").GetString());
+            Assert.Equal(100, old.RootElement.GetProperty("value").GetDecimal());
+            Assert.Equal(101, next.RootElement.GetProperty("value").GetDecimal());
+            Assert.Equal("2024-07-01", next.RootElement.GetProperty("vintage").GetString());
+            Assert.DoesNotContain("synthetic-", JsonSerializer.Serialize(revised));
+        }
+        using var denied = new HttpClient(new SeriesHandler(fred, true));
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            NewsSource.SeriesAsync(denied, channel, credentials, june, july, token));
+        Assert.DoesNotContain("synthetic-", error.ToString());
     }
 
     [Fact]
@@ -125,7 +207,7 @@ public sealed class NewsTests : TestDatabase
             return MarketMcp.Model(new NewsRow
             {
                 RunId = Guid.Empty, Digest = ResearchStore.Hash(json), Evidence = "hidden", Report = json, Sources = "Bybit",
-            });
+            }, 20);
         }
         var empty = Model("Пустая выдача");
         Assert.Equal(empty, Model("Повтор страницы"));
@@ -144,15 +226,15 @@ public sealed class NewsTests : TestDatabase
         });
         using var client = feed.CreateClient("news");
         var token = TestContext.Current.CancellationToken;
-        var repeated = await NewsSource.Exchange(client, "Bybit", 0, token);
+        var repeated = await NewsSource.Exchange(client, NewsFixture.Exchange("Bybit"), NewsFixture.Limits, 0, token);
         Assert.Single(repeated.Items);
         Assert.Contains("Повтор", repeated.Coverage.Status);
         using var limited = new Feed(_ => new(HttpStatusCode.TooManyRequests));
         using var busy = limited.CreateClient("news");
-        Assert.Contains("Лимит", (await NewsSource.Exchange(busy, "OKX", 0, token)).Coverage.Status);
+        Assert.Contains("Лимит", (await NewsSource.Exchange(busy, NewsFixture.Exchange("OKX"), NewsFixture.Limits, 0, token)).Coverage.Status);
         using var stop = new CancellationTokenSource();
         await stop.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => NewsSource.Exchange(client, "Bybit", 0, stop.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => NewsSource.Exchange(client, NewsFixture.Exchange("Bybit"), NewsFixture.Limits, 0, stop.Token));
     }
 
     [Fact]
@@ -176,7 +258,7 @@ public sealed class NewsTests : TestDatabase
     [InlineData("Project", "blog.ethereum.org")]
     public void OnlyOfficialRssLinksAreAccepted(string source, string host)
     {
-        var address = source == "Project" ? "https://blog.ethereum.org/en/feed.xml" : NewsSource.Address(source);
+        var address = source == "Project" ? "https://blog.ethereum.org/en/feed.xml" : NewsFixture.Address(source);
         var xml = $"<rss><channel><item><title>News</title><link>https://{host}/news</link></item></channel></rss>";
         Assert.Null(Assert.Single(NewsSource.Parse(source, address, xml)).Published);
         Assert.Throws<InvalidDataException>(() => NewsSource.Parse(source, address, xml.Replace(host, "example.org")));
