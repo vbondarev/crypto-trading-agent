@@ -6,7 +6,7 @@ namespace Simulator.Application.Storage;
 
 using Research = Simulator.Application.Studies.Research;
 
-internal sealed partial class History(ResearchStore store) : IHistoryReader
+internal sealed partial class History(ResearchStore store, ICandleCache? cache = null) : IHistoryReader
 {
     public async Task Import(IEnumerable<string> lines, CancellationToken token = default)
     {
@@ -37,6 +37,10 @@ internal sealed partial class History(ResearchStore store) : IHistoryReader
 
         await db.SaveChangesAsync(token);
         await tx.CommitAsync(token);
+        foreach (var bar in bars.DistinctBy(x => (x.Symbol, x.Opened / BlockKey.Width(1))))
+        {
+            cache?.Invalidate(bar.Symbol, 1, bar.Opened);
+        }
     }
 
     private static CandleRow Row(long instrument, Minute bar, int minutes) => new()

@@ -59,18 +59,10 @@ internal sealed partial class History
     private async IAsyncEnumerable<Minute> Versions(string symbol, long from, long to, long revision, [EnumeratorCancellation] CancellationToken token,
         IncrementalHash? digest = null, bool all = false, int minutes = 1)
     {
-        await using var db = store.Open();
-        var rows = from row in db.Set<CandleRow>().AsNoTracking()
-                   join instrument in db.Instruments(symbol) on row.InstrumentId equals instrument.Id
-                   where row.Minutes == minutes && row.OpenedAt >= @from && row.OpenedAt < to && row.RevisionId <= revision
-                   orderby row.OpenedAt, row.RevisionId
-                   select row;
         Minute? previous = null;
-        await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(token))
+        await foreach (var bar in Stream(symbol, minutes, from, to, revision, token))
         {
             token.ThrowIfCancellationRequested();
-            var bar = new Minute(symbol, row.OpenedAt, row.ClosedAt, row.AvailableAt,
-                row.Open, row.High, row.Low, row.Close, row.Volume, row.Source);
             if (digest != null)
             {
                 digest.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar, ResearchStore.Json));

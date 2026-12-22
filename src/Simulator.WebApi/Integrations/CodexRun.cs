@@ -114,10 +114,9 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
 
     private async Task<CoordinatorState> Execute(Launch input, string key, CancellationToken token)
     {
-        using var span = log.Begin(Operation.CodexStarted);
-        log.Write(Operation.CodexStarted, input.Run);
+        using var scope = log.Start(Operation.CodexStarted, input.Run);
         var result = await RunTurn(input, key, token);
-        log.Write(result.Status switch
+        scope.Finish(result.Status switch
         {
             CoordinatorStatus.Done => Operation.CodexFinished,
             CoordinatorStatus.Stopped => Operation.Cancel,
@@ -136,7 +135,7 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
         var inFlight = false;
         try
         {
-            var url = new Uri(settings.McpAddress, $"/mcp/{key}").AbsoluteUri;
+            var url = new Uri(settings.Endpoint, $"/mcp/{key}").AbsoluteUri;
             if (settings.Simulated)
             {
                 var path = Guid.TryParse(input.Run.Id, out _) && File.Exists("/tmp/scenario-" + input.Run.Id)

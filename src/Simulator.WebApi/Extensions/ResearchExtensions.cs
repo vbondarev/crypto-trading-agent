@@ -2,25 +2,27 @@ namespace Simulator.WebApi.Extensions;
 
 internal static class ResearchExtensions
 {
-    public static IServiceCollection AddResearchStorage(this IServiceCollection services, StorageOptions options, string connection)
+    public static IServiceCollection AddResearchStorage(this IServiceCollection services, bool import)
     {
-        services.AddSingleton(options);
-        services.AddSingleton(_ => new ResearchStore(connection));
-        if (options.Bundle != null && options.Archive != null)
+        services.AddSingleton(sp => new ResearchStore(sp.GetRequiredService<IOptions<PostgresOptions>>().Value.ConnectionString));
+        if (!import)
         {
             services.AddSingleton<IResearchFeed>(sp => sp.GetRequiredService<ResearchStore>());
             services.AddSingleton<IResearchJournal>(sp => sp.GetRequiredService<ResearchStore>());
             services.AddSingleton<IResearchStore>(sp => sp.GetRequiredService<ResearchStore>());
             services.AddSingleton<IHistoryReader>(sp => sp.GetRequiredService<History>());
-            services.AddSingleton<IInstructions>(new Instructions(options.Bundle, options.Archive));
+            services.AddSingleton<IInstructions>(sp =>
+            {
+                var options = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
+                return new Instructions(options.Bundle!, options.Archive!);
+            });
         }
 
         return services.AddSingleton<History>();
     }
 
-    public static IServiceCollection AddResearchProcessing(this IServiceCollection services, ResearchWorkerOptions options)
+    public static IServiceCollection AddResearchProcessing(this IServiceCollection services)
     {
-        services.AddSingleton(options);
         services.AddSingleton<ResearchService>();
         services.AddHostedService<ResearchDelivery>();
         return services.AddHostedService<ResearchWorker>();

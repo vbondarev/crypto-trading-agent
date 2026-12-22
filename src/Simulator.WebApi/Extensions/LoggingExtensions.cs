@@ -1,54 +1,22 @@
 using Serilog;
 using Serilog.Configuration;
-using Serilog.Settings.Configuration;
 
 namespace Simulator.WebApi.Extensions;
 
 public static class LoggingExtensions
 {
-    private const string Sink = "Serilog:WriteTo:Research";
-    private const string Args = Sink + ":Args:";
-
-    internal static ResearchJournal AddResearchLogging(this WebApplicationBuilder builder, IConfiguration source, bool coordinator)
-    {
-        builder.Logging.ClearProviders();
-        var service = coordinator ? "coordinator" : "web";
-        var level = source["RESEARCH_DEBUG"] == null ? source["Serilog:MinimumLevel"]
-            : Flag(source, "RESEARCH_DEBUG") ? "Debug" : "Information";
-        if (level is not ("Debug" or "Information"))
+    internal static IServiceCollection AddResearchLogging(this IServiceCollection services) =>
+        services.AddSingleton(sp =>
         {
-            throw new InvalidSetting("Serilog:MinimumLevel", "допустимы Debug и Information");
-        }
-
-        var template = source[Args + "outputTemplate"];
-        if (source[Sink + ":Name"] != nameof(DailyResearch) || !ValidTemplate(template))
-        {
-            throw new InvalidSetting(Sink, "проверьте имя приёмника и однострочный формат с идентификаторами");
-        }
-
-        var directory = source.RequiredPath(Args + "directory", "RESEARCH_LOGS");
-        var jsonLines = Flag(source, source["RESEARCH_JSON"] == null ? Args + "jsonLines" : "RESEARCH_JSON");
-        CheckDestination(directory, service, jsonLines, source["RESEARCH_LOGS"] == null ? Args + "directory" : "RESEARCH_LOGS");
-
-        // Передаём только проверенные параметры. Внешний файл не выбирает загружаемые сборки.
-        var values = new Dictionary<string, string?>
-        {
-            ["Serilog:MinimumLevel"] = level,
-            [Sink + ":Name"] = nameof(DailyResearch),
-            [Args + "service"] = service,
-            [Args + "directory"] = directory,
-            [Args + "outputTemplate"] = template,
-            [Args + "jsonLines"] = jsonLines.ToString(),
-        };
-        var settings = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
-        var reader = new ConfigurationReaderOptions(typeof(LoggingExtensions).Assembly);
-        var logger = new LoggerConfiguration().ReadFrom.Configuration(settings, reader)
-            .Enrich.WithProperty("Service", service);
-        var journal = new ResearchJournal(logger);
-        journal.Write(Operation.LoggingConfigured, level: LogEventLevel.Debug);
-        builder.Services.AddSingleton(journal);
-        return journal;
-    }
+            var options = sp.GetRequiredService<IOptions<JournalOptions>>().Value;
+            CheckDestination(options.Directory, options.Service, options.Json, options.DirectoryKey);
+            var logger = new LoggerConfiguration().MinimumLevel.Is(options.Level)
+                .WriteTo.DailyResearch(options.Directory, options.Service, options.OutputTemplate, options.Json)
+                .Enrich.WithProperty("Service", options.Service);
+            var journal = new ResearchJournal(logger);
+            journal.Write(Operation.LoggingConfigured, level: LogEventLevel.Debug);
+            return journal;
+        });
 
     public static LoggerConfiguration DailyResearch(this LoggerSinkConfiguration sinks,
         string directory, string service, string outputTemplate, bool jsonLines)
@@ -57,7 +25,7 @@ public static class LoggingExtensions
         return jsonLines ? logger.WriteTo.Sink(new JsonOutput(directory)) : logger;
     }
 
-    private static bool ValidTemplate(string? template)
+    internal static bool ValidTemplate(string? template)
     {
         if (string.IsNullOrWhiteSpace(template) || template.Any(char.IsControl))
         {
@@ -92,7 +60,4 @@ public static class LoggingExtensions
             using var stream = File.Open(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
         }
     }
-
-    private static bool Flag(IConfiguration config, string key) =>
-        bool.TryParse(config[key], out var result) ? result : throw new InvalidSetting(key, "ожидается true или false");
 }

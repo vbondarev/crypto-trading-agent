@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace Simulator.WebApi.Extensions;
 
 internal static class JournalExtensions
@@ -20,47 +18,36 @@ internal static class JournalExtensions
                 return;
             }
 
-            var start = Stopwatch.GetTimestamp();
-            var parent = Activity.Current;
-            using var span = journal.Begin(Operation.RequestReceived, store != null);
+            using var operation = journal.Defer(Operation.RequestReceived, root: store != null);
+            var id = request.RouteValues["id"] as string;
+            var run = store == null ? null : id != null ? await store.Read(id, context.RequestAborted) : HttpMethods.IsPost(request.Method)
+                ? await store.FindRequest(ResearchStore.ScopedKey(context.Viewer().Owner!, request.Headers["Idempotency-Key"].ToString()), context.RequestAborted)
+                : await store.Latest(context.Viewer().Owner!, context.RequestAborted);
+            var original = store == null ? request.Headers[Header].ToString() : run?.OriginalTraceId ?? run?.Id ?? operation.TraceId.ToString();
+            if (store != null)
+            {
+                context.Response.Headers[Header] = original;
+            }
+
+            operation.Record(run, original: original, id: store == null ? id : null,
+                method: request.Method, route: route);
             try
             {
-                var id = request.RouteValues["id"] as string;
-                var run = store == null ? null : id != null ? await store.Read(id, context.RequestAborted) : HttpMethods.IsPost(request.Method)
-                    ? await store.FindRequest(ResearchStore.ScopedKey(context.Viewer().Owner!, request.Headers["Idempotency-Key"].ToString()), context.RequestAborted)
-                    : await store.Latest(context.Viewer().Owner!, context.RequestAborted);
-                var original = store == null ? request.Headers[Header].ToString() : run?.OriginalTraceId ?? run?.Id ?? span.TraceId.ToString();
-                if (store != null)
-                {
-                    context.Response.Headers[Header] = original;
-                }
-
-                journal.Write(Operation.RequestReceived, run, original: original, id: store == null ? id : null,
-                    method: request.Method, route: route);
-                try
-                {
-                    await next();
-                }
-                finally
-                {
-                    var status = context.Response.StatusCode;
-                    var outcome = status switch
-                    {
-                        400 or 422 => Operation.InvalidForm,
-                        409 => Operation.Conflict,
-                        >= 500 => Operation.Failed,
-                        _ => Operation.RequestFinished,
-                    };
-                    journal.Write(outcome, context.Items[typeof(Research)] as Research ?? run,
-                        status >= 500 ? LogEventLevel.Error : status is 400 or 409 or 422 ? LogEventLevel.Warning : LogEventLevel.Information,
-                        original, store == null ? id : null, method: request.Method, route: route, status: status,
-                        elapsed: (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-                }
+                await next();
             }
             finally
             {
-                span.Stop();
-                Activity.Current = parent;
+                var status = context.Response.StatusCode;
+                var outcome = status switch
+                {
+                    400 or 422 => Operation.InvalidForm,
+                    409 => Operation.Conflict,
+                    >= 500 => Operation.Failed,
+                    _ => Operation.RequestFinished,
+                };
+                operation.Finish(outcome, context.Items[typeof(Research)] as Research ?? run,
+                    status >= 500 ? LogEventLevel.Error : status is 400 or 409 or 422 ? LogEventLevel.Warning : LogEventLevel.Information,
+                    original, store == null ? id : null, method: request.Method, route: route, status: status);
             }
         });
     }

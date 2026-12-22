@@ -1,3 +1,7 @@
 namespace Simulator.WebApi.Configuration;
 
-internal sealed record ResearchWorkerOptions(TimeSpan Poll);
+internal sealed class ResearchWorkerOptions
+{
+    public string PollMilliseconds { get; set; } = "";
+    internal TimeSpan Poll { get; set; }
+}

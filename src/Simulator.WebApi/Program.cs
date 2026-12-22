@@ -7,17 +7,69 @@ public static class Program
         try
         {
             var builder = WebApplication.CreateBuilder(args);
-            var settings = builder.LoadResearchSettings();
+            builder.AddResearchSettings(args);
             if (args is ["migrate"])
             {
-                await DatabaseAccess.MigrateAsync(await settings.DatabaseConnection(migrate: true));
+                await using var migration = builder.Build();
+                var database = migration.Services.GetRequiredService<IOptions<PostgresOptions>>().Value;
+                await DatabaseAccess.MigrateAsync(await database.ConnectionAsync(true, migration.Lifetime.ApplicationStopping));
                 return;
             }
 
-            using var journal = builder.AddResearchLogging(settings, args is ["coordinator"]);
+            builder.Services.AddResearchLogging();
+            var coordinator = args is ["coordinator"];
+            var import = args is ["import"];
+            if (coordinator)
+            {
+                builder.Services.AddHttpPresentation<SessionsController>();
+                builder.Services.AddCodexRuntime();
+            }
+            else
+            {
+                builder.Services.AddResearchStorage(import);
+                if (!import)
+                {
+                    builder.Services.AddResearchPresentation();
+                    builder.Services.AddCoordinatorClient();
+                    builder.Services.AddMarketData();
+                    builder.Services.AddCandleCache();
+                    builder.Services.AddResearchProcessing();
+                }
+            }
+
+            await using var app = builder.Build();
+            var journal = app.Services.GetRequiredService<ResearchJournal>();
             try
             {
-                await RunAsync(builder, args, journal, settings);
+                if (!coordinator)
+                {
+                    var database = app.Services.GetRequiredService<IOptions<PostgresOptions>>().Value;
+                    database.ConnectionString = await database.ConnectionAsync(false, app.Lifetime.ApplicationStopping);
+                }
+                app.Services.ValidateResearchSettings(args);
+                if (import)
+                {
+                    await app.ImportHistoryAsync(Console.In, app.Lifetime.ApplicationStopping);
+                    return;
+                }
+
+                if (coordinator)
+                {
+                    await app.InitializeCodexAsync();
+                    app.UseJournal(journal);
+                    app.UseExceptionHandler();
+                    app.MapControllers();
+                    app.MapPost("/profiles/{action}", (string action, ProfileDirectory profiles, ProfileKey input, CancellationToken token) =>
+                        profiles.Exchange(input.Key, action, token));
+                }
+                else
+                {
+                    ConfigureWeb(app, journal);
+                }
+
+                await app.StartAsync();
+                journal.Write(Operation.ServiceStarted);
+                await app.WaitForShutdownAsync();
             }
             catch (Exception error)
             {
@@ -37,40 +89,8 @@ public static class Program
         }
     }
 
-    private static async Task RunAsync(WebApplicationBuilder builder, string[] args, ResearchJournal journal, IConfiguration settings)
+    private static void ConfigureWeb(WebApplication app, ResearchJournal journal)
     {
-        var simulated = settings["CODEX_SIMULATION"] == "1";
-        if (args is ["coordinator"])
-        {
-            builder.Services.AddHttpPresentation<SessionsController>();
-            builder.Services.AddCodexRuntime(settings.CodexSettings(simulated));
-            var service = builder.Build();
-            await service.InitializeCodexAsync();
-            service.UseJournal(journal);
-            service.UseExceptionHandler();
-            service.MapControllers();
-            service.MapPost("/profiles/{action}", (string action, ProfileDirectory profiles, ProfileKey input, CancellationToken token) =>
-                profiles.Exchange(input.Key, action, token));
-            journal.Write(Operation.ServiceStarted);
-            await service.RunAsync();
-            return;
-        }
-
-        var storage = settings.StorageSettings(args is ["import"]);
-        builder.Services.AddResearchStorage(storage, await settings.DatabaseConnection());
-        if (args is ["import"])
-        {
-            await using var importer = builder.Build();
-            await importer.ImportHistoryAsync(Console.In, importer.Lifetime.ApplicationStopping);
-            return;
-        }
-
-        builder.Services.AddResearchPresentation(simulated);
-        builder.Services.AddCoordinatorClient(settings.CoordinatorSettings());
-        builder.Services.AddMarketData(simulated, settings["POSTGRES_SPACE_PATH"]);
-        builder.Services.AddResearchProcessing(settings.WorkerSettings());
-
-        var app = builder.Build();
         app.UseResearchNetworkBoundary();
         app.UseResearchAccess();
         app.UseJournal(journal);
@@ -81,7 +101,5 @@ public static class Program
         app.MapControllers();
         app.MapResearchProgress();
         app.MapResearchMcp();
-        journal.Write(Operation.ServiceStarted);
-        await app.RunAsync();
     }
 }

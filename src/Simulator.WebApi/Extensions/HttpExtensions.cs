@@ -2,10 +2,11 @@ namespace Simulator.WebApi.Extensions;
 
 internal static partial class HttpExtensions
 {
-    public static void AddResearchPresentation(this IServiceCollection services, bool simulated)
+    public static void AddResearchPresentation(this IServiceCollection services)
     {
         services.AddHttpPresentation<ResearchController>();
-        services.AddSingleton(sp => new BrowserSessions(sp.GetRequiredService<IHttpClientFactory>(), simulated));
+        services.AddSingleton(sp => new BrowserSessions(sp.GetRequiredService<IHttpClientFactory>(),
+            sp.GetRequiredService<IOptions<StorageOptions>>().Value.Simulated));
         services.AddSignalR();
         services.AddSingleton<DeliveryReceipts>();
     }

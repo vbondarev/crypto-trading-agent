@@ -1,7 +1,7 @@
 namespace Simulator.WebApi.Background;
 
 internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader history, MarketSource market,
-    CoordinatorClient coordinator, ResearchJournal log, ResearchWorkerOptions options) : BackgroundService
+    CoordinatorClient coordinator, ResearchJournal log, IOptions<ResearchWorkerOptions> options) : BackgroundService
 {
     private sealed class Job(HistoryDownload loader) : IDisposable
     {
@@ -76,7 +76,7 @@ internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader histo
                     log.Write(Operation.Retry, level: LogEventLevel.Warning, error: ex);
                 }
 
-                await Task.Delay(options.Poll, stoppingToken);
+                await Task.Delay(options.Value.Poll, stoppingToken);
             }
         }
         finally
@@ -91,10 +91,9 @@ internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader histo
 
     private async Task Advance(Job job, Research run, CancellationToken token)
     {
-        using var span = log.Begin(Operation.Poll);
+        using var span = log.Start(Operation.Poll, run, LogEventLevel.Debug);
         try
         {
-            log.Write(Operation.Poll, run, LogEventLevel.Debug);
             try
             {
                 var next = await Step(run, job.Loader, token);
@@ -118,7 +117,7 @@ internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader histo
                     _ when run.DataVersion == null && saved.DataVersion != null => Operation.HistoryReady,
                     _ => Operation.Transition,
                 };
-                log.Write(operation, saved, operation switch
+                span.Finish(operation, saved, operation switch
                 {
                     Operation.Failed => LogEventLevel.Error,
                     Operation.Retry => LogEventLevel.Warning,
@@ -131,7 +130,7 @@ internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader histo
             {
                 if (await store.Change(run, history.DiskFull(run), token) is { } saved)
                 {
-                    log.Write(Operation.Failed, saved, LogEventLevel.Error);
+                    span.Finish(Operation.Failed, saved, LogEventLevel.Error);
                 }
             }
         }
@@ -142,7 +141,7 @@ internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader histo
         catch (Exception ex)
         {
             job.Loader = history.ForRun();
-            log.Write(Operation.Retry, run, LogEventLevel.Warning, error: ex);
+            span.Finish(Operation.Retry, run, LogEventLevel.Warning, error: ex);
         }
     }
 

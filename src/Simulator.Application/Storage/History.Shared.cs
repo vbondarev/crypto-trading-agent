@@ -7,13 +7,14 @@ internal sealed partial class History
     private static Task<DateTime> Clock(ResearchDb db, CancellationToken token) =>
         db.Database.SqlQueryRaw<DateTime>("""SELECT clock_timestamp() AS "Value" """).SingleAsync(token);
 
-    private static async Task<List<Minute>> Coverage(ResearchDb db, long instrument, string symbol,
+    private async Task<List<Minute>> Coverage(ResearchDb db, long instrument, string symbol,
         int minutes, long from, long to, DateTime now, CancellationToken token)
     {
         var rows = await db.Set<CandleRow>().AsNoTracking()
             .Where(x => x.InstrumentId == instrument && x.Minutes == minutes && x.OpenedAt >= from && x.OpenedAt < to)
             .GroupBy(x => x.OpenedAt).Select(g => g.OrderByDescending(x => x.RevisionId).First())
             .ToListAsync(token);
+        Metrics.Rows(minutes, rows.Count);
         var stamp = new DateTimeOffset(now).ToUnixTimeMilliseconds();
         return rows.OrderBy(x => x.OpenedAt)
             .Select(x => new Minute(symbol, x.OpenedAt, x.ClosedAt, x.AvailableAt, x.Open, x.High, x.Low, x.Close, x.Volume, x.Source))
@@ -89,6 +90,14 @@ internal sealed partial class History
         }
         await db.SaveChangesAsync(token);
         await tx.CommitAsync(token);
+        if (cache != null && present.Count != 0)
+        {
+            var width = BlockKey.Width(lease.Minutes);
+            for (var at = lease.StartAt / width * width; at < lease.EndAt; at += width)
+            {
+                cache.Invalidate(symbol, lease.Minutes, at);
+            }
+        }
         return present;
     }
 

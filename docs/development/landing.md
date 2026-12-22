@@ -143,6 +143,20 @@ Get-Content ./history.jsonl | docker @dc exec -T web dotnet Simulator.WebApi.dll
 
 В сетевом журнале ожидаются только локальные ресурсы. Зафиксируйте SHA, ссылку на запуск, digest, ID и результаты без частных данных.
 
+## Локальный кэш свечей Web API
+
+При каждом запуске Web API служба CandleWarmup в фоне проходит доступную историю настроенных инструментов Bybit Linear Perpetual. По каждой паре она отдельно проверяет M1 и биржевые H1 от первого полного интервала после листинга. Служба начинает со свежих блоков, чередует серии и после основного прохода проверяет хвост до последнего закрытия по UTC. Запросы исследований и прогрев используют общие аренды PostgreSQL. Загружаются только подтверждённые пробелы. Первое заполнение пустой БД может занять много времени и места. Остальные инструменты читаются по спросу.
+
+Кэш действует в одном процессе, без Redis и срока хранения. Блок M1 занимает сутки, H1 — 30 суток, отсчёт от Unix epoch. PostgreSQL хранит неизменяемые версии. Перед чтением приложение сверяет максимальную ревизию каждого блока в пределах версии исследования. Для восстановления закреплённого контекста оно сверяет отпечаток страницы с PostgreSQL. При несовпадении используется оригинал. Данные отдельных пользователей, результаты, листинг и индикаторы в кэш не попадают. При замене БД перезапустите Web API.
+
+Список `CandleCache:WarmupSymbols` в `appsettings.json` по умолчанию содержит `["BTCUSDT", "ETHUSDT"]`. Задайте нужные инструменты в порядке обхода. Web API получает массив при запуске через `IOptions<CandleCacheOptions>`. Действуют обычные правила .NET для привязки массивов из нескольких источников по индексам. После изменения настроек перезапустите Web API. Список прогрева не влияет на эталоны исследования.
+
+Единственный параметр размера кэша `CandleCache:Percent` задаётся целым числом от 0 до 100 в файле настроек Web API или переменной `CandleCache__Percent` процесса. Значение по умолчанию 25. Ноль, некорректное значение или неизвестный безопасный бюджет отключают удержание блоков. Загрузка в PostgreSQL продолжается. В Docker проверьте действительные лимиты памяти API и PostgreSQL и запас общей машины. В контейнере без конечной границы cgroup v2 кэш может остаться отключённым. Сама поставка не устанавливает лимиты контейнеров.
+
+Расчёт использует наименьший доступный остаток памяти хоста, GC и видимых cgroup. Половина остаётся в запасе. При остатке 2 ГиБ и 25% кэш получает 256 МиБ. Вес в байтах включает версии, текст, карту покрытия и накладные расходы. Это оценка, RSS процесса включает ещё и рабочие данные. Проверка давления каждые две секунды снижает лимит, при восстановлении он растёт постепенно. Кэш в первую очередь вытесняет фоновые блоки по давности интервала, затем пользовательские по давности обращения. Блоки сверх бюджета читаются напрямую.
+
+Прогрев начинается с CacheStarted. Отдельные серии отмечаются CacheSeries или CacheSeriesIncomplete. Для CacheGap правая граница исключена, начало вычисляется вычитанием ExpectedBars × Minutes × 60 000 из ClosedThroughUtcMs. В пределах области прогрева ровно одно итоговое событие с ElapsedMs — CacheFinished, CacheIncomplete, CacheCancelled или CacheFailure. Вложенные операции используют собственный отсчёт. Для PageTimeout журнал берёт время простоя после последнего продвижения. Для серии сверяйте ExpectedBars и CoveredBars с базой, ResidentBlocks с памятью, ClosedThroughUtcMs с контрольным закрытием в миллисекундах UTC. При недоступном листинге нулевая граница означает неизвестное покрытие. CacheBudget и CacheUnavailable показывают состояние бюджета. Счётчики .NET Meter `Simulator.Candles` включают обращения к блокам, ожидания, вытеснения, строки и байты снимков. `Simulator.Candles.Memory` показывает суммарный вес удерживаемых блоков и резервов заполнения, а также лимит в байтах. [Проверка и замеры](verification.md#проверка-кэша-свечей-s03).
+
 ## Журналы исследования
 
 В инструментах разработчика браузера откройте Network и выберите POST /api/v1/research. Скопируйте значение заголовка ответа `X-Research-Trace`. Оно доступно и при ошибке формы, когда идентификатор исследования ещё не выдан. При отсутствии связи запрос мог не дойти до сервера.
@@ -190,18 +204,23 @@ Information показывает штатные операции и отмену
 
 | Параметр | Значение поставки и единицы | Применимость и прежнее имя |
 |---|---|---|
+| Postgres:Host, Postgres:Port, Postgres:Database | db, 5432, research | Web API, import и migrate |
+| Postgres:Application:Username, Postgres:Application:SecretFile | research_app, /run/secrets/app | Web API и import |
+| Postgres:Migrations:Username, Postgres:Migrations:SecretFile | research_owner, /run/secrets/owner | migrate |
 | Storage:Directory | /data | Web API и import, RESEARCH_HOME |
 | Storage:Bundle, Storage:Archive | /app/bundle.json и /archive | Web API, BUNDLE и ARCHIVE |
 | Coordinator:Address, Coordinator:TimeoutSeconds | http://coordinator:8080 и 5 секунд | Web API |
 | ResearchWorker:PollMilliseconds | 500 мс | Web API |
 | Codex:McpAddress | http://web:8081 | coordinator, только внутренняя сеть и порт 8081 |
 | Codex:InterruptSeconds, Codex:CompletionSeconds | 10 и 15 секунд | coordinator |
-| Serilog:MinimumLevel | Information или Debug | Все режимы, RESEARCH_DEBUG=true включает Debug, false возвращает Information |
-| Serilog:WriteTo:Research:Args:directory | /data/logs | Все режимы, RESEARCH_LOGS |
+| Serilog:MinimumLevel | Information или Debug | Web API, coordinator и import, RESEARCH_DEBUG=true включает Debug, false возвращает Information |
+| Serilog:WriteTo:Research:Args:directory | /data/logs | Web API, coordinator и import, RESEARCH_LOGS |
 | Serilog:WriteTo:Research:Args:outputTemplate | Единая строка из файла поставки | Консоль и файл с ротацией по Москве |
-| Serilog:WriteTo:Research:Args:jsonLines | false | Все режимы, RESEARCH_JSON |
+| Serilog:WriteTo:Research:Args:jsonLines | false | Web API, coordinator и import, RESEARCH_JSON |
 
-Интервалы задаются положительным целым числом. В режиме coordinator CODEX_SIMULATION=1 включает имитацию, для реального запуска нужен CODEX_HOME с выделенным томом. Для import настройки координатора не требуются. Замер 50 записей выполняется в отдельном тестовом профиле PostgreSQL. Порт публикации и тома остаются настройками Compose.
+Интервалы задаются положительным целым числом. [SettingsExtensions](../../src/Simulator.WebApi/Extensions/SettingsExtensions.cs) привязывает настройки запуска к типам Options один раз. Режим migrate читает только параметры БД и секрет владельца схемы. Web API и import читают только секрет приложения. Для coordinator подключение PostgreSQL не требуется.
+
+Только через окружение задаются режим имитации Web API и coordinator (`CODEX_SIMULATION=1`), каталог реального сеанса coordinator (`CODEX_HOME`), путь проверки свободного места (`POSTGRES_SPACE_PATH`) и признак контейнера (`DOTNET_RUNNING_IN_CONTAINER=true`) для оценки бюджета кэша. Показатели доступной памяти обновляются во время работы. Для import настройки координатора не требуются. Замер 50 записей выполняется в отдельном тестовом профиле PostgreSQL. Порт публикации и тома остаются настройками Compose.
 
 Пример внешнего файла для Web API
 
