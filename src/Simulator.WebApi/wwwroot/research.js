@@ -1014,6 +1014,7 @@
       if(!valid() || report.run !== id) return;
       drawMarket(report);
       market.hidden = false;
+      void loadEvents(report,valid);
       if(navigate) find('#market-title').focus();
     } catch {
       if(!valid()) return;
@@ -1021,6 +1022,85 @@
       market.innerHTML = '<div class="panel" role="alert">Не удалось открыть сохранённый результат. <button type="button">Повторить</button></div>';
       market.querySelector('button').onclick = () => showMarket(id,navigate);
     }
+  }
+
+  async function loadEvents(report,valid) {
+    try {
+      const res=await fetch(api+'/'+report.run+'/events',{cache:'no-store',headers:boundHeaders()});
+      if(!valid()||res.status===404) return;
+      if(res.status===401) return reset();
+      if(!res.ok) throw Error();
+      const data=await res.json();
+      if(valid()) drawEvents(data,report.chart[0].points);
+    } catch {
+      if(valid()) market.insertAdjacentHTML('beforeend','<p role="alert">Не удалось открыть события. Повторите открытие отчёта.</p>');
+    }
+  }
+
+  function drawEvents(data,points) {
+    const box=document.createElement('article');
+    box.className='panel news';
+    market.append(box);
+    const names={Fed:'ФРС / FOMC',CPI:'BLS · инфляция',Jobs:'BLS · занятость',Project:'Проект'};
+    const name=s=>names[s]||s;
+    const date=t=>t==null?'неизвестно':new Date(t).toISOString().replace('T',' ').slice(0,19)+' UTC';
+    const num=n=>n==null?'нет данных':n.toLocaleString('ru-RU',{maximumFractionDigits:2});
+    const pair=(m,unit=' %')=>!m?'нет полного окна':num(m.price)+unit+' · '+num(m.volume)+(m.volume==null?'':unit);
+    const all=data.events.slice().reverse();
+    const versions=e=>e.fact.versions;
+    const sources=e=>[...new Set(versions(e).map(v=>v.item.source))];
+    const count=e=>new Set(versions(e).map(v=>v.item.url)).size;
+    const title=e=>escaped(versions(e)[0].item.title);
+    const channels=[...new Set(all.flatMap(sources))];
+    box.innerHTML=`<h3>События и новости</h3>
+      <p>Публикаций — ${all.reduce((s,e)=>s+count(e),0)} · Событий — ${all.length}</p>
+      <p>${escaped(data.summary)}</p>
+      <p>${date(data.start)} — ${date(data.end)} · Конец периода не включён</p>
+      <details><summary>Покрытие источников и ограничения</summary>
+      ${data.coverage.map(c=>`<p>${escaped(name(c.source))} · ${escaped(c.status)}</p>`).join('')}
+      <p>Пробелы не означают отсутствия событий. X, Telegram и агрегаторы не проверялись. Совпадение во времени не доказывает причинную связь.</p></details>
+      <label>Источник <select><option value="">Все источники</option>${channels.map(s=>`<option value="${escaped(s)}">${escaped(name(s))}</option>`).join('')}</select></label>
+      <div class="news-columns"><div class="news-list"></div><div class="news-detail" aria-live="polite"></div></div>`;
+    const list=box.querySelector('.news-list'), detail=box.querySelector('.news-detail'), filter=box.querySelector('select');
+    const chart=market.querySelector('.market-chart');
+    let items=all, index=0;
+    function select(i,focus=false) {
+      index=i;
+      const page=Math.floor(i/5), e=items[i];
+      list.innerHTML=items.slice(page*5,page*5+5).map((entry,j)=>`
+        <button type="button" data-entry="${page*5+j}" aria-pressed="${entry===e}">
+        <small>${date(entry.fact.time)}</small><strong>${title(entry)}</strong>
+        <small>${escaped(sources(entry).map(name).join(', '))} · Публикаций — ${count(entry)}</small></button>`).join('')+
+        (items.length>5?`<div class="market-bar"><button type="button" data-page="-1" ${page?'':'disabled'}>Назад</button>
+        ${page+1} / ${Math.ceil(items.length/5)}<button type="button" data-page="1" ${(page+1)*5>=items.length?'disabled':''}>Далее</button></div>`:'');
+      chart.querySelectorAll('.news-pin').forEach(pin=>pin.remove());
+      if(!e) return;
+      if(focus) list.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+      const r=e.reaction;
+      detail.innerHTML=`<aside><h3 tabindex="-1">${title(e)}</h3>
+        <p>Первая подтверждённая доступность · ${date(e.fact.time)}</p>
+        <p>Bybit · Цена и объём</p><p>До события · ${pair(r.before)}<br>После · ${pair(r.after)}</p>
+        ${r.comparisons.map(c=>`<p>${escaped(c.name)} · ${pair(c.value)}<br>Разница · ${pair(c.difference,' п. п.')}</p>`).join('')}
+        <p>${e.mixed?'Смешанный эпизод. Исключён из общей статистики.':!r.after?'Окно неполное.':r.after.price>0?'После сообщения цена выросла.':r.after.price<0?'После сообщения цена снизилась.':'Цена не изменилась.'} Причинная связь не установлена.</p>
+        <details><summary>Источники и расчёт</summary>
+        ${versions(e).map(v=>`<p><a target="_blank" rel="noopener noreferrer" href="${escaped(v.item.url)}">${escaped(name(v.item.source))} · ${escaped(v.item.title)}</a><br>
+        ${escaped(v.item.author)} · ${escaped(v.item.phase)}<br>Публикация · ${date(v.item.published)}<br>Событие · ${date(v.item.occurred)}<br>
+        Доступность · ${date(v.available)}<br>Получено · ${date(v.observed)}<br>${escaped(v.proof)}<br>SHA-256 · ${escaped(v.id)}</p>`).join('')}
+        <p>Полные часы UTC до и после сообщения. Цена — изменение от открытия к закрытию, объём — к предыдущему часу. Разница в процентных пунктах. Сопоставимых периодов — ${r.controls}. Контрольные даты · ${pair(r.placebo)}.</p></details></aside>`;
+      const pin=document.createElement('button');
+      pin.type='button'; pin.className='news-pin'; pin.textContent='◆';
+      pin.setAttribute('aria-label','Открыть событие '+versions(e)[0].item.title);
+      const x=Math.min(1,Math.max(0,(e.fact.time-points[0].time)/(points.at(-1).time-points[0].time||1)));
+      pin.style.left=`calc(58px + (100% - 58px) * ${0.008+0.984*x})`;
+      pin.onclick=()=>detail.querySelector('h3').focus();
+      chart.append(pin);
+    }
+    filter.onchange=()=>{items=all.filter(e=>!filter.value||sources(e).includes(filter.value));select(0)};
+    list.onclick=ev=>{
+      const b=ev.target.closest('button');
+      if(b&&!b.disabled) select(b.dataset.entry!=null?Number(b.dataset.entry):(Math.floor(index/5)+Number(b.dataset.page))*5,true);
+    };
+    select(0);
   }
 
   function drawMarket(report) {

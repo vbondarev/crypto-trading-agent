@@ -1,0 +1,251 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
+
+namespace Simulator.WebApi.Integrations;
+
+internal sealed class NewsSource(IHttpClientFactory? clients)
+{
+    internal static readonly string[] Channels = ["Bybit", "OKX", "Fed", "CPI", "Jobs", "Project"];
+    private const int PageSize = 20;
+    private const long Context = 168 * MarketInput.Hour;
+
+    internal static string Address(string source, int page = 1) => source switch
+    {
+        "Bybit" => "https://api.bybit.com/v5/announcements/index?locale=en-US&limit=20&page=" + page.ToString(CultureInfo.InvariantCulture),
+        "OKX" => "https://www.okx.com/api/v5/support/announcements?page=" + page.ToString(CultureInfo.InvariantCulture),
+        "Fed" => "https://www.federalreserve.gov/feeds/press_monetary.xml",
+        "CPI" => "https://www.bls.gov/feed/cpi.rss",
+        "Jobs" => "https://www.bls.gov/feed/empsit.rss",
+        _ => throw new InvalidDataException(),
+    };
+
+    private static bool Recoverable(Exception ex) =>
+        ex is HttpRequestException or OperationCanceledException or JsonException or XmlException or InvalidDataException
+            or IndexOutOfRangeException or FormatException or InvalidOperationException or KeyNotFoundException or ArgumentException or OverflowException;
+
+    internal async Task<Publication.Batch> Load(string source, ProjectSourceRow[] directory, long start, CancellationToken token)
+    {
+        if (clients == null)
+        {
+            return new([], new(source, "Синтетическая проверка без внешней сети"));
+        }
+        using var client = clients.CreateClient("news");
+        if (source is "Bybit" or "OKX")
+        {
+            return await Exchange(client, source, start - Context, token);
+        }
+        var items = new List<Publication>();
+        var successes = new List<string>();
+        var status = "Доступна часть архива, полнота не подтверждена";
+        if (source == "Project" && directory.Length == 0)
+        {
+            return new([], new(source, "Проект не идентифицирован однозначно или адреса не проверены"));
+        }
+        foreach (var entry in source == "Project" ? directory : new ProjectSourceRow?[] { null })
+        {
+            token.ThrowIfCancellationRequested();
+            if (entry != null && !NewsTransport.Trusted(entry))
+            {
+                status = "Часть адресов отклонена проверкой источника";
+                continue;
+            }
+            var url = entry?.Url ?? Address(source);
+            try
+            {
+                var text = await Read(client, url, token);
+                var page = Parse(source, url, text, entry);
+                if (page.Length == 0)
+                {
+                    status = "Выдача пуста, полнота периода не доказана";
+                    continue;
+                }
+                items.AddRange(page);
+                successes.Add(url);
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested && Recoverable(ex))
+            {
+                status = "Источник или страница недоступны, покрытие неполное.";
+            }
+        }
+        if (source is "CPI" or "Jobs" && items.Count == 0)
+        {
+            var series = source == "CPI" ? "CUUR0000SA0" : "CES0000000001";
+            var url = "https://api.bls.gov/publicAPI/v1/timeseries/data/" + series;
+            try
+            {
+                var text = await Read(client, url, token);
+                using var doc = JsonDocument.Parse(text);
+                var root = doc.RootElement;
+                var result = root.GetProperty("Results").GetProperty("series")[0];
+                var rows = result.GetProperty("data");
+                if (root.GetProperty("status").GetString() != "REQUEST_SUCCEEDED" ||
+                    result.GetProperty("seriesID").GetString() != series || rows.GetArrayLength() == 0 ||
+                    rows.EnumerateArray().Any(r => r.GetProperty("value").GetString() != "-" &&
+                        !decimal.TryParse(r.GetProperty("value").GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out _)) ||
+                    rows.EnumerateArray().All(r => r.GetProperty("value").GetString() == "-"))
+                {
+                    throw new InvalidDataException();
+                }
+                items.Add(new("BLS-Series", url, series, text, "BLS", null));
+                status += " Ряд " + series + " доступен отдельно. Значения не подтверждают время релиза или его редакцию.";
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested && Recoverable(ex))
+            {
+                status += " Справочный ряд BLS недоступен.";
+            }
+        }
+        return new(items.ToArray(), new(source, status), successes.ToArray());
+    }
+
+    private static async Task<string> Read(HttpClient client, string url, CancellationToken token)
+    {
+        using var response = await client.GetAsync(url, token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(token);
+    }
+
+    internal static async Task<Publication.Batch> Exchange(HttpClient client, string source, long from, CancellationToken token)
+    {
+        var items = new Dictionary<string, Publication>();
+        var seen = new HashSet<string>();
+        var oldPages = 0;
+        var previous = long.MaxValue;
+        var gap = false;
+        var status = "Истёк бюджет запроса";
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+        budget.CancelAfter(TimeSpan.FromSeconds(90));
+        for (var number = 1; ; number++)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                if (number > 1)
+                {
+                    await Task.Delay(250, budget.Token);
+                }
+                var url = Address(source, number);
+                var text = await Read(client, url, budget.Token);
+                var page = Parse(source, url, text);
+                if (page.Length == 0)
+                {
+                    status = number == 1 ? "Пустая выдача" : "Конец выдачи";
+                    break;
+                }
+                using var doc = JsonDocument.Parse(text);
+                var root = doc.RootElement;
+                var bybit = source == "Bybit";
+                var meta = bybit ? root.GetProperty("result") : root.GetProperty("data")[0];
+                var last = int.MaxValue;
+                if (meta.TryGetProperty(bybit ? "total" : "totalPage", out var total) &&
+                    int.TryParse(total.ToString(), out var count) && count > 0)
+                {
+                    last = bybit ? (count - 1) / PageSize + 1 : count;
+                }
+                var fresh = 0;
+                foreach (var pub in page)
+                {
+                    items.TryAdd(ResearchStore.Hash(pub.Text), pub);
+                    if (seen.Add(pub.Url))
+                    {
+                        fresh++;
+                    }
+                }
+                if (fresh == 0)
+                {
+                    status = "Повтор страницы";
+                    break;
+                }
+                var newest = page.Max(p => p.Published!.Value);
+                gap |= fresh < page.Length || (page.Length < PageSize && number < last) || newest > previous;
+                previous = newest;
+                // Одна старая запись недостаточна. Bybit закрепляет объявления, OKX учитывает businessPTime.
+                oldPages = newest < from ? oldPages + 1 : 0;
+                if (number >= last || oldPages >= 2)
+                {
+                    status = number >= last ? "Достигнут конец списка" : "Две страницы старше границы предыстории";
+                    break;
+                }
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+            {
+                status = "Лимит запросов источника";
+                break;
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested && Recoverable(ex))
+            {
+                status = budget.IsCancellationRequested ? status : "Ошибка чтения страницы";
+                break;
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        if (gap)
+        {
+            status += ". Возможны пропуски или нарушение порядка";
+        }
+        return new(items.Values.ToArray(), new(source, status + ". Полнота редакций не доказана"));
+    }
+
+    internal static Publication[] Parse(string source, string address, string text, ProjectSourceRow? entry = null)
+    {
+        if (source is "Bybit" or "OKX")
+        {
+            using var doc = JsonDocument.Parse(text);
+            var root = doc.RootElement;
+            bool bybit = source == "Bybit";
+            if (root.GetProperty(bybit ? "retCode" : "code").ToString() != "0")
+            {
+                throw new InvalidDataException();
+            }
+            if (!bybit && root.GetProperty("data").GetArrayLength() == 0)
+            {
+                return [];
+            }
+            var list = bybit ? root.GetProperty("result").GetProperty("list") : root.GetProperty("data")[0].GetProperty("details");
+            return list.EnumerateArray().Select(item =>
+            {
+                var url = Link(item.GetProperty("url").GetString(), bybit ? "announcements.bybit.com" : "www.okx.com");
+                var at = long.Parse(item.GetProperty(bybit ? "publishTime" : "pTime").ToString(), CultureInfo.InvariantCulture);
+                if (at is <= 0 or > 253402300799999)
+                {
+                    throw new InvalidDataException();
+                }
+                var title = item.GetProperty("title").GetString() ?? throw new InvalidDataException();
+                var announced = title.Contains(" will ", StringComparison.OrdinalIgnoreCase) ||
+                    title.Contains(" to list ", StringComparison.OrdinalIgnoreCase) ||
+                    title.Contains(" to delist ", StringComparison.OrdinalIgnoreCase);
+                return new Publication(source, url, title, item.GetRawText(), source, at, Phase: announced ? "Анонс" : "Сообщение");
+            }).ToArray();
+        }
+        if (entry?.Format == "html")
+        {
+            var title = System.Text.RegularExpressions.Regex.Match(text, @"<title>\s*([^<]{1,500})</title>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200)).Groups[1].Value.Trim();
+            if (title.Length == 0 || title.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+                title.Contains("404", StringComparison.Ordinal) || title.Contains("access denied", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException();
+            }
+            return [new(source, address, System.Net.WebUtility.HtmlDecode(title), text, entry.Host, null,
+                entry.Symbol, Phase: "Снимок страницы", Identity: entry.Asset)];
+        }
+        using var input = new StringReader(text.TrimStart('\uFEFF'));
+        using var reader = XmlReader.Create(input, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+        var channel = XElement.Load(reader).Element("channel") ?? throw new InvalidDataException();
+        return channel.Elements("item").Select(item =>
+        {
+            var url = Link(item.Element("link")?.Value, new Uri(address).Host);
+            var date = item.Element("pubDate")?.Value.Replace(" GMT", " +0000", StringComparison.Ordinal)
+                .Replace(" EST", " -0500", StringComparison.Ordinal).Replace(" EDT", " -0400", StringComparison.Ordinal);
+            return new Publication(source, url, item.Element("title")?.Value ?? throw new InvalidDataException(),
+                item.ToString(SaveOptions.DisableFormatting), item.Element("author")?.Value ?? channel.Element("title")?.Value ?? source,
+                DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+                    ? at.ToUnixTimeMilliseconds() : null, entry?.Symbol, Identity: entry?.Asset);
+        }).ToArray();
+    }
+
+    private static string Link(string? value, string host) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.IsDefaultPort &&
+        uri.UserInfo.Length == 0 && uri.Host == host ? uri.AbsoluteUri : throw new InvalidDataException();
+}

@@ -24,6 +24,16 @@ internal sealed class ResearchDb(string? connection) : DbContext
         model.Entity<InputRow>().ToTable("market_inputs");
         model.Entity<ResultRow>().ToTable("market_results");
 
+        model.Entity<PublicationRow>().ToTable("publication_versions");
+        model.Entity<EventRow>().ToTable("event_versions");
+        var sources = model.Entity<ProjectSourceRow>();
+        sources.ToTable("project_sources");
+        sources.HasKey(x => new { x.Symbol, x.Url });
+        var news = model.Entity<NewsRow>();
+        news.ToTable("research_news");
+        news.HasKey(x => x.RunId);
+        news.HasOne<RunRow>().WithMany().HasForeignKey(x => x.RunId);
+
         var instruments = model.Entity<InstrumentRow>();
         instruments.HasIndex(x => new { x.Exchange, x.Market, x.Symbol }).IsUnique();
         instruments.HasData(Instrument("BTCUSDT", -1), Instrument("ETHUSDT", -2));

@@ -29,6 +29,18 @@ internal sealed partial class ResearchController(ResearchService research, IRese
     public async Task<IActionResult> Market(string id, [FromServices] ResearchStore database) =>
         await database.Snapshot(id, HttpContext.Viewer().Owner!, HttpContext.RequestAborted) is { } json ? Content(json, "application/json") : NotFound();
 
+    [HttpGet("{id}/events")]
+    public async Task<IActionResult> Events(string id, [FromServices] ResearchStore database)
+    {
+        var token = HttpContext.RequestAborted;
+        if (await database.Snapshot(id, HttpContext.Viewer().Owner!, token) == null ||
+            await database.News(id, token) is not { } row || ResearchStore.Hash(row.Report) != row.Digest)
+        {
+            return NotFound();
+        }
+        return Content(row.Report, "application/json");
+    }
+
     [HttpPost("{id}/received")]
     public async Task<IActionResult> Received(string id, [FromBody] Receipt receipt) =>
         await research.Read(id, HttpContext.RequestAborted) is { } run && receipts.Confirm(receipt.Ticket, run, receipt.Version, receipt.Signal)

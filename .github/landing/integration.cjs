@@ -437,7 +437,7 @@ async function run() {
     assert.equal(rows.filter(row=>row.includes(' Accepted ')).length,2);
     assert(rows.some(line=>line.includes(' Method=POST Route=api/v1/research Status=202 ElapsedMs=')));
     assert(rows.some(line=>line.includes(' Method=GET Route=api/v1/research Status=200 ElapsedMs=')));
-    for (const op of ['Accepted','PrepareHistory','HistoryReady','CoordinatorRequested','McpContext','McpProgress','McpMarket','McpMarketAccepted','HttpReceived'])
+    for (const op of ['Accepted','PrepareHistory','HistoryReady','CoordinatorRequested','McpContext','McpProgress','McpMarket','McpMarketAccepted','NewsStarted','NewsPinned','NewsAccepted','HttpReceived'])
       assert(rows.some(line=>line.includes(' '+op+' ')),op);
     assert(rows.some(line=>line.includes(' SignalRReceived Version='+frame.version+' ')));
     assert(rows.some(line=>line.includes(' SignalRSent Version='+frame.version+' ')));
@@ -546,6 +546,13 @@ async function run() {
     const success=await wait(r=>!r.active);
     assert.equal(success.state,'Рынок завершён');
     assert.equal(success.sequence,2);
+    assert.match(success.newsDigest,/^[A-F0-9]{64}$/);
+    assert.equal(success.newsConclusion,'insufficient');
+    const news=await fetch(url+'/'+success.id+'/events');
+    assert.equal(news.status,200);
+    const eventReport=await news.json();
+    assert.equal(eventReport.events.length,0);
+    assert.equal(eventReport.coverage.length,6);
     assert((await overview()).archive.some(r=>r.id===success.id && r.marketDigest && r.state==='Рынок завершён'));
     scenario('failed-after-submit');
     const interrupted=await submit();
@@ -553,6 +560,7 @@ async function run() {
     assert.equal(final.sequence,2);
     assert.equal(final.state,'Ошибка');
     assert.equal((await fetch(url+'/'+interrupted.id+'/market')).status,404);
+    assert.equal((await fetch(url+'/'+interrupted.id+'/events')).status,404);
     assert(!(await overview()).archive.some(r=>r.id===interrupted.id));
     scenario('ok');
   }
@@ -675,7 +683,7 @@ async function parallelOwners(browser) {
   authHeaders['X-Research-Attempt']=(await identity.json()).attempt;
   assert.equal((await rawFetch(api+'end',{method:'POST',headers:authHeaders})).status,204);
   for(const headers of [{},{Cookie:cookie}]) {
-    for(const suffix of ['', '/'+fast.id, '/'+fast.id+'/market']) {
+    for(const suffix of ['', '/'+fast.id, '/'+fast.id+'/market', '/'+fast.id+'/events']) {
       assert.equal((await rawFetch(url+suffix,{headers})).status,401);
     }
     assert.equal((await rawFetch(url+'/'+fast.id+'/cancel',{method:'POST',headers})).status,401);

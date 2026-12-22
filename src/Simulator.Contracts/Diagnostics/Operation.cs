@@ -4,7 +4,7 @@ internal enum Operation
 {
     ServiceStarted, ServiceFailed, RequestReceived, RequestFinished, InvalidForm, Conflict, Accepted,
     InvalidRequestKey, InvalidConditions, Restored, PrepareHistory, HistoryReady, CoordinatorRequested, Poll, Transition, Retry, Recovery,
-    CodexStarted, CodexFinished, CodexUnavailable, CoordinatorUnavailable, Cancel, McpContext, McpProgress, McpMarket, McpMarketAccepted,
+    CodexStarted, CodexFinished, CodexUnavailable, CoordinatorUnavailable, Cancel, McpContext, McpProgress, McpMarket, McpMarketAccepted, NewsStarted, NewsPinned, NewsAccepted, NewsCancelled, NewsFailed,
     SignalRSent, HttpSnapshot, SignalRReceived, HttpReceived, Failed, LoggingConfigured,
     CoverageChecked, PageWaiting, PageRequested, PageCommitted, PageIncomplete, PageAvailable,
     CacheFill, CacheFilled, CacheTimeout, CacheMonitorStopped, CacheGap,

@@ -116,7 +116,7 @@ public sealed partial class CandleCacheTests
         builder.Services.AddSingleton<IResearchStore>(store);
         builder.Services.AddSingleton(journal);
         builder.Services.AddSingleton(new HistoryAccess(history, source, loader, store));
-        builder.Services.AddSingleton(new MarketMcp(new MarketSource(source, store, history, loader), store, journal));
+        builder.Services.AddSingleton(new MarketMcp(new NewsSource(null), new MarketSource(source, store, history, loader), store, journal));
         await using var app = builder.Build();
         app.MapResearchMcp();
         await app.StartAsync(token);

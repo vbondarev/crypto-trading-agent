@@ -174,11 +174,13 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
                         ["mcp_servers.research.url"] = new CodexConfigStringValue(url),
                         ["mcp_servers.research.tools.context.approval_mode"] = new CodexConfigStringValue("approve"),
                         ["mcp_servers.research.tools.market.approval_mode"] = new CodexConfigStringValue("approve"),
+                        ["mcp_servers.research.tools.events.approval_mode"] = new CodexConfigStringValue("approve"),
+                        ["mcp_servers.research.tools.submitEvents.approval_mode"] = new CodexConfigStringValue("approve"),
                         ["mcp_servers.research.tools.submitMarket.approval_mode"] = new CodexConfigStringValue("approve"),
                         ["mcp_servers.research.tools.progress.approval_mode"] = new CodexConfigStringValue("approve"),
                     },
                 },
-                DeveloperInstructions = "Только этап рынка по web-api.md. Не вызывай внешние инструменты. " + input.Bundle,
+                DeveloperInstructions = "Только рынок и события по web-api.md. Не вызывай внешние инструменты. " + input.Bundle,
             };
             var file = Path.Combine(profile.Home, ResearchProtocol.Hash(key) + ".thread");
             CodexThread thread;
@@ -201,7 +203,7 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
 
             token.ThrowIfCancellationRequested();
             inFlight = true;
-            var turn = await thread.StartTurnAsync("Выполни context, progress, market и submitMarket по инструкции. " + ResearchProtocol.ContextText(input.Run),
+            var turn = await thread.StartTurnAsync("Выполни context, progress, market, submitMarket, events и submitEvents по инструкции. " + ResearchProtocol.ContextText(input.Run),
                 cancellationToken: token);
             // После отмены дожидаемся подтверждения остановки в пределах заданных таймаутов.
             var completion = turn.RunToResultAsync(CancellationToken.None);
@@ -344,6 +346,9 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
             c.GetProperty("key").GetString() + ":" + (c.GetProperty("count").GetInt32() == 0 ? "empty" : "limited")).ToArray();
         await Call("submitMarket", new { digest = report.GetProperty("digest").GetString(), choices });
         await Task.Delay(1200, token);
+        var events = JsonSerializer.Deserialize<JsonElement>(await Call("events", new { sources = new[] { "Bybit", "OKX", "Fed", "CPI", "Jobs", "Project" } }));
+        await Call("submitEvents", new { digest = events.GetProperty("digest").GetString(),
+            conclusion = events.GetProperty("count").GetInt32() == 0 ? "insufficient" : "descriptive" });
         return new(scenario == "failed-after-submit" ? CoordinatorStatus.Failed : CoordinatorStatus.Done);
     }
 
