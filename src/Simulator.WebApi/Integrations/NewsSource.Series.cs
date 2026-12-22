@@ -91,17 +91,29 @@ internal sealed partial class NewsSource
             {
                 throw new InvalidDataException();
             }
+            var unitName = options.RootElement.TryGetProperty("unit", out var unit) ? unit.GetString() : null;
             var body = JsonSerializer.Serialize(new
             {
                 provider = fred ? "ALFRED" : "BLS", agency = fred ? options.RootElement.GetProperty("agency").GetString() : "BLS",
                 series, period, value = numeric, vintage, validUntil, transformation = "level",
-                unit = options.RootElement.TryGetProperty("unit", out var unit) ? unit.GetString() : null,
+                unit = unitName,
             });
             if (key != null && body.Contains(key, StringComparison.Ordinal))
             {
                 throw new InvalidDataException();
             }
-            output.Add(new(channel.Id, channel.Url, series, body, channel.Name, null, Phase: "Значение ряда"));
+            var origin = fred && options.RootElement.TryGetProperty("originFor", out var originFor) &&
+                originFor.GetString() == series && options.RootElement.TryGetProperty("originSeries", out var originSeries)
+                ? originSeries.GetString() : null;
+            DateOnly? ParseDate(string? input, string format) =>
+                DateOnly.TryParseExact(input, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+            var month = fred ? ParseDate(period, "yyyy-MM-dd") : ParseDate(period + "-01", "yyyy-'M'MM-dd");
+            output.Add(new Publication(channel.Id, channel.Url, series, body, channel.Name, null, Phase: "Значение ряда")
+            {
+                Observation = new(fred ? "ALFRED" : "BLS", fred ? options.RootElement.GetProperty("agency").GetString()! : "BLS",
+                    series, origin, month, unitName,
+                    numeric, ParseDate(vintage, "yyyy-MM-dd"), ParseDate(validUntil, "yyyy-MM-dd")),
+            });
         }
         return output.ToArray();
     }

@@ -43,12 +43,12 @@ internal static class PublicationPhases
         }
         var asset = match.Groups["asset"].Value.ToUpperInvariant();
         var symbol = asset.EndsWith("USDT", StringComparison.Ordinal) ? asset : asset + "USDT";
-        return Classify(item, symbol) with { Asset = symbol };
+        return Classify(item, symbol, exchange: true) with { Asset = symbol };
     }
 
-    internal static Publication Classify(Publication item, string symbol)
+    internal static Publication Classify(Publication item, string symbol, bool exchange = false)
     {
-        if (item.Topic != null || item.Source is not ("Bybit" or "OKX" or "Project"))
+        if (item.Topic != null || !exchange && item.Source is not ("Bybit" or "OKX" or "Project"))
         {
             return item;
         }

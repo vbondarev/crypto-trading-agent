@@ -15,7 +15,7 @@ internal sealed partial class NewsCache
     private readonly SemaphoreSlim publishers = new(settings.Parallelism);
     internal long Joined;
 
-    internal async Task<Publication.Coverage> AcquireAsync(NewsSelection selection, NewsChannel channel, long from, long until,
+    public async Task<Publication.Coverage> AcquireAsync(NewsSelection selection, NewsChannel channel, long from, long until,
         Func<NewsSelection, NewsChannel, long, long, CancellationToken, Task<Publication.Coverage>> fetch, CancellationToken token)
     {
         if (!selection.Channels.Contains(channel))

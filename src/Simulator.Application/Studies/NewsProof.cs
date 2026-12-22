@@ -4,6 +4,9 @@ namespace Simulator.Application.Studies;
 
 internal static class NewsProof
 {
+    internal static string DocumentId(NewsChannel channel, string url) =>
+        ResearchStore.Hash($"{channel.Revision:N}:{url}");
+
     internal static NewsAnalysis.Confirmation Check(NewsAnalysis.Fact fact, NewsAnalysis.PhaseWindow phase,
         NewsChannel[] channels, List<NewsDay.Claim> claims, string symbol, long cutoff)
     {
@@ -28,7 +31,9 @@ internal static class NewsProof
             var evidence = claims.FirstOrDefault(x => x.Evidence == version.Id && x.Author == channel.Publisher &&
                 x.Action == item.Title && x.Scope == (channel.Asset ?? channel.Topic) && x.Available < cutoff &&
                 x.At == at && !x.Withdrawn && x.Phase == expected);
-            if (evidence == null || claims.Any(x => x.Supersedes == evidence.Id && x.Available < cutoff) ||
+            if (evidence == null || claims.Any(x => x.Available < cutoff && x.Author == channel.Publisher &&
+                    x.Scope == evidence.Scope && (x.Supersedes == evidence.Id ||
+                        x.Supersedes == DocumentId(channel, item.Url) && x.At >= at)) ||
                 fact.Versions.Any(v => v.Item.Url == item.Url && v.Id != version.Id && v.Available >= version.Available && v.Available < cutoff))
             {
                 continue;

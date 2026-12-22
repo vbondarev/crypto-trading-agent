@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
@@ -6,6 +7,11 @@ namespace Simulator.WebApi.Integrations;
 
 internal sealed partial class NewsSource
 {
+    internal string Settings => JsonSerializer.Serialize(limits, ResearchStore.Json);
+    internal NewsSource Restore(string settings) => Settings == settings ? this :
+        new(clients, JsonSerializer.Deserialize<NewsOptions>(settings, ResearchStore.Json) is { Valid: true } saved
+            ? saved : throw new InvalidDataException(), archive, database);
+
     internal int SourceLimit => limits?.Sources ?? 0;
     internal int ModelLimit => limits?.ModelItems ?? 0;
     internal long Context => (limits?.ContextHours ?? 0) * MarketInput.Hour;
@@ -20,6 +26,12 @@ internal sealed partial class NewsSource
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(limits.OperationSeconds));
         using var slots = new SemaphoreSlim(limits.Parallelism);
+        // Identical feeds share only the downloaded bytes for this invocation. Each channel
+        // validates its own article links and records its own scope and revision.
+        var shared = selection.Channels.Where(x => x.Format is "rss" or "atom" or "html")
+            .GroupBy(x => x.Url).Where(x => x.Count() > 1).ToDictionary(x => x.Key, _ => new FeedRead());
+        Task<Publication.Coverage> Fetch(NewsSelection current, NewsChannel item, long start, long until, CancellationToken ct)
+            => CollectAsync(current, item, start, until, ct, shared.GetValueOrDefault(item.Url));
         return await Task.WhenAll(selection.Channels.Select(async channel =>
         {
             try
@@ -29,7 +41,7 @@ internal sealed partial class NewsSource
                 {
                     return archive == null
                         ? await CollectAsync(selection, channel, from, end, deadline.Token)
-                        : await archive.AcquireAsync(selection, channel, from, end, CollectAsync, deadline.Token);
+                        : await archive.AcquireAsync(selection, channel, from, end, Fetch, deadline.Token);
                 }
                 finally
                 {
@@ -54,8 +66,23 @@ internal sealed partial class NewsSource
 
     internal static bool Trusted(NewsChannel channel) => channel.Permitted();
 
-    internal async Task<Publication.Coverage> CollectAsync(NewsSelection selection, NewsChannel channel,
-        long start, long end, CancellationToken token)
+    internal Task<Publication.Coverage> CollectAsync(NewsSelection selection, NewsChannel channel,
+        long start, long end, CancellationToken token) => CollectAsync(selection, channel, start, end, token, null);
+
+    private sealed class FeedRead
+    {
+        private Task<(string Text, long Received)>? pending;
+        internal Task<(string Text, long Received)> Once(Func<Task<(string Text, long Received)>> download)
+        {
+            lock (this)
+            {
+                return pending ??= download();
+            }
+        }
+    }
+
+    private async Task<Publication.Coverage> CollectAsync(NewsSelection selection, NewsChannel channel,
+        long start, long end, CancellationToken token, FeedRead? shared)
     {
         var id = channel.Id;
         if (clients == null)
@@ -80,7 +107,7 @@ internal sealed partial class NewsSource
         // Indexes and feeds cannot bound both ends. Traverse once down to the earliest gap.
         if (channel.Format is not ("register" or "fred" or "bls1" or "bls2"))
         {
-            return await LoadGapAsync(selection, channel, gaps[0].From, end, token);
+            return await LoadGapAsync(selection, channel, gaps[0].From, end, token, shared);
         }
         var reports = new List<string>();
         foreach (var gap in gaps)
@@ -112,7 +139,7 @@ internal sealed partial class NewsSource
     }
 
     private async Task<Publication.Coverage> LoadGapAsync(NewsSelection selection, NewsChannel channel,
-        long from, long end, CancellationToken token)
+        long from, long end, CancellationToken token, FeedRead? shared = null)
     {
         var id = channel.Id;
         if (clients == null || archive == null || limits == null)
@@ -120,6 +147,8 @@ internal sealed partial class NewsSource
             throw new InvalidOperationException();
         }
         using var client = clients.CreateClient("news");
+        client.Timeout = TimeSpan.FromSeconds(limits.RequestSeconds);
+        client.MaxResponseContentBufferSize = limits.ResponseBytes;
         var pages = 0;
         var count = 0;
         async Task Save(Publication[] items, long received, ProjectSourceRow? unused)
@@ -133,7 +162,9 @@ internal sealed partial class NewsSource
             var claims = versions.Where(x => !channel.Trial && channel.Purpose == "primary" && x.Item.Published <= received &&
                 x.Item.Phase is "Анонс" or "Сообщение" or "Факт" or "Перенос" && x.Item.Title.Length > 0)
                 .Select(x => new NewsDay.Claim(x.Id, x.Id, channel.Publisher, x.Item.Title, channel.Asset ?? channel.Topic,
-                    x.Item.Phase, x.Item.Published!.Value, received, null, false));
+                    x.Item.Phase, x.Item.Published!.Value, received,
+                    x.Item.Record?.Replaces is { } target ? NewsProof.DocumentId(channel, target) : null,
+                    x.Item.Record?.Withdrawn == true));
             if (versions.Length > 0 && await archive.RecordAsync(selection, channel,
                 new([.. versions], [.. claims], []), token) == null)
             {
@@ -150,6 +181,7 @@ internal sealed partial class NewsSource
             Interlocked.Increment(ref PublisherRequests);
         }
 
+        long validUntil = 0;
         var status = "Полнота редакций не подтверждена";
         try
         {
@@ -169,10 +201,28 @@ internal sealed partial class NewsSource
                 for (var page = 1; page <= limits.Pages && count < limits.Items; page++)
                 {
                     await Before(token);
-                    var response = await Read(client, RegisterAddress(channel, from, end) + "&page=" + page, token);
+                    long expiry = 0;
+                    var response = await Read(client, RegisterAddress(channel, from, end) + "&page=" + page, token, x => expiry = x);
                     using var json = JsonDocument.Parse(response.Text);
                     var results = Register(channel, response.Text);
                     var fresh = results.Where(x => previous.Add(x.Url)).ToArray();
+                    // Only one self-contained response with explicit shared freshness proves the
+                    // requested register index. It says nothing about historical document editions.
+                    var root = json.RootElement;
+                    if (page == 1 && expiry > response.Received && end <= response.Received &&
+                        root.TryGetProperty("count", out var amount) && amount.TryGetInt32(out var size) &&
+                        root.TryGetProperty("total_pages", out var pagesNode) && pagesNode.TryGetInt32(out var lastPage) &&
+                        (lastPage == 1 || lastPage == 0 && size == 0) && size == fresh.Length && size == results.Length &&
+                        size <= limits.Items && results.Select(x => x.Identity).Distinct().Count() == size &&
+                        results.All(x => DateOnly.TryParseExact(x.Record?.PublishedAs, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                            DateTimeStyles.None, out var date) && date >= DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeMilliseconds(from).UtcDateTime)
+                            && date <= DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeMilliseconds(end - 1).UtcDateTime)))
+                    {
+                        await Save(results, response.Received, null);
+                        validUntil = expiry;
+                        status = "Полный индекс реестра, времена редакций не доказаны";
+                        break;
+                    }
                     if (fresh.Length == 0)
                     {
                         status = results.Length == 0 ? "Пустая выдача реестра" : "Повтор страницы реестра";
@@ -200,17 +250,22 @@ internal sealed partial class NewsSource
                 {
                     return new(id, "Для этого канала требуется ключ");
                 }
-                await Before(token);
                 Publication[] items;
                 if (channel.Format is "fred" or "bls1" or "bls2")
                 {
+                    await Before(token);
                     items = await SeriesAsync(client, channel, credentials, from, end, token);
                     status = "Справочный ряд, внутридневное время публикации не доказано";
                 }
                 else
                 {
                     var url = channel.Url;
-                    var response = await Read(client, url, token);
+                    async Task<(string Text, long Received)> Download()
+                    {
+                        await Before(token);
+                        return await Read(client, url, token);
+                    }
+                    var response = shared == null ? await Download() : await shared.Once(Download).WaitAsync(token);
                     using var parameters = JsonDocument.Parse(channel.Parameters);
                     var articleHost = parameters.RootElement.TryGetProperty("articleHost", out var host) ? host.GetString() : null;
                     items = channel.Format switch
@@ -246,7 +301,7 @@ internal sealed partial class NewsSource
         }
         var observed = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         await archive.RecordAsync(selection, channel, new([], [],
-            [new(from, end, observed, observed, false, status, pages, count)]), token);
+            [new(from, end, observed, Math.Max(observed, validUntil), validUntil > observed, status, pages, count)]), token);
         return new(id, $"{status}. Страниц {pages}, материалов {count}");
     }
 
@@ -266,9 +321,24 @@ internal sealed partial class NewsSource
     {
         using var doc = JsonDocument.Parse(text);
         return doc.RootElement.GetProperty("results").EnumerateArray().Select(item =>
-            new Publication(channel.Id, Link(item.GetProperty("html_url").GetString(), "www.federalregister.gov"),
-                item.GetProperty("title").GetString()!, item.GetRawText(), channel.Name, null,
-                Phase: "Запись реестра", Identity: item.GetProperty("document_number").GetString())).ToArray();
+        {
+            string? Field(string name) => item.TryGetProperty(name, out var value) ? value.GetString() : null;
+            var number = Field("document_number");
+            var title = Field("title");
+            if (string.IsNullOrWhiteSpace(number) || string.IsNullOrWhiteSpace(title))
+            {
+                throw new InvalidDataException();
+            }
+            var effective = DateOnly.TryParseExact(Field("effective_on"), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var day) ? day : (DateOnly?)null;
+            var corrected = item.TryGetProperty("correction_of", out var correction) && correction.ValueKind == JsonValueKind.Object
+                ? correction.GetProperty("document_number").GetString() : Field("correction_of");
+            return new Publication(channel.Id, Link(Field("html_url"), "www.federalregister.gov"),
+                title, item.GetRawText(), channel.Name, null, Phase: "Запись реестра", Identity: number)
+            {
+                Record = new(Field("publication_date"), effective, corrected, false),
+            };
+        }).ToArray();
     }
 
     private static Publication[] Atom(NewsChannel channel, string text)
@@ -277,10 +347,10 @@ internal sealed partial class NewsSource
         using var reader = XmlReader.Create(input, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         XNamespace atom = "http://www.w3.org/2005/Atom";
         var feed = XElement.Load(reader);
-        return feed.Elements(atom + "entry").Select(x => new Publication(channel.Id,
+        return feed.Elements(atom + "entry").Select(x => FeedItem(new Publication(channel.Id,
             Link(x.Elements(atom + "link").First(l => l.Attribute("rel")?.Value is null or "alternate").Attribute("href")?.Value,
                 new Uri(channel.Url).Host), x.Element(atom + "title")?.Value ?? throw new InvalidDataException(),
             x.ToString(SaveOptions.DisableFormatting), channel.Name,
-            DateTimeOffset.TryParse(x.Element(atom + "published")?.Value, out var at) ? at.ToUnixTimeMilliseconds() : null)).ToArray();
+            null), x, x.Element(atom + "published")?.Value)).ToArray();
     }
 }

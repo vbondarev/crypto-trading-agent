@@ -5,18 +5,31 @@ using System.Xml.Linq;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed partial class NewsSource(IHttpClientFactory? clients, NewsOptions? limits = null, NewsCache? archive = null, PostgresOptions? database = null)
+internal sealed partial class NewsSource(IHttpClientFactory? clients, NewsOptions? limits = null, INewsArchive? archive = null, PostgresOptions? database = null)
 {
     private static bool Recoverable(Exception ex) =>
         ex is HttpRequestException or OperationCanceledException or JsonException or XmlException or InvalidDataException
             or IndexOutOfRangeException or FormatException or InvalidOperationException or KeyNotFoundException or ArgumentException or OverflowException;
 
-    private static async Task<(string Text, long Received)> Read(HttpClient client, string url, CancellationToken token)
+    private static async Task<(string Text, long Received)> Read(HttpClient client, string url, CancellationToken token, Action<long>? freshness = null)
     {
+        var requested = DateTimeOffset.UtcNow;
         using var response = await client.GetAsync(url, token);
         response.EnsureSuccessStatusCode();
         // GetAsync завершается после буферизации всего ответа. Разбор и последующие страницы не меняют его время.
         var received = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (freshness != null && response.StatusCode == System.Net.HttpStatusCode.OK &&
+            response.Headers.CacheControl is { Public: true, NoStore: false, NoCache: false, Private: false } control &&
+            (control.SharedMaxAge ?? control.MaxAge) is { } age && age > TimeSpan.Zero &&
+            response.Headers.Date is { } date && date <= requested && !response.Headers.Vary.Any() &&
+            !response.Headers.Contains("Set-Cookie"))
+        {
+            var remaining = age - (response.Headers.Age ?? TimeSpan.Zero);
+            if (remaining > TimeSpan.Zero)
+            {
+                freshness(Math.Min((date + age).ToUnixTimeMilliseconds(), (requested + remaining).ToUnixTimeMilliseconds()));
+            }
+        }
         return (await response.Content.ReadAsStringAsync(token), received);
     }
 
@@ -250,14 +263,43 @@ internal sealed partial class NewsSource(IHttpClientFactory? clients, NewsOption
                 rejected();
                 continue;
             }
-            var date = item.Element(rss + "pubDate")?.Value.Replace(" GMT", " +0000", StringComparison.Ordinal)
-                .Replace(" EST", " -0500", StringComparison.Ordinal).Replace(" EDT", " -0400", StringComparison.Ordinal);
-            entries.Add(new Publication(source, url, item.Element(rss + "title")?.Value ?? throw new InvalidDataException(),
-                item.ToString(SaveOptions.DisableFormatting), item.Element("author")?.Value ?? channel.Element(rss + "title")?.Value ?? source,
-                DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
-                    ? at.ToUnixTimeMilliseconds() : null, entry?.Symbol, Identity: entry?.Asset));
+            var title = item.Element(rss + "title")!.Value;
+            var publication = new Publication(source, url, title, item.ToString(SaveOptions.DisableFormatting),
+                item.Element("author")?.Value ?? channel.Element(rss + "title")?.Value ?? source,
+                null, entry?.Symbol, Identity: entry?.Asset);
+            entries.Add(FeedItem(publication, item, item.Element(rss + "pubDate")?.Value));
         }
         return entries.ToArray();
+    }
+
+    // Require a time and explicit offset. Keep the original precision and zone in the immutable record.
+    private static Publication FeedItem(Publication publication, XElement entry, string? original)
+    {
+        var date = original?.Trim().Replace(" GMT", " +00:00", StringComparison.Ordinal)
+            .Replace(" EST", " -05:00", StringComparison.Ordinal).Replace(" EDT", " -04:00", StringComparison.Ordinal);
+        string[] formats = ["ddd, d MMM yyyy HH:mm:ss zzz", "d MMM yyyy HH:mm:ss zzz",
+            "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz", "yyyy-MM-dd'T'HH:mm:sszzz"];
+        if (date?.EndsWith('Z') == true)
+        {
+            date = date[..^1] + "+00:00";
+        }
+        long? published = DateTimeOffset.TryParseExact(date, formats, CultureInfo.InvariantCulture,
+            DateTimeStyles.AllowWhiteSpaces, out var at) && at.Ticks % TimeSpan.TicksPerMillisecond == 0
+            ? at.ToUnixTimeMilliseconds() : null;
+        // Dublin Core replacement or an explicit Atom predecessor, never a guess from similar headlines.
+        XNamespace atom = "http://www.w3.org/2005/Atom";
+        var previous = entry.Element(XName.Get("replaces", "http://purl.org/dc/terms/"))?.Value ??
+            entry.Elements(atom + "link").FirstOrDefault(x => x.Attribute("rel")?.Value == "predecessor-version")
+                ?.Attribute("href")?.Value;
+        var replaces = previous == null ? null : Link(previous, new Uri(publication.Url).IdnHost);
+        var withdrawn = replaces != null && (publication.Title.StartsWith("Retraction:", StringComparison.OrdinalIgnoreCase) ||
+            publication.Title.StartsWith("Withdrawal:", StringComparison.OrdinalIgnoreCase));
+        return publication with
+        {
+            Published = published,
+            Phase = published == null && original != null ? "Нет точного времени" : publication.Phase,
+            Record = new(original, null, replaces, withdrawn),
+        };
     }
 
     private static string Link(string? value, string host) =>

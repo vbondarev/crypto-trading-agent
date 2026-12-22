@@ -34,24 +34,55 @@ internal sealed partial class ResearchStore
             """).SingleOrDefaultAsync(token);
     }
 
-    internal async Task<NewsDay?> ReadDayAsync(Guid revision, long epoch, long day, CancellationToken token)
+    private sealed record DaySize(long Epoch, long Bytes);
+
+    internal async Task<NewsDay?> ReadDayAsync(Guid revision, long epoch, long day,
+        Func<long, CancellationToken, Task> reserve, CancellationToken token)
     {
         var end = checked(day + NewsDay.Width);
         await using var db = Open();
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
-        if (await db.Database.SqlQuery<long>($"""
-            SELECT coalesce((SELECT generation FROM news_epochs WHERE revision={revision}),0) AS "Value"
-            """).SingleAsync(token) != epoch)
+        // Estimate on the same snapshot as the payload. Account for managed strings, JSON buffers,
+        // per-row objects and indexes, including all pages and intervals crossing this day.
+        var size = await db.Database.SqlQuery<DaySize>($"""
+            SELECT coalesce((SELECT generation FROM news_epochs WHERE revision={revision}),0) AS "Epoch",
+                (4096 + coalesce((
+                    SELECT sum(2048::bigint + 6::bigint * octet_length(p.body))
+                    FROM publication_versions p JOIN (
+                        SELECT DISTINCT publication_id FROM news_evidence WHERE revision={revision} AND
+                        ((phase_at>={day} AND phase_at<{end}) OR (available>={day} AND available<{end}))
+                    ) e ON p.id=e.publication_id
+                ),0) + coalesce((
+                    SELECT sum(1024::bigint + 4::bigint * octet_length(f::text))
+                    FROM news_facts f WHERE revision={revision} AND
+                        ((phase_at>={day} AND phase_at<{end}) OR (available>={day} AND available<{end}))
+                ),0) + coalesce((
+                    SELECT sum(512::bigint + 4::bigint * octet_length(i.reason))
+                    FROM news_intervals i WHERE revision={revision} AND from_ms<{end} AND to_ms>{day}
+                ),0))::bigint AS "Bytes"
+            """).SingleAsync(token);
+        if (size.Epoch != epoch)
         {
             return null;
         }
-        var rows = await db.Database.SqlQuery<EvidenceRow>($"""
+        await reserve(size.Bytes, token);
+        var versions = new List<Publication.Revision>();
+        var rows = db.Database.SqlQuery<EvidenceRow>($"""
             SELECT p.id AS "Id", p.body AS "Body", min(o.observed) AS "Observed", min(o.available) AS "Available"
             FROM news_evidence o JOIN publication_versions p ON o.publication_id=p.id
             WHERE o.revision={revision} AND ((o.phase_at>={day} AND o.phase_at<{end})
                 OR (o.available>={day} AND o.available<{end}))
             GROUP BY p.id ORDER BY p.id
-            """).ToArrayAsync(token);
+            """).AsAsyncEnumerable();
+        await foreach (var row in rows.WithCancellation(token))
+        {
+            if (Hash(row.Body) != row.Id)
+            {
+                throw new InvalidDataException();
+            }
+            versions.Add(new(row.Id, JsonSerializer.Deserialize<Publication>(row.Body, Json)!,
+                row.Observed, row.Available, "Первое наблюдение этой редакции в архиве"));
+        }
         var claims = await db.Database.SqlQuery<NewsDay.Claim>($"""
             SELECT id AS "Id",publication_id AS "Evidence", author AS "Author",action AS "Action",scope AS "Scope",
                 phase AS "Phase",phase_at AS "At",available AS "Available",supersedes AS "Supersedes",withdrawn AS "Withdrawn"
@@ -66,9 +97,7 @@ internal sealed partial class ResearchStore
             ORDER BY from_ms,to_ms,observed
             """).ToArrayAsync(token);
         await tx.CommitAsync(token);
-        return new([.. rows.Select(r => new Publication.Revision(r.Id,
-            Hash(r.Body) == r.Id ? JsonSerializer.Deserialize<Publication>(r.Body, Json)! : throw new InvalidDataException(),
-            r.Observed, r.Available, "Первое наблюдение этой редакции в архиве"))], [.. claims], [.. scans]);
+        return new([.. versions], [.. claims], [.. scans]);
     }
 
     internal async Task<long?> RecordDayAsync(Guid revision, long selection, NewsDay data, CancellationToken token)

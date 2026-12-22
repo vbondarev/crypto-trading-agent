@@ -44,7 +44,23 @@ public sealed class NewsRecoveryTests : TestDatabase
             "UPDATE news_channels SET automatic=false; UPDATE news_channels SET automatic=true,verification='verified',checked_at=now(),proof='test' WHERE id IN ('Bybit','Fed')", token);
         var first = JsonSerializer.Deserialize<JsonElement>(Text(await Call(1, "first", "context", new { })));
         var selected = new { sources = new[] { "Bybit", "Fed" }, selection = first.GetProperty("selection") };
+        var loading = new NewsSource(null, NewsFixture.Limits);
+        var proposed = new NewsSelection.Request(await store.SelectNewsAsync(form.Symbol, token), loading.Settings,
+            0, form.End.ToUnixTimeMilliseconds());
+        Assert.Null(await store.WithRequestAsync(run, proposed, async snapshot =>
+        {
+            Assert.Contains("Fed", snapshot.Selection.Channels.Select(x => x.Id));
+            Assert.NotEmpty(snapshot.Selection.Exclusions);
+            Assert.NotNull(await store.RequestAsync(run.Id, token));
+            Assert.Null(await store.WithRequestAsync(run, proposed, _ => throw new InvalidOperationException(), token));
+            return null; // Simulate an interrupted operation before pinning.
+        }, token));
+        var limited = NewsFixture.Limits;
+        limited.Sources = limited.ModelItems = 1;
+        market = new MarketMcp(new NewsSource(null, limited), new MarketSource(exchange, store, history, loader), store, log);
+        Assert.Single((await market.SelectionAsync(run, token)).Channels);
         var original = Text(await Call(1, "first", "events", selected));
+        Assert.Equal(20, MarketMcp.ReadReport((await store.News(run.Id, token))!).ModelLimit);
         Assert.Equal(original, Text(await Call(1, "first", "events", selected)));
         await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(owner.Database,
             "UPDATE news_channels SET enabled=false WHERE id='Fed'", token);

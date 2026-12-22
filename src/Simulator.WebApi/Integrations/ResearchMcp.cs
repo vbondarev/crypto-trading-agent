@@ -24,11 +24,11 @@ internal static class ResearchMcp
                 : await market.Invoke(run, call, name.GetString()!, args, token);
         }
 
-        return await Process(id, generation, session, body, store, log, 3, token);
+        return await Process(id, generation, session, body, store, log, market, 3, token);
     }
 
     private static async Task<IResult> Process(string id, int generation, string session, JsonElement body,
-        IResearchStore store, ResearchJournal log, int retries, CancellationToken token)
+        IResearchStore store, ResearchJournal log, MarketMcp market, int retries, CancellationToken token)
     {
         var run = await store.Read(id, token);
         if (run is not { Active: true, Cancelling: false, DataVersion: not null } ||
@@ -111,12 +111,12 @@ internal static class ResearchMcp
         {
             if (!run.ContextRead && await store.Change(run, run with { ContextRead = true }, token) == null)
             {
-                return retries == 0 ? Error(-32001) : await Process(id, generation, session, body, store, log, retries - 1, token);
+                return retries == 0 ? Error(-32001) : await Process(id, generation, session, body, store, log, market, retries - 1, token);
             }
 
             var pinned = run.Sequence == 2 && store is ResearchStore database ? await database.News(id, token) : null;
             var selection = pinned == null && run.Sequence == 2 && run.MarketDigest != null && store is ResearchStore catalog
-                ? await catalog.SelectNewsAsync(run.Conditions.Symbol, token) : null;
+                ? (await catalog.RequestAsync(id, token))?.Selection ?? await market.SelectionAsync(run, token) : null;
             var saved = pinned?.Sources.Split(',', StringSplitOptions.RemoveEmptyEntries);
             text = JsonSerializer.Serialize(new
             {
@@ -138,7 +138,7 @@ internal static class ResearchMcp
                 Sequence = 1, Stage = 0, Action = action.GetString(), Reason = null, State = ResearchStatus.Analysis,
             }, token) == null)
             {
-                return retries == 0 ? Error(-32001) : await Process(id, generation, session, body, store, log, retries - 1, token);
+                return retries == 0 ? Error(-32001) : await Process(id, generation, session, body, store, log, market, retries - 1, token);
             }
 
             text = "1";

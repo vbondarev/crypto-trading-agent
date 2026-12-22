@@ -1,4 +1,8 @@
 using System.Diagnostics;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Simulator.WebApi.Extensions;
@@ -16,6 +20,109 @@ namespace Simulator.Postgres.Tests;
 
 public sealed class NewsCacheTests : TestDatabase
 {
+    [Fact]
+    public void OnlyTheSingletonArchiveCallsThePublicBlockAdapter()
+    {
+        var services = new ServiceCollection();
+        services.AddMarketData();
+        var registration = Assert.Single(services, x => x.ServiceType == typeof(INewsArchive));
+        Assert.Equal(ServiceLifetime.Singleton, registration.Lifetime);
+        Assert.DoesNotContain(services, x => x.ServiceType == typeof(NewsCache));
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic |
+            BindingFlags.Public | BindingFlags.DeclaredOnly;
+        Assert.Contains(typeof(NewsSource).GetConstructors(members).Single().GetParameters(),
+            x => x.ParameterType == typeof(INewsArchive));
+
+        // Check compiled Web API references, including async state machines, without a source checkout in CI.
+        var api = typeof(NewsCache).Assembly;
+        using var stream = File.OpenRead(api.Location);
+        using var image = new PEReader(stream);
+        var reader = image.GetMetadataReader();
+        string[] expected = [nameof(ResearchStore.NewsDaysAsync), nameof(ResearchStore.NewsEpochAsync),
+            nameof(ResearchStore.ReadDayAsync), nameof(ResearchStore.RecordDayAsync)];
+        var calls = reader.MemberReferences.Where(handle =>
+            expected.Contains(reader.GetString(reader.GetMemberReference(handle).Name)))
+            .Select(handle => MetadataTokens.GetToken(handle)).Where(token =>
+                api.ManifestModule.ResolveMethod(token)?.DeclaringType == typeof(ResearchStore)).ToArray();
+        Assert.Equal(expected.Length, calls.Length);
+        foreach (var type in api.GetTypes())
+        {
+            var owner = type;
+            while (owner.DeclaringType != null)
+            {
+                owner = owner.DeclaringType;
+            }
+            if (owner == typeof(NewsCache))
+            {
+                continue;
+            }
+            foreach (var method in type.GetMethods(members).Cast<MethodBase>().Concat(type.GetConstructors(members)))
+            {
+                if (method.GetMethodBody()?.GetILAsByteArray() is { } il)
+                {
+                    foreach (var token in calls)
+                    {
+                        Assert.True(il.AsSpan().IndexOf(BitConverter.GetBytes(token)) < 0, $"{type}.{method.Name}");
+                    }
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task OversizeDaysUseOneDirectReaderWhileCandlesHoldTheBudget()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(OwnerConnection);
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='Fed'
+            """, ct);
+        var store = new ResearchStore(Connection);
+        var selection = await store.SelectNewsAsync("ETHUSDT", ct);
+        var channel = selection.Channels.Single(x => x.Id == "Fed");
+        var budget = new CandleBudget();
+        budget.Update(400000, 50);
+        var cache = new NewsCache(store, budget, Options(true), ct);
+        var writer = new NewsCache(store, budget, Options(false), ct);
+        var rows = Enumerable.Range(0, 8).Select(i =>
+        {
+            var time = NewsDay.Width * i + 1;
+            var item = new Publication("Fed", $"https://example.org/{i}", "release", new string('a', 60000), "Fed", time);
+            var id = ResearchStore.Hash(JsonSerializer.Serialize(item, ResearchStore.Json));
+            return new Publication.Revision(id, item, time, time, "test");
+        }).ToArray();
+        Assert.NotNull(await writer.RecordAsync(selection, channel, new([.. rows], [], []), ct));
+        var selected = await store.SelectNewsAsync("ETHUSDT", ct);
+        var current = selected.Channels.Single(x => x.Id == "Fed");
+        using var candles = new CandleCache(budget, ct);
+        var key = new BlockKey("ETHUSDT", 1, 0, 1);
+        var complete = new TaskCompletionSource<CandleBlock?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = candles.Read(key, 50000, token => new(complete.Task.WaitAsync(token)), ct);
+        try
+        {
+            Assert.Equal(50000, budget.Memory.Pending);
+            var read = await Task.WhenAll(rows.Select(x => cache.ReadAsync(selected, current, NewsDay.Start(x.Available), ct)));
+            Assert.Equal(rows.Select(x => x.Id), read.Select(day => Assert.Single(day!.Versions).Id));
+            Assert.Equal((long)rows.Length, cache.DirectReads);
+            var small = await cache.ReadAsync(selected, current, rows.Length * NewsDay.Width, ct);
+            Assert.NotNull(small);
+            Assert.Empty(small.Versions);
+            Assert.Same(small, await cache.ReadAsync(selected, current, rows.Length * NewsDay.Width, ct));
+            Assert.Equal(1, cache.PeakDirect);
+            Assert.Equal(0, cache.Reservations);
+            Assert.Equal(50000 + small.Weight, budget.Memory.Weight);
+            TestContext.Current.SendDiagnosticMessage($"Shared weight={budget.Memory.Weight}, pending={budget.Memory.Pending}, " +
+                $"peak direct={cache.PeakDirect}, process working set={Environment.WorkingSet}");
+        }
+        finally
+        {
+            complete.TrySetResult(new(key, [], [], 50000));
+            await pending;
+        }
+        Assert.Equal(0, budget.Memory.Pending);
+        Assert.Contains(key, candles.Keys);
+    }
+
     [Fact]
     public void RangeQueriesKeepHolesAndExcludeExpiredOrPartialScans()
     {
@@ -202,6 +309,56 @@ public sealed class NewsCacheTests : TestDatabase
             Assert.Equal(0, warm.Data);
             Assert.Equal(12, cold.Data);
             Assert.Equal(6, partial.Data);
+            await store.Change(alice, alice.Finish(ResearchStatus.Cancelled), ct);
+            await store.Change(other, other.Finish(ResearchStatus.Cancelled), ct);
+
+            var history = new History(store);
+            foreach (var symbol in new[] { "ETHUSDT", "BTCUSDT" })
+            {
+                await history.Import(Enumerable.Range(0, 6 * 1440).Select(i =>
+                {
+                    var at = origin.ToUnixTimeMilliseconds() + i * 60000L;
+                    return JsonSerializer.Serialize(new Minute(symbol, at, at + 60000, at + 60000, 100, 101, 99, 100, 1, ResearchContract.Source));
+                }), ct);
+            }
+
+            async Task<(int Commands, string Body)> Study(NewsCache service, string owner, int offset, string mode)
+            {
+                var settings = NewsFixture.Limits;
+                settings.CacheEnabled = service != direct;
+                settings.ContextHours = 1;
+                var source = new NewsSource(feed, settings, service);
+                queries = payload = 0;
+                var (run, response, before, after, _) = await NewsDeliveryProbe.ExerciseAsync(store, source,
+                    origin.AddDays(offset).AddHours(1), origin.AddDays(offset + 4), owner, ct);
+                var measured = payload;
+                TestContext.Current.SendDiagnosticMessage($"MCP {mode}: SQL={queries}, payload={measured}, HTTP={after - before}");
+                Assert.Equal(before, after);
+                Assert.DoesNotContain(owner, response);
+                var report = MarketMcp.ReadReport((await store.News(run.Id, ct))!);
+                var model = JsonSerializer.Deserialize<JsonElement>(response);
+                var first = model.GetProperty("observations")[0].GetProperty("phases")[0];
+                Assert.Equal("Fed", first.GetProperty("source").GetString());
+                Assert.Equal(report.Events[0].Fact.Versions[0].Id, first.GetProperty("version").GetString());
+                Assert.Equal(report.Events[0].Fact.Phases[0].Confirmation!.Evidence, first.GetProperty("evidence").GetString());
+                Assert.DoesNotContain("https:", response);
+                var current = (await store.Read(run.Id, ct))!;
+                Assert.NotNull(await store.Change(current, current.Finish(ResearchStatus.Cancelled), ct));
+                return (measured, response);
+            }
+            var freshBudget = new CandleBudget();
+            freshBudget.Update(1000000, 50);
+            var service = new NewsCache(store, freshBudget, Options(true), ct);
+            var disabled = await Study(direct, "alice-private", 0, "off");
+            var initial = await Study(service, "alice-private", 0, "cold");
+            var hit = await Study(service, "bob-private", 0, "warm");
+            var overlap = await Study(service, "bob-private", 2, "partial");
+            var comparison = await Study(direct, "bob-private", 2, "partial-off");
+            Assert.Equal(disabled.Body, initial.Body);
+            Assert.Equal(initial.Body, hit.Body);
+            Assert.Equal(comparison.Body, overlap.Body);
+            Assert.Equal(0, hit.Commands);
+            Assert.True(initial.Commands > 0 && overlap.Commands > 0 && overlap.Commands < comparison.Commands);
         }
         finally
         {
@@ -282,6 +439,61 @@ public sealed class NewsCacheTests : TestDatabase
         Assert.True(current.Facts.Last().Withdrawn);
         var restarted = new NewsCache(new ResearchStore(Connection), new CandleBudget(), Options(false), ct);
         Assert.Equal(JsonSerializer.Serialize(current), JsonSerializer.Serialize(await restarted.RangeAsync(latest, updated, 0, 21, ct)));
+    }
+
+    private sealed class RegisterFeed : HttpMessageHandler, IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(this, false);
+        internal int Requests;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            var message = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"count":0,"total_pages":0,"results":[]}"""),
+            };
+            message.Headers.Date = DateTimeOffset.UtcNow.AddSeconds(-2);
+            message.Headers.CacheControl = new() { Public = true, MaxAge = TimeSpan.FromMinutes(3) };
+            return Task.FromResult(message);
+        }
+    }
+
+    [Fact]
+    public async Task FreshBoundedRegisterReusesOnlyItsIndexAndSharedFeedDownloadsOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(OwnerConnection);
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE news_channels SET automatic=false;
+            UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='source-register'
+            """, ct);
+        var store = new ResearchStore(Connection);
+        var cache = new NewsCache(store, new CandleBudget(), Options(false), ct);
+        using var feed = new RegisterFeed();
+        var source = new NewsSource(feed, NewsFixture.Limits, cache);
+        async Task<string> Read(long end)
+        {
+            var selected = await store.SelectNewsAsync("ETHUSDT", ct);
+            return Assert.Single(await source.AcquireAsync(selected, 1, end, ct)).Status;
+        }
+        Assert.Contains("Полный индекс", await Read(NewsDay.Width));
+        Assert.Contains("Подтверждённый интервал", await Read(NewsDay.Width));
+        Assert.Equal(1, feed.Requests);
+        Assert.Contains("Полный индекс", await Read(2 * NewsDay.Width));
+        Assert.Equal(2, feed.Requests);
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE news_channels SET automatic=false;
+            UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='Fed';
+            INSERT INTO news_channels(id,publisher,format,url,topic,enabled,verification,automatic,proof,checked_at)
+            SELECT 'second',publisher,format,url,'other',true,'verified',true,'test',now() FROM news_channels WHERE id='Fed'
+            """, ct);
+        using var rss = new DelayedFeed();
+        rss.Resume.SetResult();
+        var feeds = new NewsSource(rss, NewsFixture.Limits, cache);
+        var selection = await store.SelectNewsAsync("ETHUSDT", ct);
+        Assert.Equal(2, (await feeds.AcquireAsync(selection, 1, NewsDay.Width, ct)).Length);
+        Assert.Equal(1, rss.Requests);
+        Assert.Equal(1, feeds.PublisherRequests);
     }
 
     private sealed class DelayedFeed : HttpMessageHandler, IHttpClientFactory

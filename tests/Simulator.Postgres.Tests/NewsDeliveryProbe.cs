@@ -85,6 +85,16 @@ internal sealed class NewsDeliveryProbe : TestDatabase
     private static async Task StudyAsync(ResearchStore store, NewsSource news, string channelFormat, DateTimeOffset start, DateTimeOffset end,
         int repeat, CancellationToken token)
     {
+        var (run, response, before, after, utc) = await ExerciseAsync(store, news, start, end, Guid.NewGuid().ToString("N"), token);
+        var row = (await store.News(run.Id, token))!;
+        var pinned = JsonSerializer.Deserialize<NewsAnalysis.Report>(row.Report, ResearchStore.Json)!;
+        Assert.Empty(pinned.Events);
+        await InspectAsync(store, news, channelFormat, start, end, repeat, token, run, before, after, utc, row, pinned);
+    }
+
+    internal static async Task<(Research Run, string Response, long Before, long After, DateTimeOffset Utc)> ExerciseAsync(
+        ResearchStore store, NewsSource news, DateTimeOffset start, DateTimeOffset end, string owner, CancellationToken token)
+    {
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
         var history = new History(store);
@@ -94,8 +104,8 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         var form = new Conditions("ETHUSDT", "LONG", start, end, 50, 500, 5, 50, 10, 10, 20);
         var key = Guid.NewGuid().ToString("N");
         var run = (await store.Create(key, JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
-            owner: key, profile: Guid.NewGuid(), token: token)).Run!;
-        run = (await store.Change(run, run with { Sequence = 1, Session = key, DataVersion = "fixture" }, token))!;
+            owner: owner, profile: Guid.NewGuid(), token: token)).Run!;
+        run = (await store.Change(run, run with { Sequence = 1, Session = key, DataVersion = (await history.Revision(token)) + "-fixture" }, token))!;
         async Task<string> Call(string name, object arguments)
         {
             var reply = await ResearchMcp.Invoke(run.Id, run.Generation, key, JsonSerializer.SerializeToElement(new
@@ -128,9 +138,13 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         var after = news.PublisherRequests;
         Assert.Equal(response, await Call("events", args));
         Assert.Equal(after, news.PublisherRequests);
-        var row = (await store.News(run.Id, token))!;
-        var pinned = JsonSerializer.Deserialize<NewsAnalysis.Report>(row.Report, ResearchStore.Json)!;
-        Assert.Empty(pinned.Events);
+        return (run, response, before, after, utc);
+    }
+
+    private static async Task InspectAsync(ResearchStore store, NewsSource news, string channelFormat, DateTimeOffset start,
+        DateTimeOffset end, int repeat, CancellationToken token, Research run, long before, long after, DateTimeOffset utc,
+        NewsRow row, NewsAnalysis.Report pinned)
+    {
         await using var db = store.Open();
         var since = utc.ToUnixTimeMilliseconds();
         var observed = await db.Set<PublicationObservationRow>().Where(x => x.Observed >= since)

@@ -3,7 +3,7 @@ using Microsoft.Extensions.Caching.Hybrid;
 namespace Simulator.WebApi.Integrations;
 
 // Only public, immutable archive rows cross this boundary. Authorization stays with the caller.
-internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget, NewsOptions settings, CancellationToken stopping) : HybridCache
+internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget, NewsOptions settings, CancellationToken stopping) : HybridCache, INewsArchive
 {
     private sealed record Request(Guid Storage, Guid Revision, long Epoch, long Day)
     {
@@ -19,20 +19,23 @@ internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget
 
     private readonly BlockMemory memory = budget.Memory;
     private readonly Dictionary<string, Flight> loading = [];
-    internal long Hits, Waits, BlockReads, Reservations;
+    private readonly SemaphoreSlim readers = new(settings.Parallelism);
+    private readonly SemaphoreSlim direct = new(1);
+    internal long Hits, Waits, BlockReads, Reservations, DirectReads;
+    internal int ActiveDirect, PeakDirect;
 
     private static string Prefix(Guid storage, Guid revision) => $"news:v1:{storage:N}:{revision:N}:";
 
-    internal Task<bool> CurrentAsync(NewsSelection selection, NewsChannel channel, CancellationToken token) =>
+    public Task<bool> CurrentAsync(NewsSelection selection, NewsChannel channel, CancellationToken token) =>
         CheckAsync(selection.Generation, channel, token);
 
     private async Task<bool> CheckAsync(long generation, NewsChannel channel, CancellationToken token) =>
         await store.NewsEpochAsync(channel.Revision, generation, token) != null;
 
-    internal Task<NewsDay?> RangeAsync(NewsSelection selection, NewsChannel channel, long start, long end, CancellationToken token) =>
+    public Task<NewsDay?> RangeAsync(NewsSelection selection, NewsChannel channel, long start, long end, CancellationToken token) =>
         RangeAsync(selection, channel, start, end, false, token);
 
-    internal async Task<NewsDay?> RangeAsync(NewsSelection selection, NewsChannel channel, long start, long end,
+    public async Task<NewsDay?> RangeAsync(NewsSelection selection, NewsChannel channel, long start, long end,
         bool forAcquisition, CancellationToken token)
     {
         var days = await store.NewsDaysAsync(channel.Revision, start, end, token);
@@ -64,18 +67,12 @@ internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget
         }
         var request = new Request(selection.Storage, channel.Revision, channel.Epoch, day);
         var result = await GetOrCreateAsync<Request, NewsDay?>(request.Key, request,
-            (_, ct) => LoadAsync(request, ct), cancellationToken: token);
+            static (_, _) => throw new NotSupportedException(), cancellationToken: token);
         return result != null && await store.NewsEpochAsync(channel.Revision, selection.Generation, token) == channel.Epoch
             ? result : null;
     }
 
-    private async ValueTask<NewsDay?> LoadAsync(Request request, CancellationToken token)
-    {
-        Interlocked.Increment(ref BlockReads);
-        return await store.ReadDayAsync(request.Revision, request.Epoch, request.Day, token);
-    }
-
-    internal async Task<long?> RecordAsync(NewsSelection selection, NewsChannel channel, NewsDay data, CancellationToken token)
+    public async Task<long?> RecordAsync(NewsSelection selection, NewsChannel channel, NewsDay data, CancellationToken token)
     {
         if (!selection.Channels.Contains(channel))
         {
@@ -128,44 +125,32 @@ internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget
             throw new NotSupportedException();
         }
         cancellationToken.ThrowIfCancellationRequested();
-        var reserve = 4096L + 4L * settings.ResponseBytes;
-        Flight? flight = null;
-        var leader = false;
+        Flight flight;
+        bool leader;
         lock (memory.Gate)
         {
-            if (settings.CacheEnabled == true && budget.Limit > 0)
+            if (settings.CacheEnabled == true && budget.Limit > 0 && memory.Find<NewsDay>(key, true) is { } value)
             {
-                if (memory.Find<NewsDay>(key, true) is { } value)
-                {
-                    Hits++;
-                    return (T)(object)value;
-                }
-                if (loading.TryGetValue(key, out flight))
-                {
-                    Waits++;
-                }
-                else if (loading.Count < settings.Parallelism && memory.Reserve(budget.Limit, reserve))
-                {
-                    flight = new(stopping);
-                    loading.Add(key, flight);
-                    leader = true;
-                    Reservations += reserve;
-                }
-                if (flight != null)
-                {
-                    flight.Waiters++;
-                }
+                Hits++;
+                return (T)(object)value;
             }
-        }
-        if (flight == null)
-        {
-            return await factory(state, cancellationToken);
+            leader = !loading.TryGetValue(key, out var pending);
+            flight = pending ?? new(stopping);
+            if (leader)
+            {
+                loading.Add(key, flight);
+            }
+            else
+            {
+                Waits++;
+            }
+            flight.Waiters++;
         }
         if (leader)
         {
             using (ExecutionContext.SuppressFlow())
             {
-                _ = FillAsync(request, flight, reserve);
+                _ = FillAsync(request, flight);
             }
         }
         try
@@ -194,32 +179,54 @@ internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget
         }
     }
 
-    private async Task FillAsync(Request request, Flight flight, long reserve)
+    private async Task FillAsync(Request request, Flight flight)
     {
         var placed = false;
+        long reserve = 0;
+        var uncached = false;
+        var reading = false;
+        NewsDay? value = null;
+        Exception? failure = null;
+
+        async Task ReserveAsync(long bytes, CancellationToken token)
+        {
+            lock (memory.Gate)
+            {
+                if (settings.CacheEnabled == true && memory.Reserve(budget.Limit, bytes))
+                {
+                    reserve = bytes;
+                    Reservations += bytes;
+                    return;
+                }
+            }
+            // Large days and pressure fallback share a single lane even with caching disabled.
+            await direct.WaitAsync(token);
+            uncached = true;
+            DirectReads++;
+            PeakDirect = Math.Max(PeakDirect, ++ActiveDirect);
+        }
+
         var key = request.Key;
         try
         {
             flight.Stop.CancelAfter(TimeSpan.FromSeconds(settings.OperationSeconds));
-            var value = await LoadAsync(request, flight.Stop.Token);
+            var token = flight.Stop.Token;
+            await readers.WaitAsync(token);
+            reading = true;
+            Interlocked.Increment(ref BlockReads);
+            value = await store.ReadDayAsync(request.Revision, request.Epoch, request.Day, ReserveAsync, token);
             var weight = value?.Weight ?? 0;
             lock (memory.Gate)
             {
-                if (value != null && loading.GetValueOrDefault(key) == flight && !flight.Stop.IsCancellationRequested)
+                if (reserve > 0 && value != null && loading.GetValueOrDefault(key) == flight && !flight.Stop.IsCancellationRequested)
                 {
                     placed = memory.Commit(key, value, weight, reserve, budget.Limit, true);
                 }
             }
-            flight.Result.TrySetResult(value);
-        }
-        catch (OperationCanceledException)
-        {
-            flight.Result.TrySetCanceled();
         }
         catch (Exception error)
         {
-            flight.Result.TrySetException(error);
-            _ = flight.Result.Task.Exception;
+            failure = error;
         }
         finally
         {
@@ -235,7 +242,30 @@ internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget
                     loading.Remove(key);
                 }
             }
+            if (uncached)
+            {
+                ActiveDirect--;
+                direct.Release();
+            }
+            if (reading)
+            {
+                readers.Release();
+            }
             flight.Stop.Dispose();
+        }
+        // Publish only after releasing reservations and removing failed work from the join table.
+        if (failure is OperationCanceledException)
+        {
+            flight.Result.TrySetCanceled();
+        }
+        else if (failure != null)
+        {
+            flight.Result.TrySetException(failure);
+            _ = flight.Result.Task.Exception;
+        }
+        else
+        {
+            flight.Result.TrySetResult(value);
         }
     }
 

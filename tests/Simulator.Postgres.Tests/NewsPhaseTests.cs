@@ -8,6 +8,19 @@ namespace Simulator.Postgres.Tests;
 
 public sealed class NewsPhaseTests : TestDatabase
 {
+    [Theory]
+    [InlineData("2024-06-01")]
+    [InlineData("2024-06-01T00:00:00")]
+    [InlineData("Sat, 1 Jun 2024 00:00:00")]
+    public void NeverAssumeMidnightOrLocalZone(string date)
+    {
+        var item = Assert.Single(NewsSource.Parse("example", "https://example.org/feed",
+            $"<rss><channel><item><title>Policy</title><link>https://example.org/post</link><pubDate>{date}</pubDate></item></channel></rss>"));
+        Assert.Null(item.Published);
+        Assert.Equal(date, item.Record!.PublishedAs);
+        Assert.Equal("Нет точного времени", item.Phase);
+    }
+
     private const long Hour = MarketInput.Hour;
     private const long Week = 168 * Hour;
     private static readonly long Start = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
@@ -61,6 +74,12 @@ public sealed class NewsPhaseTests : TestDatabase
         claims.Add(new("b", "done", "Bybit", done.Title, "exchange", "Факт", execution.Time, execution.Time, null, false));
         Assert.Equal("done", NewsProof.Check(facts, execution, [channel], claims, "BTCUSDT", cutoff).Evidence);
         Assert.Null(NewsProof.Check(facts, execution, [channel], claims, "BTCUSDT", execution.Time).Evidence);
+        var renamed = PublicationPhases.ClassifyPublic(Exchange(
+            "Bybit has listed BTCUSDT Perpetual Contract at 2026-12-01 04:00 UTC", "done", execution.Time)
+            with { Source = "another-channel" });
+        Assert.Equal("Факт", renamed.Phase);
+        Assert.Equal("done", NewsProof.Check(facts with { Versions = [facts.Versions[1] with { Item = renamed }] },
+            execution, [channel with { Id = renamed.Source }], claims, "BTCUSDT", cutoff).Evidence);
         Assert.Null(NewsProof.Check(facts, execution, [channel], claims, "ETHUSDT", cutoff).Evidence);
         foreach (var wrong in new[]
         {

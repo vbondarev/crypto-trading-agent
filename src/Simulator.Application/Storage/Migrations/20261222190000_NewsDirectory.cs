@@ -123,7 +123,7 @@ public sealed class NewsDirectory : Migration
                 CASE WHEN legacy THEN 'Перенос канала #228, версия 60dc700' END,
                 CASE WHEN format IN ('bybit','okx','register') THEN jsonb_build_object('pageSize',20)
                      WHEN id='source-bea' THEN jsonb_build_object('articleHost','www.bea.gov')
-                     WHEN format = 'fred' THEN jsonb_build_object('series','PAYEMS','agency','BLS','unit','thousands of persons')
+                     WHEN format = 'fred' THEN jsonb_build_object('series','PAYEMS','originFor','PAYEMS','originSeries','CES0000000001','agency','BLS','unit','thousands of persons')
                      WHEN format IN ('bls1','bls2') THEN jsonb_build_object('unit',
                          CASE WHEN topic='CPI' THEN 'index 1982-84=100' ELSE 'thousands of persons' END)
                      ELSE '{}'::jsonb END FROM seed;
@@ -257,6 +257,11 @@ public sealed class NewsDirectory : Migration
             GRANT SELECT ON news_directory,news_publishers,news_channels TO research_app;
 
             CREATE UNIQUE INDEX news_channel_identity ON news_channels(revision);
+            CREATE TABLE news_requests (
+                run_id uuid PRIMARY KEY REFERENCES research_runs(id) ON DELETE CASCADE,
+                snapshot text NOT NULL
+            );
+            GRANT SELECT, INSERT ON news_requests TO research_app;
             CREATE TABLE news_epochs (
                 revision uuid PRIMARY KEY,
                 generation bigint NOT NULL

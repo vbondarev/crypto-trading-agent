@@ -4,6 +4,9 @@ namespace Simulator.WebApi.Integrations;
 
 internal sealed partial class MarketMcp
 {
+    internal async Task<NewsSelection> SelectionAsync(Research run, CancellationToken token) =>
+        (await store.SelectNewsAsync(run.Conditions.Symbol, token)).Limit(news.SourceLimit);
+
     private async Task<string?> Events(Research run, string tool, JsonElement args, CancellationToken token)
     {
         if (run.Sequence != 2 || run.MarketDigest == null || run.ApiVersion != ResearchContract.ApiVersion ||
@@ -16,7 +19,7 @@ internal sealed partial class MarketMcp
         {
             if (args.EnumerateObject().Count() != 2 || !args.TryGetProperty("sources", out var list) ||
                 !args.TryGetProperty("selection", out var version) || version.ValueKind != JsonValueKind.String ||
-                list.ValueKind != JsonValueKind.Array || list.GetArrayLength() > news.SourceLimit)
+                list.ValueKind != JsonValueKind.Array || list.GetArrayLength() > 1000)
             {
                 return null;
             }
@@ -34,13 +37,18 @@ internal sealed partial class MarketMcp
                 log.Write(Operation.NewsStarted, run);
                 try
                 {
-                    var selection = await store.SelectNewsAsync(run.Conditions.Symbol, token);
+                    var saved = await store.RequestAsync(run.Id, token);
+                    var selection = saved?.Selection ?? await SelectionAsync(run, token);
                     if (version.GetString() != selection.Key(run.Id, run.MarketDigest) ||
                         !channels.SequenceEqual(selection.Channels.Select(x => x.Id).Order(StringComparer.Ordinal)))
                     {
                         return null;
                     }
-                    row = await Collect(run, selection, channels, key, token);
+                    var proposed = saved ?? new NewsSelection.Request(selection, news.Settings,
+                        Math.Max(0, run.Conditions.Start.ToUnixTimeMilliseconds() - news.Context),
+                        run.Conditions.End.ToUnixTimeMilliseconds());
+                    row = await store.WithRequestAsync(run, proposed,
+                        request => Collect(run, request, channels, key, token), token);
                 }
                 catch (OperationCanceledException)
                 {
@@ -53,7 +61,8 @@ internal sealed partial class MarketMcp
                     throw;
                 }
             }
-            if (row == null || await store.Read(run.Id, token) is not { Active: true, Cancelling: false } current ||
+            if (row == null || row.Sources != key || PinnedSelection(row) != version.GetString() ||
+                await store.Read(run.Id, token) is not { Active: true, Cancelling: false } current ||
                 current.Session != run.Session || current.Generation != run.Generation)
             {
                 return null;
@@ -129,25 +138,60 @@ internal sealed partial class MarketMcp
             sources = row.Sources.Split(',', StringSplitOptions.RemoveEmptyEntries), digest = Fingerprint(report), count = report.Events.Length, controls = report.Events.Sum(e => e.Reaction.Controls),
             report.Summary, report.Roles, coverage = report.Coverage.Select(x => new { x.Source, x.Status, x.From, x.Until }),
             choices = Explanations(report),
-            observations = report.Events.Take(modelLimit).Select(x => new
+            observations = report.Events.Take(report.ModelLimit ?? modelLimit).Select(x => new
             {
                 x.Fact.Time, x.Mixed, x.Reaction.After,
-                phases = x.Fact.Phases.Select(p => new { p.Phase, p.Time, evidence = p.Confirmation?.Evidence }),
+                phases = x.Fact.Phases.Select(p => Statement(x.Fact, p, report.Roles)),
             }),
         }, ResearchStore.Json);
     }
 
-    private async Task<NewsRow?> Collect(Research run, NewsSelection selection, string[] channels, string key, CancellationToken token)
+    private static object Statement(NewsAnalysis.Fact fact, NewsAnalysis.PhaseWindow phase, NewsAnalysis.SourceRole[]? roles)
+    {
+        var proof = phase.Confirmation;
+        var version = fact.Versions.FirstOrDefault(v => v.Id == proof?.Evidence)
+            ?? fact.Versions.FirstOrDefault(v => phase.Phase == "Реализация · ретроспективно"
+                ? v.Item.Occurred == phase.Time && v.Item.Phase == "Факт"
+                : v.Available == phase.Time && v.Item.Phase == phase.Phase);
+        var item = version?.Item;
+        var role = roles?.FirstOrDefault(r => r.Id == item?.Source);
+        var parts = item?.Topic?.Split('/');
+        var listing = parts is ["BYBIT" or "OKX", _, "PERPETUAL CONTRACT" or "SPOT", "list" or "delist", _]
+            && parts[1].Length is > 0 and <= 64 && parts[1].All(char.IsAsciiLetterOrDigit);
+        return new
+        {
+            assertion = ResearchStore.Hash(JsonSerializer.Serialize(new { fact.Key, phase.Phase, phase.Time, version?.Id })),
+            phase.Phase, phase.Time, source = item?.Source, version = version?.Id,
+            role = role?.Purpose, scope = role?.Category, subject = listing ? parts![0] : role?.Publisher,
+            action = listing ? parts![3] : proof?.Evidence != null ? "publication" : "unclassified",
+            target = listing ? parts![1] : version?.Id, market = listing ? parts![2] : null,
+            available = version?.Available, observed = version?.Observed, basis = "archive-observation",
+            confirmed = proof?.Evidence != null, reason = proof?.Reason, evidence = proof?.Evidence,
+        };
+    }
+
+    private async Task<NewsRow?> Collect(Research run, NewsSelection.Request request, string[] channels, string key, CancellationToken token)
     {
         var start = run.Conditions.Start.ToUnixTimeMilliseconds();
         var end = run.Conditions.End.ToUnixTimeMilliseconds();
-        var from = Math.Max(0, start - news.Context);
-        var acquisition = await news.AcquireAsync(selection, from, end, token);
-        var current = await store.SelectNewsAsync(run.Conditions.Symbol, token);
-        if (current.Generation != selection.Generation || current.Storage != selection.Storage)
+        var selection = request.Selection;
+        var from = request.From;
+        var loader = news.Restore(request.Options);
+        async Task<NewsSelection> Admitted()
         {
-            return null;
+            var active = await store.SelectNewsAsync(run.Conditions.Symbol, token);
+            return active with
+            {
+                Channels = [.. active.Channels.Where(x => selection.Channels.Any(y =>
+                    (x with { Epoch = y.Epoch }) == y && selection.Storage == active.Storage))],
+            };
         }
+        var before = await Admitted();
+        var fetched = await loader.AcquireAsync(before, from, end, token);
+        var current = await Admitted();
+        var revoked = channels.Except(current.Channels.Select(x => x.Id)).ToHashSet();
+        var acquisition = fetched.Where(x => !revoked.Contains(x.Source))
+            .Concat(revoked.Select(id => new Publication.Coverage(id, "Допуск отозван или канал изменён, пробел"))).ToArray();
         var revisions = new List<Publication.Revision>();
         var scans = new Dictionary<string, long[]>();
         var claims = new List<NewsDay.Claim>();
@@ -177,9 +221,10 @@ internal sealed partial class MarketMcp
         report = report with
         {
             Acquisition = acquisition,
+            ModelLimit = loader.ModelLimit,
             SelectionKey = selection.Key(run.Id, run.MarketDigest!),
-            Roles = current.Channels.Select(NewsAnalysis.SourceRole.Of).ToArray(),
-            SourceNames = current.Channels.ToDictionary(x => x.Id, x => $"{x.Name} · {x.Topic}"),
+            Roles = selection.Channels.Select(NewsAnalysis.SourceRole.Of).ToArray(),
+            SourceNames = selection.Channels.ToDictionary(x => x.Id, x => $"{x.Name} · {x.Topic}"),
             Events = report.Events.Select(e => e with
             {
                 Fact = e.Fact with
@@ -195,6 +240,6 @@ internal sealed partial class MarketMcp
         var versions = facts.Select(x => JsonSerializer.Serialize(new { x.Key, x.Time, ids = x.Versions.Select(v => v.Id) },
             ResearchStore.Json)).ToArray();
         return await store.PinNews(run, key, revisions.Select(x => x.Id).Distinct().ToArray(), versions, [],
-            JsonSerializer.Serialize(report, ResearchStore.Json), token, current);
+            JsonSerializer.Serialize(report, ResearchStore.Json), token, current, Publication.Compare(revisions.ToArray(), end));
     }
 }

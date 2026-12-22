@@ -32,9 +32,25 @@ internal sealed partial class ResearchStore
                 AND (p.category<>'project' OR l.asset IS NOT NULL)
             ORDER BY c.id
             """).ToArrayAsync(token);
+        var reasons = await db.Database.SqlQueryRaw<Exclusion>("""
+            SELECT c.id AS "Id", CASE
+                WHEN NOT c.enabled THEN 'Выключен'
+                WHEN p.reserve THEN 'Резерв'
+                WHEN c.format='unknown' THEN 'Нет адаптера'
+                WHEN NOT c.automatic AND c.verification<>'trial' THEN 'Нет допуска'
+                WHEN p.category='project' THEN 'Нет однозначной связи с активом'
+                ELSE 'Не прошёл проверку параметров' END AS "Reason"
+            FROM news_channels c JOIN news_publishers p ON p.id=c.publisher ORDER BY c.id
+            """).ToArrayAsync(token);
         await read.CommitAsync(token);
-        return new(version.Storage, version.Generation, [.. channels.Where(channel => channel.Permitted())]);
+        var accepted = channels.Where(channel => channel.Permitted()).DistinctBy(x => x.Id).ToArray();
+        return new(version.Storage, version.Generation, accepted)
+        {
+            Exclusions = reasons.Where(x => !accepted.Any(y => y.Id == x.Id))
+                .ToDictionary(x => x.Id, x => x.Reason),
+        };
     }
 
+    private sealed record Exclusion(string Id, string Reason);
     private sealed record DirectoryVersion(Guid Storage, long Generation);
 }

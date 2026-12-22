@@ -13,8 +13,10 @@ internal static class NewsAnalysis
     }
     internal sealed record SourceRole(string Id, string Purpose, string Category, string Competence, bool Trial, string Limitations)
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Publisher { get; init; }
         internal static SourceRole Of(NewsChannel channel) =>
-            new(channel.Id, channel.Purpose, channel.Category, channel.Competence, channel.Trial, channel.Limitations);
+            new(channel.Id, channel.Purpose, channel.Category, channel.Competence, channel.Trial, channel.Limitations) { Publisher = channel.Publisher };
     }
 
     internal sealed record Confirmation(string? Evidence, string Reason);
@@ -29,6 +31,8 @@ internal static class NewsAnalysis
     internal sealed record Report(long Start, long End, Publication.Coverage[] Coverage, Entry[] Events, string Summary, Publication.Coverage[]? Acquisition = null)
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? ModelLimit { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? SelectionKey { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public SourceRole[]? Roles { get; init; }
@@ -40,7 +44,7 @@ internal static class NewsAnalysis
 
     private static bool Eligible(Publication.Revision revision, long end) =>
         revision.Available < end && revision.Observed < end && (revision.Item.Published == null || revision.Item.Published < end) &&
-        revision.Item.Source != "BLS-Series" && revision.Item.Phase is not ("Снимок страницы" or "Значение ряда" or "Запись реестра") &&
+        revision.Item.Source != "BLS-Series" && revision.Item.Phase is not ("Нет точного времени" or "Снимок страницы" or "Значение ряда" or "Запись реестра") &&
         (revision.Item.Source != "Project" || (!string.IsNullOrWhiteSpace(revision.Item.Identity) && revision.Item.Asset != null));
 
     // Область наблюдения, а не обещание полного архива. Не соединяем наблюдения через пропущенные часы.
