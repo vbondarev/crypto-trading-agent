@@ -145,4 +145,8 @@ try {
         Start-Sleep -Milliseconds 200
     }
     docker volume rm $volume | Out-Null
+    $target = Get-Item -Force -LiteralPath $base
+    if ($target.Parent.FullName -ne [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -or
+        $target.Name -notlike 'direct231-?*' -or $target.LinkType) { throw 'Unexpected test directory' }
+    Remove-Item -LiteralPath $target.FullName -Recurse -Force
 }

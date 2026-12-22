@@ -33,11 +33,16 @@ function Test-Isolation {
         return $lease.Directory
     } finally { Close-LandingSecrets $lease }
 }
+$passed = $false
 try {
     New-ProtectedDirectory $hosting $sid
     Assert-LocalRefusal
     [IO.File]::WriteAllText($source,'{')
     Assert-LocalRefusal
+    foreach ($invalid in '{"Application":"text"}','{"Application":{"Username":"synthetic","Password":123}}') {
+        [IO.File]::WriteAllText($source,$invalid)
+        Assert-LocalRefusal
+    }
     $inputData = @{Application=@{Username='synthetic_app';Password='app-marker'};Migrations=@{Username='synthetic_owner';Password='owner-marker'};Fred='test-one'}
     [IO.File]::WriteAllText($source,($inputData | ConvertTo-Json))
     $first=Test-Isolation
@@ -73,11 +78,16 @@ try {
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new('S-1-5-32-545'),'Read','Allow'))
     Set-Acl $source $acl
     Assert-LocalRefusal
-    'Local input and cleanup PASS'
+    $passed = $true
 } finally {
-    [IO.File]::Delete($source)
-    [IO.File]::Delete((Join-Path $root 'launch.lock'))
-    foreach ($folder in $hosting,$parent,$project,$root,$base) {
-        if ([IO.Directory]::Exists($folder)) { [IO.Directory]::Delete($folder,$false) }
+    try {
+        $target = Get-Item -Force -LiteralPath $base
+        if ($target.Parent.FullName -ne [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -or
+            $target.Name -notlike 'local231-?*' -or $target.LinkType) { throw 'Unexpected test directory' }
+        Remove-Item -LiteralPath $target.FullName -Recurse -Force
+    } catch {
+        if ($passed) { throw }
+        Write-Warning 'Synthetic test cleanup also failed'
     }
 }
+'Local input and cleanup PASS'

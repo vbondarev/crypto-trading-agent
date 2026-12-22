@@ -22,10 +22,12 @@ public sealed class NewsDirectoryTests : TestDatabase
                 WHERE host='blog.ethereum.org';
                 INSERT INTO project_sources(symbol,asset,url,host,format,proof,status,last_success)
                 VALUES ('OTHERUSDT','another:eth','https://blog.ethereum.org/en/feed.xml',
-                    'blog.ethereum.org','rss','other','verified',18)
+                    'blog.ethereum.org','rss','other','verified',18),
+                    ('NEXTUSDT','another:eth','https://blog.ethereum.org/en/feed.xml',
+                    'blog.ethereum.org','html','another proof','verified',19)
                 """, token);
             var before = await db.Set<ProjectSourceRow>().AsNoTracking().OrderBy(x => x.Symbol).ThenBy(x => x.Url).ToArrayAsync(token);
-            Assert.Equal(8, before.Length);
+            Assert.Equal(9, before.Length);
             await DatabaseAccess.MigrateAsync(target, token);
             await DatabaseAccess.MigrateAsync(target, token);
             Assert.Equal(before, await db.Set<ProjectSourceRow>().AsNoTracking().OrderBy(x => x.Symbol).ThenBy(x => x.Url).ToArrayAsync(token));
@@ -33,6 +35,12 @@ public sealed class NewsDirectoryTests : TestDatabase
                 SELECT s.symbol FROM project_sources s WHERE s.channel_id='source-244'
                 """).ToArrayAsync(token);
             Assert.Equal(new[] { "ETHUSDT", "TESTUSDT" }, links.Order());
+            var ambiguous = await db.Database.SqlQueryRaw<string>("""
+                SELECT s.channel_id FROM project_sources s JOIN news_channels c ON c.id=s.channel_id
+                WHERE s.asset='another:eth' AND NOT c.enabled AND c.verification='pending' AND c.format='unknown'
+                """).ToArrayAsync(token);
+            Assert.Equal(2, ambiguous.Length);
+            Assert.Single(ambiguous.Distinct());
             Assert.Equal(29, (await db.Database.SqlQueryRaw<string>("SELECT id FROM news_publishers WHERE selected")
                 .ToArrayAsync(token)).Length);
         }

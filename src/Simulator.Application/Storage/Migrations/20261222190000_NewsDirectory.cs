@@ -195,12 +195,13 @@ public sealed class NewsDirectory : Migration
             SELECT 'old-'||md5(jsonb_build_array(asset,host)::text),coalesce(nullif(btrim(host),''),'unknown'),'project','primary'
             FROM extra;
             INSERT INTO news_channels(id,publisher,format,url,topic,enabled,verification,checked_at,automatic,proof)
-            SELECT 'old-'||md5(jsonb_build_array(asset,host,url,format)::text),
+            SELECT 'old-'||md5(jsonb_build_array(asset,host,url)::text),
                 'old-'||md5(jsonb_build_array(asset,host)::text),
-                CASE WHEN format IN ('rss','atom','html') THEN format ELSE 'unknown' END,
+                CASE WHEN count(DISTINCT format)=1 AND min(format) IN ('rss','atom','html')
+                     THEN min(format) ELSE 'unknown' END,
                 url,asset,false,'pending',NULL,false,NULL
-            FROM project_sources WHERE channel_id IS NULL GROUP BY asset,host,url,format;
-            UPDATE project_sources SET channel_id='old-'||md5(jsonb_build_array(asset,host,url,format)::text)
+            FROM project_sources WHERE channel_id IS NULL GROUP BY asset,host,url;
+            UPDATE project_sources SET channel_id='old-'||md5(jsonb_build_array(asset,host,url)::text)
                 WHERE channel_id IS NULL;
             DO $check$
             BEGIN
@@ -277,7 +278,7 @@ public sealed class NewsDirectory : Migration
                 revision uuid NOT NULL, id text NOT NULL, publication_id text NOT NULL REFERENCES publication_versions,
                 phase_at bigint NOT NULL, available bigint NOT NULL, author text NOT NULL, action text NOT NULL,
                 scope text NOT NULL, phase text NOT NULL, supersedes text, withdrawn boolean NOT NULL DEFAULT false,
-                PRIMARY KEY(revision,id)
+                PRIMARY KEY(revision,id,available)
             );
             CREATE INDEX news_facts_phase ON news_facts(revision,phase_at,available);
             CREATE INDEX news_facts_evidence ON news_facts(publication_id);

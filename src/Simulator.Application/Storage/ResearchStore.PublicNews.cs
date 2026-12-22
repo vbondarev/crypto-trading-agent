@@ -67,12 +67,16 @@ internal sealed partial class ResearchStore
         }
         await reserve(size.Bytes, token);
         var versions = new List<Publication.Revision>();
+        // Restrict the day to first observations. The earlier row can be outside the
+        // entire research window, even when the same feed item was downloaded today.
         var rows = db.Database.SqlQuery<EvidenceRow>($"""
-            SELECT p.id AS "Id", p.body AS "Body", min(o.observed) AS "Observed", min(o.available) AS "Available"
+            SELECT p.id AS "Id", p.body AS "Body", o.observed AS "Observed", o.available AS "Available"
             FROM news_evidence o JOIN publication_versions p ON o.publication_id=p.id
             WHERE o.revision={revision} AND ((o.phase_at>={day} AND o.phase_at<{end})
                 OR (o.available>={day} AND o.available<{end}))
-            GROUP BY p.id ORDER BY p.id
+              AND NOT EXISTS (SELECT FROM news_evidence prior WHERE prior.revision=o.revision
+                  AND prior.publication_id=o.publication_id AND prior.observed<o.observed)
+            ORDER BY p.id
             """).AsAsyncEnumerable();
         await foreach (var row in rows.WithCancellation(token))
         {
@@ -86,8 +90,10 @@ internal sealed partial class ResearchStore
         var claims = await db.Database.SqlQuery<NewsDay.Claim>($"""
             SELECT id AS "Id",publication_id AS "Evidence", author AS "Author",action AS "Action",scope AS "Scope",
                 phase AS "Phase",phase_at AS "At",available AS "Available",supersedes AS "Supersedes",withdrawn AS "Withdrawn"
-            FROM news_facts WHERE revision={revision} AND
+            FROM news_facts f WHERE revision={revision} AND
               ((phase_at>={day} AND phase_at<{end}) OR (available>={day} AND available<{end}))
+              AND NOT EXISTS (SELECT FROM news_facts prior WHERE prior.revision=f.revision
+                  AND prior.id=f.id AND prior.available<f.available)
             ORDER BY available,id
             """).ToArrayAsync(token);
         var scans = await db.Database.SqlQuery<NewsDay.Scan>($"""
@@ -149,10 +155,13 @@ internal sealed partial class ResearchStore
             {
                 throw new InvalidDataException();
             }
+            // Earlier observations may commit last. Keep evidence append-only.
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn)
-                VALUES({revision},{fact.Id},{fact.Evidence},{fact.At},{fact.Available},{fact.Author},{fact.Action},{fact.Scope},
-                    {fact.Phase},{fact.Supersedes},{fact.Withdrawn}) ON CONFLICT DO NOTHING
+                SELECT {revision},{fact.Id},{fact.Evidence},{fact.At},{fact.Available},{fact.Author},{fact.Action},{fact.Scope},
+                    {fact.Phase},{fact.Supersedes},{fact.Withdrawn}
+                WHERE NOT EXISTS (SELECT FROM news_facts WHERE revision={revision} AND id={fact.Id} AND available<={fact.Available})
+                ON CONFLICT DO NOTHING
                 """, token);
         }
         foreach (var scan in data.Coverage)

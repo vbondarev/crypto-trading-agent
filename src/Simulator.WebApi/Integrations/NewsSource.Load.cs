@@ -69,14 +69,58 @@ internal sealed partial class NewsSource
     internal Task<Publication.Coverage> CollectAsync(NewsSelection selection, NewsChannel channel,
         long start, long end, CancellationToken token) => CollectAsync(selection, channel, start, end, token, null);
 
-    private sealed class FeedRead
+    internal sealed class FeedRead
     {
+        private readonly Lock gate = new();
         private Task<(string Text, long Received)>? pending;
-        internal Task<(string Text, long Received)> Once(Func<Task<(string Text, long Received)>> download)
+        private CancellationTokenSource? stop;
+        private int readers;
+
+        internal async Task<(string Text, long Received)> Once(
+            Func<CancellationToken, Task<(string Text, long Received)>> download, CancellationToken token)
         {
-            lock (this)
+            token.ThrowIfCancellationRequested();
+            Task<(string Text, long Received)> work;
+            lock (gate)
             {
-                return pending ??= download();
+                if (pending == null)
+                {
+                    stop = new();
+                    pending = download(stop.Token);
+                }
+                work = pending;
+                readers++;
+            }
+            try
+            {
+                return await work.WaitAsync(token);
+            }
+            finally
+            {
+                CancellationTokenSource? last = null;
+                lock (gate)
+                {
+                    if (--readers == 0)
+                    {
+                        last = stop;
+                        stop = null;
+                        if (!work.IsCompletedSuccessfully)
+                        {
+                            pending = null;
+                        }
+                    }
+                }
+                if (last != null)
+                {
+                    using (last)
+                    {
+                        if (!work.IsCompleted)
+                        {
+                            await last.CancelAsync();
+                        }
+                        await ((Task)work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    }
+                }
             }
         }
     }
@@ -146,9 +190,13 @@ internal sealed partial class NewsSource
         {
             throw new InvalidOperationException();
         }
-        using var client = clients.CreateClient("news");
-        client.Timeout = TimeSpan.FromSeconds(limits.RequestSeconds);
-        client.MaxResponseContentBufferSize = limits.ResponseBytes;
+        HttpClient CreateClient()
+        {
+            var http = clients.CreateClient("news");
+            http.Timeout = TimeSpan.FromSeconds(limits.RequestSeconds);
+            http.MaxResponseContentBufferSize = limits.ResponseBytes;
+            return http;
+        }
         var pages = 0;
         var count = 0;
         async Task Save(Publication[] items, long received, ProjectSourceRow? unused)
@@ -193,10 +241,12 @@ internal sealed partial class NewsSource
                     await archive.RecordAsync(selection, channel, new([], [],
                         [new(completed, completed + 1, completed, completed, true, "Обход индекса", totalPages, total)]), token);
                 }
+                using var client = CreateClient();
                 status = (await Exchange(client, channel, limits, from, token, Save, Complete, Before)).Coverage.Status;
             }
             else if (channel.Format == "register")
             {
+                using var client = CreateClient();
                 var previous = new HashSet<string>();
                 for (var page = 1; page <= limits.Pages && count < limits.Items; page++)
                 {
@@ -254,18 +304,20 @@ internal sealed partial class NewsSource
                 if (channel.Format is "fred" or "bls1" or "bls2")
                 {
                     await Before(token);
+                    using var client = CreateClient();
                     items = await SeriesAsync(client, channel, credentials, from, end, token);
                     status = "Справочный ряд, внутридневное время публикации не доказано";
                 }
                 else
                 {
                     var url = channel.Url;
-                    async Task<(string Text, long Received)> Download()
+                    async Task<(string Text, long Received)> Download(CancellationToken ct)
                     {
-                        await Before(token);
-                        return await Read(client, url, token);
+                        await Before(ct);
+                        using var http = CreateClient();
+                        return await Read(http, url, ct);
                     }
-                    var response = shared == null ? await Download() : await shared.Once(Download).WaitAsync(token);
+                    var response = shared == null ? await Download(token) : await shared.Once(Download, token);
                     using var parameters = JsonDocument.Parse(channel.Parameters);
                     var articleHost = parameters.RootElement.TryGetProperty("articleHost", out var host) ? host.GetString() : null;
                     items = channel.Format switch

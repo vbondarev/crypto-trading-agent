@@ -20,6 +20,56 @@ namespace Simulator.Postgres.Tests;
 
 public sealed class NewsCacheTests : TestDatabase
 {
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task RepeatedFeedItemRetainsFirstObservationRegardlessOfCommitOrder(bool enabled, bool reversed)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new ResearchStore(Connection);
+        var budget = new CandleBudget();
+        budget.Update(400000, 50);
+        var cache = new NewsCache(store, budget, Options(enabled), ct);
+        const long first = 100;
+        const long day = 14 * NewsDay.Width;
+        const long repeat = day + 50;
+        var item = new Publication("Fed", "https://www.federalreserve.gov/news", "Release", "Release", "Fed", 20);
+        var id = ResearchStore.Hash(JsonSerializer.Serialize(item, ResearchStore.Json));
+        async Task Record(long at)
+        {
+            var selection = await store.SelectNewsAsync("ETHUSDT", ct);
+            var channel = selection.Channels.Single(x => x.Id == "Fed");
+            Assert.NotNull(await cache.RecordAsync(selection, channel, new(
+                [new(id, item, at, at, "test")], [new(id, id, channel.Publisher, item.Title, channel.Topic,
+                    "Сообщение", 20, at, null, false)], []), ct));
+        }
+        await Record(reversed ? repeat : first);
+        await Record(reversed ? first : repeat);
+        var selected = await store.SelectNewsAsync("ETHUSDT", ct);
+        var fed = selected.Channels.Single(x => x.Id == "Fed");
+        var early = await cache.RangeAsync(selected, fed, 0, first + 1, ct);
+        Assert.Equal(first, Assert.Single(early!.Versions).Available);
+        Assert.Equal(first, Assert.Single(early.Facts).Available);
+        var later = await cache.RangeAsync(selected, fed, day - 7 * NewsDay.Width, day + NewsDay.Width, ct);
+        Assert.Empty(NewsAnalysis.Select([.. later!.Versions], ["Fed"], "ETHUSDT", day, day + NewsDay.Width));
+        Assert.Empty(later.Versions);
+        Assert.Empty(later.Facts);
+        await using var db = new ResearchDb(OwnerConnection);
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE news_channels SET topic='different' WHERE id='Fed';
+            UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='Fed'
+            """, ct);
+        await Record(repeat);
+        var changed = await store.SelectNewsAsync("ETHUSDT", ct);
+        var current = changed.Channels.Single(x => x.Id == "Fed");
+        Assert.NotEqual(fed.Revision, current.Revision);
+        var fresh = await cache.RangeAsync(changed, current, day, repeat + 1, ct);
+        Assert.Equal(repeat, Assert.Single(fresh!.Versions).Observed);
+        Assert.Equal(repeat, Assert.Single(fresh.Facts).Available);
+    }
+
     [Fact]
     public void OnlyTheSingletonArchiveCallsThePublicBlockAdapter()
     {
@@ -250,7 +300,7 @@ public sealed class NewsCacheTests : TestDatabase
             {
                 Interlocked.Increment(ref queries);
                 if (executed.Command.CommandText.Contains("FROM news_evidence o JOIN", StringComparison.Ordinal) ||
-                    executed.Command.CommandText.Contains("FROM news_facts WHERE revision", StringComparison.Ordinal) &&
+                    executed.Command.CommandText.Contains("FROM news_facts f WHERE revision", StringComparison.Ordinal) &&
                     executed.Command.CommandText.Contains("ORDER BY available", StringComparison.Ordinal) ||
                     executed.Command.CommandText.Contains("FROM news_intervals WHERE revision", StringComparison.Ordinal))
                 {
@@ -494,6 +544,49 @@ public sealed class NewsCacheTests : TestDatabase
         Assert.Equal(2, (await feeds.AcquireAsync(selection, 1, NewsDay.Width, ct)).Length);
         Assert.Equal(1, rss.Requests);
         Assert.Equal(1, feeds.PublisherRequests);
+    }
+
+    [Fact]
+    public async Task LastChannelCancelsSharedDownloadAndReleasesTheFeed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var feed = new NewsSource.FeedRead();
+        using var first = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var initial = feed.Once(async token =>
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(10), token); }
+            finally { stopped.TrySetResult(); }
+            return ("unused", 0L);
+        }, first.Token);
+        await first.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => initial);
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Equal(("retry", 20L), await feed.Once(_ => Task.FromResult(("retry", 20L)), ct));
+    }
+
+    [Fact]
+    public async Task CancellingOneChannelDoesNotAbortAnIdenticalFeedForAnotherChannel()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var feed = new NewsSource.FeedRead();
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        async Task<(string, long)> Download(CancellationToken token)
+        {
+            Interlocked.Increment(ref calls);
+            await resume.Task.WaitAsync(token);
+            return ("release", 10);
+        }
+        using var first = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var initial = feed.Once(Download, first.Token);
+        var remaining = feed.Once(Download, ct);
+        await first.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => initial);
+        resume.SetResult();
+        Assert.Equal(("release", 10L), await remaining);
+        Assert.Equal(("release", 10L), await feed.Once(Download, ct));
+        Assert.Equal(1, calls);
     }
 
     private sealed class DelayedFeed : HttpMessageHandler, IHttpClientFactory
