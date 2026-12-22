@@ -93,6 +93,43 @@ public sealed class NewsPhaseTests : TestDatabase
         Assert.Equal("Факт", late.Versions.Last().Item.Phase);
     }
 
+    [Fact]
+    public async Task RevisionInsidePeriodUsesItsOwnPriorRegimeForControls()
+    {
+        var store = new ResearchStore(Connection);
+        var token = TestContext.Current.CancellationToken;
+        var control = Start + 3 * Hour;
+        var at = control + Week;
+        var first = Start - Hour;
+        await store.Archive([Exchange("BTC announcement", "btc", first)], first, token);
+        await store.Archive([Exchange("BTC update", "btc", first)], at, token);
+        var end = at + 2 * Hour;
+        var facts = NewsAnalysis.Select(await store.Revisions(end, token), ["Bybit"], "BTCUSDT", Start, end);
+        var fact = Assert.Single(facts);
+        Assert.Equal(at, fact.Time);
+        Assert.Equal(first, fact.Versions[0].Available);
+        Assert.Equal("Новая редакция", Assert.Single(fact.Phases).Phase);
+        var coverage = NewsAnalysis.Coverage(new() { ["Bybit"] = [control - 2 * Hour, control - Hour, control,
+            control + Hour, control + 2 * Hour] }, ["Bybit"], Start, end);
+
+        int Count(decimal close, decimal high, decimal outcome)
+        {
+            // На момент анонса BTC рос при диапазоне 50%, перед контрольной датой падал при 40%.
+            var input = Bars(at)[0];
+            var old = new Minute("BTCUSDT", first - 2 * Hour, first - Hour, first - Hour,
+                100, 130, 80, 110, 100, MarketInput.HourSource);
+            var hours = input.Hours.Select(b => b.Opened == at - 2 * Hour ? b with { Close = close, High = high }
+                : b.Opened == at ? b with { Close = outcome } : b).Prepend(old).ToArray();
+            var result = NewsAnalysis.Calculate(facts, coverage, [input with { Hours = hours }], Start, end, token);
+            return Assert.Single(result.Events).Reaction.Controls;
+        }
+
+        Assert.Equal(1, Count(98, 120, 110));
+        Assert.Equal(1, Count(98, 120, 90));
+        Assert.Equal(0, Count(102, 120, 110));
+        Assert.Equal(0, Count(98, 130, 110));
+    }
+
     private static Publication ProjectCopy(string title, string original)
     {
         var source = new ProjectSourceRow("BTCUSDT", "bitcoin", "https://example.org/feed", "example.org", "rss", "proof", "verified", null);

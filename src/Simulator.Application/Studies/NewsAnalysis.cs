@@ -154,8 +154,8 @@ internal static class NewsAnalysis
             var comparisons = data.Where(x => x.Key != inputs[0].Symbol)
                 .Select(x => Compare(x.Key, ownMove, Window(x.Value, after))).ToList();
             var controls = new List<long>();
-            var channel = fact.Versions.FirstOrDefault()?.Item.Source;
-            var regime = Regime(fact.Versions.FirstOrDefault()?.Available ?? fact.Time);
+            var channel = fact.Versions.FirstOrDefault(v => v.Available == fact.Time)?.Item.Source;
+            var regime = Regime(fact.Time);
             if (regime != null)
             {
                 for (long t = fact.Time - 168 * Hour; t >= start + 2 * Hour; t -= 168 * Hour)
