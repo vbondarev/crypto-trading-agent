@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Simulator.Application.Storage;
-using Simulator.Application.Studies;
+using Simulator.Contracts.Studies;
 using Xunit;
 
 namespace Simulator.Postgres.Tests;

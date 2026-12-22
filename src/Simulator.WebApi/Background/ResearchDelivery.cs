@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace Simulator.WebApi.Background;
 
 internal sealed class ResearchDelivery(BrowserSessions sessions, IResearchFeed store,
-    IHubContext<ResearchHub> hub, ResearchJournal log, DeliveryReceipts receipts, IOptions<ResearchWorkerOptions> options) : BackgroundService
+    IHubContext<ResearchHub> hub, ResearchJournal log, DeliveryReceipts receipts, ResearchWorkerOptions options) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -47,7 +47,7 @@ internal sealed class ResearchDelivery(BrowserSessions sessions, IResearchFeed s
                     log.Write(Operation.Retry, level: LogEventLevel.Warning, error: ex);
                 }
 
-                await Task.Delay(options.Value.Poll, stoppingToken);
+                await Task.Delay(options.Poll, stoppingToken);
             }
         }
         finally

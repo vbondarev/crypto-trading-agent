@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Simulator.WebApi" />
+    <InternalsVisibleTo Include="Simulator.Importer" />
+    <InternalsVisibleTo Include="Simulator.Migrator" />
+    <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
+    <ProjectReference Include="../Simulator.Hosting/Simulator.Hosting.csproj" />
+    <ProjectReference Include="../Simulator.Application/Simulator.Application.csproj" />
+  </ItemGroup>
+</Project>

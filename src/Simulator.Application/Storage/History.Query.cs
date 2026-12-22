@@ -82,7 +82,7 @@ internal sealed partial class History
         return db.Set<RangeRow>().Where(r => r.RunId == run && db.Instruments(symbol).Any(i => i.Id == r.InstrumentId));
     }
 
-    private static async Task CheckSession(ResearchDb db, string id, Studies.Research expected, CancellationToken token)
+    private static async Task CheckSession(ResearchDb db, string id, Contracts.Studies.Research expected, CancellationToken token)
     {
         await db.LockJournal(-1, token);
         var key = Guid.Parse(id);
@@ -94,7 +94,7 @@ internal sealed partial class History
         }
     }
 
-    internal async Task Pin(string id, string symbol, long from, long to, long revision, string digest, CancellationToken token, Studies.Research expected)
+    internal async Task Pin(string id, string symbol, long from, long to, long revision, string digest, CancellationToken token, Contracts.Studies.Research expected)
     {
         await using var db = store.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
@@ -141,12 +141,12 @@ internal sealed partial class History
             return null;
         }
 
-        var key = cursor ?? "";
+        var key = cursor ?? string.Empty;
         return await db.Set<PageRow>().Where(p => p.RunId == id && p.FilterKey == filter &&
             (previous ? p.NextCursor == key : p.CursorKey == key)).Select(p => p.ResponseBody).FirstOrDefaultAsync(token);
     }
 
-    internal async Task RecordPage(string run, string filter, string? cursor, string text, CancellationToken token, Studies.Research expected)
+    internal async Task RecordPage(string run, string filter, string? cursor, string text, CancellationToken token, Contracts.Studies.Research expected)
     {
         await using var db = store.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
@@ -154,7 +154,7 @@ internal sealed partial class History
         using var doc = JsonDocument.Parse(text);
         db.Add(new PageRow
         {
-            RunId = Guid.Parse(run), FilterKey = filter, CursorKey = cursor ?? "", ResponseBody = text,
+            RunId = Guid.Parse(run), FilterKey = filter, CursorKey = cursor ?? string.Empty, ResponseBody = text,
             NextCursor = doc.RootElement.TryGetProperty("next", out var next) ? next.GetString() : null, IssuedAt = DateTime.UtcNow,
         });
         await db.SaveChangesAsync(token);

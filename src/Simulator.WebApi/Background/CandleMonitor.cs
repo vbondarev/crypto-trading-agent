@@ -1,9 +1,8 @@
 namespace Simulator.WebApi.Background;
 
 internal sealed class CandleMonitor(CandleCache cache, CandleBudget budget, ResearchJournal log,
-    IOptions<CandleCacheOptions> options) : BackgroundService
+    CandleCacheOptions options) : BackgroundService
 {
-    private readonly int percent = int.TryParse(options.Value.Percent, out var value) ? value : 0;
     private Exception? failure;
     private async Task Sample(CancellationToken token)
     {
@@ -11,14 +10,14 @@ internal sealed class CandleMonitor(CandleCache cache, CandleBudget budget, Rese
         failure = null;
         try
         {
-            available = await CandleBudget.Available(options.Value.InContainer, token);
+            available = await CandleBudget.Available(options.InContainer, token);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
             or FormatException or IndexOutOfRangeException or OverflowException)
         {
             failure = error;
         }
-        budget.Update(available, percent);
+        budget.Update(available, options.Percent);
         cache.CheckPressure();
     }
 

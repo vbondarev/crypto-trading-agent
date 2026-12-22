@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using Simulator.Application.Studies;
 
 namespace Simulator.Application.Storage;
 
@@ -39,7 +38,7 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
             : History.Check(bar with { Closed = bar.Opened + 60000, Source = ResearchContract.Source }, symbol, now);
     }
 
-    internal static async Task<MarketInput> Read(History history, Studies.Research run, string symbol,
+    internal static async Task<MarketInput> Read(History history, Contracts.Studies.Research run, string symbol,
         List<Minute> earlier, bool incomplete, CancellationToken token)
     {
         var start = run.Conditions.Start.ToUnixTimeMilliseconds();

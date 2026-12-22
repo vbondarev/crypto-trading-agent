@@ -1,0 +1,11 @@
+global using Microsoft.Extensions.Configuration;
+global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.Hosting;
+global using Microsoft.Extensions.Options;
+global using Simulator.Application.Storage;
+global using Simulator.Migrator.Extensions;
+global using Simulator.Hosting.Configuration;
+global using Simulator.Hosting.Extensions;
+global using Simulator.DatabaseHosting.Configuration;
+global using Simulator.DatabaseHosting.Extensions;
+global using Simulator.DatabaseHosting.Integrations;

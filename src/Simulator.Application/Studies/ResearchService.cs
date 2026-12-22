@@ -3,6 +3,8 @@ using Simulator.Application.Storage;
 
 namespace Simulator.Application.Studies;
 
+using Research = Simulator.Contracts.Studies.Research;
+
 internal sealed class ResearchService(IResearchStore store, IInstructions instructions)
 {
     public Task<Research?> Read(string id, CancellationToken token) => store.Read(id, token);

@@ -47,7 +47,7 @@ internal sealed partial class ResearchStore
 
     private sealed record PageStamp(long Edge, byte[] Digest, int Bytes);
 
-    internal async Task<List<Minute>> Earlier(Studies.Research run, string symbol, History history, CancellationToken token)
+    internal async Task<List<Minute>> Earlier(Contracts.Studies.Research run, string symbol, History history, CancellationToken token)
     {
         if (!history.Cached)
         {

@@ -2,12 +2,13 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Simulator.Application.Storage;
 using Simulator.Application.Studies;
+using Simulator.Contracts.Studies;
 using Xunit;
 
 namespace Simulator.Postgres.Tests;
 
 using History = Simulator.Application.Storage.History;
-using Research = Simulator.Application.Studies.Research;
+using Research = Simulator.Contracts.Studies.Research;
 
 public sealed class MarketTests : TestDatabase
 {

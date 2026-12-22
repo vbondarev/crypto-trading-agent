@@ -20,9 +20,17 @@ services:
       timeout: 3s
       retries: 30
   migrate:
-    image: ${WEB_IMAGE:-research195-web}
-    command: ["migrate"]
+    image: ${MIGRATOR_IMAGE:-research195-migrator}
     secrets: [owner]
+    depends_on:
+      db:
+        condition: service_healthy
+  importer:
+    profiles: [tools]
+    image: ${IMPORTER_IMAGE:-research195-importer}
+    secrets: [app]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
     depends_on:
       db:
         condition: service_healthy

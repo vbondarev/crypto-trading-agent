@@ -12,8 +12,12 @@ function checkSettings() {
   const {spawnSync} = require('node:child_process');
   const execute = (mode, settings, overrides = {}) => {
     const env={RESEARCH_SETTINGS:'/tmp/check-settings.json',RESEARCH_LOGS:'/tmp/verify-logs',...overrides};
-    const args = ['compose','exec','-T',...Object.entries(env).flatMap(([k,v])=>['-e',k+'='+v]),
-      'web','sh','-ec','cat > /tmp/check-settings.json && exec dotnet Simulator.WebApi.dll "$@"','check',...mode];
+    const [service,assembly] = ({
+      import:['importer','Importer'], migrate:['migrate','Migrator'], coordinator:['coordinator','Coordinator']
+    })[mode[0]] ?? ['web','WebApi'];
+    const args = ['compose','run','--rm','--no-deps','-T','--entrypoint','sh',
+      ...Object.entries(env).flatMap(([k,v])=>['-e',k+'='+v]),service,'-ec',
+      'cat > /tmp/check-settings.json && exec dotnet Simulator.'+assembly+'.dll'];
     return spawnSync('docker',args,{input:JSON.stringify(settings),encoding:'utf8',timeout:15000});
   };
   const rejects = (field,settings,mode=[],overrides={}) => {
@@ -29,6 +33,10 @@ function checkSettings() {
   rejects('Postgres:Port',{Postgres:{Port:'PRIVATE-MARKER'}},['import']);
   rejects('Postgres:Application:SecretFile',{Postgres:{Application:{SecretFile:'/tmp/PRIVATE-MARKER'}}});
   rejects('Postgres:Port',{},['import'],{Postgres__Port:'65536'});
+  rejects('Postgres:Port',{},[],{Postgres__Port:'0'});
+  rejects('Postgres:Application:SecretFile',{},['import'],{Postgres__Application__SecretFile:'/tmp/PRIVATE-MARKER'});
+  rejects('Postgres:Migrations:SecretFile',{Postgres:{Migrations:{SecretFile:''}}},['migrate']);
+  rejects('Postgres:Port',{Postgres:{Port:'PRIVATE-MARKER'}},['migrate']);
   const database=JSON.parse(compose('exec','-T','web','cat','/app/appsettings.json')).Postgres;
   assert.deepEqual(database,{Host:'db',Port:5432,Database:'research',
     Application:{Username:'research_app',SecretFile:'/run/secrets/app'},
@@ -36,6 +44,19 @@ function checkSettings() {
   rejects('Coordinator:Address',{Coordinator:{Address:'https://example.invalid'}});
   rejects('Codex:McpAddress',{Codex:{McpAddress:'https://example.invalid:8081'}},['coordinator'],{CODEX_SIMULATION:'1'});
   rejects('ResearchWorker:PollMilliseconds',{ResearchWorker:{PollMilliseconds:0}});
+  rejects('ResearchWorker:PollMilliseconds',{},[],{ResearchWorker__PollMilliseconds:'PRIVATE-MARKER'});
+  for (const command of ['coordinator','migrate','import']) {
+    const old=spawnSync('docker',['compose','run','--rm','--no-deps','-T','web',command],
+      {encoding:'utf8',timeout:15000});
+    assert.equal(old.status,1);
+    assert.match(old.stderr,/отдельное приложение/);
+    assert.doesNotMatch(old.stdout,/ServiceStarted|Warmup/);
+  }
+  const malformed=spawnSync('docker',['compose','run','--rm','--no-deps','-T','-e','RESEARCH_LOGS=/tmp/verify-logs','importer'],{input:'null\n',encoding:'utf8',timeout:15000});
+  assert.equal(malformed.status,1);
+  assert.match(malformed.stderr,/InvalidDataException/);
+  assert(!malformed.stderr.includes('appsettings.json'));
+  assert.equal(malformed.stdout.match(/ServiceFailed/g)?.length,1);
   rejects('RESEARCH_LOGS',{},['import'],{RESEARCH_LOGS:'/app/appsettings.json'});
   for(const outputTemplate of ['{TraceIdBad} {OriginalTraceIdBad} {ResearchIdBad} {MessageBad}',
     '{{TraceId}} {OriginalTraceId} {ResearchId} {Message}', '{TraceId} {OriginalTraceId} {ResearchId} {Message} {NewLine}']){
@@ -45,7 +66,7 @@ function checkSettings() {
   const valid=execute(['import'],{RESEARCH_DEBUG:false,Codex:{McpAddress:'invalid'},Kestrel:{Endpoints:{Probe:{Url:'invalid'}}}},
     {Serilog__MinimumLevel:'Debug', RESEARCH_HOME:'/tmp/verify-import'});
   assert.equal(valid.status,0);
-  assert.match(valid.stdout,/ Debug web .* LoggingConfigured /);
+  assert.match(valid.stdout,/ Debug importer .* LoggingConfigured /);
 }
 
 const origin = 'http://127.0.0.1:' + process.env.RESEARCH_PORT;
@@ -675,7 +696,7 @@ async function parallelOwners(browser) {
       symbol,opened,closed:opened+60000,available:opened+60001,open:1,high:2,low:1,close:2,
       volume:0,source:'Bybit linear 1m'
     })).join('\n');
-    execFileSync('docker',['compose','exec','-T','web','dotnet','Simulator.WebApi.dll','import'],{input:rows+'\n'});
+    execFileSync('docker',['compose','run','--rm','--no-deps','-T','importer'],{input:rows+'\n'});
     web('touch /tmp/slow-history; : > /tmp/slow-history-entered');
     const authA=await connect('A');
     const runA=await submit('shared-a-'+index,shared);

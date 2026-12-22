@@ -1,6 +1,6 @@
 namespace Simulator.Application.Storage;
 
-using Research = Simulator.Application.Studies.Research;
+using Research = Simulator.Contracts.Studies.Research;
 
 internal interface IHistoryReader
 {

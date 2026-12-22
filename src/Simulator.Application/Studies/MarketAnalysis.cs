@@ -2,6 +2,8 @@ using Simulator.Application.Storage;
 
 namespace Simulator.Application.Studies;
 
+using Research = Simulator.Contracts.Studies.Research;
+
 internal static class MarketAnalysis
 {
     internal const long Hour = MarketInput.Hour;

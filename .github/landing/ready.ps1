@@ -43,27 +43,34 @@ if ($test) {
 try {
     if ($test) { $env:LANDING_PORT = $port; $env:POSTGRES_PORT = $dbPort }
     if ($test) {
-        $model = docker @compose config --format json | ConvertFrom-Json
+        $model = docker @compose --profile tools config --format json | ConvertFrom-Json
     } else {
         try {
-            $model = docker @compose config --format json 2>$null | ConvertFrom-Json
+            $model = docker @compose --profile tools config --format json 2>$null | ConvertFrom-Json
             if ($LASTEXITCODE -or $model.secrets.owner.file -cne $env:POSTGRES_OWNER_FILE -or
                 $model.secrets.app.file -cne $env:POSTGRES_APP_FILE) { throw 'Подмена источника' }
         } catch { throw 'Ошибка проверки локальной конфигурации Compose [***]' }
     }
+    $importer = $model.services.importer
+    $images = @($model.services.web.image, $model.services.coordinator.image, $model.services.migrate.image, $importer.image)
+    if (($images | Sort-Object -Unique).Count -ne 4 -or $importer.profiles.Count -ne 1 -or
+        $importer.profiles[0] -cne 'tools' -or $importer.ports -or $importer.volumes -or
+        $importer.secrets.Count -ne 1 -or $importer.secrets[0].source -cne 'app' -or
+        @($importer.depends_on.PSObject.Properties).Count -ne 1 -or
+        $importer.depends_on.db.condition -cne 'service_healthy') { throw 'Unexpected importer configuration' }
     $binding = $model.services.web.ports
     $pg = $model.services.db.ports
     if ($model.name -cne $project -or $binding.Count -ne 1 -or $binding[0].host_ip -ne '127.0.0.1' -or
         $binding[0].published -cne $port -or $binding[0].target -ne 8080 -or
         $pg.Count -ne 1 -or $pg[0].host_ip -ne '127.0.0.1' -or $pg[0].published -cne $dbPort -or $pg[0].target -ne 5432 -or
         $model.services.web.cap_drop -cnotcontains 'ALL' -or $model.services.web.security_opt -cnotcontains 'no-new-privileges:true' -or
-        $model.services.migrate.ports -or $model.services.migrate.image -cne $model.services.web.image -or
+        $model.services.migrate.ports -or $model.services.migrate.image -ceq $model.services.web.image -or
         $model.services.web.depends_on.migrate.condition -ne 'service_completed_successfully' -or
         $model.services.coordinator.depends_on.migrate.condition -ne 'service_completed_successfully' -or
         $model.services.migrate.depends_on.db.condition -ne 'service_healthy' -or
         $model.volumes.PSObject.Properties.Name.Count -ne 5 -or @($model.networks.PSObject.Properties).Count -ne 1 -or
         $model.networks.default.name -cne "$($project)_default" -or $model.networks.default.external -or
-        $model.services.coordinator.ports -or $model.services.PSObject.Properties.Name.Count -ne 4) {
+        $model.services.coordinator.ports -or $model.services.PSObject.Properties.Name.Count -ne 5) {
         throw 'Unexpected Compose topology'
     }
     $paths = @{
@@ -134,6 +141,25 @@ try {
                 if ($id -and (docker inspect -f '{{.State.Status}}' $id) -ne 'created') { throw 'Startup was not blocked' }
             }
             Write-Host 'Startup blocked after migration failure'
+            # Проверяем обе разовые команды до запуска служб. Повтор добавляет версию свечи.
+            docker @compose run --rm --no-deps -T migrate
+            $probe = '{"symbol":"SOLUSDT","opened":1704056340000,"closed":1704056400000,"available":1704056400001,"open":1,"high":2,"low":1,"close":2,"volume":0,"source":"Bybit linear 1m"}'
+            foreach ($expected in 1,2) {
+                $probe | docker @compose run --rm --no-deps -T importer
+                docker @compose run --rm --no-deps -T migrate
+                $counts = docker @compose exec -T db psql -XAt -U research_owner -d research -c 'SELECT (SELECT count(*) FROM "__EFMigrationsHistory"), count(*) FROM candle_versions'
+                if ($counts -ne "2|$expected") { throw 'Unexpected history after migration or import' }
+            }
+            if (docker ps -q --filter $label --filter label=com.docker.compose.service=web) { throw 'Unexpected Web startup' }
+            if (docker ps -q --filter $label --filter label=com.docker.compose.service=coordinator) { throw 'Unexpected coordinator startup' }
+            $PSNativeCommandUseErrorActionPreference = $false
+            $errors = $probe | docker @compose run --rm --no-deps -T -e Postgres__Host=127.0.0.1 importer 2>&1
+            $exit = $LASTEXITCODE
+            $PSNativeCommandUseErrorActionPreference = $true
+            if ($exit -ne 1 -or "$errors" -notmatch 'ServiceFailed' -or "$errors" -match 'Password=') {
+                throw 'Expected safe importer connection failure'
+            }
+            Write-Host 'Migration and offline import verified'
         }
         docker @compose up -d --no-build --pull never
         return

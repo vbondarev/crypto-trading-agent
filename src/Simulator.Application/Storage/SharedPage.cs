@@ -2,11 +2,11 @@ using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Serilog.Events;
-using Simulator.Application.Diagnostics;
+using Simulator.Contracts.Diagnostics;
 
 namespace Simulator.Application.Storage;
 
-using Research = Simulator.Application.Studies.Research;
+using Research = Simulator.Contracts.Studies.Research;
 
 // Один проход по странице. Повтор дефектов решает вызывающий сценарий.
 internal sealed class SharedPage(History history, Func<string, long, long, CancellationToken,

@@ -6,9 +6,9 @@ using Microsoft.AspNetCore.Http;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
-using Simulator.Application.Diagnostics;
+using Simulator.Contracts.Diagnostics;
 using Simulator.Application.Storage;
-using Simulator.Application.Studies;
+using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
 
@@ -81,7 +81,7 @@ public sealed class SharedPageTests : TestDatabase
         using var log = new ResearchJournal(new LoggerConfiguration()
             .MinimumLevel.Is(debug ? LogEventLevel.Debug : LogEventLevel.Information).WriteTo.Sink(capture));
         var history = new History(new ResearchStore(Connection));
-        var run = new Simulator.Application.Studies.Research(Guid.NewGuid().ToString("N"), Form(0, 1), "v", 1);
+        var run = new Simulator.Contracts.Studies.Research(Guid.NewGuid().ToString("N"), Form(0, 1), "v", 1);
         var source = new Source();
         var loader = new HistoryLoader(history, source, null, log);
         await loader.ForRun().Step(run, token);

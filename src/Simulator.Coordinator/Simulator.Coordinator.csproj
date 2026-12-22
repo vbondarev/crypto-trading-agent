@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
+    <ProjectReference Include="../Simulator.Hosting/Simulator.Hosting.csproj" />
+    <PackageReference Include="Incursa.OpenAI.Codex" />
+  </ItemGroup>
+</Project>

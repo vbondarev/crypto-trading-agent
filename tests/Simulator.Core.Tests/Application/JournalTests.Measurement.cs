@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using Serilog;
 using Serilog.Events;
-using Simulator.Application.Diagnostics;
+using Simulator.Contracts.Diagnostics;
 using Xunit;
 
 namespace Simulator.Core.Tests.Application;

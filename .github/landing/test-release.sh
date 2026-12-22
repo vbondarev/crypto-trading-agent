@@ -4,29 +4,43 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-awk '/^          destination=/ {copy=1} copy {sub(/^          /,""); print} /Pending anonymous verification/ {exit}' \
+awk '/^          destination=/ {copy=1} copy {sub(/^          /,""); print} /Pending anonymous verification.*-importer/ {exit}' \
   .github/workflows/landing-release.yml > "$tmp/publish.sh"
-awk '/^          export DOCKER_CONFIG/ {copy=1} copy {sub(/^          /,""); print} /echo "Verified / {exit}' \
+awk '/^          export DOCKER_CONFIG/ {copy=1} copy {sub(/^          /,""); print} /echo "Verified importer / {exit}' \
   .github/workflows/landing-release.yml > "$tmp/verify.sh"
 cd "$tmp"
 grep -q 'echo "Verified ' verify.sh
 grep -q 'skopeo copy --preserve-digests' publish.sh
 grep -q 'Pending anonymous verification' publish.sh
-echo synthetic > candidate.json
-export IMAGE=fixture.invalid/demo REVISION=example DIGEST=example
+export IMAGE=fixture.invalid/demo REVISION=example
+for manifest in candidate service migrator importer; do
+  echo "$manifest" > "$manifest.json"
+done
+digest() { echo "sha256:$(sha256sum "$1.json" | cut -d' ' -f1)"; }
+export DIGEST=$(digest candidate) SERVICE_DIGEST=$(digest service)
+export MIGRATOR_DIGEST=$(digest migrator) IMPORTER_DIGEST=$(digest importer)
+export ID=web SERVICE_ID=codex MIGRATOR_ID=migrator IMPORTER_ID=importer
 skopeo() {
+  local tag=${!#}
+  local target="registry-${tag##*:}"
   case "$1" in
     inspect)
-      if [[ -f registry ]]; then
+      if [[ -f "$target" ]]; then
         [[ "$mode" != broken ]] || return 1
-        cat registry
+        cat "$target"
       else
         if [[ "$mode" == denied ]]; then echo denied >&2; else echo 'manifest unknown' >&2; fi
         return 1
       fi ;;
     copy)
-      echo write >> writes
-      cp candidate.json registry ;;
+      echo "$target" >> writes
+      case "$3" in
+        oci-archive:landing.tar) cp candidate.json "$target" ;;
+        oci-archive:coordinator.tar) cp service.json "$target" ;;
+        oci-archive:migrator.tar) cp migrator.json "$target" ;;
+        oci-archive:importer.tar) cp importer.json "$target" ;;
+        *) return 1 ;;
+      esac ;;
     *) return 1 ;;
   esac
 }
@@ -40,22 +54,24 @@ expect() {
 : > writes
 expect denied failure 0
 expect broken failure 1
-expect retry success 1
-echo different > registry
-expect collision failure 1
-rm registry
-expect first success 2
-expect unchanged success 2
-# Повтор без авторизации должен завершиться успешно без вызова задания публикации.
-export GITHUB_STEP_SUMMARY="$tmp/summary" ID=fixture
-DIGEST="sha256:$(sha256sum candidate.json | cut -d' ' -f1)"
-export SERVICE_DIGEST="$DIGEST" SERVICE_ID=fixture
+expect retry success 4
+echo different > registry-example-importer
+expect collision failure 4
+rm registry-example-importer
+expect first success 5
+expect unchanged success 5
+export GITHUB_STEP_SUMMARY="$tmp/summary"
 docker() {
   case "$1" in
-    pull|rm|network|exec) return 0 ;;
-    image) echo fixture ;;
-    run) echo container ;;
-    port) echo 127.0.0.1:8080 ;;
+    pull) return 0 ;;
+    image)
+      case "$3" in
+        "$IMAGE@$DIGEST") echo web ;;
+        "$IMAGE@$SERVICE_DIGEST") echo codex ;;
+        "$IMAGE@$MIGRATOR_DIGEST") echo migrator ;;
+        "$IMAGE@$IMPORTER_DIGEST") echo importer ;;
+        *) return 1 ;;
+      esac ;;
     *) return 1 ;;
   esac
 }
@@ -69,5 +85,8 @@ if mode=broken bash -eu -o pipefail verify.sh; then exit 1; fi
 test ! -s summary
 mode=retry bash -eu -o pipefail verify.sh
 grep -q "^Verified $REVISION $IMAGE@$DIGEST ID $ID$" summary
-test "$(wc -l < writes)" = 2
+grep -q "^Verified coordinator $IMAGE@$SERVICE_DIGEST ID $SERVICE_ID$" summary
+grep -q "^Verified migrator $IMAGE@$MIGRATOR_DIGEST ID $MIGRATOR_ID$" summary
+grep -q "^Verified importer $IMAGE@$IMPORTER_DIGEST ID $IMPORTER_ID$" summary
+test "$(wc -l < writes)" = 5
 echo 'Registry decision tests passed'

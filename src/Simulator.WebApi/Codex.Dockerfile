@@ -12,25 +12,16 @@ USER $APP_UID
 FROM mcr.microsoft.com/dotnet/sdk@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
-COPY src/Simulator.WebApi/Simulator.WebApi.csproj src/Simulator.WebApi/
-COPY src/Simulator.Application/Simulator.Application.csproj src/Simulator.Application/
-COPY src/Simulator.Core/Simulator.Core.csproj src/Simulator.Core/
-RUN dotnet restore --disable-parallel src/Simulator.WebApi/Simulator.WebApi.csproj -r linux-x64
-COPY src/Simulator.Application/ src/Simulator.Application/
-COPY src/Simulator.Core/ src/Simulator.Core/
-COPY src/Simulator.WebApi/appsettings.json src/Simulator.WebApi/
-COPY src/Simulator.WebApi/Configuration/ src/Simulator.WebApi/Configuration/
-COPY src/Simulator.WebApi/Background/ src/Simulator.WebApi/Background/
-COPY src/Simulator.WebApi/*.cs src/Simulator.WebApi/
-COPY src/Simulator.WebApi/Controllers/ src/Simulator.WebApi/Controllers/
-COPY src/Simulator.WebApi/Extensions/ src/Simulator.WebApi/Extensions/
-COPY src/Simulator.WebApi/Integrations/ src/Simulator.WebApi/Integrations/
-COPY src/Simulator.WebApi/wwwroot/ src/Simulator.WebApi/wwwroot/
-RUN dotnet publish src/Simulator.WebApi/Simulator.WebApi.csproj -r linux-x64 --self-contained false -c Release --no-restore -o /out -p:DebugType=None -p:CompressionEnabled=false
-RUN rm -r /out/wwwroot
+COPY src/Simulator.Contracts/Simulator.Contracts.csproj src/Simulator.Contracts/
+COPY src/Simulator.Hosting/Simulator.Hosting.csproj src/Simulator.Hosting/
+COPY src/Simulator.Coordinator/Simulator.Coordinator.csproj src/Simulator.Coordinator/
+RUN dotnet restore --disable-parallel src/Simulator.Coordinator/Simulator.Coordinator.csproj -r linux-x64
+COPY src/Simulator.Contracts/ src/Simulator.Contracts/
+COPY src/Simulator.Hosting/ src/Simulator.Hosting/
+COPY src/Simulator.Coordinator/ src/Simulator.Coordinator/
+RUN dotnet publish src/Simulator.Coordinator/Simulator.Coordinator.csproj -r linux-x64 --self-contained false -c Release --no-restore -o /out -p:DebugType=None -p:CompressionEnabled=false
 
 FROM login AS service
 WORKDIR /app
 COPY --from=build /out/ ./
-ENTRYPOINT ["dotnet", "Simulator.WebApi.dll"]
-CMD ["coordinator"]
+ENTRYPOINT ["dotnet", "Simulator.Coordinator.dll"]

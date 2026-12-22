@@ -1,5 +1,7 @@
 namespace Simulator.Application.Studies;
 
+using Research = Simulator.Contracts.Studies.Research;
+
 internal static class ResearchTransitions
 {
     internal static Research Transition(Research run, CoordinatorState status)

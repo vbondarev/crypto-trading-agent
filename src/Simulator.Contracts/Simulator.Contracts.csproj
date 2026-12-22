@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Simulator.Hosting" />
+    <InternalsVisibleTo Include="Simulator.WebApi" />
+    <InternalsVisibleTo Include="Simulator.Coordinator" />
+    <InternalsVisibleTo Include="Simulator.Application" />
+    <InternalsVisibleTo Include="Simulator.DatabaseHosting" />
+    <InternalsVisibleTo Include="Simulator.Importer" />
+    <InternalsVisibleTo Include="Simulator.Migrator" />
+    <InternalsVisibleTo Include="Simulator.Core.Tests" />
+    <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
+    <PackageReference Include="OpenTelemetry" />
+    <PackageReference Include="Serilog" />
+  </ItemGroup>
+</Project>

@@ -1,9 +1,9 @@
 namespace Simulator.WebApi.Background;
 
 internal sealed class CandleWarmup(IBybitMinutes market, HistoryLoader loader, CandleCache cache,
-    ResearchJournal log, IOptions<CandleCacheOptions> options, TimeProvider? clock = null) : BackgroundService
+    ResearchJournal log, CandleCacheOptions options, TimeProvider? clock = null) : BackgroundService
 {
-    private readonly string[] symbols = options.Value.WarmupSymbols;
+    private readonly string[] symbols = options.WarmupSymbols;
 
     private sealed class Series(string symbol, int minutes, long start, long end)
     {
