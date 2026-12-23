@@ -49,6 +49,19 @@ foreach ($message in 'ERROR: failed to configure gha cache importer','ERROR: cac
 if (Test-CacheFailure @('ERROR: cache unavailable','ERROR: process dotnet did not complete successfully')) {
     throw 'Build failure masked'
 }
+$summary = Get-BuildFailureSummary @(
+    '#22 [login 4/6] RUN echo LANDING_PRIVATE_SENTINEL'
+    '#22 ERROR: process failed with exit code: 1'
+    'Codex.Dockerfile:9'
+    'error NU1301 https://example.invalid/?access_token=secret'
+    'unexpected status 403 Forbidden'
+)
+if ($summary -cne 'stage=login 4/6 diagnostics=HTTP=403,NU1301,exit=1,line=9') {
+    throw 'Expected bounded BuildKit diagnostics'
+}
+if ((Get-BuildFailureSummary @('ERROR: LANDING_PRIVATE_SENTINEL')) -cne 'stage=unknown diagnostics=') {
+    throw 'Unexpected BuildKit fallback'
+}
 # Второй набор проверок того же коммита не должен отменять новый успех
 # или позволять старому успеху скрыть незавершённую либо проваленную повторную проверку.
 $job.steps[1].conclusion='success'
