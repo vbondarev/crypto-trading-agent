@@ -8,46 +8,24 @@ namespace Simulator.Postgres.Tests;
 public sealed class NewsDirectoryTests : TestDatabase
 {
     [Fact]
-    public async Task UpgradePreservesLegacyProofsIncludingAmbiguousPublisherAndSharedUrl()
+    public async Task InitialDirectoryMatchesPostgres16ReferenceFromFourMigrations()
     {
         var token = TestContext.Current.CancellationToken;
-        var target = IsolatedConnection();
-        await using var db = new ResearchDb(target);
-        try
-        {
-            await db.Database.MigrateAsync("20261222134545_NewsArchive", token);
-            await db.Database.ExecuteSqlRawAsync("""
-                INSERT INTO project_sources(symbol,asset,url,host,format,proof,status,last_success)
-                SELECT 'TESTUSDT',asset,url,host,format,proof,status,27 FROM project_sources
-                WHERE host='blog.ethereum.org';
-                INSERT INTO project_sources(symbol,asset,url,host,format,proof,status,last_success)
-                VALUES ('OTHERUSDT','another:eth','https://blog.ethereum.org/en/feed.xml',
-                    'blog.ethereum.org','rss','other','verified',18),
-                    ('NEXTUSDT','another:eth','https://blog.ethereum.org/en/feed.xml',
-                    'blog.ethereum.org','html','another proof','verified',19)
-                """, token);
-            var before = await db.Set<ProjectSourceRow>().AsNoTracking().OrderBy(x => x.Symbol).ThenBy(x => x.Url).ToArrayAsync(token);
-            Assert.Equal(9, before.Length);
-            await DatabaseAccess.MigrateAsync(target, token);
-            await DatabaseAccess.MigrateAsync(target, token);
-            Assert.Equal(before, await db.Set<ProjectSourceRow>().AsNoTracking().OrderBy(x => x.Symbol).ThenBy(x => x.Url).ToArrayAsync(token));
-            var links = await db.Database.SqlQueryRaw<string>("""
-                SELECT s.symbol FROM project_sources s WHERE s.channel_id='source-244'
-                """).ToArrayAsync(token);
-            Assert.Equal(new[] { "ETHUSDT", "TESTUSDT" }, links.Order());
-            var ambiguous = await db.Database.SqlQueryRaw<string>("""
-                SELECT s.channel_id FROM project_sources s JOIN news_channels c ON c.id=s.channel_id
-                WHERE s.asset='another:eth' AND NOT c.enabled AND c.verification='pending' AND c.format='unknown'
-                """).ToArrayAsync(token);
-            Assert.Equal(2, ambiguous.Length);
-            Assert.Single(ambiguous.Distinct());
-            Assert.Equal(29, (await db.Database.SqlQueryRaw<string>("SELECT id FROM news_publishers WHERE selected")
-                .ToArrayAsync(token)).Length);
-        }
-        finally
-        {
-            await db.Database.EnsureDeletedAsync(CancellationToken.None);
-        }
+        await using var db = new ResearchDb(OwnerConnection);
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await db.Database.ExecuteSqlRawAsync("SET LOCAL TIME ZONE 'UTC'", token);
+        // Эталон 4d2f10a включает также три дополнительных издателя и пять каналов старых связей.
+        // Исключены только генерируемые при создании базы UUID.
+        var digest = await db.Database.SqlQueryRaw<string>("""
+            SELECT encode(sha256(convert_to(jsonb_build_array(
+            (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM instruments t),
+            (SELECT jsonb_agg(to_jsonb(t) ORDER BY id COLLATE "C") FROM news_publishers t),
+            (SELECT jsonb_agg(to_jsonb(t)-'revision' ORDER BY id COLLATE "C") FROM news_channels t),
+            (SELECT jsonb_agg(to_jsonb(t) ORDER BY symbol COLLATE "C",url COLLATE "C") FROM project_sources t),
+            (SELECT jsonb_agg(to_jsonb(t)-'storage_id') FROM news_directory t)
+            )::text,'UTF8')),'hex') AS "Value"
+            """).SingleAsync(token);
+        Assert.Equal("dcd934be1069170221c16b3bffaab8201ef007a281943232a813a72997a6101c", digest);
     }
 
     [Fact]
@@ -133,7 +111,9 @@ public sealed class NewsDirectoryTests : TestDatabase
             WHERE id IN ('source-244','Fed','OKX')
             """, token);
         var eth = await store.SelectNewsAsync("ETHUSDT", token);
-        Assert.Contains(eth.Channels, x => x.Asset == "ethereum:eth" && x.Publisher == "244");
+        Assert.DoesNotContain(eth.Channels, x => x.Publisher is "244" or "80");
+        Assert.Contains("издателя", eth.Exclusions["source-244"]);
+        Assert.Contains("издателя", eth.Exclusions["source-80"]);
         var atom = await store.SelectNewsAsync("ATOMUSDT", token);
         Assert.DoesNotContain(atom.Channels, x => x.Publisher == "244");
         Assert.Contains(atom.Channels, x => x.Id == "Fed" && x.Asset == null);

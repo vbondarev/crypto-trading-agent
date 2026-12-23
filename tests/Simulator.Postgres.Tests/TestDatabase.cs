@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Simulator.Application.Storage;
 using Xunit;
@@ -20,11 +21,17 @@ public abstract class TestDatabase : IAsyncLifetime
     }
 
     protected string OwnerConnection { get; } = IsolatedConnection();
+    protected virtual bool InitializeDirectory => true;
 
     public async ValueTask InitializeAsync()
     {
         await using var db = new ResearchDb(OwnerConnection);
         await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
+        if (InitializeDirectory)
+        {
+            await DirectoryInitializer.InitializeAsync(db, DirectoryInitializer.DefaultFiles(),
+                NullLogger.Instance, TestContext.Current.CancellationToken);
+        }
         Connection = new NpgsqlConnectionStringBuilder(OwnerConnection) { Options = "-c role=research_app" }.ConnectionString;
     }
 

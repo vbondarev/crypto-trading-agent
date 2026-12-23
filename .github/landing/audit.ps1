@@ -70,6 +70,7 @@ if ($Role -eq 'coordinator') {
         'Microsoft.EntityFrameworkCore.dll','Microsoft.EntityFrameworkCore.Abstractions.dll','Microsoft.EntityFrameworkCore.Relational.dll',
         'Npgsql.dll','Npgsql.EntityFrameworkCore.PostgreSQL.dll'
 }
+if ($Role -eq 'migrator') { $expected += @($seedFiles | ForEach-Object { "Seed/$_.json" }) }
 if ($Role -eq 'landing') { $expected += 'Microsoft.Extensions.Caching.Hybrid.dll' }
 $allowed = @($expected | ForEach-Object { "app/$_" })
 if ($Role -eq 'coordinator') {
@@ -97,6 +98,7 @@ for ($i=0; $i -lt $manifest.layers.Count; $i++) {
     try {
         while ($file = $layer.GetNextEntry()) {
             $name = $file.Name.TrimEnd('/')
+            if ($Role -eq 'migrator' -and $file.EntryType -eq 'Directory' -and $name -ceq 'app/Seed') { continue }
             if ($file.EntryType -eq 'Directory' -and $name -cin 'app','app/wwwroot','data','archive','usr','usr/local','usr/local/bin','home','home/app','home/app/.codex') { continue }
             if ($file.EntryType -notin 'RegularFile','V7RegularFile' -or $name -cnotin $allowed) {
                 throw "Unexpected application file $name"
@@ -115,6 +117,10 @@ for ($i=0; $i -lt $manifest.layers.Count; $i++) {
             if ($name -eq 'app/bundle.json' -and (Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes((Join-Path $Context 'bundle.json'))))) { throw 'Instruction mismatch' }
             Assert-PublicText ([Text.Encoding]::UTF8.GetString($data))
             Assert-PublicText ([Text.Encoding]::Unicode.GetString($data))
+            if ($name.StartsWith('app/Seed/')) {
+                $source = Join-Path $Context ('src/Simulator.Migrator/' + $name.Substring(4))
+                if ((Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes($source)))) { throw 'Seed mismatch' }
+            }
             if ($name.StartsWith('app/wwwroot/')) {
                 $source = Join-Path $Context ('src/Simulator.WebApi/' + $name.Substring(4))
                 if ((Get-Digest $data) -ne (Get-Digest ([File]::ReadAllBytes($source)))) { throw 'Asset mismatch' }

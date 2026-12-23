@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Simulator.Application.Storage;
 using Xunit;
@@ -9,6 +10,52 @@ namespace Simulator.Postgres.Tests;
 
 public sealed class MigrationTests : TestDatabase
 {
+    protected override bool InitializeDirectory => false;
+
+    [Fact]
+    public async Task SchemaOnlyHasNoInitialRowsIncludingAfterReplay()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(OwnerConnection);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            Assert.Single(await db.Database.GetAppliedMigrationsAsync(token));
+            var populated = await db.Database.SqlQueryRaw<string>("""
+                SELECT 'instruments' FROM instruments UNION ALL SELECT 'coins' FROM coins
+                UNION ALL SELECT 'news_publishers' FROM news_publishers
+                UNION ALL SELECT 'news_channels' FROM news_channels
+                UNION ALL SELECT 'project_sources' FROM project_sources
+                UNION ALL SELECT 'news_directory' FROM news_directory
+                UNION ALL SELECT 'init_state' FROM init_state
+                UNION ALL SELECT 'init_values' FROM init_values
+                """).ToListAsync(token);
+            Assert.Empty(populated);
+            await DatabaseAccess.MigrateAsync(OwnerConnection, token);
+        }
+    }
+
+    [Fact]
+    public async Task IncompatibleHistoryStopsMigrationAndInitializationBeforeWrites()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(OwnerConnection);
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE "__EFMigrationsHistory" SET "MigrationId"='20261221152930_Init';
+            INSERT INTO "__EFMigrationsHistory" VALUES
+                ('20261221211221_SharedCandles','11.0.1'),
+                ('20261222134545_NewsArchive','11.0.1'),
+                ('20261222190000_NewsDirectory','11.0.1');
+            INSERT INTO news_directory(generation) VALUES (19)
+            """, token);
+        var previous = await db.Database.GetAppliedMigrationsAsync(token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseAccess.MigrateAsync(OwnerConnection, token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DirectoryInitializer.InitializeAsync(
+            db, DirectoryInitializer.DefaultFiles(), NullLogger.Instance, token));
+        Assert.Equal(previous, await db.Database.GetAppliedMigrationsAsync(token));
+        Assert.Empty(await db.Set<InstrumentRow>().ToListAsync(token));
+        Assert.Equal(19, await db.Database.SqlQueryRaw<long>("""SELECT generation AS "Value" FROM news_directory""").SingleAsync(token));
+    }
+
     [Fact]
     public async Task MigrationChainSurvivesFailureConcurrentStartAndReplay()
     {
@@ -16,7 +63,7 @@ public sealed class MigrationTests : TestDatabase
         var target = IsolatedConnection();
         await using var db = new ResearchDb(target);
         var migrations = db.Database.GetMigrations().ToArray();
-        Assert.Equal(4, migrations.Length);
+        Assert.Single(migrations);
         var init = migrations[0];
         Assert.EndsWith("_Init", init);
         Assert.False(db.Database.HasPendingModelChanges());
@@ -25,13 +72,13 @@ public sealed class MigrationTests : TestDatabase
             await db.GetService<IRelationalDatabaseCreator>().CreateAsync(token);
             // Конфликт имени позднего индекса прерывает Init после создания таблиц.
             await db.Database.ExecuteSqlRawAsync("""
-                CREATE TABLE "IX_candle_versions_instrument_id_opened_at_revision_id" (id int)
+                CREATE VIEW ix_candle_series AS SELECT 1 AS id
                 """, token);
             var failure = await Assert.ThrowsAsync<PostgresException>(() => DatabaseAccess.MigrateAsync(target, token));
             Assert.Equal(PostgresErrorCodes.DuplicateTable, failure.SqlState);
             Assert.Empty(await db.Database.GetAppliedMigrationsAsync(token));
             await db.Database.ExecuteSqlRawAsync("""
-                DROP TABLE "IX_candle_versions_instrument_id_opened_at_revision_id"
+                DROP VIEW ix_candle_series
                 """, token);
 
             await Task.WhenAll(DatabaseAccess.MigrateAsync(target, token), DatabaseAccess.MigrateAsync(target, token));
@@ -77,7 +124,7 @@ public sealed class MigrationTests : TestDatabase
     }
 
     [Fact]
-    public async Task UpgradeKeepsMinuteVersionsAndSeparatesHours()
+    public async Task ReplayKeepsMinuteVersionsAndSeparatesHours()
     {
         var token = TestContext.Current.CancellationToken;
         var target = IsolatedConnection();
@@ -131,7 +178,8 @@ public sealed class MigrationTests : TestDatabase
     public async Task ApplicationCannotChangeSchemaOrRecordsOfMigrations()
     {
         await using var db = new ResearchDb(Connection);
-        foreach (var command in new[] { "CREATE TABLE unauthorized(i int)", "DELETE FROM accounts",
+        foreach (var command in new[] { "CREATE TABLE unauthorized(i int)", "DELETE FROM accounts", "INSERT INTO init_state VALUES (1,true)",
+            "SELECT * FROM init_values", "UPDATE coins SET rank=1",
             "CREATE ROLE unauthorized", "SELECT * FROM \"__EFMigrationsHistory\"", "UPDATE candle_versions SET volume = 0" })
         {
             var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(command, TestContext.Current.CancellationToken));

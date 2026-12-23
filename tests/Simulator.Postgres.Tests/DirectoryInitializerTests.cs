@@ -1,0 +1,223 @@
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using Simulator.Application.Storage;
+using Xunit;
+
+namespace Simulator.Postgres.Tests;
+
+public sealed class DirectoryInitializerTests : TestDatabase
+{
+    protected override bool InitializeDirectory => false;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static Task<IReadOnlyDictionary<string, SeedCounts>> ApplyAsync(
+        ResearchDb db, Dictionary<string, string>? files = null) =>
+        Migrator.Program.InitializeAsync(db,
+            files?.Reverse().SelectMany(pair => new[] { pair.Key, pair.Value }).ToArray() ?? [],
+            NullLogger.Instance, Token);
+
+    private static async Task<JsonObject> ReadAsync(string path) =>
+        JsonNode.Parse(await File.ReadAllTextAsync(path, Token))!.AsObject();
+
+    private static Task<string> SnapshotAsync(ResearchDb db) =>
+        db.Database.SqlQueryRaw<string>("""
+            SELECT jsonb_build_array(
+                (SELECT jsonb_agg(v ORDER BY v.table_name,v.row_key) FROM init_values v),
+                (SELECT jsonb_agg(s) FROM init_state s),
+                (SELECT jsonb_agg(d) FROM news_directory d),
+                (SELECT jsonb_agg(c ORDER BY c.id) FROM news_channels c),
+                (SELECT jsonb_agg(p ORDER BY p.id) FROM news_publishers p),
+                (SELECT jsonb_agg(l ORDER BY l.symbol,l.url) FROM project_sources l),
+                (SELECT jsonb_agg(b ORDER BY b.rank) FROM coins b),
+                (SELECT jsonb_agg(i ORDER BY i.id) FROM instruments i)
+            )::text AS "Value"
+            """).SingleAsync(Token);
+
+    [Fact]
+    public async Task InitialLoadRequiresAllFilesAndRollsBackAtEachStage()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        var files = DirectoryInitializer.DefaultFiles();
+        var empty = await SnapshotAsync(db);
+        Assert.Equal("[null, null, null, null, null, null, null, null]", empty);
+        foreach (var table in files.Keys)
+        {
+            var partial = new Dictionary<string, string>(files);
+            partial.Remove(table);
+            await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db, partial));
+            Assert.Equal(empty, await SnapshotAsync(db));
+        }
+
+        // Имитация отказа в самой БД после начала записи, включая последний служебный шаг.
+        foreach (var table in new[] { "coins", "instruments", "news_publishers", "news_channels", "project_sources", "news_directory", "init_state" })
+        {
+            await using var command = new NpgsqlConnection(OwnerConnection);
+            await command.OpenAsync(Token);
+            await using var fail = new NpgsqlCommand($"ALTER TABLE {table} ADD CONSTRAINT test_failure CHECK(false)", command);
+            await fail.ExecuteNonQueryAsync(Token);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => ApplyAsync(db, files));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+            Assert.Equal(empty, await SnapshotAsync(db));
+            await using var fix = new NpgsqlCommand($"ALTER TABLE {table} DROP CONSTRAINT test_failure", command);
+            await fix.ExecuteNonQueryAsync(Token);
+        }
+
+        var inserted = await ApplyAsync(db, files);
+        Assert.Equal(new SeedCounts(100, 0, 0), inserted["coins"]);
+        Assert.Equal(new SeedCounts(2, 0, 0), inserted["instruments"]);
+        Assert.Equal(new SeedCounts(6, 0, 0), inserted["project_sources"]);
+        Assert.Equal(new SeedCounts(1, 0, 0), inserted["news_directory"]);
+        Assert.True(await db.Database.SqlQueryRaw<bool>("""
+            SELECT (SELECT count(*)=29 FROM news_publishers WHERE selected)
+                AND (SELECT count(*)=35 FROM news_channels c JOIN news_publishers p ON c.publisher=p.id WHERE p.selected)
+                AND (SELECT bool_and(cmc_id=9000000+rank AND instrument_id IS NULL) FROM coins)
+                AND (SELECT ready FROM init_state WHERE id=1) AS "Value"
+            """).SingleAsync(Token));
+        var saved = await SnapshotAsync(db);
+        for (var n = 0; n < 2; n++)
+        {
+            var repeated = await ApplyAsync(db);
+            foreach (var (table, count) in inserted)
+            {
+                Assert.Equal(new SeedCounts(0, 0, count.Inserted), repeated[table]);
+            }
+            Assert.Equal(saved, await SnapshotAsync(db));
+        }
+    }
+
+    [Fact]
+    public async Task ChangedBatchProtectsManualEditsAndSkipsMissingRows()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        await ApplyAsync(db);
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE news_channels SET enabled=false WHERE id='Bybit';
+            UPDATE project_sources SET last_success=42;
+            UPDATE news_publishers SET name='local' WHERE id='126';
+            """, Token);
+        var path = Path.GetTempFileName();
+        try
+        {
+            var files = DirectoryInitializer.DefaultFiles();
+            var publishers = await ReadAsync(files["news_publishers"]);
+            var rows = publishers["rows"]!.AsArray();
+            var local = rows.Single(p => (string?)p!["id"] == "126")!.DeepClone();
+            var changed = rows.Single(p => (string?)p!["id"] == "127")!.DeepClone();
+            var added = changed.DeepClone();
+            local["name"] = "remote";
+            changed["name"] = "new name";
+            added["id"] = "new-publisher";
+            publishers["rows"] = new JsonArray(local, changed, added);
+            await File.WriteAllTextAsync(path, publishers.ToJsonString(), Token);
+            files["news_publishers"] = path;
+            var counts = await ApplyAsync(db, files);
+            Assert.Equal(new SeedCounts(1, 1, 1), counts["news_publishers"]);
+            Assert.Equal(0, counts["news_channels"].Updated);
+            Assert.True(await db.Database.SqlQueryRaw<bool>("""
+                SELECT (SELECT count(*)=30 FROM news_publishers WHERE selected)
+                    AND (SELECT name='local' FROM news_publishers WHERE id='126')
+                    AND (SELECT name='new name' FROM news_publishers WHERE id='127')
+                    AND (SELECT NOT enabled AND NOT automatic FROM news_channels WHERE id='Bybit')
+                    AND (SELECT bool_and(last_success=42) FROM project_sources) AS "Value"
+                """).SingleAsync(Token));
+            var saved = await SnapshotAsync(db);
+            Assert.Equal(new SeedCounts(0, 0, 3), (await ApplyAsync(db, files))["news_publishers"]);
+            Assert.Equal(saved, await SnapshotAsync(db));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task RepeatedReleaseCannotAdoptAManualDisableThroughAnUnrelatedField()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        await ApplyAsync(db);
+        await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false WHERE id='Bybit'", Token);
+        var channelFile = await ReadAsync(DirectoryInitializer.DefaultFiles()["news_channels"]);
+        var row = channelFile["rows"]!.AsArray().Single(r => (string?)r!["id"] == "Bybit")!;
+        row["enabled"] = false;
+        row["limitations"] = "new limits";
+        var path = Path.GetTempFileName();
+        try
+        {
+            var files = new Dictionary<string, string> { ["news_channels"] = path };
+            await File.WriteAllTextAsync(path, channelFile.ToJsonString(), Token);
+            Assert.Equal(new SeedCounts(0, 1, 39), (await ApplyAsync(db, files))["news_channels"]);
+            row["enabled"] = true;
+            await File.WriteAllTextAsync(path, channelFile.ToJsonString(), Token);
+            Assert.Equal(new SeedCounts(0, 0, 40), (await ApplyAsync(db, files))["news_channels"]);
+            Assert.True(await db.Database.SqlQueryRaw<bool>("""
+                SELECT NOT enabled AND limitations='new limits' AS "Value" FROM news_channels WHERE id='Bybit'
+                """).SingleAsync(Token));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task InvalidFilesAndMissingLastReferenceLeavePreviousCatalogReady()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        await ApplyAsync(db);
+        var saved = await SnapshotAsync(db);
+        var files = DirectoryInitializer.DefaultFiles();
+        var changed = await ReadAsync(files["coins"]);
+        changed["rows"]![0]!["name"] = "will roll back";
+        var links = await ReadAsync(files["project_sources"]);
+        var candidate = Path.GetTempFileName();
+        var earlier = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(earlier, changed.ToJsonString(), Token);
+            files["coins"] = earlier;
+            files["project_sources"] = candidate;
+            await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db, new() { ["accounts"] = candidate }));
+            File.Delete(candidate);
+            await Assert.ThrowsAsync<FileNotFoundException>(() => ApplyAsync(db, files));
+            await using (var locked = File.Open(candidate, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                await Assert.ThrowsAnyAsync<IOException>(() => ApplyAsync(db, files));
+            }
+            await File.WriteAllTextAsync(candidate, "{", Token);
+            await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => ApplyAsync(db, files));
+            foreach (var mutate in new Action<JsonArray>[]
+            {
+                rows => rows[0]!["last_success"] = 99,
+                rows => rows[0]!["status"] = 99,
+                rows => rows.Add(rows[0]!.DeepClone()),
+            })
+            {
+                var copy = links.DeepClone();
+                mutate(copy["rows"]!.AsArray());
+                await File.WriteAllTextAsync(candidate, copy.ToJsonString(), Token);
+                await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db, files));
+                Assert.Equal(saved, await SnapshotAsync(db));
+            }
+            var invalid = links.DeepClone();
+            invalid["rows"]![0]!["channel_id"] = "missing";
+            await File.WriteAllTextAsync(candidate, invalid.ToJsonString(), Token);
+            var failure = await Assert.ThrowsAsync<PostgresException>(() => ApplyAsync(db, files));
+            Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, failure.SqlState);
+            Assert.Equal(saved, await SnapshotAsync(db));
+            invalid["rows"]![0]!["channel_id"] = "Bybit";
+            await File.WriteAllTextAsync(candidate, invalid.ToJsonString(), Token);
+            await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db, files));
+            Assert.Equal(saved, await SnapshotAsync(db));
+            await File.WriteAllTextAsync(candidate, links.ToJsonString(), Token);
+            Assert.Equal(new SeedCounts(0, 1, 99), (await ApplyAsync(db, files))["coins"]);
+        }
+        finally
+        {
+            File.Delete(candidate);
+            File.Delete(earlier);
+        }
+    }
+}

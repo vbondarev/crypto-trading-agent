@@ -33,6 +33,10 @@ internal static class NewsTransport
         ConnectCallback = async (context, token) =>
         {
             var endpoint = context.DnsEndPoint;
+            if (NewsChannel.Restricted(endpoint.Host))
+            {
+                throw new HttpRequestException("Автоматический доступ ограничен издателем");
+            }
             var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, AddressFamily.InterNetwork, token);
             if (endpoint.Port != 443 || addresses.Length == 0 || !addresses.All(Public))
             {

@@ -1,0 +1,293 @@
+{
+  "version": 1,
+  "rows": [
+    {
+      "id": "1",
+      "name": "CoinDesk",
+      "category": "crypto",
+      "purpose": "discovery",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "100",
+      "name": "Unchained",
+      "category": "crypto",
+      "purpose": "discovery",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "103",
+      "name": "Wu Blockchain",
+      "category": "crypto",
+      "purpose": "discovery",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "117",
+      "name": "Nikkei Asia",
+      "category": "crypto",
+      "purpose": null,
+      "competence": "",
+      "reserve": true,
+      "selected": true
+    },
+    {
+      "id": "120",
+      "name": "ФРС",
+      "category": "macro",
+      "purpose": "primary",
+      "competence": "release:/newsevents/pressreleases/",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "121",
+      "name": "SEC",
+      "category": "macro",
+      "purpose": "primary",
+      "competence": "release:/newsroom/press-releases/",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "126",
+      "name": "OKX",
+      "category": "crypto",
+      "purpose": "primary",
+      "competence": "venue:OKX:PERPETUAL CONTRACT",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "127",
+      "name": "Bybit",
+      "category": "crypto",
+      "purpose": "primary",
+      "competence": "venue:BYBIT:PERPETUAL CONTRACT",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "172",
+      "name": "CFTC",
+      "category": "macro",
+      "purpose": "primary",
+      "competence": "release:/PressRoom/PressReleases/",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "195",
+      "name": "Bitcoin Optech",
+      "category": "crypto",
+      "purpose": "discovery",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "21",
+      "name": "Coinbase",
+      "category": "crypto",
+      "purpose": "primary",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "227",
+      "name": "ЕЦБ",
+      "category": "macro",
+      "purpose": "primary",
+      "competence": "release:/press/pr/date/",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "244",
+      "name": "Ethereum Foundation",
+      "category": "project",
+      "purpose": "primary",
+      "competence": "project:ethereum:eth",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "259",
+      "name": "Минфин США",
+      "category": "macro",
+      "purpose": "primary",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "26",
+      "name": "SlowMist",
+      "category": "crypto",
+      "purpose": "discovery",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "3",
+      "name": "Decrypt",
+      "category": "crypto",
+      "purpose": null,
+      "competence": "",
+      "reserve": true,
+      "selected": true
+    },
+    {
+      "id": "47",
+      "name": "Glassnode",
+      "category": "crypto",
+      "purpose": "context",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "55",
+      "name": "OpenZeppelin",
+      "category": "crypto",
+      "purpose": "discovery",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "6",
+      "name": "Blockworks",
+      "category": "crypto",
+      "purpose": "discovery",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "7",
+      "name": "The Defiant",
+      "category": "crypto",
+      "purpose": "discovery",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "80",
+      "name": "Tether",
+      "category": "crypto",
+      "purpose": "primary",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "88",
+      "name": "CoinShares",
+      "category": "crypto",
+      "purpose": "context",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "92",
+      "name": "Deribit Insights",
+      "category": "crypto",
+      "purpose": "context",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "94",
+      "name": "Coin Metrics",
+      "category": "crypto",
+      "purpose": "context",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "alfred",
+      "name": "ALFRED через FRED",
+      "category": "macro",
+      "purpose": "context",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "bea",
+      "name": "BEA",
+      "category": "macro",
+      "purpose": "primary",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "bls",
+      "name": "BLS",
+      "category": "macro",
+      "purpose": "primary",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "eurostat",
+      "name": "Eurostat",
+      "category": "macro",
+      "purpose": "primary",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    },
+    {
+      "id": "old-92633bf214fc3790525f6c91b91f1610",
+      "name": "ethereum.org",
+      "category": "project",
+      "purpose": "primary",
+      "competence": "",
+      "reserve": false,
+      "selected": false
+    },
+    {
+      "id": "old-94beb556f36f5628d195a46fddd51225",
+      "name": "cosmos.network",
+      "category": "project",
+      "purpose": "primary",
+      "competence": "",
+      "reserve": false,
+      "selected": false
+    },
+    {
+      "id": "old-eaa8d1fc9ec4bcec4dd959e961dda604",
+      "name": "docs.cosmos.network",
+      "category": "project",
+      "purpose": "primary",
+      "competence": "",
+      "reserve": false,
+      "selected": false
+    },
+    {
+      "id": "register",
+      "name": "Federal Register",
+      "category": "macro",
+      "purpose": "primary",
+      "competence": "",
+      "reserve": false,
+      "selected": true
+    }
+  ]
+}

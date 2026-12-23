@@ -20,14 +20,14 @@ $legacy = git show 60dc7003080f483e087277b1b90efb0c286a66cf:docker/init.sh
 [IO.File]::WriteAllText("$($root.FullName)/app",$app.Password)
 $mount="type=volume,src=$volume,dst=/var/lib/postgresql/data"
 $common=@('run','-d','--rm','--name',$db,'--network',$network,'--network-alias','db','--mount',$mount,'-e','PGDATA=/var/lib/postgresql/data/cluster')
-function Start-SyntheticDatabase([switch]$Legacy) {
+function Start-SyntheticDatabase([switch]$Legacy, [string]$Storage=$volume) {
     if ($Legacy) {
         docker @common --mount "type=bind,src=$($root.FullName)/init.sh,dst=/docker-entrypoint-initdb.d/10-roles.sh,readonly" `
             --mount "type=bind,src=$($root.FullName)/app,dst=/run/secrets/app,readonly" `
             --mount "type=bind,src=$($root.FullName)/owner,dst=/run/secrets/owner,readonly" `
             -e POSTGRES_USER=research_owner -e POSTGRES_DB=research -e POSTGRES_PASSWORD_FILE=/run/secrets/owner postgres:16-alpine | Out-Null
     } else {
-        Initialize-ResearchCluster $volume
+        Initialize-ResearchCluster $Storage
         docker @common --entrypoint gosu postgres:16-alpine postgres postgres | Out-Null
     }
     docker exec $db sh -ec 'for i in $(seq 1 40); do if pg_isready -h 127.0.0.1 -U research_owner -d research -q; then exit 0; fi; sleep 1; done; exit 1'
@@ -106,23 +106,42 @@ INSERT INTO research_news(run_id,sources,evidence,report,digest) SELECT id,'Fed'
     if ((Get-Checkpoint) -cne $before) {throw 'Rollback mismatch'}
     docker stop $db | Out-Null
     foreach ($file in 'app','owner','invalid','init.sh') {[IO.File]::Delete((Join-Path $root.FullName $file))}
+    Start-SyntheticDatabase
+    Invoke-RoleCheck $env:POSTGRES_APP_FILE app $Importer $true
+    Invoke-RoleCheck $env:POSTGRES_OWNER_FILE owner $Migrator $true
+    $ownerMount = "type=bind,src=$env:POSTGRES_OWNER_FILE,dst=/run/secrets/owner,readonly"
+    foreach ($mode in 'schema','init') {
+        $PSNativeCommandUseErrorActionPreference = $false
+        $arguments = if ($mode -eq 'schema') { @() } else { @('init') }
+        $null = docker run --rm --network $network --mount $ownerMount $Migrator @arguments 2>&1
+        $result = $LASTEXITCODE
+        $PSNativeCommandUseErrorActionPreference = $true
+        if ($result -ne 1 -or (Get-Checkpoint) -cne $before) { throw 'Legacy database must be refused without changes' }
+    }
+    docker stop $db | Out-Null
+    # Второй одноразовый проект тестирует только новую схему.
+    $fresh = "pair-$([guid]::NewGuid())_pgdata"
+    docker volume create $fresh | Out-Null
+    $mount="type=volume,src=$fresh,dst=/var/lib/postgresql/data"
+    $common=@('run','-d','--rm','--name',$db,'--network',$network,'--network-alias','db','--mount',$mount,'-e','PGDATA=/var/lib/postgresql/data/cluster')
     foreach ($pass in 1,2) {
-        Start-SyntheticDatabase
-        Invoke-RoleCheck $env:POSTGRES_APP_FILE app $Importer $true
-        Invoke-RoleCheck $env:POSTGRES_OWNER_FILE owner $Migrator $true
-        docker run --rm --network $network --mount "type=bind,src=$env:POSTGRES_OWNER_FILE,dst=/run/secrets/owner,readonly" $Migrator
-        $expected=$before -replace '\|3$','|4'
-        if ((Get-Checkpoint) -cne $expected) {throw 'Report, privilege or migration mismatch'}
-        $sample='{"symbol":"SOLUSDT","opened":1704056340000,"closed":1704056400000,"available":1704056400001,"open":1,"high":2,"low":1,"close":2,"volume":0,"source":"Bybit linear 1m"}'
-        $sample | docker run --rm -i --network $network --mount "type=bind,src=$env:POSTGRES_APP_FILE,dst=/run/secrets/app,readonly" $Importer
+        Start-SyntheticDatabase -Storage $fresh
+        docker run --rm --network $network --mount $ownerMount $Migrator
+        docker run --rm --network $network --mount $ownerMount $Migrator init
+        if ($pass -eq 1) {
+            $sql | docker exec -i $db psql -XqAt -U research_owner -d research -v ON_ERROR_STOP=1
+            $expected = Get-Checkpoint
+            if ($expected -notmatch '\|f\|1$') { throw 'Unexpected migration count or privileges' }
+        }
+        if ((Get-Checkpoint) -cne $expected) { throw 'Previous report changed' }
         Test-PreviousReport
-        if ((Get-Checkpoint) -cne $expected) {throw 'Report changed after import'}
         docker stop $db | Out-Null
     }
-    'Old volume, refused passwords, rollback, report, restart twice PASS'
+    'Legacy refusal, clean installation and restart PASS'
 } finally {
     if ((docker ps --format '{{.Names}}') -ccontains $db) { docker stop $db | Out-Null }
     docker network rm $network | Out-Null
+    if ($fresh) { docker volume rm $fresh | Out-Null }
     docker volume rm $volume | Out-Null
     foreach ($file in 'app','owner','invalid','init.sh') {[IO.File]::Delete((Join-Path $root.FullName $file))}
     foreach ($name in 'APP','OWNER','WEB') { [IO.File]::Delete((Join-Path $dir.FullName $name)) }

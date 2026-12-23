@@ -21,6 +21,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  initialize:
+    image: ${MIGRATOR_IMAGE:-research195-migrator}
+    secrets: [owner]
+    command: ["init", "--directory", "/seed"]
+    volumes:
+      - type: bind
+        source: ${RESEARCH_SEED_DIR:-./src/Simulator.Migrator/Seed}
+        target: /seed
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
   importer:
     profiles: [tools]
     image: ${IMPORTER_IMAGE:-research195-importer}
@@ -54,13 +68,13 @@ services:
     depends_on:
       coordinator:
         condition: service_started
-      migrate:
+      initialize:
         condition: service_completed_successfully
   coordinator:
     restart: "on-failure:3"
     image: ${COORDINATOR_IMAGE:-research195-coordinator}
     depends_on:
-      migrate:
+      initialize:
         condition: service_completed_successfully
     environment:
       CODEX_SIMULATION: ${CODEX_SIMULATION:-0}

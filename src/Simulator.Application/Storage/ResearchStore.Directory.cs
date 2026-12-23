@@ -4,6 +4,14 @@ namespace Simulator.Application.Storage;
 
 internal sealed partial class ResearchStore
 {
+    internal async Task<bool> DirectoryReadyAsync(CancellationToken token)
+    {
+        await using var db = Open();
+        return await db.Database.SqlQueryRaw<bool>("""
+            SELECT EXISTS (SELECT FROM init_state WHERE id=1 AND ready) AS "Value"
+            """).SingleAsync(token);
+    }
+
     internal async Task<NewsSelection> SelectNewsAsync(string symbol, CancellationToken token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
@@ -43,11 +51,13 @@ internal sealed partial class ResearchStore
             FROM news_channels c JOIN news_publishers p ON p.id=c.publisher ORDER BY c.id
             """).ToArrayAsync(token);
         await read.CommitAsync(token);
+        var restricted = channels.Where(x => Uri.TryCreate(x.Url, UriKind.Absolute, out var address)
+            && NewsChannel.Restricted(address.IdnHost)).Select(x => x.Id).ToHashSet();
         var accepted = channels.Where(channel => channel.Permitted()).DistinctBy(x => x.Id).ToArray();
         return new(version.Storage, version.Generation, accepted)
         {
             Exclusions = reasons.Where(x => !accepted.Any(y => y.Id == x.Id))
-                .ToDictionary(x => x.Id, x => x.Reason),
+                .ToDictionary(x => x.Id, x => restricted.Contains(x.Id) ? "Ограничения издателя" : x.Reason),
         };
     }
 

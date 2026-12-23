@@ -6,10 +6,20 @@ internal sealed record NewsChannel(
     string Id, string Publisher, string Name, string Category, string Purpose, string Topic,
     string Format, string Url, string Parameters, Guid Revision, long Epoch, string? Asset, string Proof, string Competence = "", bool Trial = false, string Limitations = "")
 {
+    // Историческая запись в каталоге не отменяет ограничения издателя.
+    internal static bool Restricted(string host)
+    {
+        var name = host.TrimEnd('.');
+        return IsDomain("ethereum.org") || IsDomain("tether.io") || IsDomain("tether.to");
+
+        bool IsDomain(string domain) => name.Equals(domain, StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal bool Permitted()
     {
         if (string.IsNullOrWhiteSpace(Topic) || !ParametersValid() || string.IsNullOrWhiteSpace(Proof) || !Uri.TryCreate(Url, UriKind.Absolute, out var address) ||
-            Url != address.AbsoluteUri || address.Scheme != "https" || !address.IsDefaultPort ||
+            Restricted(address.IdnHost) || Url != address.AbsoluteUri || address.Scheme != "https" || !address.IsDefaultPort ||
             address.UserInfo.Length > 0 || address.Fragment.Length > 0 || address.HostNameType != UriHostNameType.Dns ||
             !address.IdnHost.Contains('.') || address.IdnHost.EndsWith('.') ||
             address.IdnHost.EndsWith(".localhost", StringComparison.Ordinal) ||

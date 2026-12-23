@@ -23,8 +23,17 @@ if (($Operation -and ($test -or $StartAt)) -or ([bool]$HistoryFile -ne ($Operati
     ($StartAt -and ($test -or $StartAt -cne $address)) -or ($Recreate -and !$StartAt)) {
     throw 'Проверьте режим запуска и адрес'
 }
+$seedRoot = if ($test) {
+    if ($env:RESEARCH_SEED_DIR) { throw 'Test data must come from the repository' }
+    Join-Path $PWD 'src/Simulator.Migrator/Seed'
+} elseif ($env:RESEARCH_SEED_DIR -and [IO.Path]::IsPathFullyQualified($env:RESEARCH_SEED_DIR)) {
+    (Get-Item -LiteralPath $env:RESEARCH_SEED_DIR -ErrorAction Stop).FullName
+} else { throw 'Set RESEARCH_SEED_DIR to the reviewed directory of JSON files' }
+if (!(Test-Path -LiteralPath $seedRoot -PathType Container)) { throw 'Missing seed directory' }
 $lease = $null
 . "$PSScriptRoot/bootstrap.ps1"
+. "$PSScriptRoot/target.ps1"
+if ($test) { Test-ResearchTarget }
 function Wait-LandingServices {
     foreach ($i in 1..40) {
         try {
@@ -79,6 +88,16 @@ try {
         $importer.secrets.Count -ne 1 -or $importer.secrets[0].source -cne 'app' -or
         @($importer.depends_on.PSObject.Properties).Count -ne 1 -or
         $importer.depends_on.db.condition -cne 'service_healthy') { throw 'Unexpected importer configuration' }
+    $init = $model.services.initialize
+    $mount = $init.volumes[0]
+    if ($init.image -cne $model.services.migrate.image -or $init.ports -or
+        ($init.command -join ' ') -cne 'init --directory /seed' -or
+        $init.depends_on.migrate.condition -cne 'service_completed_successfully' -or
+        $init.volumes.Count -ne 1 -or $mount.type -cne 'bind' -or !$mount.read_only -or
+        $mount.target -cne '/seed' -or $mount.bind.create_host_path -or
+        [IO.Path]::GetFullPath($mount.source) -cne [IO.Path]::GetFullPath($seedRoot)) {
+        throw 'Unexpected initialization settings'
+    }
     $binding = $model.services.web.ports
     $pg = $model.services.db.ports
     if ($model.name -cne $project -or $binding.Count -ne 1 -or $binding[0].host_ip -ne '127.0.0.1' -or
@@ -86,12 +105,12 @@ try {
         $pg.Count -ne 1 -or $pg[0].host_ip -ne '127.0.0.1' -or $pg[0].published -cne $dbPort -or $pg[0].target -ne 5432 -or
         $model.services.web.cap_drop -cnotcontains 'ALL' -or $model.services.web.security_opt -cnotcontains 'no-new-privileges:true' -or
         $model.services.migrate.ports -or $model.services.migrate.image -ceq $model.services.web.image -or
-        $model.services.web.depends_on.migrate.condition -ne 'service_completed_successfully' -or
-        $model.services.coordinator.depends_on.migrate.condition -ne 'service_completed_successfully' -or
+        $model.services.web.depends_on.initialize.condition -ne 'service_completed_successfully' -or
+        $model.services.coordinator.depends_on.initialize.condition -ne 'service_completed_successfully' -or
         $model.services.migrate.depends_on.db.condition -ne 'service_healthy' -or
         $model.volumes.PSObject.Properties.Name.Count -ne 5 -or @($model.networks.PSObject.Properties).Count -ne 1 -or
         $model.networks.default.name -cne "$($project)_default" -or $model.networks.default.external -or
-        $model.services.coordinator.ports -or $model.services.PSObject.Properties.Name.Count -ne 5) {
+        $model.services.coordinator.ports -or $model.services.PSObject.Properties.Name.Count -ne 6) {
         throw 'Unexpected Compose topology'
     }
     $paths = @{
@@ -99,8 +118,9 @@ try {
         coordinator=@{'/data'='service-logs';'/home/app/.codex'='profiles'}
         db=@{'/var/lib/postgresql/data'='pgdata'}
         migrate=@{}
+        initialize=@{"/seed"="bind"}
     }
-    $secrets = @{web=@('web'); coordinator=@(); db=@(); migrate=@('owner')}
+    $secrets = @{web=@('web'); coordinator=@(); db=@(); migrate=@('owner'); initialize=@('owner')}
     $volumes = @()
     foreach ($role in $paths.Keys) {
         $service = $model.services.$role
@@ -112,6 +132,7 @@ try {
             if ($secret.source -cnotin $secrets[$role] -or ($secret.target -and $secret.target -cnotin @($secret.source,"/run/secrets/$($secret.source)"))) { throw 'Unexpected secret' }
         }
         foreach ($mount in $service.volumes) {
+            if ($role -eq 'initialize') { continue }
             if ($mount.target -eq '/pgspace' -and (!$mount.read_only -or $mount.volume.subpath -cne 'space')) { throw 'Unsafe space probe' }
             $key = $paths[$role][$mount.target]
             $volume = $model.volumes.$key
@@ -134,6 +155,7 @@ try {
             }
             if ($Operation -eq 'Import') {
                 docker @compose run --rm --no-deps -T migrate
+                docker @compose run --rm --no-deps -T initialize
                 Get-Content -Encoding utf8 -LiteralPath $HistoryFile | docker @compose run --rm --no-deps -T importer
                 return
             }
@@ -171,19 +193,23 @@ try {
             if (!$failed -or !$migration -or (docker inspect -f '{{.State.Status}}:{{.State.ExitCode}}' $migration) -ne 'exited:1') {
                 throw 'Expected migration failure'
             }
-            foreach ($role in 'web','coordinator') {
+            foreach ($role in 'initialize','web','coordinator') {
                 $id = docker ps -aq --filter $label --filter "label=com.docker.compose.service=$role"
                 if ($id -and (docker inspect -f '{{.State.Status}}' $id) -ne 'created') { throw 'Startup was not blocked' }
             }
             Write-Host 'Startup blocked after migration failure'
             # Проверяем обе разовые команды до запуска служб. Повтор добавляет версию свечи.
             docker @compose run --rm --no-deps -T migrate
+            $empty = docker @compose exec -T db psql -XAt -U research_owner -d research -c 'SELECT (SELECT count(*) FROM news_publishers), (SELECT count(*) FROM instruments), (SELECT count(*) FROM news_directory)'
+            if ($empty -ne '0|0|0') { throw 'Migration seeded application data' }
+            docker @compose run --rm --no-deps -T initialize
             $probe = '{"symbol":"SOLUSDT","opened":1704056340000,"closed":1704056400000,"available":1704056400001,"open":1,"high":2,"low":1,"close":2,"volume":0,"source":"Bybit linear 1m"}'
             foreach ($expected in 1,2) {
                 $probe | docker @compose run --rm --no-deps -T importer
                 docker @compose run --rm --no-deps -T migrate
+                docker @compose run --rm --no-deps -T initialize
                 $counts = docker @compose exec -T db psql -XAt -U research_owner -d research -c 'SELECT (SELECT count(*) FROM "__EFMigrationsHistory"), count(*) FROM candle_versions'
-                if ($counts -ne "4|$expected") { throw 'Unexpected history after migration or import' }
+                if ($counts -ne "1|$expected") { throw 'Unexpected history after migration or import' }
             }
             if (docker ps -q --filter $label --filter label=com.docker.compose.service=web) { throw 'Unexpected Web startup' }
             if (docker ps -q --filter $label --filter label=com.docker.compose.service=coordinator) { throw 'Unexpected coordinator startup' }
@@ -199,7 +225,7 @@ try {
         docker @compose up -d --no-build --pull never
         return
     }
-    if ($ids.Count -ne 4) { throw 'Expected an isolated stack' }
+    if ($ids.Count -ne 5) { throw 'Expected an isolated stack' }
     $containers = docker inspect @ids | ConvertFrom-Json
     foreach ($role in $paths.Keys) {
         $c = @($containers | Where-Object { $_.Config.Labels.'com.docker.compose.service' -ceq $role })
@@ -207,11 +233,12 @@ try {
         $c = $c[0]
         $count = $paths[$role].Count + $secrets[$role].Count
         if (($role -in 'web','coordinator' -and $c.Config.Env -cnotcontains 'CODEX_SIMULATION=1') -or
-            $c.Mounts.Count -ne $count -or ($role -eq 'migrate' -and ($c.State.Status -ne 'exited' -or $c.State.ExitCode)) -or
-            ($role -ne 'migrate' -and (!$c.NetworkSettings.Networks.$network -or @($c.NetworkSettings.Networks.PSObject.Properties).Count -ne 1))) {
+            $c.Mounts.Count -ne $count -or ($role -in 'migrate','initialize' -and ($c.State.Status -ne 'exited' -or $c.State.ExitCode)) -or
+            ($role -notin 'migrate','initialize' -and (!$c.NetworkSettings.Networks.$network -or @($c.NetworkSettings.Networks.PSObject.Properties).Count -ne 1))) {
             throw 'Unexpected test container'
         }
         foreach ($m in $c.Mounts) {
+            if ($role -eq 'initialize' -and $m.Type -eq 'bind' -and !$m.RW -and $m.Destination -ceq '/seed') { continue }
             if ($m.Type -eq 'bind' -and !$m.RW -and (
                 $m.Destination -cin @($secrets[$role] | ForEach-Object { "/run/secrets/$_" }))) { continue }
             if ($m.Type -ne 'volume' -or $m.Name -cne "$($project)_$($paths[$role][$m.Destination])" -or

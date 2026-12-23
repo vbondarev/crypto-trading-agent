@@ -393,7 +393,7 @@ internal sealed partial class NewsSource
         }).ToArray();
     }
 
-    private static Publication[] Atom(NewsChannel channel, string text)
+    internal static Publication[] Atom(NewsChannel channel, string text)
     {
         using var input = new StringReader(text.TrimStart('\uFEFF'));
         using var reader = XmlReader.Create(input, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
