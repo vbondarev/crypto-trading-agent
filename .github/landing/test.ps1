@@ -7,6 +7,13 @@ function Assert-Rejection([scriptblock]$Action) {
     throw 'Expected a rejection'
 }
 
+# The coordinator references namespaces defined below its project root.
+foreach ($path in 'src/Simulator.Coordinator/Program.cs',
+    'src/Simulator.Coordinator/Configuration/CodexOptions.cs',
+    'src/Simulator.Hosting/Extensions/JournalExtensions.cs') {
+    if ($path -cnotin $inputsForBuild) { throw "Missing build source: $path" }
+}
+
 $head = 'a' * 40
 $base = 'b' * 40
 $tree = 'c' * 40
@@ -48,6 +55,19 @@ foreach ($message in 'ERROR: failed to configure gha cache importer','ERROR: cac
 }
 if (Test-CacheFailure @('ERROR: cache unavailable','ERROR: process dotnet did not complete successfully')) {
     throw 'Build failure masked'
+}
+$summary = Get-BuildFailureSummary @(
+    '#22 [login 4/6] RUN echo LANDING_PRIVATE_SENTINEL'
+    '#22 ERROR: process failed with exit code: 1'
+    'Codex.Dockerfile:9'
+    'error NU1301 https://example.invalid/?access_token=secret'
+    'unexpected status 403 Forbidden'
+)
+if ($summary -cne 'stage=login 4/6 diagnostics=HTTP=403,NU1301,exit=1,line=9') {
+    throw 'Expected bounded BuildKit diagnostics'
+}
+if ((Get-BuildFailureSummary @('ERROR: LANDING_PRIVATE_SENTINEL')) -cne 'stage=unknown diagnostics=') {
+    throw 'Unexpected BuildKit fallback'
 }
 # Второй набор проверок того же коммита не должен отменять новый успех
 # или позволять старому успеху скрыть незавершённую либо проваленную повторную проверку.

@@ -16,6 +16,7 @@ jobs:
     outputs:
       mode: ${{ steps.docs.outputs.mode }}
       artifact: ${{ steps.save.outputs.artifact-id }}
+      probe: ${{ steps.probe.outputs.artifact-id }}
       fixture: ${{ steps.build.outputs.fixture_hash }}
       web: ${{ steps.build.outputs.hash }}
       service: ${{ steps.build.outputs.codex_hash }}
@@ -64,9 +65,11 @@ jobs:
         if: steps.docs.outputs.mode == 'full'
         continue-on-error: true
         uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
-      - name: Проверить комплект инструкций и внутренние ссылки
+      - name: Проверить маршрутизацию Landing, комплект инструкций и внутренние ссылки
         if: steps.docs.outputs.mode == 'full'
-        run: node .github/docs-ci/bundle.test.mjs
+        run: |
+          node --test .github/docs-ci/check.test.mjs
+          node .github/docs-ci/bundle.test.mjs
       - name: Build, audit and smoke test
         id: build
         if: steps.docs.outputs.mode == 'full'
@@ -84,6 +87,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Подготовить комплект запуска как при выпуске
+        id: probe
+        if: steps.docs.outputs.mode == 'full'
+        uses: ./.github/actions/landing-probe
       - name: Подтвердить результат проверки документации
         if: always() && steps.docs.outputs.links != 'true'
         run: |
@@ -96,6 +103,9 @@ jobs:
     if: needs.landing-image.outputs.mode == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: stand
     env:
       CODEX_SIMULATION: '1'
       COMPOSE_PROJECT_NAME: research-ci
@@ -108,19 +118,28 @@ jobs:
       - name: Получить сценарии проверки из той же ревизии PR
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          path: harness
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Сверить HEAD интеграции
+        working-directory: harness
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           echo "HEAD $HEAD_SHA BASE $BASE_SHA checkout $(git rev-parse HEAD)"
+      - name: Получить комплект запуска отдельно от исходников
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.landing-image.outputs.probe }}
+          path: stand
+          merge-multiple: true
       - name: Скачать четыре образа и сверить контрольные суммы
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.landing-image.outputs.artifact }}
+          path: stand
           merge-multiple: true
       - name: Контроль SHA-256 и импорт без сборки
         env:
@@ -149,7 +168,7 @@ jobs:
           mkdir -p evidence
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
           echo "NODE_PATH=$RUNNER_TEMP/browser/node_modules" >> "$GITHUB_ENV"
-          node .github/landing/history.cjs > "$RUNNER_TEMP/history.jsonl"
+          node ../harness/.github/landing/history.cjs > "$RUNNER_TEMP/history.jsonl"
       - name: Запустить изолированный Docker Compose
         id: pair
         shell: pwsh
@@ -161,29 +180,29 @@ jobs:
           pwsh -File .github/landing/ready.ps1
           POSTGRES_PORT="$RESEARCH_DB_PORT" LANDING_PORT="$RESEARCH_PORT" docker compose --env-file landing.env -f compose.yaml run --rm --no-deps -T importer < "$RUNNER_TEMP/history.jsonl"
       - name: Отправить форму и проверить сохранение условий в PostgreSQL
-        run: node .github/landing/integration.cjs 5
+        run: node ../harness/.github/landing/integration.cjs 5
       - name: Получить условия исследования через MCP
-        run: node .github/landing/integration.cjs 6
+        run: node ../harness/.github/landing/integration.cjs 6
       - name: Передать первый статус и проверить его на лендинге через SignalR
-        run: node .github/landing/integration.cjs 7
+        run: node ../harness/.github/landing/integration.cjs 7
       - name: Обновить страницу и проверить восстановление подписки
-        run: node .github/landing/integration.cjs 8
+        run: node ../harness/.github/landing/integration.cjs 8
       - name: Проверить блокировку второго запуска и повторную отправку формы
-        run: node .github/landing/integration.cjs 9
+        run: node ../harness/.github/landing/integration.cjs 9
       - name: Отменить исследование и дождаться остановки
-        run: node .github/landing/integration.cjs 10
+        run: node ../harness/.github/landing/integration.cjs 10
       - name: Восстановить сессию после обрыва связи
-        run: node .github/landing/integration.cjs 11
+        run: node ../harness/.github/landing/integration.cjs 11
       - name: Проверить ожидание лимита и необходимость входа пользователя
-        run: node .github/landing/integration.cjs 12
+        run: node ../harness/.github/landing/integration.cjs 12
       - name: Проверить завершение тестового запуска без записи в архив
-        run: node .github/landing/integration.cjs 13
+        run: node ../harness/.github/landing/integration.cjs 13
       - name: Проверить вкладки архива, сводки, фильтры и раскрытие ошибок
-        run: node .github/landing/integration.cjs 14
+        run: node ../harness/.github/landing/integration.cjs 14
       - name: Сравнить снимки всей страницы на контрольных ширинах
-        run: node .github/landing/integration.cjs 15
+        run: node ../harness/.github/landing/integration.cjs 15
       - name: Проверить параллельность владельцев, сбой, повтор и восстановление
-        run: node .github/landing/integration.cjs 16
+        run: node ../harness/.github/landing/integration.cjs 16
       - name: Диагностика
         if: always() && steps.pair.outcome == 'success'
         run: |
@@ -196,12 +215,33 @@ jobs:
         with:
           name: research-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            evidence/*.png
-            evidence/*.json
-            evidence/*.jsonl
-            evidence/*.txt
-            evidence/compose.log
+            stand/evidence/*.png
+            stand/evidence/*.json
+            stand/evidence/*.jsonl
+            stand/evidence/*.txt
+            stand/evidence/compose.log
           retention-days: 7
       - name: Остановить контейнеры и удалить тестовые данные
         if: always() && steps.pair.outcome == 'success'
         run: pwsh -File .github/landing/ready.ps1 -Mode TestCleanup
+
+  landing-result:
+    needs: [landing-image, research-integration]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Проверить итог Landing PR
+        id: check-result
+        env:
+          BUILD: ${{ needs.landing-image.result }}
+          MODE: ${{ needs.landing-image.outputs.mode }}
+          INTEGRATION: ${{ needs.research-integration.result }}
+        shell: bash
+        run: |
+          echo "Build: $BUILD, mode: $MODE, integration: $INTEGRATION"
+          case "$BUILD:$MODE:$INTEGRATION" in
+            success:full:success|success:docs:skipped) exit 0 ;;
+            *) exit 1 ;;
+          esac

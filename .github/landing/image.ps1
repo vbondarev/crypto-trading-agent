@@ -14,7 +14,7 @@ function Invoke-ImageBuild([string[]]$CacheOptions) {
     if ($CacheOptions.Count -and (Test-CacheFailure $log)) {
         return $false
     }
-    throw 'Landing image build failed'
+    throw "Landing image build failed role=$role buildx=$code $(Get-BuildFailureSummary $log)"
 }
 $opts = @()
 if ($Cache -ne 'off') { $opts += "--cache-from=type=gha,scope=$role-amd64" }

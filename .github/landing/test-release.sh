@@ -4,29 +4,49 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-# The registry mock below replaces pwsh. Check what anonymous receives without a checkout.
-awk '
-  /^        id: probe$/ {probe=1}
-  probe && /^          path: \|$/ {paths=1; next}
-  paths && /^            / {sub(/^            /,""); print; next}
-  paths {exit}
-' .github/workflows/landing-release.yml > "$tmp/probe"
-diff -u - "$tmp/probe" <<'FILES'
-.github/landing/ready.ps1
-.github/landing/bootstrap.ps1
-.github/landing/test-env.ps1
-compose.yaml
-landing.env
-docker/init.sh
-FILES
-grep -qx '          include-hidden-files: true' <(sed -n '/^        id: probe$/,/^  publish:$/p' .github/workflows/landing-release.yml)
-while IFS= read -r file; do
-  test -f "$file" && test ! -L "$file" || { echo "Missing or linked probe input: $file" >&2; exit 1; }
-done < "$tmp/probe"
-awk '/^          destination=/ {copy=1} copy {sub(/^          /,""); print} /Pending anonymous verification.*-importer/ {exit}' \
-  .github/workflows/landing-release.yml > "$tmp/publish.sh"
-awk '/^          export DOCKER_CONFIG/ {copy=1} copy {sub(/^          /,""); print} /echo "Verified importer / {exit}' \
-  .github/workflows/landing-release.yml > "$tmp/verify.sh"
+
+# Читаем задания по структуре YAML (Mike Farah yq v4).
+command -v yq >/dev/null || { echo 'Required: Mike Farah yq v4' >&2; exit 1; }
+workflow=.github/workflows/landing.yml
+yq -er '
+  .jobs
+  | select(has("research-integration"))
+  | select(.landing-image.outputs.mode == "${{ steps.docs.outputs.mode }}")
+  | .landing-result
+  | select((.needs | sort | join(",")) == "landing-image,research-integration")
+  | select(.if == "always()")
+  | .steps[] | select(.id == "check-result")
+  | select(.shell == "bash" and (has("if") | not) and (has("continue-on-error") | not))
+  | select(.env.BUILD == "${{ needs.landing-image.result }}")
+  | select(.env.MODE == "${{ needs.landing-image.outputs.mode }}")
+  | select(.env.INTEGRATION == "${{ needs.research-integration.result }}")
+  | .run
+' "$workflow" > "$tmp/result.sh"
+test -s "$tmp/result.sh"
+
+check_result() {
+  local status=0
+  BUILD="$1" MODE="$2" INTEGRATION="$3" bash -eu "$tmp/result.sh" || status=$?
+  [[ "$status" == "$4" ]] || { echo "Unexpected Landing result: $*" >&2; exit 1; }
+}
+check_result success full success 0
+check_result success docs skipped 0
+check_result success full skipped 1
+check_result success full failure 1
+check_result success full cancelled 1
+check_result failure docs skipped 1
+check_result cancelled full success 1
+check_result skipped full skipped 1
+check_result success docs success 1
+check_result success unknown success 1
+check_result success '' skipped 1
+
+release=.github/workflows/landing-release.yml
+# В имитации пропускаем вход в реестр и подготовку окружения исполнителя.
+yq -er '.jobs.publish.steps[] | select(.id == "publish-images") | .run' "$release" |
+  sed -n '/^[[:space:]]*destination=/,$p' > "$tmp/publish.sh"
+yq -er '.jobs.anonymous.steps[] | select(.id == "verify-images") | .run' "$release" |
+  sed -n '/^[[:space:]]*export DOCKER_CONFIG/,$p' > "$tmp/verify.sh"
 cd "$tmp"
 grep -q 'echo "Verified ' verify.sh
 grep -q 'skopeo copy --preserve-digests' publish.sh

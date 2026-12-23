@@ -1,6 +1,8 @@
 param([Parameter(Mandatory)][string]$Build, [string]$SeedDirectory)
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
+. "$PSScriptRoot/policy.ps1"
+[array]::Reverse($seedFiles)
 $env:CODEX_SIMULATION='1'
 . "$PSScriptRoot/local-secrets.ps1"
 . "$PSScriptRoot/bootstrap.ps1"
@@ -120,9 +122,9 @@ try {
                 $before = docker exec $container psql -XAt -U research_owner -d research -c $check
                 if ($before -ne '0|0|0|0|') { throw 'Expected an empty schema' }
                 # Deliberately pass the dependent files first to exercise the registry.
-                foreach ($table in 'project_sources','news_channels','news_publishers','news_directory','coins','instruments') {
-                    $start.ArgumentList.Add($table)
-                    $start.ArgumentList.Add((Join-Path $catalog "$table.json"))
+                foreach ($file in $seedFiles) {
+                    $start.ArgumentList.Add([IO.Path]::GetFileNameWithoutExtension($file))
+                    $start.ArgumentList.Add((Join-Path $catalog ([IO.Path]::GetFileName($file))))
                 }
                 $reference = $null
                 foreach ($pass in 1,2) {
