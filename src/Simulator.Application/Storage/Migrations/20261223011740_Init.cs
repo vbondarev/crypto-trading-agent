@@ -470,7 +470,8 @@ public partial class _20261223011740_Init : Migration
 
             CREATE TABLE coins (
                 cmc_id bigint PRIMARY KEY CHECK (cmc_id > 0),
-                rank integer NOT NULL UNIQUE CHECK (rank BETWEEN 1 AND 100),
+                -- NULL сохраняет монету вне зафиксированной сотни, не занимая место в ней.
+                rank integer UNIQUE CHECK (rank BETWEEN 1 AND 100),
                 symbol text NOT NULL CHECK (btrim(symbol) <> ''),
                 name text NOT NULL CHECK (btrim(name) <> ''),
                 network text,
@@ -527,6 +528,22 @@ public partial class _20261223011740_Init : Migration
                 CHECK (NOT automatic OR verification = 'verified'),
                 UNIQUE(publisher,url,topic)
             );
+            -- Копируем поля без внешних ключей и уникальности URL: история живёт дольше канала.
+            CREATE TABLE news_channel_history (
+                LIKE news_channels,
+                archived_at timestamptz NOT NULL,
+                PRIMARY KEY (revision)
+            );
+            CREATE INDEX news_channel_history_by_id ON news_channel_history(id, archived_at);
+            CREATE FUNCTION archive_news_channel() RETURNS trigger LANGUAGE plpgsql AS $body$
+            BEGIN
+                INSERT INTO public.news_channel_history SELECT OLD.*, clock_timestamp();
+                IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+                RETURN NEW;
+            END $body$;
+            CREATE TRIGGER archive_news_channel BEFORE UPDATE OR DELETE ON news_channels
+                FOR EACH ROW EXECUTE FUNCTION archive_news_channel();
+
             ALTER TABLE project_sources ADD COLUMN channel_id text REFERENCES news_channels;
             CREATE TABLE news_directory (
                 singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),

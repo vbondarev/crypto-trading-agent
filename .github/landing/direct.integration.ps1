@@ -139,6 +139,12 @@ try {
                     $expected = @($coins | Sort-Object rank | ForEach-Object { "$($_.rank)|$($_.cmc_id)|$($_.symbol)" })
                     $actual = docker exec $container psql -XAt -U research_owner -d research -c 'SELECT rank,cmc_id,symbol FROM coins ORDER BY rank'
                     if ($expected.Count -ne 100 -or (Compare-Object $expected $actual -SyncWindow 0 -CaseSensitive)) { throw 'Snapshot mismatch' }
+                    $markets = @($coins | Where-Object { $null -ne $_.instrument_id } | Sort-Object rank |
+                        ForEach-Object { "$($_.cmc_id)|$($_.instrument_id)" })
+                    $bindings = @(docker exec $container psql -XAt -U research_owner -d research -c 'SELECT cmc_id,instrument_id FROM coins WHERE instrument_id IS NOT NULL ORDER BY rank')
+                    if ($LASTEXITCODE -or $markets.Count -ne $bindings.Count -or
+                        ($markets.Count -and (Compare-Object $markets $bindings -SyncWindow 0 -CaseSensitive))) { throw 'Instrument mismatch' }
+                    "PASS instrument bindings $pass $($markets.Count)"
                     "PASS initialization $pass (publishers|channels|links|coins|generation) $after"
                 }
             }

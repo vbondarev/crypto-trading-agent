@@ -76,7 +76,7 @@ internal sealed record SeedTable(string Name, string[] Keys, Dictionary<string, 
     {
         if (value.ValueKind == JsonValueKind.Null)
         {
-            return field is "network" or "address" or "instrument_id" or "purpose" or "checked_at" or "proof";
+            return field is "rank" or "network" or "address" or "instrument_id" or "purpose" or "checked_at" or "proof";
         }
         if (type == typeof(JsonElement))
         {

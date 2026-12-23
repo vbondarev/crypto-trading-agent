@@ -64,6 +64,64 @@ public sealed class SchemaTests : TestDatabase
     }
 
     [Fact]
+    public async Task UnrankedCoinsSurviveInitialLoadAndReplayWithoutChangingTheSnapshot()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(OwnerConnection);
+        var store = new ResearchStore(Connection);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO coins(cmc_id,rank,symbol,name,snapshot_utc)
+            VALUES (8000001,NULL,'EXT1','Outside one','2025-01-01T00:00:00Z'),
+                   (8000002,NULL,'EXT2','Outside two','2025-02-01T00:00:00Z')
+            """, token);
+        Assert.False(await store.DirectoryReadyAsync(token));
+        for (var pass = 0; pass < 2; pass++)
+        {
+            await DirectoryInitializer.InitializeAsync(db, DirectoryInitializer.DefaultFiles(), NullLogger.Instance, token);
+            Assert.True(await store.DirectoryReadyAsync(token));
+            Assert.True(await db.Database.SqlQueryRaw<bool>("""
+                SELECT count(*)=102 AND count(rank)=100 AND min(rank)=1 AND max(rank)=100
+                    AND count(DISTINCT snapshot_utc) FILTER (WHERE rank IS NOT NULL)=1
+                    AND count(*) FILTER (WHERE rank IS NULL AND (cmc_id,symbol,name,snapshot_utc) IN (
+                        (8000001,'EXT1','Outside one','2025-01-01T00:00:00Z'::timestamptz),
+                        (8000002,'EXT2','Outside two','2025-02-01T00:00:00Z'::timestamptz)))=2 AS "Value"
+                FROM coins
+                """).SingleAsync(token));
+        }
+    }
+
+    [Fact]
+    public async Task ChannelHistoryKeepsExactVersionsBeforeReplacementAndRemoval()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(OwnerConnection);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO news_publishers(id,name,category,purpose) VALUES ('probe','Probe','project','primary');
+            INSERT INTO news_channels(id,publisher,format,url,topic,verification,checked_at,proof,automatic)
+            VALUES ('history-probe','probe','rss','https://example.org/old','test','verified',
+                '2026-01-01T00:00:00Z','original proof',true)
+            """, token);
+        const string current = """SELECT to_jsonb(c)::text AS "Value" FROM news_channels c WHERE id='history-probe'""";
+        var original = await db.Database.SqlQueryRaw<string>(current).SingleAsync(token);
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE news_channels SET url='https://example.org/new' WHERE id='history-probe'
+            """, token);
+        var replaced = await db.Database.SqlQueryRaw<string>(current).SingleAsync(token);
+        Assert.NotEqual(original, replaced);
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM news_channels WHERE id='history-probe'", token);
+        var versions = await db.Database.SqlQueryRaw<string>("""
+            SELECT (to_jsonb(h)-'archived_at')::text FROM news_channel_history h WHERE id='history-probe'
+            """).ToListAsync(token);
+        Assert.Equal(2, versions.Count);
+        Assert.Contains(original, versions);
+        Assert.Contains(replaced, versions);
+        await using var app = new ResearchDb(Connection);
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            app.Database.ExecuteSqlRawAsync("DELETE FROM news_channel_history", token));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
+    }
+
+    [Fact]
     public async Task GuardRejectsSeedFromNewMigration()
     {
         var token = TestContext.Current.CancellationToken;

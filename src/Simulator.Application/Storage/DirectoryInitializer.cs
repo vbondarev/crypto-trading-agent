@@ -80,29 +80,52 @@ internal static class DirectoryInitializer
             }
             if (totals.TryGetValue("project_sources", out var links) && links.Inserted + links.Updated > 0)
             {
-                var input = inputs.Single(pair => pair.Key.Name == "project_sources").Value;
+                var (definition, input) = inputs.Single(pair => pair.Key.Name == "project_sources");
+                // Only the original #231 identities predate the coin directory.
+                var original = await definition.ReadAsync(DefaultFiles()[definition.Name], token);
                 await using var verify = new NpgsqlCommand("""
                     SELECT NOT EXISTS (
                         SELECT FROM jsonb_populate_recordset(NULL::public.project_sources, @rows) src
                         JOIN public.news_channels c ON c.id=src.channel_id
-                        WHERE c.url<>src.url
+                        WHERE c.url<>src.url OR c.format<>src.format OR lower(src.host)<>lower(split_part(c.url,'/',3))
+                            OR NOT (
+                                EXISTS (SELECT FROM jsonb_populate_recordset(NULL::public.project_sources, @original) old
+                                    WHERE (old.symbol,old.asset,old.channel_id,old.url) =
+                                          (src.symbol,src.asset,src.channel_id,src.url))
+                                OR EXISTS (SELECT FROM coins b JOIN instruments i ON i.id=b.instrument_id
+                                    WHERE src.asset='cmc:' || b.cmc_id AND i.symbol=src.symbol
+                                        AND i.exchange='Bybit' AND i.market='linear')
+                            )
                     )
                     """, connection);
+                verify.Parameters.AddWithValue("original", NpgsqlTypes.NpgsqlDbType.Jsonb, original.GetRawText());
                 verify.Parameters.AddWithValue("rows", NpgsqlTypes.NpgsqlDbType.Jsonb, input.GetRawText());
                 if (await verify.ExecuteScalarAsync(token) is not true)
                 {
-                    throw new InvalidDataException("Channel URL mismatch");
+                    throw new InvalidDataException("Invalid channel or market link");
                 }
             }
             if (totals.TryGetValue("coins", out var coins) && coins.Inserted + coins.Updated > 0 &&
-                !await CheckAsync(connection, "SELECT count(DISTINCT snapshot_utc)=1 FROM coins", token))
+                !await CheckAsync(connection, "SELECT count(*)=100 AND count(DISTINCT snapshot_utc)=1 FROM coins WHERE rank IS NOT NULL", token))
             {
                 throw new InvalidDataException("Mixed coin snapshots");
+            }
+            if (!await CheckAsync(connection, """
+                SELECT NOT EXISTS (
+                    SELECT FROM project_sources s
+                    WHERE s.asset LIKE 'cmc:%' AND s.status='verified'
+                        AND NOT EXISTS (
+                            SELECT FROM coins b JOIN instruments i ON i.id=b.instrument_id
+                            WHERE s.asset='cmc:' || b.cmc_id AND i.symbol=s.symbol
+                                AND i.exchange='Bybit' AND i.market='linear'))
+                """, token))
+            {
+                throw new InvalidDataException("Unmapped project source");
             }
             if (!ready)
             {
                 if (!await CheckAsync(connection, """
-                    SELECT (SELECT count(*)=100
+                    SELECT (SELECT count(rank)=100
                             AND min(rank)=1 AND max(rank)=100 FROM coins)
                        AND (SELECT count(*)>=29 FROM news_publishers WHERE selected)
                        AND (SELECT count(*)>=35 FROM news_channels c JOIN news_publishers p ON c.publisher=p.id WHERE p.selected)

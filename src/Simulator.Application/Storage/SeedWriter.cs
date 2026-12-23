@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -10,6 +11,17 @@ internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table)
     private string Match => string.Join(" AND ", table.Keys.Select(key => $"dst.{key}=src.{key}"));
     private string Input => $"jsonb_populate_recordset(NULL::public.{table.Name}, @rows) AS src";
 
+    // Смена адреса и других реквизитов сбрасывает допуск в триггере. Для нового
+    // допуска нужна отдельная, более поздняя проверка именно этих реквизитов.
+    private const string ChannelCheck = """
+        (f NOT IN ('verification','checked_at','proof','automatic','limitations') OR
+          ((src.publisher,src.format,src.url,src.topic,src.parameters) =
+           (dst.publisher,dst.format,dst.url,dst.topic,dst.parameters)
+           AND (NOT (previous.payload ? '_recheckAfter') OR
+             (src.checked_at IS NOT NULL AND
+              src.checked_at > coalesce((previous.payload->>'_recheckAfter')::timestamptz,'-infinity')))))
+        """;
+
     internal async Task<SeedCounts> ApplyAsync(JsonElement rows, CancellationToken token)
     {
         // Сравниваем уже приведённые к типам PostgreSQL значения (в том числе время и jsonb).
@@ -17,11 +29,16 @@ internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table)
         var data = rows.GetRawText();
         var changes = new Dictionary<string, List<string>>();
         var fields = table.Fields.Keys.Except(table.Keys).ToArray();
+        var conflict = table.Name == "instruments"
+            ? "(src.exchange,src.market,src.symbol) IS DISTINCT FROM (dst.exchange,dst.market,dst.symbol)"
+            : "false";
         await using (var read = new NpgsqlCommand($"""
             SELECT {Key}, dst.{table.Keys[0]} IS NULL,
                    ARRAY(SELECT f FROM unnest(@fields) f
                          WHERE to_jsonb(dst)->f = previous.payload->f
-                           AND to_jsonb(src)->f IS DISTINCT FROM previous.payload->f)
+                           AND to_jsonb(src)->f IS DISTINCT FROM previous.payload->f
+                           AND {(table.Name == "news_channels" ? ChannelCheck : "true")}),
+                   {conflict}
             FROM {Input}
             LEFT JOIN public.{table.Name} dst ON {Match}
             LEFT JOIN public.init_values previous ON previous.table_name=@name AND previous.row_key={Key}
@@ -35,6 +52,10 @@ internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table)
             {
                 var changed = reader.GetFieldValue<string[]>(2);
                 var isNew = reader.GetBoolean(1);
+                if (!isNew && reader.GetBoolean(3))
+                {
+                    throw new InvalidDataException("Instrument identity cannot change");
+                }
                 if (!isNew && changed.Length == 0)
                 {
                     continue;
@@ -65,10 +86,31 @@ internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table)
             var applied = action.Length == 0
                 ? "EXCLUDED.payload"
                 : "init_values.payload || (EXCLUDED.payload - @ignored)";
+            var payload = "to_jsonb(src)";
+            var join = "";
+            var managed = changed.AsEnumerable();
+            if (table.Name == "news_channels" && changed.Any(f => f is "publisher" or "format" or "url" or "topic" or "parameters"))
+            {
+                // Читаем результат триггера из БД, не принимая локальные значения
+                // других полей (например, enabled) за результат этой поставки.
+                join = $"JOIN public.news_channels dst ON {Match}";
+                payload = "(to_jsonb(dst) - 'revision') || jsonb_build_object('_recheckAfter',src.checked_at)";
+                applied += """
+                     || jsonb_build_object('_recheckAfter', greatest(
+                        (init_values.payload->>'_recheckAfter')::timestamptz,
+                        (init_values.payload->>'checked_at')::timestamptz,
+                        (EXCLUDED.payload->>'_recheckAfter')::timestamptz))
+                    """;
+                managed = managed.Concat(["verification", "checked_at", "automatic", "proof", "limitations"]);
+            }
+            else if (table.Name == "news_channels" && changed.Contains("checked_at"))
+            {
+                applied = $"({applied}) - '_recheckAfter'";
+            }
             await using var command = new NpgsqlCommand($"""
                 {operation};
                 INSERT INTO public.init_values(table_name,row_key,payload)
-                SELECT @name,{Key},to_jsonb(src) FROM {Input} WHERE {Key}=ANY(@keys)
+                SELECT @name,{Key},{payload} FROM {Input} {join} WHERE {Key}=ANY(@keys)
                 ON CONFLICT(table_name,row_key) DO UPDATE SET payload={applied};
                 """, connection);
             command.Parameters.AddWithValue("rows", NpgsqlDbType.Jsonb, data);
@@ -76,7 +118,7 @@ internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table)
             command.Parameters.AddWithValue("keys", keys.ToArray());
             if (action.Length != 0)
             {
-                command.Parameters.AddWithValue("ignored", table.Fields.Keys.Except(changed).ToArray());
+                command.Parameters.AddWithValue("ignored", table.Fields.Keys.Except(managed).ToArray());
             }
             if (await command.ExecuteNonQueryAsync(token) != 2 * keys.Count)
             {

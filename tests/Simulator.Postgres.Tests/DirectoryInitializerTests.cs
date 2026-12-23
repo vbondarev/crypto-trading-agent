@@ -192,6 +192,9 @@ public sealed class DirectoryInitializerTests : TestDatabase
             {
                 rows => rows[0]!["last_success"] = 99,
                 rows => rows[0]!["status"] = 99,
+                rows => rows[0]!["host"] = "wrong.example.org",
+                rows => rows[0]!["format"] = "rss",
+                rows => rows[0]!["symbol"] = "WBTCUSDT",
                 rows => rows.Add(rows[0]!.DeepClone()),
             })
             {

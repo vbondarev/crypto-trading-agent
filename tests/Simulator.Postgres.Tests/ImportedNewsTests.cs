@@ -68,7 +68,7 @@ public sealed class ImportedNewsTests : TestDatabase
             });
             await Add("project_sources", ids.Take(2).Select(id => new
             {
-                symbol = "BTCUSDT", asset = "bitcoin:btc", url = "https://example.org/" + id,
+                symbol = "BTCUSDT", asset = "cmc:9000001", url = "https://example.org/" + id,
                 host = "example.org", format = "rss", proof = "synthetic", status = "verified", channel_id = id,
             }));
             await Add("news_channels", ids.Select(id => new
