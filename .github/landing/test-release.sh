@@ -4,6 +4,25 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# The registry mock below replaces pwsh. Check what anonymous receives without a checkout.
+awk '
+  /^        id: probe$/ {probe=1}
+  probe && /^          path: \|$/ {paths=1; next}
+  paths && /^            / {sub(/^            /,""); print; next}
+  paths {exit}
+' .github/workflows/landing-release.yml > "$tmp/probe"
+diff -u - "$tmp/probe" <<'FILES'
+.github/landing/ready.ps1
+.github/landing/bootstrap.ps1
+.github/landing/test-env.ps1
+compose.yaml
+landing.env
+docker/init.sh
+FILES
+grep -qx '          include-hidden-files: true' <(sed -n '/^        id: probe$/,/^  publish:$/p' .github/workflows/landing-release.yml)
+while IFS= read -r file; do
+  test -f "$file" && test ! -L "$file" || { echo "Missing or linked probe input: $file" >&2; exit 1; }
+done < "$tmp/probe"
 awk '/^          destination=/ {copy=1} copy {sub(/^          /,""); print} /Pending anonymous verification.*-importer/ {exit}' \
   .github/workflows/landing-release.yml > "$tmp/publish.sh"
 awk '/^          export DOCKER_CONFIG/ {copy=1} copy {sub(/^          /,""); print} /echo "Verified importer / {exit}' \
