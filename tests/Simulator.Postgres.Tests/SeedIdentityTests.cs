@@ -26,6 +26,58 @@ public sealed class SeedIdentityTests : TestDatabase
         }
     }
 
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ExplicitSeedIdCannotTakeTheNextGeneratedInstrument(long id)
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        var seed = new { id, exchange = "Bybit", market = "linear", symbol = "SOLUSDT" };
+        await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db, "instruments", seed));
+        await using var transaction = await db.Database.BeginTransactionAsync(Token);
+        var created = await db.Resolve("XRPUSDT", Token);
+        Assert.Equal(1L, created.Id);
+        await transaction.CommitAsync(Token);
+        var match = seed with { id = created.Id, symbol = created.Symbol };
+        Assert.Equal(new SeedCounts(0, 0, 1), await ApplyAsync(db, "instruments", match));
+    }
+
+    [Fact]
+    public async Task RankSwapChecksTheFinalStateAndPreservesUnrankedCoins()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        var extra = new { cmc_id = 9100001, rank = (int?)null, symbol = "EXTRA", name = "Extra",
+            network = (string?)null, address = (string?)null, instrument_id = (long?)null,
+            snapshot_utc = "2026-01-01T00:00:00Z" };
+        Assert.Equal(new SeedCounts(1, 0, 0), await ApplyAsync(db, "coins", extra));
+        var files = DirectoryInitializer.DefaultFiles();
+        var rows = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(files["coins"], Token))!["rows"]!;
+        rows[0]!["rank"] = 2;
+        rows[1]!["rank"] = 1;
+        var path = Path.GetTempFileName();
+        try
+        {
+            var input = new Dictionary<string, string> { ["coins"] = path };
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, rows }), Token);
+            var counts = await DirectoryInitializer.InitializeAsync(db, input, NullLogger.Instance, Token);
+            Assert.Equal(new SeedCounts(0, 2, 98), counts["coins"]);
+            rows[1]!["rank"] = 2;
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, rows }), Token);
+            var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+                DirectoryInitializer.InitializeAsync(db, input, NullLogger.Instance, Token));
+            Assert.Equal(Npgsql.PostgresErrorCodes.UniqueViolation, error.SqlState);
+            Assert.True(await db.Database.SqlQueryRaw<bool>("""
+                SELECT count(*)=101 AND count(rank)=100 AND count(*) FILTER (
+                    WHERE (cmc_id,rank) IN ((9000001,2),(9000002,1)) OR (cmc_id=9100001 AND rank IS NULL)
+                )=3 AS "Value" FROM coins
+                """).SingleAsync(Token));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public async Task NeitherSeededNorLocallyCreatedInstrumentCanBeReassigned()
     {

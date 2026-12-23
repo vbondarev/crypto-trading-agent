@@ -10,7 +10,7 @@ internal sealed record SeedTable(string Name, string[] Keys, Dictionary<string, 
     [
         new("coins", ["cmc_id"], new()
         {
-            ["cmc_id"] = typeof(long), ["rank"] = typeof(int), ["symbol"] = typeof(string),
+            ["cmc_id"] = typeof(long), ["rank"] = typeof(int?), ["symbol"] = typeof(string),
             ["name"] = typeof(string), ["network"] = typeof(string), ["address"] = typeof(string),
             ["instrument_id"] = typeof(long?), ["snapshot_utc"] = typeof(DateTimeOffset),
         }),
@@ -96,6 +96,6 @@ internal sealed record SeedTable(string Name, string[] Keys, Dictionary<string, 
             return value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out _) &&
                 (value.GetString()!.EndsWith('Z') || value.GetString()![10..].IndexOfAny(['+', '-']) >= 0);
         }
-        return value.ValueKind == JsonValueKind.Number && (type == typeof(int) ? value.TryGetInt32(out _) : value.TryGetInt64(out _));
+        return value.ValueKind == JsonValueKind.Number && (type == typeof(int?) ? value.TryGetInt32(out _) : value.TryGetInt64(out _));
     }
 }

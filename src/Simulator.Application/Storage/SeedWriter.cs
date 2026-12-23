@@ -29,7 +29,7 @@ internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table, J
         var changes = new Dictionary<string, List<string>>();
         var fields = table.Fields.Keys.Except(table.Keys).ToArray();
         var conflict = table.Name == "instruments"
-            ? "(src.exchange,src.market,src.symbol) IS DISTINCT FROM (dst.exchange,dst.market,dst.symbol)"
+            ? "CASE WHEN dst.id IS NULL THEN src.id >= 0 ELSE (src.exchange,src.market,src.symbol) IS DISTINCT FROM (dst.exchange,dst.market,dst.symbol) END"
             : "false";
         await using (var read = new NpgsqlCommand($"""
             SELECT {Key}, dst.{table.Keys[0]} IS NULL,
@@ -51,9 +51,9 @@ internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table, J
             {
                 var changed = reader.GetFieldValue<string[]>(2);
                 var isNew = reader.GetBoolean(1);
-                if (!isNew && reader.GetBoolean(3))
+                if (reader.GetBoolean(3))
                 {
-                    throw new InvalidDataException("Instrument identity cannot change");
+                    throw new InvalidDataException("New instruments require negative IDs and existing identities cannot change");
                 }
                 if (!isNew && changed.Length == 0)
                 {

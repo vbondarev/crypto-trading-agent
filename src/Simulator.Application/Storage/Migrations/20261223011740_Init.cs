@@ -471,7 +471,7 @@ public partial class _20261223011740_Init : Migration
             CREATE TABLE coins (
                 cmc_id bigint PRIMARY KEY CHECK (cmc_id > 0),
                 -- NULL сохраняет монету вне зафиксированной сотни, не занимая место в ней.
-                rank integer UNIQUE CHECK (rank BETWEEN 1 AND 100),
+                rank integer UNIQUE DEFERRABLE INITIALLY DEFERRED CHECK (rank BETWEEN 1 AND 100),
                 symbol text NOT NULL CHECK (btrim(symbol) <> ''),
                 name text NOT NULL CHECK (btrim(name) <> ''),
                 network text,
