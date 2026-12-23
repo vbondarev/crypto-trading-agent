@@ -50,6 +50,54 @@ public sealed class SeedIdentityTests : TestDatabase
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PublisherResetRequiresFreshChannelProof(bool includeChannels)
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        var files = DirectoryInitializer.DefaultFiles();
+        var publishers = await File.ReadAllTextAsync(files["news_publishers"], Token);
+        var channels = await File.ReadAllTextAsync(files["news_channels"], Token);
+        var publisherFile = Path.GetTempFileName();
+        var channelFile = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(publisherFile, publishers.Replace("ФРС", "Updated Fed"), Token);
+            await File.WriteAllTextAsync(channelFile, channels.Replace("2026-12-22T18:46:58", "2026-12-23T18:46:58"), Token);
+            var batch = new Dictionary<string, string> { ["news_publishers"] = publisherFile };
+            if (includeChannels)
+            {
+                batch.Add("news_channels", channelFile);
+            }
+            await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false WHERE id='Fed'", Token);
+            for (var pass = 0; pass < 2; pass++)
+            {
+                await DirectoryInitializer.InitializeAsync(db, batch, NullLogger.Instance, Token);
+                Assert.True(await db.Database.SqlQueryRaw<bool>("""
+                    SELECT verification='pending' AND NOT automatic AND proof IS NULL AND NOT enabled AS "Value"
+                    FROM news_channels WHERE id='Fed'
+                    """).SingleAsync(Token));
+            }
+            using var document = JsonDocument.Parse(channels);
+            var fed = document.RootElement.GetProperty("rows").EnumerateArray()
+                .Single(row => row.GetProperty("id").GetString() == "Fed");
+            var updated = JsonSerializer.Deserialize<Dictionary<string, object>>(fed)!;
+            updated["checked_at"] = "2026-12-24T00:00:00Z";
+            updated["proof"] = "new proof";
+            Assert.Equal(new SeedCounts(0, 1, 0), await ApplyAsync(db, "news_channels", updated));
+            Assert.True(await db.Database.SqlQueryRaw<bool>("""
+                SELECT verification='verified' AND automatic AND proof='new proof' AND NOT enabled AS "Value"
+                FROM news_channels WHERE id='Fed'
+                """).SingleAsync(Token));
+        }
+        finally
+        {
+            File.Delete(publisherFile);
+            File.Delete(channelFile);
+        }
+    }
+
     [Fact]
     public async Task ChangedAddressRequiresSeparateVerificationAndPreservesPreviousEvidence()
     {

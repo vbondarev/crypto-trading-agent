@@ -1,11 +1,10 @@
 using System.Text.Json;
-using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
 
 namespace Simulator.Application.Storage;
 
-internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table)
+internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table, JsonElement channels)
 {
     private string Key => $"jsonb_build_array({string.Join(',', table.Keys.Select(key => "src." + key))})::text";
     private string Match => string.Join(" AND ", table.Keys.Select(key => $"dst.{key}=src.{key}"));
@@ -125,6 +124,10 @@ internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table)
                 throw new InvalidDataException("Unexpected affected row count");
             }
 
+            if (table.Name == "news_publishers" && changed.Any(f => f is "name" or "category" or "purpose" or "competence"))
+            {
+                await RecordPublisherResetAsync(keys, token);
+            }
             if (action.Length == 0)
             {
                 inserted += keys.Count;
@@ -135,5 +138,26 @@ internal sealed class SeedWriter(NpgsqlConnection connection, SeedTable table)
             }
         }
         return new(inserted, updated, rows.GetArrayLength() - inserted - updated);
+    }
+
+    // news_publisher_revision сбрасывает проверку даже при поставке одного файла издателей.
+    // Подтверждение из того же пакета не может повторно разрешить канал.
+    private async Task RecordPublisherResetAsync(List<string> keys, CancellationToken token)
+    {
+        await using var command = new NpgsqlCommand("""
+            UPDATE public.init_values v
+            SET payload=v.payload || jsonb_build_object(
+                'verification',c.verification,'automatic',c.automatic,'proof',c.proof,'checked_at',c.checked_at,
+                '_recheckAfter',greatest((v.payload->>'_recheckAfter')::timestamptz,
+                    (v.payload->>'checked_at')::timestamptz, incoming.checked_at))
+            FROM public.news_channels c
+            LEFT JOIN jsonb_populate_recordset(NULL::public.news_channels, @channels) incoming ON incoming.id=c.id
+            WHERE v.table_name='news_channels' AND v.row_key=jsonb_build_array(c.id)::text
+                AND jsonb_build_array(c.publisher)::text=ANY(@keys)
+            """, connection);
+        command.Parameters.AddWithValue("channels", NpgsqlDbType.Jsonb,
+            channels.ValueKind == JsonValueKind.Array ? channels.GetRawText() : "[]");
+        command.Parameters.AddWithValue("keys", keys.ToArray());
+        await command.ExecuteNonQueryAsync(token);
     }
 }

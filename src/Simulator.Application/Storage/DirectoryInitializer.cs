@@ -59,6 +59,7 @@ internal static class DirectoryInitializer
 
             logger.LogInformation("Init {OperationId} schema verified, first run {FirstRun}", id, !ready);
             var totals = new Dictionary<string, SeedCounts>();
+            var channels = inputs.FirstOrDefault(pair => pair.Key.Name == "news_channels").Value;
             foreach (var (table, rows) in inputs)
             {
                 stage = table.Name;
@@ -66,7 +67,7 @@ internal static class DirectoryInitializer
                 {
                     throw new InvalidDataException("Expected 100 coins");
                 }
-                totals.Add(stage, await new SeedWriter(connection, table).ApplyAsync(rows, token));
+                totals.Add(stage, await new SeedWriter(connection, table, channels).ApplyAsync(rows, token));
             }
 
             stage = "references";
