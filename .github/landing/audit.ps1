@@ -70,7 +70,7 @@ if ($Role -eq 'coordinator') {
         'Microsoft.EntityFrameworkCore.dll','Microsoft.EntityFrameworkCore.Abstractions.dll','Microsoft.EntityFrameworkCore.Relational.dll',
         'Npgsql.dll','Npgsql.EntityFrameworkCore.PostgreSQL.dll'
 }
-if ($Role -eq 'migrator') { $expected += @($seedFiles | ForEach-Object { "Seed/$_.json" }) }
+if ($Role -eq 'migrator') { $expected += $seedFiles }
 if ($Role -eq 'landing') { $expected += 'Microsoft.Extensions.Caching.Hybrid.dll' }
 $allowed = @($expected | ForEach-Object { "app/$_" })
 if ($Role -eq 'coordinator') {
@@ -128,6 +128,8 @@ for ($i=0; $i -lt $manifest.layers.Count; $i++) {
         }
     } finally { $layer.Dispose() }
 }
-if ($seen.Count -ne $allowed.Count) { throw 'Incomplete application' }
+foreach ($path in $allowed) {
+    if (!$seen.ContainsKey($path)) { throw "Incomplete application: $path" }
+}
 Write-Host 'OCI layers, metadata and assets verified'
 [pscustomobject]@{ Manifest=$manifestDigest; Config=$manifest.config.digest; Archive=(Get-FileHash $Archive).Hash }

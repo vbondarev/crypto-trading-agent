@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { parse } from 'yaml';
 import { changes, checkLinks } from './check.mjs';
 import { execute, route } from '../ci/controller.mjs';
 
@@ -71,17 +72,34 @@ test('Only a successful trusted job for this pair can suppress dispatch', async 
 });
 
 test('Landing still reports its job but gates all build steps and the release chain', () => {
-  const workflow = file => readFileSync('.github/workflows/'+file+'.yml','utf8').replaceAll('\r','');
-  const pr = workflow('landing');
-  const release = workflow('landing-release');
-  assert.match(pr,/landing-image:\n    runs-on:/);
-  assert.match(pr,/research-integration:\n    name: .+\n    needs: landing-image\n    if: needs.landing-image.outputs.mode == 'full'/);
-  const steps = pr.split('  research-integration:')[0].split('node .github/docs-ci/check.mjs')[1].split('\n      - ').slice(1);
-  assert.match(steps.pop(), /Подтвердить результат проверки документации[\s\S]*steps.docs.outputs.links != 'true'[\s\S]*exit 1/);
-  assert(steps.length >= 5 && steps.every(s => s.includes("if: steps.docs.outputs.mode == 'full'")));
-  assert.match(release,/candidate:\n    needs: route\n    if: needs.route.outputs.mode == 'full'/);
-  assert.match(release,/publish:\n    needs: candidate/);
-  assert.match(release,/anonymous:\n    needs: \[candidate, publish\]/);
+  const jobs = file => parse(readFileSync(`.github/workflows/${file}.yml`, 'utf8')).jobs;
+  const dependencies = job => [job.needs].flat().sort();
+  const pr = jobs('landing');
+  const release = jobs('landing-release');
+  const image = pr['landing-image'];
+  assert.ok(image['runs-on']);
+  assert.equal(image.if, undefined);
+  const integration = pr['research-integration'];
+  assert.ok(integration.name);
+  assert.deepEqual(dependencies(integration), ['landing-image']);
+  assert.equal(integration.if, "needs.landing-image.outputs.mode == 'full'");
+
+  const docs = image.steps.findIndex(step => step.id === 'docs');
+  assert.ok(docs >= 0);
+  assert.match(image.steps[docs].run, /node\s+\.github\/docs-ci\/check\.mjs/);
+  const result = image.steps.at(-1);
+  assert.equal(result.if, "always() && steps.docs.outputs.links != 'true'");
+  assert.match(result.run, /\bexit\s+1\b/);
+  const steps = image.steps.slice(docs + 1, -1);
+  assert.ok(steps.length >= 5);
+  for (const step of steps) {
+    assert.equal(step.if, "steps.docs.outputs.mode == 'full'", step.name);
+  }
+
+  assert.deepEqual(dependencies(release.candidate), ['route']);
+  assert.equal(release.candidate.if, "needs.route.outputs.mode == 'full'");
+  assert.deepEqual(dependencies(release.publish), ['candidate']);
+  assert.deepEqual(dependencies(release.anonymous), ['candidate', 'publish']);
 });
 
 test('AC-3: a broken link blocks merge only after mixed PR profiles run', async () => {
