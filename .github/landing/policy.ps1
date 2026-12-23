@@ -1,5 +1,7 @@
 $staticFiles = 'index.html','site.css','demo.js','research.js'
+$seedFiles = 'coins','instruments','news_publishers','news_channels','project_sources','news_directory'
 $inputsForBuild = @(
+    foreach ($table in $seedFiles) { "src/Simulator.Migrator/Seed/$table.json" }
     'global.json','Directory.Build.props','Directory.Packages.props','.editorconfig'
     'src/Simulator.WebApi/Background/CandleMonitor.cs'
     'src/Simulator.WebApi/Background/CandleWarmup.cs'

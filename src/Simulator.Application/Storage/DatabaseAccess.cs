@@ -13,6 +13,7 @@ internal static class DatabaseAccess
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_lock(219, 1)", token);
         try
         {
+            await db.CheckHistoryAsync(token, allowEmpty: true);
             await db.Database.MigrateAsync(token);
         }
         finally

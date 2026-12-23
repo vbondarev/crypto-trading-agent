@@ -34,6 +34,8 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         try
         {
             await db.Database.MigrateAsync(token);
+            await DirectoryInitializer.InitializeAsync(db, DirectoryInitializer.DefaultFiles(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, token);
             var store = new ResearchStore(new NpgsqlConnectionStringBuilder(target) { Options = "-c role=research_app" }.ConnectionString);
             // A trial is confined to a fresh isolated database. Each HTTP request still passes normal admission.
             var defaults = await store.SelectNewsAsync("ETHUSDT", token);

@@ -12,8 +12,8 @@ using Simulator.Application.Storage;
 namespace Simulator.Application.Storage.Migrations;
 
 [DbContext(typeof(ResearchDb))]
-[Migration("20261222134545_NewsArchive")]
-partial class _20261222134545_NewsArchive
+[Migration("20261223011740_Init")]
+partial class _20261223011740_Init
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -279,22 +279,6 @@ partial class _20261222134545_NewsArchive
                     .IsUnique();
 
                 b.ToTable("instruments");
-
-                b.HasData(
-                    new
-                    {
-                        Id = -1L,
-                        Exchange = "Bybit",
-                        Market = "linear",
-                        Symbol = "BTCUSDT"
-                    },
-                    new
-                    {
-                        Id = -2L,
-                        Exchange = "Bybit",
-                        Market = "linear",
-                        Symbol = "ETHUSDT"
-                    });
             });
 
         modelBuilder.Entity("Simulator.Application.Storage.NewsRow", b =>

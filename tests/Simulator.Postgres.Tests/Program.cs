@@ -8,6 +8,12 @@ internal static class Program
 {
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["--review-feed" or "--review-sample", var format, var reviewedUrl])
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            return await FeedReview.RunAsync(format, reviewedUrl, args[0] == "--review-sample", timeout.Token);
+        }
+
         if (args is ["--news-delivery", var channel, var url, var proof])
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(30));

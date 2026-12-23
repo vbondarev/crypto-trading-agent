@@ -10,6 +10,30 @@ internal sealed class ResearchDb(string? connection) : DbContext
 
     protected override void OnConfiguring(DbContextOptionsBuilder options) => options.UseNpgsql(connection);
 
+    internal async Task CheckHistoryAsync(CancellationToken token, bool allowEmpty = false)
+    {
+        var applied = (await Database.GetAppliedMigrationsAsync(token)).ToArray();
+        var known = Database.GetMigrations().ToArray();
+        // Мигратор допускает только префикс текущей истории. Инициализатор требует полную схему.
+        if (applied.Length == 0 && allowEmpty)
+        {
+            var exists = await Database.SqlQueryRaw<bool>("""
+                SELECT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace
+                    AND relkind IN ('r','p') AND relname <> '__EFMigrationsHistory') AS "Value"
+                """).SingleAsync(token);
+            if (!exists)
+            {
+                return;
+            }
+        }
+        else if (applied.Length > 0 && applied.SequenceEqual(allowEmpty ? known.Take(applied.Length) : known))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException("Несовместимая история миграций. Проверьте версию схемы и целевую БД.");
+    }
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDbFunction(typeof(ResearchDb).GetMethod(nameof(TryLock))!).HasName("pg_try_advisory_xact_lock").IsBuiltIn();
@@ -43,7 +67,6 @@ internal sealed class ResearchDb(string? connection) : DbContext
 
         var instruments = model.Entity<InstrumentRow>();
         instruments.HasIndex(x => new { x.Exchange, x.Market, x.Symbol }).IsUnique();
-        instruments.HasData(Instrument("BTCUSDT", -1), Instrument("ETHUSDT", -2));
         model.Entity<AccountRow>().HasIndex(x => x.CodexOwnerKey).IsUnique();
         var runs = model.Entity<RunRow>();
         runs.HasOne<AccountRow>().WithMany().HasForeignKey(x => x.AccountId);
@@ -133,6 +156,11 @@ internal sealed class ResearchDb(string? connection) : DbContext
         var row = await Instruments(symbol).SingleOrDefaultAsync(token);
         if (row == null)
         {
+            if (symbol is "BTCUSDT" or "ETHUSDT")
+            {
+                throw new InvalidOperationException("Отсутствует начальный инструмент. Требуется отдельная инициализация.");
+            }
+
             await LockJournal(-2, token);
             row = await Instruments(symbol).SingleOrDefaultAsync(token);
             if (row != null)

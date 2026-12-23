@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "rows": [
+    {
+      "url": "https://cosmos.network/blog/cosmoverse-2025-the-future-of-cosmos-the-cosmos-stack-hub-and-atom",
+      "host": "cosmos.network",
+      "asset": "cosmoshub:uatom",
+      "proof": "https://docs.cosmos.network/hub/latest",
+      "format": "html",
+      "status": "verified",
+      "symbol": "ATOMUSDT",
+      "channel_id": "old-3730f32940e1c177fed7209ca0a3609a"
+    },
+    {
+      "url": "https://cosmos.network/explore",
+      "host": "cosmos.network",
+      "asset": "cosmoshub:uatom",
+      "proof": "https://docs.cosmos.network/hub/latest",
+      "format": "html",
+      "status": "verified",
+      "symbol": "ATOMUSDT",
+      "channel_id": "old-ff787ceedb6a8c881b1cbe4e66503496"
+    },
+    {
+      "url": "https://docs.cosmos.network/hub/latest",
+      "host": "docs.cosmos.network",
+      "asset": "cosmoshub:uatom",
+      "proof": "https://docs.cosmos.network/hub/latest",
+      "format": "html",
+      "status": "verified",
+      "symbol": "ATOMUSDT",
+      "channel_id": "old-cd8361fbece7f5f29e02b0adf371e60e"
+    },
+    {
+      "url": "https://blog.ethereum.org/en/feed.xml",
+      "host": "blog.ethereum.org",
+      "asset": "ethereum:eth",
+      "proof": "https://ethereum.org/what-is-ether/",
+      "format": "rss",
+      "status": "verified",
+      "symbol": "ETHUSDT",
+      "channel_id": "source-244"
+    },
+    {
+      "url": "https://ethereum.org/developers/docs/",
+      "host": "ethereum.org",
+      "asset": "ethereum:eth",
+      "proof": "https://ethereum.org/what-is-ether/",
+      "format": "html",
+      "status": "verified",
+      "symbol": "ETHUSDT",
+      "channel_id": "old-ba8307965d1ab787777de16294f2992f"
+    },
+    {
+      "url": "https://ethereum.org/what-is-ether/",
+      "host": "ethereum.org",
+      "asset": "ethereum:eth",
+      "proof": "https://ethereum.org/what-is-ether/",
+      "format": "html",
+      "status": "verified",
+      "symbol": "ETHUSDT",
+      "channel_id": "old-d1573e3e2ec282dc616cce8b265e340b"
+    }
+  ]
+}

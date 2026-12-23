@@ -23,6 +23,7 @@ internal static class Program
                 return;
             }
             await host.Services.PrepareDatabaseAsync(token);
+            await host.Services.RequireDirectoryAsync(token);
             await HistoryImport.ImportHistoryAsync(host.Services.GetRequiredService<History>(), Console.In, token);
         });
     });

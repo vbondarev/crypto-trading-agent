@@ -11,7 +11,7 @@ internal sealed partial class NewsSource(IHttpClientFactory? clients, NewsOption
         ex is HttpRequestException or OperationCanceledException or JsonException or XmlException or InvalidDataException
             or IndexOutOfRangeException or FormatException or InvalidOperationException or KeyNotFoundException or ArgumentException or OverflowException;
 
-    private static async Task<(string Text, long Received)> Read(HttpClient client, string url, CancellationToken token, Action<long>? freshness = null)
+    internal static async Task<(string Text, long Received)> Read(HttpClient client, string url, CancellationToken token, Action<long>? freshness = null)
     {
         var requested = DateTimeOffset.UtcNow;
         using var response = await client.GetAsync(url, token);

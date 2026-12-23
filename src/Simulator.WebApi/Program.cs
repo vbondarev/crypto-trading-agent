@@ -36,6 +36,7 @@ public static class Program
         await Startup.RunLoggedAsync(app, async (journal, token) =>
         {
             await app.Services.PrepareDatabaseAsync(token);
+            await app.Services.RequireDirectoryAsync(token);
             ConfigureWeb(app, journal);
             await app.StartAsync(token);
             journal.Write(Operation.ServiceStarted);

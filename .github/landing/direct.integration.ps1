@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Build)
+param([Parameter(Mandatory)][string]$Build, [string]$SeedDirectory)
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
 $env:CODEX_SIMULATION='1'
@@ -112,6 +112,41 @@ try {
             if (!$process.WaitForExit(30000) -or $process.ExitCode) {
                 if ($process.HasExited) { $stderr.GetAwaiter().GetResult().Replace($owner.Password,'***').Replace($app.Password,'***') }
                 throw "$service failed"
+            }
+            if ($service -eq 'Migrator') {
+                $start.ArgumentList.Add('init')
+                $catalog = if ($SeedDirectory) { (Resolve-Path -LiteralPath $SeedDirectory).Path } else { Join-Path $Build 'Migrator/Seed' }
+                $check = 'SELECT (SELECT count(*) FROM news_publishers), (SELECT count(*) FROM news_channels), (SELECT count(*) FROM project_sources), (SELECT count(*) FROM coins), (SELECT generation FROM news_directory)'
+                $before = docker exec $container psql -XAt -U research_owner -d research -c $check
+                if ($before -ne '0|0|0|0|') { throw 'Expected an empty schema' }
+                # Deliberately pass the dependent files first to exercise the registry.
+                foreach ($table in 'project_sources','news_channels','news_publishers','news_directory','coins','instruments') {
+                    $start.ArgumentList.Add($table)
+                    $start.ArgumentList.Add((Join-Path $catalog "$table.json"))
+                }
+                $reference = $null
+                foreach ($pass in 1,2) {
+                    $init = [Diagnostics.Process]::Start($start)
+                    $services += $init
+                    $out = $init.StandardOutput.ReadToEndAsync()
+                    $err = $init.StandardError.ReadToEndAsync()
+                    $init.StandardInput.Close()
+                    if (!$init.WaitForExit(30000) -or $init.ExitCode) { throw 'Directory initialization failed' }
+                    $after = docker exec $container psql -XAt -U research_owner -d research -c $check
+                    if ($reference -and $after -cne $reference) { throw 'Repeat changed the directory' }
+                    $reference = $after
+                    $coins = (Get-Content -Raw -LiteralPath (Join-Path $catalog 'coins.json') | ConvertFrom-Json).rows
+                    $expected = @($coins | Sort-Object rank | ForEach-Object { "$($_.rank)|$($_.cmc_id)|$($_.symbol)" })
+                    $actual = docker exec $container psql -XAt -U research_owner -d research -c 'SELECT rank,cmc_id,symbol FROM coins ORDER BY rank'
+                    if ($expected.Count -ne 100 -or (Compare-Object $expected $actual -SyncWindow 0 -CaseSensitive)) { throw 'Snapshot mismatch' }
+                    $markets = @($coins | Where-Object { $null -ne $_.instrument_id } | Sort-Object rank |
+                        ForEach-Object { "$($_.cmc_id)|$($_.instrument_id)" })
+                    $bindings = @(docker exec $container psql -XAt -U research_owner -d research -c 'SELECT cmc_id,instrument_id FROM coins WHERE instrument_id IS NOT NULL ORDER BY rank')
+                    if ($LASTEXITCODE -or $markets.Count -ne $bindings.Count -or
+                        ($markets.Count -and (Compare-Object $markets $bindings -SyncWindow 0 -CaseSensitive))) { throw 'Instrument mismatch' }
+                    "PASS instrument bindings $pass $($markets.Count)"
+                    "PASS initialization $pass (publishers|channels|links|coins|generation) $after"
+                }
             }
             "PASS $service"
             continue
