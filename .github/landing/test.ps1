@@ -7,6 +7,13 @@ function Assert-Rejection([scriptblock]$Action) {
     throw 'Expected a rejection'
 }
 
+# The coordinator references namespaces defined below its project root.
+foreach ($path in 'src/Simulator.Coordinator/Program.cs',
+    'src/Simulator.Coordinator/Configuration/CodexOptions.cs',
+    'src/Simulator.Hosting/Extensions/JournalExtensions.cs') {
+    if ($path -cnotin $inputsForBuild) { throw "Missing build source: $path" }
+}
+
 $head = 'a' * 40
 $base = 'b' * 40
 $tree = 'c' * 40

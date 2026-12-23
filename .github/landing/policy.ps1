@@ -17,17 +17,14 @@ $buildProjects = @(
     'Simulator.Migrator', 'Simulator.Application', 'Simulator.Core'
 )
 
-# Git pathspecs match nested source directories as well as the project root.
-$sourcePatterns = foreach ($buildProject in $buildProjects) {
-    "src/$buildProject/*.cs"
-    "src/$buildProject/*.csproj"
-}
-$buildSources = git -c core.quotePath=false ls-files -- @sourcePatterns
+# On Linux pwsh expands wildcard arguments before Git sees them, dropping nested files.
+$sourceDirectories = foreach ($buildProject in $buildProjects) { "src/$buildProject/" }
+$buildSources = git -c core.quotePath=false ls-files -- @sourceDirectories
 if ($LASTEXITCODE -or !$buildSources) { throw 'Cannot enumerate tracked build sources' }
 
 $inputsForBuild = @(
     foreach ($sourcePath in $buildSources) {
-        if ($sourcePath -match '/(bin|obj)/') { continue }
+        if ($sourcePath -cnotmatch '\.(cs|csproj)\z' -or $sourcePath -match '/(bin|obj)/') { continue }
         $sourcePath
     }
 
