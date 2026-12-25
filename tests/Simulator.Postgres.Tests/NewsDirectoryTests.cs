@@ -8,24 +8,50 @@ namespace Simulator.Postgres.Tests;
 public sealed class NewsDirectoryTests : TestDatabase
 {
     [Fact]
-    public async Task InitialDirectoryMatchesPostgres16ReferenceFromFourMigrations()
+    public async Task InitialDirectoryMatchesEverySyntheticField()
     {
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         await db.Database.ExecuteSqlRawAsync("SET LOCAL TIME ZONE 'UTC'", token);
-        // Эталон 4d2f10a включает также три дополнительных издателя и пять каналов старых связей.
-        // Исключены только генерируемые при создании базы UUID.
-        var digest = await db.Database.SqlQueryRaw<string>("""
-            SELECT encode(sha256(convert_to(jsonb_build_array(
-            (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM instruments t),
-            (SELECT jsonb_agg(to_jsonb(t) ORDER BY id COLLATE "C") FROM news_publishers t),
-            (SELECT jsonb_agg(to_jsonb(t)-'revision' ORDER BY id COLLATE "C") FROM news_channels t),
-            (SELECT jsonb_agg(to_jsonb(t) ORDER BY symbol COLLATE "C",url COLLATE "C") FROM project_sources t),
-            (SELECT jsonb_agg(to_jsonb(t)-'storage_id') FROM news_directory t)
-            )::text,'UTF8')),'hex') AS "Value"
-            """).SingleAsync(token);
-        Assert.Equal("dcd934be1069170221c16b3bffaab8201ef007a281943232a813a72997a6101c", digest);
+        var files = Fixture.Files();
+        // Сравниваем в обе стороны со входом, не используя проекции и ключи SeedTable.
+        foreach (var (table, generated) in new[]
+        {
+            ("instruments", "NULL::text[]"), ("coins", "NULL::text[]"), ("news_publishers", "NULL::text[]"),
+            ("news_channels", "ARRAY['revision']"), ("project_sources", "ARRAY['last_success']"),
+            ("news_directory", "ARRAY['storage_id','generation']"),
+        })
+        {
+            var json = await File.ReadAllTextAsync(files[table], token);
+            var supplied = table is "instruments" or "coins"
+                ? "SELECT item AS data FROM jsonb_array_elements(@fixture::jsonb->'rows') item"
+                : $"""
+                    SELECT to_jsonb(src) - coalesce({generated},ARRAY[]::text[]) AS data
+                    FROM jsonb_populate_recordset(NULL::public.{table}, @fixture::jsonb->'rows') src
+                    """;
+            var saved = table switch
+            {
+                "instruments" => "SELECT to_jsonb(i)-'id' AS data FROM public.instruments i",
+                "coins" => """
+                    SELECT (to_jsonb(c)-'instrument_id') || jsonb_build_object('instrument',
+                        CASE WHEN i.id IS NOT NULL THEN jsonb_build_object(
+                            'exchange',i.exchange,'market',i.market,'symbol',i.symbol) END) AS data
+                    FROM public.coins c LEFT JOIN public.instruments i ON i.id=c.instrument_id
+                    """,
+                _ => $"SELECT to_jsonb(t) - coalesce({generated},ARRAY[]::text[]) AS data FROM public.{table} t",
+            };
+            var query = $"""
+                WITH supplied AS ({supplied}), saved AS ({saved})
+                SELECT NOT EXISTS (
+                    (SELECT * FROM supplied EXCEPT ALL SELECT * FROM saved)
+                    UNION ALL
+                    (SELECT * FROM saved EXCEPT ALL SELECT * FROM supplied)
+                ) AS "Value"
+                """;
+            Assert.True(await db.Database.SqlQueryRaw<bool>(query, new NpgsqlParameter("fixture", json)).SingleAsync(token), table);
+        }
+        Assert.Equal(1L, await db.Database.SqlQueryRaw<long>("""SELECT generation AS "Value" FROM news_directory""").SingleAsync(token));
     }
 
     [Fact]

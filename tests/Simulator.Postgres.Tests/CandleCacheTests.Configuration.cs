@@ -23,7 +23,7 @@ public sealed partial class CandleCacheTests
     {
         var token = TestContext.Current.CancellationToken;
         var configuration = new ConfigurationBuilder()
-            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"))
+            .AddJsonFile(Fixture.Settings)
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["CandleCache:Percent"] = "35",
@@ -31,7 +31,7 @@ public sealed partial class CandleCacheTests
                 ["CandleCache:WarmupSymbols:2"] = "ATOMUSDT",
             }).Build();
         var source = new Exchange();
-        var builder = WebApplication.CreateBuilder();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = Path.GetDirectoryName(Fixture.Settings) });
         using var journal = new ResearchJournal(new LoggerConfiguration());
         builder.Services.AddSingleton(journal);
         builder.Services.AddSingleton<TimeProvider>(new Clock { Now = Hour });

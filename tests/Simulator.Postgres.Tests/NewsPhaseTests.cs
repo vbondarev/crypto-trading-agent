@@ -93,6 +93,26 @@ public sealed class NewsPhaseTests : TestDatabase
         Assert.Null(NewsProof.Check(facts, execution, [channel], claims, "BTCUSDT", cutoff).Evidence);
     }
 
+    [Fact]
+    public void RetractionRequiresTheSameProject()
+    {
+        var item = PublicationPhases.ClassifyPublic(Exchange(
+            "Bybit will list BTCUSDT Perpetual Contract at 2026-12-01 04:00 UTC", "scope", Start));
+        var channel = NewsFixture.Exchange("Bybit") with { Competence = "venue:BYBIT:PERPETUAL CONTRACT", Asset = "coin:1" };
+        var fact = new NewsAnalysis.Fact("plan", Start, [new("plan", item, Start, Start, "archive")]);
+        var phase = new NewsAnalysis.PhaseWindow("Анонс", Start, null, null);
+        var claims = new List<NewsDay.Claim>
+        {
+            new("a", "plan", "Bybit", item.Title, "coin:1", "Анонс", Start, Start, null, false),
+        };
+        Assert.Equal("plan", NewsProof.Check(fact, phase, [channel], claims, "BTCUSDT", Start + Hour).Evidence);
+        claims.Add(claims[0] with { Id = "wrong", Scope = "coin:2", Available = Start + 1,
+            Supersedes = NewsProof.DocumentId(channel, item.Url), Withdrawn = true });
+        Assert.Equal("plan", NewsProof.Check(fact, phase, [channel], claims, "BTCUSDT", Start + Hour).Evidence);
+        claims.Add(claims[^1] with { Id = "revoked", Scope = "coin:1" });
+        Assert.Null(NewsProof.Check(fact, phase, [channel], claims, "BTCUSDT", Start + Hour).Evidence);
+    }
+
     private static MarketInput[] Bars(long at)
     {
         var bars = new List<Minute>();

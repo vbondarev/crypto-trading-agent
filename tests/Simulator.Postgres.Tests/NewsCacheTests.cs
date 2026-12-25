@@ -218,7 +218,7 @@ public sealed class NewsCacheTests : TestDatabase
         var bytes = System.Text.Encoding.UTF8.GetByteCount(ControlledFeed.Body);
         async Task<string> Run(int responseBytes, int items, int hours, int seconds, bool stall)
         {
-            var config = new ConfigurationBuilder().AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"))
+            var config = new ConfigurationBuilder().AddJsonFile(Fixture.Settings)
                 .AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["News:RequestSeconds"] = "1", ["News:OperationSeconds"] = seconds.ToString(),

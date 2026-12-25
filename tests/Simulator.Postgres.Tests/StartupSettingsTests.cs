@@ -18,8 +18,22 @@ using Xunit;
 
 namespace Simulator.Postgres.Tests;
 
-public sealed class StartupSettingsTests
+public sealed class StartupSettingsTests : IAsyncLifetime
 {
+    private SyntheticDirectory fixture = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        fixture = await DirectoryFixture.CreateCaseAsync();
+        await SyntheticDirectory.WriteSettingsAsync(fixture.Settings, TestContext.Current.CancellationToken);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        fixture?.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
     [Theory]
     [InlineData("web", true, true, true, false, true)]
     [InlineData("coordinator", false, false, false, true, true)]
@@ -29,7 +43,7 @@ public sealed class StartupSettingsTests
     {
         var environment = Settings();
         var services = new ServiceCollection();
-        Register(services, SettingsExtensions.LoadSettings(environment, "."), environment, mode);
+        Register(services, SettingsExtensions.LoadSettings(environment, ".", fixture.Settings), environment, mode);
         Assert.Equal(database, Registered<PostgresOptions>());
         Assert.Equal(storage, Registered<StorageOptions>());
         Assert.Equal(web, Registered<CoordinatorOptions>());
@@ -82,7 +96,7 @@ public sealed class StartupSettingsTests
         services.AddSingleton(_ => new Simulator.Contracts.Diagnostics.ResearchJournal(new Serilog.LoggerConfiguration()));
         var environment = new ConfigurationBuilder().AddInMemoryCollection().Build();
         environment["CODEX_SIMULATION"] = simulated ? "1" : "0";
-        services.AddWebSettings(SettingsExtensions.LoadSettings(environment, "."), environment);
+        services.AddWebSettings(SettingsExtensions.LoadSettings(environment, ".", fixture.Settings), environment);
         services.AddResearchPresentation();
         services.AddCoordinatorClient();
         services.AddSingleton(new Simulator.Application.Storage.ResearchStore("Host=localhost"));
@@ -117,7 +131,7 @@ public sealed class StartupSettingsTests
             environment["BUNDLE"] = "alias";
             environment["Serilog:MinimumLevel"] = "Debug";
             environment["DOTNET_RUNNING_IN_CONTAINER"] = "true";
-            var settings = SettingsExtensions.LoadSettings(environment, Path.Combine(Path.GetTempPath(), "wwwroot"));
+            var settings = SettingsExtensions.LoadSettings(environment, Path.Combine(Path.GetTempPath(), "wwwroot"), fixture.Settings);
             var services = new ServiceCollection();
             services.AddWebSettings(settings, environment);
             using var provider = services.BuildServiceProvider();
@@ -183,7 +197,7 @@ public sealed class StartupSettingsTests
         var path = Path.GetTempFileName();
         try
         {
-            var config = SettingsExtensions.LoadSettings(Settings(), ".");
+            var config = SettingsExtensions.LoadSettings(Settings(), ".", fixture.Settings);
             var services = new ServiceCollection();
             Register(services, config, Settings(), migrate ? "migrate" : "import");
             using var provider = services.BuildServiceProvider();
@@ -211,7 +225,7 @@ public sealed class StartupSettingsTests
     {
         var environment = Settings();
         environment["Coordinator:Address"] = "https://private.invalid";
-        var settings = SettingsExtensions.LoadSettings(environment, ".");
+        var settings = SettingsExtensions.LoadSettings(environment, ".", fixture.Settings);
         var services = new ServiceCollection();
         services.AddImportSettings(settings, environment);
         using var import = services.BuildServiceProvider();
@@ -230,6 +244,11 @@ public sealed class StartupSettingsTests
     [InlineData("web", "ResearchWorker:PollMilliseconds", "1.5")]
     [InlineData("web", "ResearchWorker:PollMilliseconds", "1,5")]
     [InlineData("web", "Coordinator:TimeoutSeconds", "0.125")]
+    [InlineData("coordinator", "Codex:CoordinatorModel", " ")]
+    [InlineData("coordinator", "Codex:CoordinatorModel", " test")]
+    [InlineData("coordinator", "Codex:CoordinatorModel", "test\nmodel")]
+    [InlineData("coordinator", "Codex:CoordinatorReasoningEffort", "1")]
+    [InlineData("coordinator", "Codex:CoordinatorReasoningEffort", "unknown")]
     [InlineData("coordinator", "Codex:InterruptSeconds", "1,5")]
     [InlineData("coordinator", "Codex:CompletionSeconds", "1.5")]
     [InlineData("web", "ResearchWorker:PollMilliseconds", "0")]
@@ -250,7 +269,7 @@ public sealed class StartupSettingsTests
         environment["CODEX_SIMULATION"] = "1";
         environment[key] = value;
         var services = new ServiceCollection();
-        Register(services, SettingsExtensions.LoadSettings(environment, "."), environment, mode);
+        Register(services, SettingsExtensions.LoadSettings(environment, ".", fixture.Settings), environment, mode);
         using var provider = services.BuildServiceProvider();
         var error = await Assert.ThrowsAsync<OptionsValidationException>(async () =>
             await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(TestContext.Current.CancellationToken));
@@ -268,7 +287,7 @@ public sealed class StartupSettingsTests
     {
         var settings = Settings();
         settings[key] = "PRIVATE-MARKER";
-        var error = Assert.Throws<InvalidSetting>(() => SettingsExtensions.LoadSettings(settings, "."));
+        var error = Assert.Throws<InvalidSetting>(() => SettingsExtensions.LoadSettings(settings, ".", fixture.Settings));
         Assert.DoesNotContain("PRIVATE-MARKER", error.ToString());
     }
 
@@ -284,7 +303,7 @@ public sealed class StartupSettingsTests
         var environment = Settings();
         environment["News:" + key] = value;
         var services = new ServiceCollection();
-        services.AddWebSettings(SettingsExtensions.LoadSettings(environment, "."), environment);
+        services.AddWebSettings(SettingsExtensions.LoadSettings(environment, ".", fixture.Settings), environment);
         using var provider = services.BuildServiceProvider();
         var error = await Assert.ThrowsAsync<OptionsValidationException>(async () =>
             await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(TestContext.Current.CancellationToken));
@@ -302,7 +321,7 @@ public sealed class StartupSettingsTests
         var environment = Settings();
         environment["CandleCache:Percent"] = raw;
         var services = new ServiceCollection();
-        services.AddWebSettings(SettingsExtensions.LoadSettings(environment, "."), environment);
+        services.AddWebSettings(SettingsExtensions.LoadSettings(environment, ".", fixture.Settings), environment);
         using var provider = services.BuildServiceProvider();
         await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(TestContext.Current.CancellationToken);
         var options = provider.GetRequiredService<CandleCacheOptions>();
@@ -323,7 +342,7 @@ public sealed class StartupSettingsTests
             var environment = Settings();
             environment["RESEARCH_SETTINGS"] = path;
             var error = Assert.Throws<InvalidSetting>(() =>
-                SettingsExtensions.LoadSettings(environment, Path.Combine(Path.GetTempPath(), "wwwroot"), defaults ? path : null));
+                SettingsExtensions.LoadSettings(environment, Path.Combine(Path.GetTempPath(), "wwwroot"), defaults ? path : fixture.Settings));
             Assert.StartsWith(defaults ? "appsettings.json" : "RESEARCH_SETTINGS", error.Message);
             Assert.DoesNotContain(path, error.ToString());
             Assert.DoesNotContain("PRIVATE-MARKER", error.ToString());
@@ -337,6 +356,8 @@ public sealed class StartupSettingsTests
     private static IConfiguration Settings() => new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?>
         {
+            ["Codex:CoordinatorModel"] = "synthetic",
+            ["Codex:CoordinatorReasoningEffort"] = "medium",
             ["Codex:McpAddress"] = "http://web:8081",
             ["Codex:InterruptSeconds"] = "10",
             ["Codex:CompletionSeconds"] = "15",
@@ -356,7 +377,7 @@ public sealed class StartupSettingsTests
             await File.WriteAllTextAsync(path, """{"Username":"test","Password":"synthetic"}""", token);
             var environment = Settings();
             var services = new ServiceCollection();
-            Register(services, SettingsExtensions.LoadSettings(environment, "."), environment, mode);
+            Register(services, SettingsExtensions.LoadSettings(environment, ".", fixture.Settings), environment, mode);
             if (mode == "web")
             {
                 services.AddResearchStorage();
@@ -423,7 +444,7 @@ public sealed class StartupSettingsTests
             environment["Codex:InterruptSeconds"] = "17";
             environment["CODEX_SIMULATION"] = "1";
             var services = new ServiceCollection();
-            Register(services, SettingsExtensions.LoadSettings(environment, "."), environment, mode);
+            Register(services, SettingsExtensions.LoadSettings(environment, ".", fixture.Settings), environment, mode);
             await using var provider = services.BuildServiceProvider();
             await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(token);
             if (mode == "coordinator")

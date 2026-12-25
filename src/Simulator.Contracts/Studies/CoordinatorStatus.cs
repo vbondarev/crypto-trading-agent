@@ -21,6 +21,8 @@ internal enum CoordinatorStatus
     Limit,
     [JsonStringEnumMemberName("retry")]
     Retry,
+    [JsonStringEnumMemberName("modelUnavailable")]
+    ModelUnavailable,
     [JsonStringEnumMemberName("failed")]
     Failed,
 }

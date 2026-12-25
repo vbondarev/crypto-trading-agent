@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Simulator.WebApi.Configuration;
-using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -27,14 +26,33 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         };
     }
 
-    internal static async Task<int> ExecuteAsync(string id, string reviewedUrl, string proof, CancellationToken token)
+    internal static async Task<int> ExecuteAsync(string id, string reviewedUrl, string proof,
+        string seed, string newsSettings, CancellationToken token)
     {
+        if (!Path.IsPathFullyQualified(seed) || !Path.IsPathFullyQualified(newsSettings))
+        {
+            throw new InvalidDataException("Expected absolute paths to reviewed Seed and News settings.");
+        }
+        var files = DirectoryInitializer.DefaultFiles(Path.GetFullPath(seed));
+        foreach (var path in files.Values.Append(newsSettings))
+        {
+            RequireOrdinaryFile(path);
+        }
+        await using var settings = File.OpenRead(newsSettings);
+        using var document = await JsonDocument.ParseAsync(settings, new() { AllowDuplicateProperties = false }, token);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 1 ||
+            !root.TryGetProperty("News", out var section) || section.Deserialize<NewsOptions>() is not { Valid: true } limits)
+        {
+            throw new InvalidDataException("Expected a JSON file containing only valid News settings.");
+        }
+
         var target = IsolatedConnection();
         await using var db = new ResearchDb(target);
         try
         {
             await db.Database.MigrateAsync(token);
-            await DirectoryInitializer.InitializeAsync(db, DirectoryInitializer.DefaultFiles(),
+            await DirectoryInitializer.InitializeAsync(db, files,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, token);
             var store = new ResearchStore(new NpgsqlConnectionStringBuilder(target) { Options = "-c role=research_app" }.ConnectionString);
             // A trial is confined to a fresh isolated database. Each HTTP request still passes normal admission.
@@ -59,10 +77,6 @@ internal sealed class NewsDeliveryProbe : TestDatabase
             Assert.Equal(trial, selected.Trial);
             Assert.True(NewsSource.Trusted(selected));
 
-            var config = new ConfigurationBuilder()
-                .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: false).Build();
-            var limits = config.GetRequiredSection("News").Get<NewsOptions>()!;
-            Assert.True(limits.Valid);
             var cache = new NewsCache(store, new CandleBudget(), limits, token);
             var source = new NewsSource(new PublicClient(limits), limits, cache);
             foreach (var year in new[] { 2026, 2024 })
@@ -84,6 +98,22 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         }
     }
 
+    private static void RequireOrdinaryFile(string path)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            throw new InvalidDataException("Expected an ordinary input file.");
+        }
+        for (var directory = file.Directory; directory != null; directory = directory.Parent)
+        {
+            if (directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                throw new InvalidDataException("Expected an input outside linked directories.");
+            }
+        }
+    }
+
     private static async Task StudyAsync(ResearchStore store, NewsSource news, string channelFormat, DateTimeOffset start, DateTimeOffset end,
         int repeat, CancellationToken token)
     {
@@ -97,20 +127,28 @@ internal sealed class NewsDeliveryProbe : TestDatabase
     internal static async Task<(Research Run, string Response, long Before, long After, DateTimeOffset Utc)> ExerciseAsync(
         ResearchStore store, NewsSource news, DateTimeOffset start, DateTimeOffset end, string owner, CancellationToken token)
     {
+        var form = new Conditions("ETHUSDT", "LONG", start, end, 50, 500, 5, 50, 10, 10, 20);
+        var key = Guid.NewGuid().ToString("N");
+        var run = (await store.Create(key, JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
+            owner: owner, profile: Guid.NewGuid(), token: token)).Run!;
+        run = (await store.Change(run, run with { Sequence = 1, Session = key, DataVersion = (await new History(store).Revision(token)) + "-fixture" }, token))!;
+        return await ExerciseStartedAsync(store, news, run, token);
+    }
+
+    internal static async Task<(Research Run, string Response, long Before, long After, DateTimeOffset Utc)> ExerciseStartedAsync(
+        ResearchStore store, NewsSource news, Research run, CancellationToken token)
+    {
+        var session = run.Session!;
+        var start = run.Conditions.Start;
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
         var history = new History(store);
         var loader = new HistoryLoader(history, exchange, null);
         var access = new HistoryAccess(history, exchange, loader, store);
         var market = new MarketMcp(news, new MarketSource(exchange, store, history, loader), store, log);
-        var form = new Conditions("ETHUSDT", "LONG", start, end, 50, 500, 5, 50, 10, 10, 20);
-        var key = Guid.NewGuid().ToString("N");
-        var run = (await store.Create(key, JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
-            owner: owner, profile: Guid.NewGuid(), token: token)).Run!;
-        run = (await store.Change(run, run with { Sequence = 1, Session = key, DataVersion = (await history.Revision(token)) + "-fixture" }, token))!;
         async Task<string> Call(string name, object arguments)
         {
-            var reply = await ResearchMcp.Invoke(run.Id, run.Generation, key, JsonSerializer.SerializeToElement(new
+            var reply = await ResearchMcp.Invoke(run.Id, run.Generation, session, JsonSerializer.SerializeToElement(new
             {
                 method = "tools/call", id = 1, @params = new { name, arguments },
             }), store, log, access, market, token);

@@ -8,6 +8,6 @@
     <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
     <ProjectReference Include="../Simulator.Contracts/Simulator.Contracts.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="appsettings.json" Condition="'$(PostgresTests)' != 'true'" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

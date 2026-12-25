@@ -16,7 +16,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223011740_Init";
+    public override string LastMigrationId => "20261225190000_Init";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -280,7 +280,10 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.HasIndex("Exchange", "Market", "Symbol")
                     .IsUnique();
 
-                b.ToTable("instruments");
+                b.ToTable("instruments", t =>
+                    {
+                        t.HasCheckConstraint("instruments_positive_id", "id>0");
+                    });
             });
 
         modelBuilder.Entity("Simulator.Application.Storage.NewsRow", b =>

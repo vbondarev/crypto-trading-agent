@@ -48,7 +48,7 @@ public sealed class ResearchTests : IDisposable
         Assert.Equal(new[] { "Подготовка данных", "Недостаточно данных", "Запуск координатора", "Анализ",
             "Восстановление", "Завершено", "Ошибка", "Отменено", "Проверка пройдена", "Рынок завершён" },
             JsonSerializer.Deserialize<string[]>(JsonSerializer.Serialize(Enum.GetValues<ResearchStatus>())));
-        Assert.Equal(new[] { "stopping", "stopped", "running", "login", "lost", "done", "limit", "retry", "failed" },
+        Assert.Equal(new[] { "stopping", "stopped", "running", "login", "lost", "done", "limit", "retry", "modelUnavailable", "failed" },
             JsonSerializer.Deserialize<string[]>(JsonSerializer.Serialize(Enum.GetValues<CoordinatorStatus>())));
     }
 
@@ -59,6 +59,11 @@ public sealed class ResearchTests : IDisposable
         {
             Session = "session", Generation = 3, ContextRead = true, DataVersion = "snapshot",
         };
+        var unavailable = ResearchTransitions.Transition(run, new(CoordinatorStatus.ModelUnavailable));
+        Assert.Equal(ResearchStatus.Error, unavailable.State);
+        Assert.False(unavailable.Active);
+        Assert.Equal(run.Generation, unavailable.Generation);
+        Assert.Contains("модель", unavailable.Reason);
         var next = ResearchTransitions.Transition(run, new(CoordinatorStatus.Lost));
         Assert.Null(next.Session);
         Assert.False(next.ContextRead);

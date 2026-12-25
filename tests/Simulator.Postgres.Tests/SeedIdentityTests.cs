@@ -15,7 +15,7 @@ public sealed class SeedIdentityTests : TestDatabase
         var path = Path.GetTempFileName();
         try
         {
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, rows = new[] { row } }), Token);
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = table switch { "coins" => 4, "instruments" or "project_sources" => 2, _ => 1 }, rows = new[] { row } }), Token);
             var totals = await DirectoryInitializer.InitializeAsync(db, new Dictionary<string, string> { [table] = path },
                 NullLogger.Instance, Token);
             return totals[table];
@@ -36,70 +36,60 @@ public sealed class SeedIdentityTests : TestDatabase
         await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db, "instruments", seed));
         await using var transaction = await db.Database.BeginTransactionAsync(Token);
         var created = await db.Resolve("XRPUSDT", Token);
-        Assert.Equal(1L, created.Id);
+        Assert.True(created.Id > 0);
         await transaction.CommitAsync(Token);
-        var match = seed with { id = created.Id, symbol = created.Symbol };
+        var match = SyntheticDirectory.Instrument(created.Symbol);
         Assert.Equal(new SeedCounts(0, 0, 1), await ApplyAsync(db, "instruments", match));
     }
 
     [Fact]
-    public async Task RankSwapChecksTheFinalStateAndPreservesUnrankedCoins()
+    public async Task CoinIdentitySurvivesReorderingAndDuplicateRejection()
     {
         await using var db = new ResearchDb(OwnerConnection);
-        var extra = new { cmc_id = 9100001, rank = (int?)null, symbol = "EXTRA", name = "Extra",
-            network = (string?)null, address = (string?)null, instrument_id = (long?)null,
-            snapshot_utc = "2026-01-01T00:00:00Z" };
-        Assert.Equal(new SeedCounts(1, 0, 0), await ApplyAsync(db, "coins", extra));
-        var files = DirectoryInitializer.DefaultFiles();
-        var rows = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(files["coins"], Token))!["rows"]!;
-        rows[0]!["rank"] = 2;
-        rows[1]!["rank"] = 1;
-        var path = Path.GetTempFileName();
-        try
-        {
-            var input = new Dictionary<string, string> { ["coins"] = path };
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, rows }), Token);
-            var counts = await DirectoryInitializer.InitializeAsync(db, input, NullLogger.Instance, Token);
-            Assert.Equal(new SeedCounts(0, 2, 98), counts["coins"]);
-            rows[1]!["rank"] = 2;
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, rows }), Token);
-            var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
-                DirectoryInitializer.InitializeAsync(db, input, NullLogger.Instance, Token));
-            Assert.Equal(Npgsql.PostgresErrorCodes.UniqueViolation, error.SqlState);
-            Assert.True(await db.Database.SqlQueryRaw<bool>("""
-                SELECT count(*)=101 AND count(rank)=100 AND count(*) FILTER (
-                    WHERE (cmc_id,rank) IN ((9000001,2),(9000002,1)) OR (cmc_id=9100001 AND rank IS NULL)
-                )=3 AS "Value" FROM coins
-                """).SingleAsync(Token));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        await db.Database.ExecuteSqlRawAsync("INSERT INTO coins(symbol,name) VALUES ('EXTRA','Extra')", Token);
+        const string snapshot = """
+            SELECT jsonb_agg(c ORDER BY id)::text AS "Value" FROM coins c
+            """;
+        var before = await db.Database.SqlQueryRaw<string>(snapshot).SingleAsync(Token);
+        var path = Fixture.Files()["coins"];
+        var input = new Dictionary<string, string> { ["coins"] = path };
+        var file = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path, Token))!;
+        var rows = new System.Text.Json.Nodes.JsonArray(file["rows"]!.AsArray()
+            .Reverse().Select(row => row!.DeepClone()).ToArray());
+        file["rows"] = rows;
+        await File.WriteAllTextAsync(path, file.ToJsonString(), Token);
+        var counts = await DirectoryInitializer.InitializeAsync(db, input, NullLogger.Instance, Token);
+        Assert.Equal(new SeedCounts(0, 0, 100), counts["coins"]);
+        Assert.Equal(before, await db.Database.SqlQueryRaw<string>(snapshot).SingleAsync(Token));
+        rows[0]!["name"] = "must roll back";
+        rows[99]!["id"] = 99;
+        await File.WriteAllTextAsync(path, file.ToJsonString(), Token);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            DirectoryInitializer.InitializeAsync(db, input, NullLogger.Instance, Token));
+        Assert.Equal(before, await db.Database.SqlQueryRaw<string>(snapshot).SingleAsync(Token));
+        Assert.True(await db.Database.SqlQueryRaw<bool>("""
+            SELECT count(*)=101 AND count(*) FILTER (WHERE
+                (id,symbol) IN ((1,'BTC'),(2,'ETH'),(101,'EXTRA')))=3 AS "Value"
+            FROM coins
+            """).SingleAsync(Token));
     }
 
     [Fact]
-    public async Task NeitherSeededNorLocallyCreatedInstrumentCanBeReassigned()
+    public async Task InstrumentIdentityUsesAllThreeFieldsAndReusesGeneratedIds()
     {
         await using var db = new ResearchDb(OwnerConnection);
-        var seed = new { id = -100L, exchange = "Bybit", market = "linear", symbol = "SYNTHUSDT" };
-        Assert.Equal(new SeedCounts(1, 0, 0), await ApplyAsync(db, "instruments", seed));
-        await db.Database.ExecuteSqlRawAsync("""
-            INSERT INTO instruments(id,exchange,market,symbol) VALUES (101,'Bybit','linear','LOCALUSDT')
-            """, Token);
-        foreach (var original in new[] { seed, seed with { id = 101L, symbol = "LOCALUSDT" } })
+        var linear = SyntheticDirectory.Instrument("SYNTHUSDT");
+        var spot = new { exchange = "Bybit", market = "spot", symbol = "SYNTHUSDT" };
+        var other = new { exchange = "Other", market = "linear", symbol = "SYNTHUSDT" };
+        foreach (var seed in new[] { linear, spot, other })
         {
-            foreach (var changed in new[]
-            {
-                original with { exchange = "Other" },
-                original with { market = "spot" },
-                original with { symbol = "OTHERUSDT" },
-            })
-            {
-                await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db, "instruments", changed));
-            }
-            Assert.Equal(new SeedCounts(0, 0, 1), await ApplyAsync(db, "instruments", original));
+            Assert.Equal(new SeedCounts(1, 0, 0), await ApplyAsync(db, "instruments", seed));
+            Assert.Equal(new SeedCounts(0, 0, 1), await ApplyAsync(db, "instruments", seed));
         }
+        Assert.True(await db.Database.SqlQueryRaw<bool>("""
+            SELECT count(*)=3 AND count(DISTINCT id)=3 AND bool_and(id>0) AS "Value"
+            FROM instruments WHERE symbol='SYNTHUSDT'
+            """).SingleAsync(Token));
     }
 
     [Theory]
@@ -108,15 +98,15 @@ public sealed class SeedIdentityTests : TestDatabase
     public async Task PublisherResetRequiresFreshChannelProof(bool includeChannels)
     {
         await using var db = new ResearchDb(OwnerConnection);
-        var files = DirectoryInitializer.DefaultFiles();
+        var files = Fixture.Files();
         var publishers = await File.ReadAllTextAsync(files["news_publishers"], Token);
         var channels = await File.ReadAllTextAsync(files["news_channels"], Token);
         var publisherFile = Path.GetTempFileName();
         var channelFile = Path.GetTempFileName();
         try
         {
-            await File.WriteAllTextAsync(publisherFile, publishers.Replace("ФРС", "Updated Fed"), Token);
-            await File.WriteAllTextAsync(channelFile, channels.Replace("2026-12-22T18:46:58", "2026-12-23T18:46:58"), Token);
+            await File.WriteAllTextAsync(publisherFile, publishers.Replace("Synthetic Fed", "Updated Fed"), Token);
+            await File.WriteAllTextAsync(channelFile, channels.Replace("2024-01-01T00:00:00", "2024-01-02T00:00:00"), Token);
             var batch = new Dictionary<string, string> { ["news_publishers"] = publisherFile };
             if (includeChannels)
             {

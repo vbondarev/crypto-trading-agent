@@ -12,8 +12,8 @@ using Simulator.Application.Storage;
 namespace Simulator.Application.Storage.Migrations;
 
 [DbContext(typeof(ResearchDb))]
-[Migration("20261223011740_Init")]
-partial class _20261223011740_Init
+[Migration("20261225190000_Init")]
+partial class _20261225190000_Init
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -278,7 +278,10 @@ partial class _20261223011740_Init
                 b.HasIndex("Exchange", "Market", "Symbol")
                     .IsUnique();
 
-                b.ToTable("instruments");
+                b.ToTable("instruments", t =>
+                    {
+                        t.HasCheckConstraint("instruments_positive_id", "id>0");
+                    });
             });
 
         modelBuilder.Entity("Simulator.Application.Storage.NewsRow", b =>

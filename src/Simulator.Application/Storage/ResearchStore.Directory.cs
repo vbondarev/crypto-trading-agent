@@ -12,7 +12,8 @@ internal sealed partial class ResearchStore
             """).SingleAsync(token);
     }
 
-    internal async Task<NewsSelection> SelectNewsAsync(string symbol, CancellationToken token)
+    internal async Task<NewsSelection> SelectNewsAsync(string symbol, CancellationToken token,
+        Guid? runId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
         await using var db = Open();
@@ -20,11 +21,16 @@ internal sealed partial class ResearchStore
         var version = await db.Database.SqlQueryRaw<DirectoryVersion>("""
             SELECT storage_id AS "Storage", generation AS "Generation" FROM news_directory
             """).SingleAsync(token);
+        var asset = await db.Database.SqlQuery<string>($"""
+            SELECT 'coin:'||b.id AS "Value" FROM instruments i JOIN coins b ON b.instrument_id=i.id
+            WHERE i.symbol={symbol} AND i.exchange='Bybit' AND i.market='linear'
+              AND ({runId}::uuid IS NULL OR EXISTS (
+                  SELECT FROM research_runs r WHERE r.id={runId}::uuid AND r.instrument_id=i.id))
+            """).SingleOrDefaultAsync(token);
         var channels = await db.Database.SqlQuery<NewsChannel>($"""
-            WITH matches AS (
+            WITH links AS (
                 SELECT * FROM project_sources WHERE symbol={symbol} AND status='verified' AND btrim(proof)<>''
-            ), links AS (
-                SELECT * FROM matches WHERE (SELECT count(DISTINCT asset) FROM matches)=1
+                    AND asset={asset}::text
             )
             SELECT c.id AS "Id", p.id AS "Publisher", p.name AS "Name", p.category AS "Category",
                 (c.verification='trial') AS "Trial", c.limitations AS "Limitations",

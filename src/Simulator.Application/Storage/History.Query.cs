@@ -84,7 +84,7 @@ internal sealed partial class History
 
     private static async Task CheckSession(ResearchDb db, string id, Contracts.Studies.Research expected, CancellationToken token)
     {
-        await db.LockJournal(-1, token);
+        await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var key = Guid.Parse(id);
         if (expected.Id != id || expected.Session == null || !await db.Set<RunRow>().AnyAsync(r =>
             r.Id == key && r.Active && !r.Cancelling && r.ContextRead &&

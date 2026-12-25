@@ -54,31 +54,16 @@ RUN install -d -o app -g app /data
 USER $APP_UID
 ENTRYPOINT ["dotnet", "Simulator.Importer.dll"]
 
-# Отдельная цель только для тестов. Исходники тестов поступают отдельным контекстом.
-FROM projects AS postgres-build
-ENV PostgresTests=true
-COPY src/Simulator.WebApi/Simulator.WebApi.csproj src/Simulator.WebApi/
-COPY src/Simulator.Coordinator/Simulator.Coordinator.csproj src/Simulator.Coordinator/
-COPY src/Simulator.Importer/Simulator.Importer.csproj src/Simulator.Importer/
-COPY src/Simulator.Migrator/Simulator.Migrator.csproj src/Simulator.Migrator/
-COPY --from=pgtests /Simulator.Core.Tests/Simulator.Core.Tests.csproj tests/Simulator.Core.Tests/
-RUN dotnet restore tests/Simulator.Core.Tests
-COPY src/Simulator.Contracts/ src/Simulator.Contracts/
-COPY src/Simulator.Hosting/ src/Simulator.Hosting/
-COPY src/Simulator.DatabaseHosting/ src/Simulator.DatabaseHosting/
-COPY src/Simulator.Application/ src/Simulator.Application/
-COPY src/Simulator.Core/ src/Simulator.Core/
-COPY src/Simulator.WebApi/ src/Simulator.WebApi/
-COPY src/Simulator.Coordinator/ src/Simulator.Coordinator/
-COPY src/Simulator.Importer/ src/Simulator.Importer/
-COPY src/Simulator.Migrator/ src/Simulator.Migrator/
-COPY --from=pgtests /Simulator.Postgres.Tests/ tests/Simulator.Postgres.Tests/
-RUN dotnet build tests/Simulator.Core.Tests -c Release --no-restore
+FROM projects AS postgres-tests-build
+COPY src/ src/
+COPY tests/ tests/
+RUN dotnet publish tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj -c Release --self-contained false -o /out \
+    -p:PostgresTests=true -p:ExcludeResearchSeed=true
 
-# В тестовый контейнер переносим только проверяемую сборку с зависимостями.
+# Одна сборка для проверок PostgreSQL и браузерных сценариев на хосте.
 FROM mcr.microsoft.com/dotnet/aspnet@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30 AS postgres-tests
 WORKDIR /fixture
-COPY --from=postgres-build /src/tests/Simulator.Core.Tests/bin/Release/postgres/net11.0/ ./
+COPY --from=postgres-tests-build /out/ ./
 USER $APP_UID
 
 FROM mcr.microsoft.com/dotnet/aspnet@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30

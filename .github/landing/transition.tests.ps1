@@ -12,6 +12,11 @@ foreach ($image in $LegacyMigrator,$Migrator,$Importer,$Web,$Coordinator) {
 }
 $env:CODEX_SIMULATION='1'
 . "$PSScriptRoot/test-env.ps1"
+$inputs = Join-Path $root.FullName 'synthetic'
+New-SyntheticFixture $inputs
+$settingsMount = "type=bind,src=$inputs/appsettings.json,dst=/app/appsettings.json,readonly"
+$seedMount = "type=bind,src=$inputs/Seed,dst=/seed,readonly"
+$bundleMount = "type=bind,src=$inputs/bundle.json,dst=/app/bundle.json,readonly"
 $owner = Get-Content -Raw $env:POSTGRES_OWNER_FILE | ConvertFrom-Json
 $app = Get-Content -Raw $env:POSTGRES_APP_FILE | ConvertFrom-Json
 $legacy = git show 60dc7003080f483e087277b1b90efb0c286a66cf:docker/init.sh
@@ -34,14 +39,14 @@ function Start-SyntheticDatabase([switch]$Legacy, [string]$Storage=$volume) {
 }
 function Invoke-RoleCheck([string]$File,[string]$Role,[string]$Image,[bool]$Valid) {
     $PSNativeCommandUseErrorActionPreference=$false
-    $output=docker run --rm --network $network --mount "type=bind,src=$File,dst=/run/secrets/$Role,readonly" $Image --check-role 2>&1
+    $output=docker run --rm --network $network --mount $settingsMount --mount "type=bind,src=$File,dst=/run/secrets/$Role,readonly" $Image --check-role 2>&1
     if (($LASTEXITCODE -eq 0) -ne $Valid -or "$output".Contains($app.Password) -or "$output".Contains($owner.Password) -or "$output".Contains('wrong-marker')) { throw "Role verification failed $Role" }
 }
 function Test-PreviousReport {
     $webId=$coordId=$null
     try {
-        $coordId=docker run --rm -d --network $network --network-alias coordinator -e CODEX_SIMULATION=1 $Coordinator
-        $webId=docker run --rm -d --network $network --network-alias web -e CODEX_SIMULATION=1 `
+        $coordId=docker run --rm -d --network $network --network-alias coordinator -e CODEX_SIMULATION=1 --mount $settingsMount $Coordinator
+        $webId=docker run --rm -d --network $network --network-alias web -e CODEX_SIMULATION=1 --mount $settingsMount --mount $bundleMount `
             --mount "type=bind,src=$env:POSTGRES_WEB_FILE,dst=/run/secrets/web,readonly" $Web
         $run=docker exec $db psql -XqAt -U research_owner -d research -c "SELECT replace(id::text,'-','') FROM research_runs"
         @'
@@ -79,7 +84,7 @@ try {
     docker network create --internal $network | Out-Null
     docker volume create $volume | Out-Null
     Start-SyntheticDatabase -Legacy
-    docker run --rm --network $network --mount "type=bind,src=$env:POSTGRES_OWNER_FILE,dst=/run/secrets/owner,readonly" $LegacyMigrator
+    docker run --rm --network $network --mount $settingsMount --mount "type=bind,src=$env:POSTGRES_OWNER_FILE,dst=/run/secrets/owner,readonly" $LegacyMigrator
     $report='{"start":1,"end":2,"coverage":[],"events":[],"summary":"legacy","acquisition":null}'
     $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($report)))
     $sql="INSERT INTO accounts(codex_owner_key,created_at) VALUES('fixture:ci',now());
@@ -91,7 +96,7 @@ INSERT INTO research_changes(version,run_id,recorded_at,state) SELECT 1,id,now()
 INSERT INTO research_news(run_id,sources,evidence,report,digest) SELECT id,'Fed','{}','$report','$digest' FROM research_runs;"
     $sql | docker exec -i $db psql -XqAt -U research_owner -d research -v ON_ERROR_STOP=1
     $before=Get-Checkpoint
-    if ($before -notmatch '^[a-f0-9]{32}\|[a-f0-9]{32}\|f\|3$') {throw 'Invalid reference'}
+    if ($before -notmatch '^[a-f0-9]{32}\|[a-f0-9]{32}\|f\|4$') {throw 'Invalid reference'}
     docker stop $db | Out-Null
     Start-SyntheticDatabase
     foreach ($role in 'app','owner') {
@@ -112,8 +117,8 @@ INSERT INTO research_news(run_id,sources,evidence,report,digest) SELECT id,'Fed'
     $ownerMount = "type=bind,src=$env:POSTGRES_OWNER_FILE,dst=/run/secrets/owner,readonly"
     foreach ($mode in 'schema','init') {
         $PSNativeCommandUseErrorActionPreference = $false
-        $arguments = if ($mode -eq 'schema') { @() } else { @('init') }
-        $null = docker run --rm --network $network --mount $ownerMount $Migrator @arguments 2>&1
+        $arguments = if ($mode -eq 'schema') { @($Migrator) } else { @('--mount',$seedMount,$Migrator,'init','--directory','/seed') }
+        $null = docker run --rm --network $network --mount $ownerMount --mount $settingsMount @arguments 2>&1
         $result = $LASTEXITCODE
         $PSNativeCommandUseErrorActionPreference = $true
         if ($result -ne 1 -or (Get-Checkpoint) -cne $before) { throw 'Legacy database must be refused without changes' }
@@ -126,8 +131,11 @@ INSERT INTO research_news(run_id,sources,evidence,report,digest) SELECT id,'Fed'
     $common=@('run','-d','--rm','--name',$db,'--network',$network,'--network-alias','db','--mount',$mount,'-e','PGDATA=/var/lib/postgresql/data/cluster')
     foreach ($pass in 1,2) {
         Start-SyntheticDatabase -Storage $fresh
-        docker run --rm --network $network --mount $ownerMount $Migrator
-        docker run --rm --network $network --mount $ownerMount $Migrator init
+        docker run --rm --network $network --mount $ownerMount --mount $settingsMount $Migrator
+        $history = docker exec $db psql -XAt -U research_owner -d research -c $migrationQuery
+        if ($history -cne $migrationHistory) { throw 'Unexpected migration history' }
+        docker run --rm --network $network --mount $ownerMount --mount $settingsMount --mount $seedMount $Migrator init --directory /seed
+        Assert-SeedCoins (docker exec $db psql -XAt -U research_owner -d research -c $coinsQuery) "$inputs/Seed"
         if ($pass -eq 1) {
             $sql | docker exec -i $db psql -XqAt -U research_owner -d research -v ON_ERROR_STOP=1
             $expected = Get-Checkpoint
@@ -146,5 +154,9 @@ INSERT INTO research_news(run_id,sources,evidence,report,digest) SELECT id,'Fed'
     foreach ($file in 'app','owner','invalid','init.sh') {[IO.File]::Delete((Join-Path $root.FullName $file))}
     foreach ($name in 'APP','OWNER','WEB') { [IO.File]::Delete((Join-Path $dir.FullName $name)) }
     $dir.Delete()
+    foreach ($table in $seedTables) { [IO.File]::Delete("$inputs/Seed/$table.json") }
+    [IO.Directory]::Delete("$inputs/Seed")
+    foreach ($name in 'appsettings.json','bundle.json') { [IO.File]::Delete("$inputs/$name") }
+    [IO.Directory]::Delete($inputs)
     $root.Delete()
 }

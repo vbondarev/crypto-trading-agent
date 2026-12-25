@@ -1,5 +1,5 @@
 param([ValidateSet('Permanent','TestStart','TestCheck','TestCleanup','Wait')][string]$Mode = 'Wait',
-    [switch]$CheckMigrationFailure,
+    [switch]$CheckMigrationFailure, [switch]$LocalAcceptance,
     [string]$StartAt, [switch]$Recreate,
     [ValidateSet('Pull','Import')][string]$Operation,
     [string]$HistoryFile)
@@ -23,11 +23,28 @@ if (($Operation -and ($test -or $StartAt)) -or ([bool]$HistoryFile -ne ($Operati
     ($StartAt -and ($test -or $StartAt -cne $address)) -or ($Recreate -and !$StartAt)) {
     throw 'Проверьте режим запуска и адрес'
 }
-$seedRoot = if ($test) {
-    if ($env:RESEARCH_SEED_DIR) { throw 'Test data must come from the repository' }
-    Join-Path $PWD 'src/Simulator.Migrator/Seed'
+if ($LocalAcceptance -and (!$test -or $env:CI -or $env:GITHUB_ACTIONS -or $env:GITHUB_ENV -or
+    $env:DOCKER_HOST -or $env:RESEARCH_SEED_DIR -or $project -cnotmatch '\Apair-[0-9a-f-]{36}\z')) {
+    throw 'Local acceptance requires a new local project without overrides'
+}
+if ($test) {
+    . "$PSScriptRoot/test-env.ps1" -HelpersOnly
+    $root = Split-Path $env:POSTGRES_OWNER_FILE
+    Assert-TestEnvironmentDirectory $root
+    if ($env:RESEARCH_SEED_DIR) { throw 'Test seed override is forbidden' }
+    # Штатный Compose монтирует Seed из корня проекта в /seed.
+    $seedRoot = Join-Path $PWD.Path 'src/Simulator.Migrator/Seed'
+    if ($LocalAcceptance) {
+        $endpoint = docker context inspect --format '{{.Endpoints.docker.Host}}'
+        if ($endpoint -cnotin 'npipe:////./pipe/dockerDesktopLinuxEngine','npipe:////./pipe/docker_engine','unix:///var/run/docker.sock') {
+            throw 'Local Docker required for acceptance'
+        }
+        if ($Mode -eq 'TestStart') { $CheckMigrationFailure = $true }
+    }
+    Assert-InputItem $seedRoot $true
+    foreach ($table in $seedTables) { Assert-InputItem "$seedRoot/$table.json" $false }
 } elseif ($env:RESEARCH_SEED_DIR -and [IO.Path]::IsPathFullyQualified($env:RESEARCH_SEED_DIR)) {
-    (Get-Item -LiteralPath $env:RESEARCH_SEED_DIR -ErrorAction Stop).FullName
+    $seedRoot = (Get-Item -LiteralPath $env:RESEARCH_SEED_DIR -ErrorAction Stop).FullName
 } else { throw 'Set RESEARCH_SEED_DIR to the reviewed directory of JSON files' }
 if (!(Test-Path -LiteralPath $seedRoot -PathType Container)) { throw 'Missing seed directory' }
 $lease = $null
@@ -170,8 +187,64 @@ try {
         return $address
     }
     $label = "label=com.docker.compose.project=$project"
-    $ids = @(docker ps -aq --filter $label)
+    $ids = @(docker ps -aq --no-trunc --filter $label)
     $network = $model.networks.default.name
+    $cleanupMarker = Join-Path $root 'started-project'
+    if ($Mode -eq 'TestCleanup') {
+        foreach ($role in 'OWNER','APP','WEB') {
+            if ((Get-Item "Env:POSTGRES_${role}_FILE" -ErrorAction SilentlyContinue).Value -cne (Join-Path $root $role)) {
+                throw 'Unexpected test credential path'
+            }
+        }
+        $existingVolumes = @(docker volume ls -q | Where-Object { $_ -cin $volumes })
+        $hasNetwork = (docker network ls --format '{{.Name}}') -ccontains $network
+        if ($ids.Count -or $existingVolumes.Count -or $hasNetwork) {
+            Assert-InputItem $cleanupMarker $false
+            if ([IO.File]::ReadAllText($cleanupMarker) -cne $project) { throw 'Unexpected cleanup project' }
+            if ($ids.Count) {
+                foreach ($container in (docker inspect @ids | ConvertFrom-Json)) {
+                    if ($container.Config.Labels.'com.docker.compose.project' -cne $project -or
+                        $container.Config.Labels.'com.docker.compose.service' -cnotin $model.services.PSObject.Properties.Name -or
+                        ($container.Mounts | Where-Object { $_.Type -ceq 'volume' -and $_.Name -cnotin $volumes })) {
+                        throw 'Unexpected cleanup container'
+                    }
+                }
+            }
+            if ($hasNetwork) {
+                $matchingNetworks = @(docker network ls --no-trunc --format '{{.ID}} {{.Name}}' |
+                    Where-Object { ($_ -split ' ', 2)[1] -ceq $network })
+                if ($matchingNetworks.Count -ne 1) { throw 'Ambiguous cleanup network' }
+                $networkId = ($matchingNetworks[0] -split ' ', 2)[0]
+                $networkInfo = docker network inspect $networkId | ConvertFrom-Json | Select-Object -First 1
+                if ($networkInfo.Labels.'com.docker.compose.project' -cne $project -or
+                    $networkInfo.Labels.'com.docker.compose.network' -cne 'default' -or
+                    ($networkInfo.Containers.PSObject.Properties.Name | Where-Object { $_ -and $_ -cnotin $ids })) {
+                    throw 'Unexpected cleanup network'
+                }
+            }
+            foreach ($volumeName in $existingVolumes) {
+                $volumeInfo = docker volume inspect $volumeName | ConvertFrom-Json | Select-Object -First 1
+                $volumeKey = $volumeName.Substring($project.Length + 1)
+                if ($volumeInfo.Labels.'com.docker.compose.project' -cne $project -or
+                    $volumeInfo.Labels.'com.docker.compose.volume' -cne $volumeKey -or
+                    (docker ps -aq --no-trunc --filter "volume=$volumeName" | Where-Object { $_ -cnotin $ids })) {
+                    throw 'Unexpected cleanup volume'
+                }
+            }
+            docker @compose down -v
+        }
+        if (Test-Path -LiteralPath $cleanupMarker) {
+            Assert-InputItem $cleanupMarker $false
+            if ([IO.File]::ReadAllText($cleanupMarker) -cne $project) { throw 'Unexpected cleanup project' }
+            [IO.File]::Delete($cleanupMarker)
+        }
+        Remove-TestEnvironmentFiles $root
+        $env:POSTGRES_OWNER_FILE = $null
+        $env:POSTGRES_APP_FILE = $null
+        $env:POSTGRES_WEB_FILE = $null
+        $env:RESEARCH_DB_PORT = $null
+        return
+    }
     if ($Mode -eq 'TestStart') {
         if ($ids.Count -or (docker network ls --format '{{.Name}}') -ccontains $network -or
             (docker volume ls -q | Where-Object { $_ -cin $volumes }) -or (docker ps -q --filter "publish=$port")) {
@@ -181,6 +254,7 @@ try {
             $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, [int]$address)
             try { $probe.Start() } finally { $probe.Stop() }
         }
+        $null = New-Item -ItemType File -Path $cleanupMarker -Value $project
         Initialize-ProjectVolume
         if ($CheckMigrationFailure) {
             # Имитация неверной настройки только для мигратора в одноразовом проекте.
@@ -200,16 +274,20 @@ try {
             Write-Host 'Startup blocked after migration failure'
             # Проверяем обе разовые команды до запуска служб. Повтор добавляет версию свечи.
             docker @compose run --rm --no-deps -T migrate
-            $empty = docker @compose exec -T db psql -XAt -U research_owner -d research -c 'SELECT (SELECT count(*) FROM news_publishers), (SELECT count(*) FROM instruments), (SELECT count(*) FROM news_directory)'
-            if ($empty -ne '0|0|0') { throw 'Migration seeded application data' }
+            $history = docker @compose exec -T db psql -XAt -U research_owner -d research -c $migrationQuery
+            if ($history -cne $migrationHistory) { throw 'Unexpected migration history' }
+            $empty = docker @compose exec -T db psql -XAt -U research_owner -d research -c 'SELECT (SELECT count(*) FROM news_publishers), (SELECT count(*) FROM instruments), (SELECT count(*) FROM news_directory), (SELECT count(*) FROM coins)'
+            if ($empty -ne '0|0|0|0') { throw 'Migration seeded application data' }
             docker @compose run --rm --no-deps -T initialize
+            Assert-SeedCoins (docker @compose exec -T db psql -XAt -U research_owner -d research -c $coinsQuery) $seedRoot -AllowRevisionCount:(!$LocalAcceptance)
             $probe = '{"symbol":"SOLUSDT","opened":1704056340000,"closed":1704056400000,"available":1704056400001,"open":1,"high":2,"low":1,"close":2,"volume":0,"source":"Bybit linear 1m"}'
             foreach ($expected in 1,2) {
                 $probe | docker @compose run --rm --no-deps -T importer
                 docker @compose run --rm --no-deps -T migrate
                 docker @compose run --rm --no-deps -T initialize
-                $counts = docker @compose exec -T db psql -XAt -U research_owner -d research -c 'SELECT (SELECT count(*) FROM "__EFMigrationsHistory"), count(*) FROM candle_versions'
-                if ($counts -ne "1|$expected") { throw 'Unexpected history after migration or import' }
+                $counts = docker @compose exec -T db psql -XAt -U research_owner -d research -c "SELECT ($migrationQuery), count(*) FROM candle_versions"
+                if ($counts -cne "$migrationHistory|$expected") { throw 'Unexpected history after migration or import' }
+                Assert-SeedCoins (docker @compose exec -T db psql -XAt -U research_owner -d research -c $coinsQuery) $seedRoot -AllowRevisionCount:(!$LocalAcceptance)
             }
             if (docker ps -q --filter $label --filter label=com.docker.compose.service=web) { throw 'Unexpected Web startup' }
             if (docker ps -q --filter $label --filter label=com.docker.compose.service=coordinator) { throw 'Unexpected coordinator startup' }
@@ -238,7 +316,10 @@ try {
             throw 'Unexpected test container'
         }
         foreach ($m in $c.Mounts) {
-            if ($role -eq 'initialize' -and $m.Type -eq 'bind' -and !$m.RW -and $m.Destination -ceq '/seed') { continue }
+            if ($role -eq 'initialize' -and $m.Type -eq 'bind' -and !$m.RW -and $m.Destination -ceq '/seed') {
+                if ($IsLinux -and $m.Source -cne $seedRoot) { throw 'Wrong test seed' }
+                continue
+            }
             if ($m.Type -eq 'bind' -and !$m.RW -and (
                 $m.Destination -cin @($secrets[$role] | ForEach-Object { "/run/secrets/$_" }))) { continue }
             if ($m.Type -ne 'volume' -or $m.Name -cne "$($project)_$($paths[$role][$m.Destination])" -or
@@ -250,10 +331,6 @@ try {
             $actual = $c.NetworkSettings.Ports.$target
             if ($actual.Count -ne 1 -or $actual[0].HostIp -ne '127.0.0.1' -or $actual[0].HostPort -cne $expected) { throw 'Unexpected test address' }
         }
-    }
-    if ($Mode -eq 'TestCleanup') {
-        docker @compose down -v
-        return
     }
     if ($Mode -eq 'TestCheck') { return }
     Wait-LandingServices

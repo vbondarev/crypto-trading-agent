@@ -169,12 +169,14 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
           echo "NODE_PATH=$RUNNER_TEMP/browser/node_modules" >> "$GITHUB_ENV"
           node ../harness/.github/landing/history.cjs > "$RUNNER_TEMP/history.jsonl"
+      - name: Подготовить окружение изолированного Docker Compose
+        id: pair-env
+        shell: pwsh
+        run: ./.github/landing/test-env.ps1 -Export
       - name: Запустить изолированный Docker Compose
         id: pair
         shell: pwsh
-        run: |
-          ./.github/landing/test-env.ps1 -Export
-          ./.github/landing/ready.ps1 -Mode TestStart -CheckMigrationFailure
+        run: ./.github/landing/ready.ps1 -Mode TestStart -CheckMigrationFailure
       - name: Дождаться готовности служб и загрузить историю
         run: |
           pwsh -File .github/landing/ready.ps1
@@ -222,7 +224,7 @@ jobs:
             stand/evidence/compose.log
           retention-days: 7
       - name: Остановить контейнеры и удалить тестовые данные
-        if: always() && steps.pair.outcome == 'success'
+        if: always() && steps.pair-env.outcome == 'success'
         run: pwsh -File .github/landing/ready.ps1 -Mode TestCleanup
 
   landing-result:

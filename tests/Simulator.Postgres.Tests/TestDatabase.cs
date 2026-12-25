@@ -21,16 +21,22 @@ public abstract class TestDatabase : IAsyncLifetime
     }
 
     protected string OwnerConnection { get; } = IsolatedConnection();
+    private protected SyntheticDirectory Fixture { get; private set; } = null!;
+    protected virtual bool MacroOnly => false;
+    protected virtual bool WithoutEther => false;
     protected virtual bool InitializeDirectory => true;
 
     public async ValueTask InitializeAsync()
     {
         await using var db = new ResearchDb(OwnerConnection);
-        await db.Database.MigrateAsync(TestContext.Current.CancellationToken);
+        var token = TestContext.Current.CancellationToken;
+        Fixture = await DirectoryFixture.CreateCaseAsync();
+        await Fixture.WriteAsync(token, WithoutEther, MacroOnly);
+        await db.Database.MigrateAsync(token);
         if (InitializeDirectory)
         {
-            await DirectoryInitializer.InitializeAsync(db, DirectoryInitializer.DefaultFiles(),
-                NullLogger.Instance, TestContext.Current.CancellationToken);
+            await DirectoryInitializer.InitializeAsync(db, Fixture.Files(),
+                NullLogger.Instance, token);
         }
         Connection = new NpgsqlConnectionStringBuilder(OwnerConnection) { Options = "-c role=research_app" }.ConnectionString;
     }
@@ -40,7 +46,14 @@ public abstract class TestDatabase : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         await using var db = new ResearchDb(OwnerConnection);
-        await db.Database.EnsureDeletedAsync(CancellationToken.None);
-        GC.SuppressFinalize(this);
+        try
+        {
+            await db.Database.EnsureDeletedAsync(CancellationToken.None);
+        }
+        finally
+        {
+            Fixture?.Dispose();
+            GC.SuppressFinalize(this);
+        }
     }
 }

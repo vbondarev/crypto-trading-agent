@@ -5,6 +5,9 @@ namespace Simulator.Application.Storage;
 
 internal sealed class ResearchDb(string? connection) : DbContext
 {
+    internal const long ResearchJournalLock = -1;
+    internal const long MarketJournalLock = -2;
+
     // Инструменты EF строят модель без подключения к рабочему стенду.
     public ResearchDb() : this(null) { }
 
@@ -14,19 +17,24 @@ internal sealed class ResearchDb(string? connection) : DbContext
     {
         var applied = (await Database.GetAppliedMigrationsAsync(token)).ToArray();
         var known = Database.GetMigrations().ToArray();
-        // Мигратор допускает только префикс текущей истории. Инициализатор требует полную схему.
+        // Только мигратор может начать с пустой базы. Повтор требует точного совпадения истории.
         if (applied.Length == 0 && allowEmpty)
         {
             var exists = await Database.SqlQueryRaw<bool>("""
-                SELECT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace
-                    AND relkind IN ('r','p') AND relname <> '__EFMigrationsHistory') AS "Value"
+                SELECT (EXISTS (
+                    SELECT FROM pg_catalog.pg_class
+                    WHERE relnamespace='public'::regnamespace AND relkind NOT IN ('i','I')
+                        AND NOT (relkind='r' AND relname='__EFMigrationsHistory'))
+                    OR EXISTS (SELECT FROM pg_catalog.pg_proc WHERE pronamespace='public'::regnamespace)
+                    OR EXISTS (SELECT FROM pg_catalog.pg_type WHERE typnamespace='public'::regnamespace
+                        AND typtype IN ('d','e','r','m'))) AS "Value"
                 """).SingleAsync(token);
             if (!exists)
             {
                 return;
             }
         }
-        else if (applied.Length > 0 && applied.SequenceEqual(allowEmpty ? known.Take(applied.Length) : known))
+        else if (applied.Length > 0 && applied.SequenceEqual(known))
         {
             return;
         }
@@ -66,6 +74,7 @@ internal sealed class ResearchDb(string? connection) : DbContext
         news.HasOne<RunRow>().WithMany().HasForeignKey(x => x.RunId);
 
         var instruments = model.Entity<InstrumentRow>();
+        instruments.ToTable(t => t.HasCheckConstraint("instruments_positive_id", "id>0"));
         instruments.HasIndex(x => new { x.Exchange, x.Market, x.Symbol }).IsUnique();
         model.Entity<AccountRow>().HasIndex(x => x.CodexOwnerKey).IsUnique();
         var runs = model.Entity<RunRow>();
@@ -125,8 +134,8 @@ internal sealed class ResearchDb(string? connection) : DbContext
         }
     }
 
-    internal static InstrumentRow Instrument(string symbol, long id = 0) =>
-        new() { Id = id, Symbol = symbol, Exchange = "Bybit", Market = "linear" };
+    internal static InstrumentRow Instrument(string symbol) =>
+        new() { Symbol = symbol, Exchange = "Bybit", Market = "linear" };
 
     internal IQueryable<InstrumentRow> Instruments(string symbol) =>
         Set<InstrumentRow>().Where(i => i.Exchange == "Bybit" && i.Market == "linear" && i.Symbol == symbol);
@@ -142,7 +151,7 @@ internal sealed class ResearchDb(string? connection) : DbContext
         }
 
         // Проекция одной строки без изменения ключей, на которые ссылаются свечи.
-        var anchor = Set<InstrumentRow>().Where(i => i.Id == -1);
+        var anchor = Instruments("BTCUSDT");
         var delay = 2;
         while (!await anchor.Select(i => TryLock(id)).SingleAsync(token))
         {
@@ -161,7 +170,7 @@ internal sealed class ResearchDb(string? connection) : DbContext
                 throw new InvalidOperationException("Отсутствует начальный инструмент. Требуется отдельная инициализация.");
             }
 
-            await LockJournal(-2, token);
+            await LockJournal(MarketJournalLock, token);
             row = await Instruments(symbol).SingleOrDefaultAsync(token);
             if (row != null)
             {

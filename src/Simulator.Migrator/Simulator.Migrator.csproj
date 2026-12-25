@@ -3,7 +3,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <None Update="Seed/*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Seed/*.json" Condition="'$(PostgresTests)' != 'true' and '$(ExcludeResearchSeed)' != 'true'"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
     <ProjectReference Include="../Simulator.DatabaseHosting/Simulator.DatabaseHosting.csproj" />
   </ItemGroup>

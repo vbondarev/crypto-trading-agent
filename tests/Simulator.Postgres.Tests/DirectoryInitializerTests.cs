@@ -13,10 +13,10 @@ public sealed class DirectoryInitializerTests : TestDatabase
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static Task<IReadOnlyDictionary<string, SeedCounts>> ApplyAsync(
+    private Task<IReadOnlyDictionary<string, SeedCounts>> ApplyAsync(
         ResearchDb db, Dictionary<string, string>? files = null) =>
         Migrator.Program.InitializeAsync(db,
-            files?.Reverse().SelectMany(pair => new[] { pair.Key, pair.Value }).ToArray() ?? [],
+            (files ?? Fixture.Files()).Reverse().SelectMany(pair => new[] { pair.Key, pair.Value }).ToArray(),
             NullLogger.Instance, Token);
 
     private static async Task<JsonObject> ReadAsync(string path) =>
@@ -31,7 +31,7 @@ public sealed class DirectoryInitializerTests : TestDatabase
                 (SELECT jsonb_agg(c ORDER BY c.id) FROM news_channels c),
                 (SELECT jsonb_agg(p ORDER BY p.id) FROM news_publishers p),
                 (SELECT jsonb_agg(l ORDER BY l.symbol,l.url) FROM project_sources l),
-                (SELECT jsonb_agg(b ORDER BY b.rank) FROM coins b),
+                (SELECT jsonb_agg(b ORDER BY b.id) FROM coins b),
                 (SELECT jsonb_agg(i ORDER BY i.id) FROM instruments i)
             )::text AS "Value"
             """).SingleAsync(Token);
@@ -40,7 +40,7 @@ public sealed class DirectoryInitializerTests : TestDatabase
     public async Task InitialLoadRequiresAllFilesAndRollsBackAtEachStage()
     {
         await using var db = new ResearchDb(OwnerConnection);
-        var files = DirectoryInitializer.DefaultFiles();
+        var files = Fixture.Files();
         var empty = await SnapshotAsync(db);
         Assert.Equal("[null, null, null, null, null, null, null, null]", empty);
         foreach (var table in files.Keys)
@@ -67,13 +67,17 @@ public sealed class DirectoryInitializerTests : TestDatabase
 
         var inserted = await ApplyAsync(db, files);
         Assert.Equal(new SeedCounts(100, 0, 0), inserted["coins"]);
-        Assert.Equal(new SeedCounts(2, 0, 0), inserted["instruments"]);
+        Assert.Equal(new SeedCounts(3, 0, 0), inserted["instruments"]);
         Assert.Equal(new SeedCounts(6, 0, 0), inserted["project_sources"]);
         Assert.Equal(new SeedCounts(1, 0, 0), inserted["news_directory"]);
         Assert.True(await db.Database.SqlQueryRaw<bool>("""
             SELECT (SELECT count(*)=29 FROM news_publishers WHERE selected)
                 AND (SELECT count(*)=35 FROM news_channels c JOIN news_publishers p ON c.publisher=p.id WHERE p.selected)
-                AND (SELECT bool_and(cmc_id=9000000+rank AND instrument_id IS NULL) FROM coins)
+                AND (SELECT count(*)=100 AND min(id)=1 AND max(id)=100
+                    AND count(instrument_id)=3 FROM coins)
+                AND (SELECT count(*)=6 FROM project_sources s
+                    JOIN coins b ON s.asset='coin:'||b.id JOIN instruments i ON i.id=b.instrument_id
+                    WHERE (b.id,i.symbol) IN ((3,'ATOMUSDT'),(2,'ETHUSDT')) AND i.symbol=s.symbol)
                 AND (SELECT ready FROM init_state WHERE id=1) AS "Value"
             """).SingleAsync(Token));
         var saved = await SnapshotAsync(db);
@@ -89,6 +93,47 @@ public sealed class DirectoryInitializerTests : TestDatabase
     }
 
     [Fact]
+    public async Task InitialCoinSetRequiresExactlyOneHundredDistinctPositiveIdsAndFiveFields()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        var files = Fixture.Files();
+        var original = await ReadAsync(files["coins"]);
+        var empty = await SnapshotAsync(db);
+        foreach (var change in new Action<JsonObject>[]
+        {
+            file => file["version"] = 1,
+            file => file["rows"]!.AsArray().RemoveAt(99),
+            file =>
+            {
+                var added = file["rows"]![99]!.DeepClone();
+                added["id"] = 9100002;
+                file["rows"]!.AsArray().Add(added);
+            },
+            file => file["rows"]![99]!["id"] = 1,
+            file => file["rows"]![99]!["id"] = 0,
+            file => file["rows"]![99]!["extra"] = "reject",
+            file => file["rows"]![99]!.AsObject().Remove("network"),
+            file => file["rows"]![99]!["address"] = "forbidden",
+        })
+        {
+            var file = original.DeepClone().AsObject();
+            change(file);
+            await File.WriteAllTextAsync(files["coins"], file.ToJsonString(), Token);
+            await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db, files));
+            Assert.Equal(empty, await SnapshotAsync(db));
+        }
+
+        // Изменение значения с допустимым типом выявляет независимая сверка с эталоном.
+        var altered = original.DeepClone();
+        altered["rows"]![80]!["name"] = "unexpected";
+        await File.WriteAllTextAsync(files["coins"], altered.ToJsonString(), Token);
+        await Migrator.Program.InitializeAsync(db, ["--directory", Fixture.Seed], NullLogger.Instance, Token);
+        Assert.Equal(new long[] { 81 }, await db.Database.SqlQueryRaw<long>("""
+            SELECT id FROM coins WHERE name <> 'Synthetic ' || (id-0)::text
+            """).ToArrayAsync(Token));
+    }
+
+    [Fact]
     public async Task ChangedBatchProtectsManualEditsAndSkipsMissingRows()
     {
         await using var db = new ResearchDb(OwnerConnection);
@@ -101,7 +146,7 @@ public sealed class DirectoryInitializerTests : TestDatabase
         var path = Path.GetTempFileName();
         try
         {
-            var files = DirectoryInitializer.DefaultFiles();
+            var files = Fixture.Files();
             var publishers = await ReadAsync(files["news_publishers"]);
             var rows = publishers["rows"]!.AsArray();
             var local = rows.Single(p => (string?)p!["id"] == "126")!.DeepClone();
@@ -139,7 +184,7 @@ public sealed class DirectoryInitializerTests : TestDatabase
         await using var db = new ResearchDb(OwnerConnection);
         await ApplyAsync(db);
         await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false WHERE id='Bybit'", Token);
-        var channelFile = await ReadAsync(DirectoryInitializer.DefaultFiles()["news_channels"]);
+        var channelFile = await ReadAsync(Fixture.Files()["news_channels"]);
         var row = channelFile["rows"]!.AsArray().Single(r => (string?)r!["id"] == "Bybit")!;
         row["enabled"] = false;
         row["limitations"] = "new limits";
@@ -168,7 +213,7 @@ public sealed class DirectoryInitializerTests : TestDatabase
         await using var db = new ResearchDb(OwnerConnection);
         await ApplyAsync(db);
         var saved = await SnapshotAsync(db);
-        var files = DirectoryInitializer.DefaultFiles();
+        var files = Fixture.Files();
         var changed = await ReadAsync(files["coins"]);
         changed["rows"]![0]!["name"] = "will roll back";
         var links = await ReadAsync(files["project_sources"]);
@@ -195,6 +240,8 @@ public sealed class DirectoryInitializerTests : TestDatabase
                 rows => rows[0]!["host"] = "wrong.example.org",
                 rows => rows[0]!["format"] = "rss",
                 rows => rows[0]!["symbol"] = "WBTCUSDT",
+                rows => rows[0]!["asset"] = "fixture:atom",
+                rows => rows[0]!["asset"] = "coin:2",
                 rows => rows.Add(rows[0]!.DeepClone()),
             })
             {

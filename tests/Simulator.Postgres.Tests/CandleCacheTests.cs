@@ -342,7 +342,7 @@ public sealed partial class CandleCacheTests : TestDatabase
         var loader = new HistoryLoader(history, source, null);
         var clock = new Clock { Now = Hour };
         var worker = new CandleWarmup(source, loader, cache, journal, DefaultOptions(), clock);
-        var builder = WebApplication.CreateBuilder();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = Path.GetDirectoryName(Fixture.Settings) });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddHttpPresentation<ResearchController>();
         builder.Services.AddHostedService(_ => worker);

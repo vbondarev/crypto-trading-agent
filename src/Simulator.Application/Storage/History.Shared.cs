@@ -27,7 +27,7 @@ internal sealed partial class History
     {
         await using var db = store.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
-        await db.LockJournal(-2, token);
+        await db.LockJournal(ResearchDb.MarketJournalLock, token);
         var instrument = (await db.Resolve(symbol, token)).Id;
         var now = await Clock(db, token);
         var leases = db.Set<CandleLease>();
@@ -70,7 +70,7 @@ internal sealed partial class History
     {
         await using var db = store.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
-        await db.LockJournal(-2, token);
+        await db.LockJournal(ResearchDb.MarketJournalLock, token);
         var now = await Clock(db, token);
         if (await db.Set<CandleLease>().Where(x => x.Id == lease.Id && x.ExpiresAt > now).ExecuteDeleteAsync(token) != 1)
         {

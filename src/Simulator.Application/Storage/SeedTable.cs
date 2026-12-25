@@ -4,42 +4,43 @@ namespace Simulator.Application.Storage;
 
 // Имена таблиц и полей для SQL берутся только отсюда. Порядок задаёт зависимости.
 // Ревизия, поколение, storage_id и last_success принадлежат БД, не поставке.
-internal sealed record SeedTable(string Name, string[] Keys, Dictionary<string, Type> Fields)
+internal sealed record SeedTable(string Name, string[] Keys, Dictionary<string, Func<JsonElement, bool>> Fields, int Version = 1)
 {
+    private static readonly Dictionary<string, Func<JsonElement, bool>> InstrumentFields = new()
+    {
+        ["exchange"] = NonBlankString, ["market"] = NonBlankString, ["symbol"] = NonBlankString,
+    };
+
     internal static readonly SeedTable[] Ordered =
     [
-        new("coins", ["cmc_id"], new()
+        new("instruments", ["exchange", "market", "symbol"], InstrumentFields, Version: 2),
+        new("coins", ["id"], new()
         {
-            ["cmc_id"] = typeof(long), ["rank"] = typeof(int?), ["symbol"] = typeof(string),
-            ["name"] = typeof(string), ["network"] = typeof(string), ["address"] = typeof(string),
-            ["instrument_id"] = typeof(long?), ["snapshot_utc"] = typeof(DateTimeOffset),
-        }),
-        new("instruments", ["id"], new()
-        {
-            ["id"] = typeof(long), ["exchange"] = typeof(string),
-            ["market"] = typeof(string), ["symbol"] = typeof(string),
-        }),
+            ["id"] = PositiveInteger, ["symbol"] = CoinText,
+            ["name"] = CoinText, ["network"] = Network,
+            ["instrument"] = OrNull(value => HasFields(value, InstrumentFields)),
+        }, Version: 4),
         new("news_publishers", ["id"], new()
         {
-            ["id"] = typeof(string), ["name"] = typeof(string), ["category"] = typeof(string),
-            ["purpose"] = typeof(string), ["competence"] = typeof(string),
-            ["reserve"] = typeof(bool), ["selected"] = typeof(bool),
+            ["id"] = NonBlankString, ["name"] = NonBlankString, ["category"] = NonBlankString,
+            ["purpose"] = OrNull(NonBlankString), ["competence"] = IsString,
+            ["reserve"] = IsBoolean, ["selected"] = IsBoolean,
         }),
         new("news_channels", ["id"], new()
         {
-            ["id"] = typeof(string), ["publisher"] = typeof(string), ["format"] = typeof(string),
-            ["url"] = typeof(string), ["topic"] = typeof(string), ["enabled"] = typeof(bool),
-            ["parameters"] = typeof(JsonElement), ["verification"] = typeof(string),
-            ["checked_at"] = typeof(DateTimeOffset?), ["automatic"] = typeof(bool),
-            ["proof"] = typeof(string), ["limitations"] = typeof(string),
+            ["id"] = NonBlankString, ["publisher"] = NonBlankString, ["format"] = NonBlankString,
+            ["url"] = NonBlankString, ["topic"] = IsString, ["enabled"] = IsBoolean,
+            ["parameters"] = IsObject, ["verification"] = NonBlankString,
+            ["checked_at"] = OrNull(TimestampWithOffset), ["automatic"] = IsBoolean,
+            ["proof"] = OrNull(NonBlankString), ["limitations"] = IsString,
         }),
         new("project_sources", ["symbol", "url"], new()
         {
-            ["symbol"] = typeof(string), ["asset"] = typeof(string), ["url"] = typeof(string),
-            ["host"] = typeof(string), ["format"] = typeof(string), ["proof"] = typeof(string),
-            ["status"] = typeof(string), ["channel_id"] = typeof(string),
-        }),
-        new("news_directory", ["singleton"], new() { ["singleton"] = typeof(bool) }),
+            ["symbol"] = NonBlankString, ["asset"] = NonBlankString, ["url"] = NonBlankString,
+            ["host"] = NonBlankString, ["format"] = NonBlankString, ["proof"] = OrNull(NonBlankString),
+            ["status"] = NonBlankString, ["channel_id"] = NonBlankString,
+        }, Version: 2),
+        new("news_directory", ["singleton"], new() { ["singleton"] = IsBoolean }),
     ];
 
     internal async Task<JsonElement> ReadAsync(string path, CancellationToken token)
@@ -49,18 +50,17 @@ internal sealed record SeedTable(string Name, string[] Keys, Dictionary<string, 
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 2 ||
             !root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
-            !version.TryGetInt32(out var number) || number != 1 ||
+            !version.TryGetInt32(out var number) || number != Version ||
             !root.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array)
         {
-            throw new InvalidDataException("Expected version 1 and rows");
+            throw new InvalidDataException($"Expected version {Version} and rows");
         }
 
         var keys = new HashSet<string>();
         foreach (var row in rows.EnumerateArray())
         {
             token.ThrowIfCancellationRequested();
-            if (row.ValueKind != JsonValueKind.Object || row.EnumerateObject().Count() != Fields.Count ||
-                !Fields.All(field => row.TryGetProperty(field.Key, out var value) && Valid(field.Key, field.Value, value)))
+            if (!HasFields(row, Fields))
             {
                 throw new InvalidDataException("Invalid field set or type");
             }
@@ -72,30 +72,35 @@ internal sealed record SeedTable(string Name, string[] Keys, Dictionary<string, 
         return rows.Clone();
     }
 
-    private static bool Valid(string field, Type type, JsonElement value)
+    private static bool HasFields(JsonElement value, IReadOnlyDictionary<string, Func<JsonElement, bool>> fields) =>
+        IsObject(value) && value.EnumerateObject().Count() == fields.Count &&
+        fields.All(field => value.TryGetProperty(field.Key, out var entry) && field.Value(entry));
+
+    private static Func<JsonElement, bool> OrNull(Func<JsonElement, bool> validate) =>
+        value => value.ValueKind == JsonValueKind.Null || validate(value);
+
+    private static bool IsObject(JsonElement value) => value.ValueKind == JsonValueKind.Object;
+    private static bool IsString(JsonElement value) => value.ValueKind == JsonValueKind.String;
+    private static bool IsBoolean(JsonElement value) => value.ValueKind is JsonValueKind.True or JsonValueKind.False;
+    private static bool NonBlankString(JsonElement value) => IsString(value) && !string.IsNullOrWhiteSpace(value.GetString());
+
+    private static bool CoinText(JsonElement value) => IsString(value) && value.GetString() is { Length: > 0 } text &&
+        text.Trim() == text && !text.Any(char.IsControl);
+
+    private static bool PositiveInteger(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) && number > 0;
+
+    private static bool Network(JsonElement value) =>
+        IsObject(value) && value.EnumerateObject().All(entry => entry.Value.ValueKind is JsonValueKind.String or JsonValueKind.Null &&
+            CoinNetworks.Valid(entry.Name, entry.Value.GetString()));
+
+    private static bool TimestampWithOffset(JsonElement value)
     {
-        if (value.ValueKind == JsonValueKind.Null)
+        if (!IsString(value) || !value.TryGetDateTimeOffset(out _))
         {
-            return field is "rank" or "network" or "address" or "instrument_id" or "purpose" or "checked_at" or "proof";
+            return false;
         }
-        if (type == typeof(JsonElement))
-        {
-            return value.ValueKind == JsonValueKind.Object;
-        }
-        if (type == typeof(bool))
-        {
-            return value.ValueKind is JsonValueKind.True or JsonValueKind.False;
-        }
-        if (type == typeof(string))
-        {
-            return value.ValueKind == JsonValueKind.String &&
-                (field is "competence" or "limitations" or "topic" || !string.IsNullOrWhiteSpace(value.GetString()));
-        }
-        if (type == typeof(DateTimeOffset) || type == typeof(DateTimeOffset?))
-        {
-            return value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out _) &&
-                (value.GetString()!.EndsWith('Z') || value.GetString()![10..].IndexOfAny(['+', '-']) >= 0);
-        }
-        return value.ValueKind == JsonValueKind.Number && (type == typeof(int?) ? value.TryGetInt32(out _) : value.TryGetInt64(out _));
+        var text = value.GetString()!;
+        return text.EndsWith('Z') || text[10..].IndexOfAny(['+', '-']) >= 0;
     }
 }

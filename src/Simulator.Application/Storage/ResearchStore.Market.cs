@@ -12,7 +12,7 @@ internal sealed partial class ResearchStore
     {
         await using var db = Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
-        await db.LockJournal(-1, token);
+        await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var key = Guid.Parse(id);
         var instrument = await db.Resolve(symbol, token);
         var existing = await db.Set<InputRow>().FindAsync([key, instrument.Id, edge], token);

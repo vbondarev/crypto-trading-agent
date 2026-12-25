@@ -71,7 +71,7 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
                 if (confirmed)
                 {
                     // Сохранённый ответ не доказывает успешное завершение хода.
-                    state = state.Status == CoordinatorStatus.Done ? state : new CoordinatorState(CoordinatorStatus.Failed);
+                    state = state.Status is CoordinatorStatus.Done or CoordinatorStatus.ModelUnavailable ? state : new CoordinatorState(CoordinatorStatus.Failed);
                 }
                 if (state.Status is not (CoordinatorStatus.Login or CoordinatorStatus.Retry or CoordinatorStatus.Limit))
                 {
@@ -163,51 +163,53 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
                 return paused;
             }
 
-            var options = new CodexThreadOptions
+            var model = new CoordinatorModel(settings);
+            if (!model.Supports(await client.ListModelsAsync(new CodexModelListOptions(), token)))
             {
-                Sandbox = new CodexReadOnlySandboxPolicy(),
-                SkipGitRepoCheck = true,
-                Config = new CodexConfigObject
-                {
-                    Values = new Dictionary<string, CodexConfigValue>
-                    {
-                        ["mcp_servers.research.url"] = new CodexConfigStringValue(url),
-                        ["mcp_servers.research.tools.context.approval_mode"] = new CodexConfigStringValue("approve"),
-                        ["mcp_servers.research.tools.market.approval_mode"] = new CodexConfigStringValue("approve"),
-                        ["mcp_servers.research.tools.events.approval_mode"] = new CodexConfigStringValue("approve"),
-                        ["mcp_servers.research.tools.submitEvents.approval_mode"] = new CodexConfigStringValue("approve"),
-                        ["mcp_servers.research.tools.submitMarket.approval_mode"] = new CodexConfigStringValue("approve"),
-                        ["mcp_servers.research.tools.progress.approval_mode"] = new CodexConfigStringValue("approve"),
-                    },
-                },
-                DeveloperInstructions = "Только рынок и события по web-api.md. Не вызывай внешние инструменты. " + input.Bundle,
-            };
+                return new(CoordinatorStatus.ModelUnavailable);
+            }
+
+            var options = model.Thread(url, input.Bundle);
+            using var watch = client.ObserveEventsAsync().Subscribe(model);
             var file = Path.Combine(profile.Home, ResearchProtocol.Hash(key) + ".thread");
             CodexThread thread;
             if (File.Exists(file))
             {
                 try
                 {
-                    thread = await client.ResumeThreadAsync(await File.ReadAllTextAsync(file, token), options, token);
+                    var expected = await File.ReadAllTextAsync(file, token);
+                    thread = await client.ResumeThreadAsync(expected, options, token);
+                    if (!CoordinatorModel.MatchesThread(expected, thread.Id))
+                    {
+                        return new(CoordinatorStatus.ModelUnavailable);
+                    }
                 }
                 catch (CodexInvalidRequestException)
                 {
-                    return new(CoordinatorStatus.Lost);
+                    return new(CoordinatorStatus.ModelUnavailable);
                 }
             }
             else
             {
                 thread = await client.StartThreadAsync(options, token);
+                if (!CoordinatorModel.MatchesThread(null, thread.Id))
+                {
+                    return new(CoordinatorStatus.ModelUnavailable);
+                }
                 await File.WriteAllTextAsync(file, thread.Id, token);
             }
 
             token.ThrowIfCancellationRequested();
+            if (model.Rejected.IsCompleted)
+            {
+                return new(CoordinatorStatus.ModelUnavailable);
+            }
             inFlight = true;
             var turn = await thread.StartTurnAsync("Выполни context, progress, market, submitMarket, повторный context, events и submitEvents по инструкции. " + ResearchProtocol.ContextText(input.Run),
-                cancellationToken: token);
+                model.Turn, token);
             // После отмены дожидаемся подтверждения остановки в пределах заданных таймаутов.
             var completion = turn.RunToResultAsync(CancellationToken.None);
-            if (await Task.WhenAny(completion, Task.Delay(Timeout.Infinite, token)) != completion)
+            if (await Task.WhenAny(completion, model.Rejected, Task.Delay(Timeout.Infinite, token)) != completion && !completion.IsCompleted)
             {
                 await turn.InterruptAsync(CancellationToken.None).WaitAsync(settings.Interrupt, CancellationToken.None);
             }
@@ -222,6 +224,11 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
             if (token.IsCancellationRequested)
             {
                 return new(CoordinatorStatus.Stopped);
+            }
+
+            if (model.Rejected.IsCompleted || result.ThreadId != thread.Id || result.TurnId != turn.Id)
+            {
+                return new(CoordinatorStatus.ModelUnavailable);
             }
 
             if (result.TerminalState == CodexTurnTerminalState.Completed)

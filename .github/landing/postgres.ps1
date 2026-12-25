@@ -1,25 +1,15 @@
-param([string]$Context, [string]$Directory, [string]$Cache, [bool]$ExportFixtures = $false)
+param([string]$Context, [string]$Cache, [string]$FixtureArchive)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+foreach ($forbidden in 'src/Simulator.Migrator/Seed','src/Simulator.Hosting/appsettings.json','bundle.json') {
+    if (Test-Path -LiteralPath (Join-Path $Context $forbidden)) { throw 'Unexpected production input in test context' }
+}
 $elapsed = [Diagnostics.Stopwatch]::StartNew()
-$tests = Join-Path $Directory 'tests'
-New-Item -ItemType Directory "$tests/Simulator.Core.Tests","$tests/Simulator.Postgres.Tests" | Out-Null
-$project = 'tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj'
-if ((Get-Item $project).LinkType -or (Get-Item tests/Simulator.Core.Tests).LinkType -or (Get-Item tests).LinkType) {
-    throw 'Linked test project'
-}
-Copy-Item -LiteralPath $project -Destination "$tests/Simulator.Core.Tests"
-
-foreach ($file in git ls-files -- 'tests/Simulator.Postgres.Tests/*') {
-    if ($file -cnotmatch '^tests/Simulator\.Postgres\.Tests/[A-Za-z0-9_.]+\.cs$') { throw 'Unexpected test input' }
-    if ((Get-Item -LiteralPath $file).LinkType -or (Get-Item -LiteralPath (Split-Path $file)).LinkType -or (Get-Item tests).LinkType) { throw 'Linked test input' }
-    Copy-Item -LiteralPath $file -Destination "$tests/Simulator.Postgres.Tests"
-}
 $tag = "postgres-tests:$([guid]::NewGuid())"
 $options = @()
 if ($Cache -ne 'off') { $options += '--cache-from=type=gha,scope=landing-amd64' }
 $PSNativeCommandUseErrorActionPreference = $false
-$buildLog = docker buildx build --platform linux/amd64 --progress=plain --target postgres-tests --build-context "pgtests=$tests" --load -t $tag @options -f "$Context/src/Simulator.WebApi/Dockerfile" $Context 2>&1
+$buildLog = docker buildx build --platform linux/amd64 --progress=plain --target postgres-tests --load -t $tag @options -f "$Context/src/Simulator.WebApi/Dockerfile" $Context 2>&1
 $PSNativeCommandUseErrorActionPreference = $true
 if ($LASTEXITCODE) {
     throw 'PostgreSQL test build failed'
@@ -55,12 +45,18 @@ try {
             [int]$Matches.total -lt 31) {
             throw 'Профиль PostgreSQL не подтвердил успешный прогон без пропусков'
         }
-        if ($ExportFixtures) {
-            $archive = Join-Path $Directory 'pair/fixture.tar'
-            docker run --rm --network none --entrypoint tar $tag -C /fixture -cf - . > $archive
-        }
     } finally {
         docker rm -fv $db | Out-Null
+    }
+    if ($FixtureArchive) {
+        $export = docker create --network none $tag tar -C /fixture -cf /tmp/fixture.tar .
+        try {
+            docker start -a $export | Out-Host
+            if ((docker inspect -f '{{.State.ExitCode}}' $export) -cne '0') { throw 'Fixture archive creation failed' }
+            docker cp "$($export):/tmp/fixture.tar" $FixtureArchive | Out-Host
+        } finally {
+            docker rm -v $export | Out-Null
+        }
     }
 } finally {
     docker network rm $network | Out-Null

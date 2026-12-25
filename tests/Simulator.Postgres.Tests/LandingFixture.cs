@@ -27,27 +27,37 @@ internal static class LandingFixture
             throw new InvalidDataException();
         }
 
-        // Адрес, база и роли берутся из проверенного образа web. Секрет монтируется отдельно.
-        await using var settings = File.OpenRead("/app/appsettings.json");
-        using var config = await JsonDocument.ParseAsync(settings, cancellationToken: token);
-        var pg = config.RootElement.GetProperty("Postgres");
-        using var projection = JsonDocument.Parse(await File.ReadAllTextAsync("/run/secrets/owner", token));
-        var role = projection.RootElement;
-        var connection = new NpgsqlConnectionStringBuilder
-        {
-            Host = pg.GetProperty("Host").GetString(),
-            Port = pg.GetProperty("Port").GetInt32(),
-            Database = pg.GetProperty("Database").GetString(),
-            Username = role.GetProperty("Username").GetString(),
-            Pooling = false,
-        };
-        if (connection.Host != "db" || connection.Port != 5432 || connection.Database != "research" ||
-            connection.Username != "research_owner")
+        // Обвязка стенда сверяет порт с конкретным контейнером и тестовым томом.
+        // Не принимаем имя сервера, произвольную строку подключения или рабочую конфигурацию.
+        var path = Environment.GetEnvironmentVariable("POSTGRES_OWNER_FILE");
+        if (!int.TryParse(Environment.GetEnvironmentVariable("RESEARCH_DB_PORT"), out var port) ||
+            port is < 1024 or > 65535 or 5432 or 58195 ||
+            string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path))
         {
             throw new InvalidDataException();
         }
-
-        connection["Password"] = role.GetProperty("Password").GetString();
+        var file = new FileInfo(path);
+        if (file.Name != "OWNER" || file.LinkTarget != null || file.Directory is not { } directory ||
+            directory.LinkTarget != null || !directory.Name.StartsWith("landing-test-", StringComparison.Ordinal) ||
+            directory.Parent?.FullName != Path.TrimEndingDirectorySeparator(Path.GetTempPath()))
+        {
+            throw new InvalidDataException();
+        }
+        await using var inputFile = file.OpenRead();
+        using var projection = await JsonDocument.ParseAsync(inputFile,
+            new() { AllowDuplicateProperties = false }, token);
+        var role = projection.RootElement;
+        if (role.GetProperty("Username").GetString() != "research_owner" ||
+            role.GetProperty("Password").GetString() is not { Length: 64 } password ||
+            !password.All(char.IsAsciiHexDigit))
+        {
+            throw new InvalidDataException();
+        }
+        var connection = new NpgsqlConnectionStringBuilder
+        {
+            Host = "127.0.0.1", Port = port, Database = "research",
+            Username = "research_owner", Password = password, Pooling = false,
+        };
         await using var db = new ResearchDb(connection.ConnectionString);
         await ApplyAsync(db, mode, rows, token);
     }

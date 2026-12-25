@@ -239,16 +239,23 @@ async function fixtureDatabase(mode, rows=[]) {
   const web=await inspect('web');
   const db=await inspect('db');
   assert(db.Mounts.some(m=>m.Destination==='/var/lib/postgresql/data' && m.Name===project+'_pgdata'));
-  const ip=db.NetworkSettings.Networks[network].IPAddress;
-  assert(require('node:net').isIPv4(ip));
+  const bindings=db.NetworkSettings.Ports['5432/tcp'];
+  assert.equal(bindings?.length,1);
+  assert.equal(bindings[0].HostIp,'127.0.0.1');
+  assert.equal(bindings[0].HostPort,process.env.RESEARCH_DB_PORT);
+  assert.equal(fs.realpathSync(secret),path.resolve(secret));
+  const app=path.join(dir,'Simulator.Postgres.Tests.dll');
+  assert.equal(fs.realpathSync(app),path.resolve(app));
   try {
     await docker(['stop',web.Id]);
-    const task=docker(['run','--rm','-i','--pull','never','--network',network,'--add-host','db:'+ip,
-      '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true',
-      '-e','COMPOSE_PROJECT_NAME','-e','CODEX_SIMULATION','-e','DOTNET_EnableDiagnostics=0',
-      '--mount','type=bind,src='+dir+',dst=/fixture,readonly',
-      '--mount','type=bind,src='+secret+',dst=/run/secrets/owner,readonly',
-      '--entrypoint','dotnet',web.Image,'/fixture/Simulator.Postgres.Tests.dll','--landing-fixture',mode]);
+    // The .NET harness accepts only this test cluster's loopback port and
+    // ephemeral owner projection. No application settings or database URL.
+    const env={COMPOSE_PROJECT_NAME:project,CODEX_SIMULATION:'1',
+      RESEARCH_DB_PORT:bindings[0].HostPort,POSTGRES_OWNER_FILE:secret,DOTNET_EnableDiagnostics:'0'};
+    for(const key of ['PATH','SystemRoot','TEMP','TMP','TMPDIR','DOTNET_ROOT','HOME']) {
+      if(process.env[key]) env[key]=process.env[key];
+    }
+    const task=execute('dotnet',[app,'--landing-fixture',mode],{cwd:dir,env,timeout:90000});
     await Promise.all([task,require('node:stream/promises').pipeline([JSON.stringify(rows)],task.child.stdin)]);
   } finally {
     await docker(['start',web.Id]);
