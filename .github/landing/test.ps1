@@ -1,12 +1,15 @@
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/gate.ps1"
-. "$PSScriptRoot/policy.ps1"
+. "$PSScriptRoot/policy.ps1" -SyntheticContext
 
 function Assert-Rejection([scriptblock]$Action) {
     try { & $Action } catch { return }
     throw 'Expected a rejection'
 }
 
+if ($inputsForBuild -cmatch '^src/Simulator\.Migrator/Seed/|/appsettings\.json$|/bundle\.json$') {
+    throw 'Test context includes production data'
+}
 # The coordinator references namespaces defined below its project root.
 foreach ($path in 'src/Simulator.Coordinator/Program.cs',
     'src/Simulator.Coordinator/Configuration/CodexOptions.cs',

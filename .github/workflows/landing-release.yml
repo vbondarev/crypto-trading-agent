@@ -289,8 +289,8 @@ jobs:
           pwsh -NoProfile -Command '
             $ErrorActionPreference = "Stop"
             ./.github/landing/test-env.ps1
-            ./.github/landing/ready.ps1 -Mode TestStart -CheckMigrationFailure
             try {
+              ./.github/landing/ready.ps1 -Mode TestStart -CheckMigrationFailure
               ./.github/landing/ready.ps1
               $cid = docker ps -q --filter label=com.docker.compose.project=research-ci --filter label=com.docker.compose.service=web
               if (!$cid -or (docker port $cid 8080/tcp) -ne "127.0.0.1:8080") { throw "Incorrect binding" }

@@ -92,13 +92,13 @@
     {
       "id": "PAYEMS",
       "url": "https://api.stlouisfed.org/fred/series/observations",
-      "proof": "AC04 · проба без допуска · PAYEMS",
+      "proof": "AC8 · штатный API FRED/ALFRED, PAYEMS · контроль редакции 2025-04-04: https://www.bls.gov/news.release/archives/empsit_04042025.htm",
       "topic": "PAYEMS",
       "format": "fred",
       "enabled": true,
-      "automatic": false,
+      "automatic": true,
       "publisher": "alfred",
-      "checked_at": "2026-12-22T18:46:36+00:00",
+      "checked_at": "2026-12-25T14:13:00+00:00",
       "parameters": {
         "unit": "thousands of persons",
         "agency": "BLS",
@@ -106,8 +106,8 @@
         "originFor": "PAYEMS",
         "originSeries": "CES0000000001"
       },
-      "limitations": "Для этого канала требуется ключ",
-      "verification": "origin"
+      "limitations": "Нужен ключ FRED. Тысячи занятых вне сельского хозяйства, с сезонной корректировкой. Дата редакции ALFRED не устанавливает точное время выпуска.",
+      "verification": "verified"
     },
     {
       "id": "bls1-CPI",
@@ -144,34 +144,34 @@
     {
       "id": "bls2-CPI",
       "url": "https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0",
-      "proof": "AC04 · проба без допуска · bls2-CPI",
+      "proof": "AC8 · штатный API BLS v2, CUUR0000SA0 · https://www.bls.gov/news.release/archives/cpi_02122025.htm",
       "topic": "CPI",
       "format": "bls2",
       "enabled": true,
-      "automatic": false,
+      "automatic": true,
       "publisher": "bls",
-      "checked_at": "2026-12-22T18:47:35+00:00",
+      "checked_at": "2026-12-25T14:13:00+00:00",
       "parameters": {
         "unit": "index 1982-84=100"
       },
-      "limitations": "Для этого канала требуется ключ",
-      "verification": "origin"
+      "limitations": "Нужен ключ BLS. Индекс 1982–84=100, без сезонной корректировки. Ряд справочный, точное время выпуска и пересмотра не доказано.",
+      "verification": "verified"
     },
     {
       "id": "bls2-employment",
       "url": "https://api.bls.gov/publicAPI/v2/timeseries/data/CES0000000001",
-      "proof": "AC04 · проба без допуска · bls2-employment",
+      "proof": "AC8 · штатный API BLS v2, CES0000000001 · https://www.bls.gov/regions/mid-atlantic/data/xg-tables/ro3fx9584.htm",
       "topic": "employment",
       "format": "bls2",
       "enabled": true,
-      "automatic": false,
+      "automatic": true,
       "publisher": "bls",
-      "checked_at": "2026-12-22T18:47:42+00:00",
+      "checked_at": "2026-12-25T14:13:00+00:00",
       "parameters": {
         "unit": "thousands of persons"
       },
-      "limitations": "Для этого канала требуется ключ",
-      "verification": "origin"
+      "limitations": "Нужен ключ BLS. Тысячи занятых вне сельского хозяйства, с сезонной корректировкой. Ряд справочный, точное время выпуска и пересмотра не доказано.",
+      "verification": "verified"
     },
     {
       "id": "old-3730f32940e1c177fed7209ca0a3609a",

@@ -39,7 +39,8 @@ internal static class NewsProof
                 x.At == at && !x.Withdrawn && x.Phase == expected);
             if (evidence == null || claims.Any(x => x.Available < cutoff && x.Author == channel.Publisher &&
                     (x.Supersedes == evidence.Id && x.Scope == evidence.Scope ||
-                     x.Supersedes != null && x.Supersedes == DocumentId(channel, item.Url) && x.At >= at)) ||
+                     x.Supersedes != null && x.Supersedes == DocumentId(channel, item.Url) &&
+                        (channel.Asset == null || x.Scope == evidence.Scope) && x.At >= at)) ||
                 fact.Versions.Any(v => v.Item.Url == item.Url && v.Id != version.Id && v.Available >= version.Available && v.Available < cutoff))
             {
                 continue;

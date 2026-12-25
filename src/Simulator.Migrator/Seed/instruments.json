@@ -1,14 +1,17 @@
 {
-  "version": 1,
+  "version": 2,
   "rows": [
     {
-      "id": -2,
+      "exchange": "Bybit",
+      "market": "linear",
+      "symbol": "ATOMUSDT"
+    },
+    {
       "exchange": "Bybit",
       "market": "linear",
       "symbol": "ETHUSDT"
     },
     {
-      "id": -1,
       "exchange": "Bybit",
       "market": "linear",
       "symbol": "BTCUSDT"

@@ -19,7 +19,7 @@
     <Compile Include="../Simulator.Postgres.Tests/*.cs" />
     <ProjectReference Include="../../src/Simulator.Coordinator/Simulator.Coordinator.csproj" />
     <ProjectReference Include="../../src/Simulator.Importer/Simulator.Importer.csproj" />
-    <ProjectReference Include="../../src/Simulator.Migrator/Simulator.Migrator.csproj" />
+    <ProjectReference Include="../../src/Simulator.Migrator/Simulator.Migrator.csproj" AdditionalProperties="ExcludeResearchSeed=true" />
     <ProjectReference Include="../../src/Simulator.WebApi/Simulator.WebApi.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(PostgresTests)' != 'true'">

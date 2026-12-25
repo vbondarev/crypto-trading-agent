@@ -67,57 +67,51 @@ internal static class DirectoryInitializer
                 {
                     throw new InvalidDataException("Expected 100 coins");
                 }
-                totals.Add(stage, await new SeedWriter(connection, table, channels).ApplyAsync(rows, token));
+                if (!ready && stage == "coins" && rows.EnumerateArray().Any(row => row.GetProperty("id").GetInt64() > 100))
+                {
+                    throw new InvalidDataException("Initial coin IDs must be exactly 1 through 100");
+                }
+                var resolved = stage == "coins" ? await ResolveCoinInstrumentsAsync(connection, rows, token) : rows;
+                totals.Add(stage, await new SeedWriter(connection, table, channels, !ready).ApplyAsync(resolved, token));
             }
 
             stage = "references";
             await db.Database.ExecuteSqlRawAsync("SET CONSTRAINTS ALL IMMEDIATE", token);
             if (!await CheckAsync(connection, """
-                SELECT count(*)=2 FROM instruments WHERE (id,exchange,market,symbol) IN
-                    ((-1,'Bybit','linear','BTCUSDT'),(-2,'Bybit','linear','ETHUSDT'))
+                SELECT count(*)=2 FROM instruments WHERE exchange='Bybit' AND market='linear'
+                    AND symbol IN ('BTCUSDT','ETHUSDT')
                 """, token))
             {
                 throw new InvalidDataException("Missing journal anchors");
             }
             if (totals.TryGetValue("project_sources", out var links) && links.Inserted + links.Updated > 0)
             {
-                var (definition, input) = inputs.Single(pair => pair.Key.Name == "project_sources");
-                // Only the original #231 identities predate the coin directory.
-                var original = await definition.ReadAsync(DefaultFiles()[definition.Name], token);
+                var (_, input) = inputs.Single(pair => pair.Key.Name == "project_sources");
                 await using var verify = new NpgsqlCommand("""
                     SELECT NOT EXISTS (
                         SELECT FROM jsonb_populate_recordset(NULL::public.project_sources, @rows) src
                         JOIN public.news_channels c ON c.id=src.channel_id
                         WHERE c.url<>src.url OR c.format<>src.format OR lower(src.host)<>lower(split_part(c.url,'/',3))
                             OR NOT (
-                                EXISTS (SELECT FROM jsonb_populate_recordset(NULL::public.project_sources, @original) old
-                                    WHERE (old.symbol,old.asset,old.channel_id,old.url) =
-                                          (src.symbol,src.asset,src.channel_id,src.url))
-                                OR EXISTS (SELECT FROM coins b JOIN instruments i ON i.id=b.instrument_id
-                                    WHERE src.asset='cmc:' || b.cmc_id AND i.symbol=src.symbol
+                                EXISTS (SELECT FROM coins b JOIN instruments i ON i.id=b.instrument_id
+                                    WHERE src.asset='coin:' || b.id AND i.symbol=src.symbol
                                         AND i.exchange='Bybit' AND i.market='linear')
                             )
                     )
                     """, connection);
-                verify.Parameters.AddWithValue("original", NpgsqlTypes.NpgsqlDbType.Jsonb, original.GetRawText());
                 verify.Parameters.AddWithValue("rows", NpgsqlTypes.NpgsqlDbType.Jsonb, input.GetRawText());
                 if (await verify.ExecuteScalarAsync(token) is not true)
                 {
                     throw new InvalidDataException("Invalid channel or market link");
                 }
             }
-            if (totals.TryGetValue("coins", out var coins) && coins.Inserted + coins.Updated > 0 &&
-                !await CheckAsync(connection, "SELECT count(*)=100 AND count(DISTINCT snapshot_utc)=1 FROM coins WHERE rank IS NOT NULL", token))
-            {
-                throw new InvalidDataException("Mixed coin snapshots");
-            }
             if (!await CheckAsync(connection, """
                 SELECT NOT EXISTS (
                     SELECT FROM project_sources s
-                    WHERE s.asset LIKE 'cmc:%' AND s.status='verified'
+                    WHERE s.asset LIKE 'coin:%' AND s.status='verified'
                         AND NOT EXISTS (
                             SELECT FROM coins b JOIN instruments i ON i.id=b.instrument_id
-                            WHERE s.asset='cmc:' || b.cmc_id AND i.symbol=s.symbol
+                            WHERE s.asset='coin:' || b.id AND i.symbol=s.symbol
                                 AND i.exchange='Bybit' AND i.market='linear'))
                 """, token))
             {
@@ -125,10 +119,14 @@ internal static class DirectoryInitializer
             }
             if (!ready)
             {
-                if (!await CheckAsync(connection, """
-                    SELECT (SELECT count(rank)=100
-                            AND min(rank)=1 AND max(rank)=100 FROM coins)
-                       AND (SELECT count(*)>=29 FROM news_publishers WHERE selected)
+                await using var missing = new NpgsqlCommand("""
+                    SELECT EXISTS (SELECT (item->>'id')::bigint FROM jsonb_array_elements(@rows) item
+                                   EXCEPT SELECT id FROM public.coins)
+                    """, connection);
+                missing.Parameters.AddWithValue("rows", NpgsqlTypes.NpgsqlDbType.Jsonb,
+                    inputs.Single(pair => pair.Key.Name == "coins").Value.GetRawText());
+                if (await missing.ExecuteScalarAsync(token) is not false || !await CheckAsync(connection, """
+                    SELECT (SELECT count(*)>=29 FROM news_publishers WHERE selected)
                        AND (SELECT count(*)>=35 FROM news_channels c JOIN news_publishers p ON c.publisher=p.id WHERE p.selected)
                        AND (SELECT count(*)>=6 FROM project_sources)
                        AND EXISTS(SELECT FROM news_directory WHERE singleton)
@@ -164,6 +162,26 @@ internal static class DirectoryInitializer
             logger.LogError("Init {OperationId} failed at {Stage} ({Reason})", id, stage, reason);
             throw;
         }
+    }
+
+    private static async Task<JsonElement> ResolveCoinInstrumentsAsync(
+        NpgsqlConnection connection, JsonElement rows, CancellationToken token)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT CASE WHEN bool_or(item->'instrument'<>'null'::jsonb AND i.id IS NULL)
+                    OR count(i.id) <> count(DISTINCT i.id) THEN NULL
+                ELSE coalesce(jsonb_agg((item-'instrument') || jsonb_build_object('instrument_id',i.id)), '[]')::text END
+            FROM jsonb_array_elements(@rows) item
+            LEFT JOIN public.instruments i ON (i.exchange,i.market,i.symbol)=(
+                item->'instrument'->>'exchange',item->'instrument'->>'market',item->'instrument'->>'symbol')
+            """, connection);
+        command.Parameters.AddWithValue("rows", NpgsqlTypes.NpgsqlDbType.Jsonb, rows.GetRawText());
+        if (await command.ExecuteScalarAsync(token) is not string result)
+        {
+            throw new InvalidDataException("Unknown or duplicate coin instrument");
+        }
+        using var document = JsonDocument.Parse(result);
+        return document.RootElement.Clone();
     }
 
     private static async Task<bool> CheckAsync(NpgsqlConnection connection, string sql, CancellationToken token)

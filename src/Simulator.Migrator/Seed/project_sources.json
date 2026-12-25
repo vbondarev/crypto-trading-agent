@@ -1,10 +1,10 @@
 {
-  "version": 1,
+  "version": 2,
   "rows": [
     {
       "url": "https://cosmos.network/blog/cosmoverse-2025-the-future-of-cosmos-the-cosmos-stack-hub-and-atom",
       "host": "cosmos.network",
-      "asset": "cosmoshub:uatom",
+      "asset": "coin:8",
       "proof": "https://docs.cosmos.network/hub/latest",
       "format": "html",
       "status": "verified",
@@ -14,7 +14,7 @@
     {
       "url": "https://cosmos.network/explore",
       "host": "cosmos.network",
-      "asset": "cosmoshub:uatom",
+      "asset": "coin:8",
       "proof": "https://docs.cosmos.network/hub/latest",
       "format": "html",
       "status": "verified",
@@ -24,7 +24,7 @@
     {
       "url": "https://docs.cosmos.network/hub/latest",
       "host": "docs.cosmos.network",
-      "asset": "cosmoshub:uatom",
+      "asset": "coin:8",
       "proof": "https://docs.cosmos.network/hub/latest",
       "format": "html",
       "status": "verified",
@@ -34,7 +34,7 @@
     {
       "url": "https://blog.ethereum.org/en/feed.xml",
       "host": "blog.ethereum.org",
-      "asset": "ethereum:eth",
+      "asset": "coin:26",
       "proof": "https://ethereum.org/what-is-ether/",
       "format": "rss",
       "status": "verified",
@@ -44,7 +44,7 @@
     {
       "url": "https://ethereum.org/developers/docs/",
       "host": "ethereum.org",
-      "asset": "ethereum:eth",
+      "asset": "coin:26",
       "proof": "https://ethereum.org/what-is-ether/",
       "format": "html",
       "status": "verified",
@@ -54,7 +54,7 @@
     {
       "url": "https://ethereum.org/what-is-ether/",
       "host": "ethereum.org",
-      "asset": "ethereum:eth",
+      "asset": "coin:26",
       "proof": "https://ethereum.org/what-is-ether/",
       "format": "html",
       "status": "verified",

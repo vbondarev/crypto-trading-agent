@@ -27,7 +27,14 @@ runs:
           [[ -f "$file" && "$(realpath -e -- "$file")" == "$(pwd -P)/$file" ]] ||
             { echo "Missing or linked input: $file" >&2; exit 1; }
           git --literal-pathspecs ls-files --error-unmatch -- "$file" >/dev/null
-          cp --parents -- "$file" "$dest/"
+          if [[ "$file" == src/Simulator.Migrator/Seed/* ]]; then
+            git cat-file blob "HEAD:$file" | cmp -s -- "$file" - ||
+              { echo "Seed differs from the checked revision: $file" >&2; exit 1; }
+            mkdir -p -- "$dest/$(dirname -- "$file")"
+            git cat-file blob "HEAD:$file" > "$dest/$file"
+          else
+            cp --parents -- "$file" "$dest/"
+          fi
         done
         echo "directory=$dest" >> "$GITHUB_OUTPUT"
     - name: Передать комплект проверки

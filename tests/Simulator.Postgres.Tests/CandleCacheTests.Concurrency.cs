@@ -111,7 +111,7 @@ public sealed partial class CandleCacheTests
         using var journal = new ResearchJournal(new LoggerConfiguration());
         var history = new History(store, cache);
         var loader = new HistoryLoader(history, source, null);
-        var builder = WebApplication.CreateBuilder();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = Path.GetDirectoryName(Fixture.Settings) });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSingleton<IResearchStore>(store);
         builder.Services.AddSingleton(journal);

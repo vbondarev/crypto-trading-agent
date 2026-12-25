@@ -1,18 +1,21 @@
 param([ValidateSet('read','write','off')][string]$Cache = 'off', [switch]$ExportFixtures)
-$includeFixtures = $ExportFixtures.IsPresent
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $dir = Join-Path ([IO.Path]::GetTempPath()) "landing-$([guid]::NewGuid())"
 $ctx = Join-Path $dir 'context'
 $pair = Join-Path $dir 'pair'
 New-Item $pair -ItemType Directory -Force | Out-Null
+$testContext = Join-Path $dir 'postgres-context'
+& "$PSScriptRoot/prep.ps1" $testContext -PostgresTests
+$fixtureArchive = if ($ExportFixtures) { Join-Path $pair 'fixture.tar' }
+
 & "$PSScriptRoot/prep.ps1" $ctx
 $script = "$PSScriptRoot/image.ps1"
 $postgres = "$PSScriptRoot/postgres.ps1"
 $images = @('landing','coordinator','migrator','importer','postgres' | ForEach-Object -Parallel {
     $ErrorActionPreference = 'Stop'
     if ($_ -eq 'postgres') {
-        & $using:postgres $using:ctx $using:dir $using:Cache $using:includeFixtures
+        & $using:postgres $using:testContext $using:Cache $using:fixtureArchive
         return
     }
     & $using:script $using:Cache $using:ctx $_ (Join-Path $using:pair "$_.tar")
@@ -21,9 +24,8 @@ if ($images.Count -ne 5 -or @($images | Where-Object Role -eq 'postgres').Count 
 $images = @($images | Where-Object Role -ne 'postgres')
 if ($images.Count -ne 4) { throw 'Incomplete set' }
 if ($ExportFixtures) {
-    $archive = Join-Path $pair 'fixture.tar'
-    $hash = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
-    Write-Host "Landing EF Core $archive SHA256 $hash"
+    $hash = (Get-FileHash -LiteralPath $fixtureArchive).Hash.ToLowerInvariant()
+    Write-Host "Landing EF Core $fixtureArchive SHA256 $hash"
     if ($env:GITHUB_OUTPUT) { "fixture_hash=$hash" >> $env:GITHUB_OUTPUT }
 }
 foreach ($item in $images) {
@@ -51,8 +53,8 @@ if ($null -eq $env:RESEARCH_PORT) {
     } finally { $listener.Stop() }
 }
 & "$PSScriptRoot/test-env.ps1"
-& "$PSScriptRoot/ready.ps1" -Mode TestStart -CheckMigrationFailure
 try {
+    & "$PSScriptRoot/ready.ps1" -Mode TestStart -CheckMigrationFailure
     & "$PSScriptRoot/ready.ps1"
     & "$PSScriptRoot/smoke.ps1"
 } finally {

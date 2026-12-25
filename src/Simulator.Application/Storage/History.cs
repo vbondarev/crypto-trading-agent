@@ -22,7 +22,7 @@ internal sealed partial class History(ResearchStore store, ICandleCache? cache =
             ?? throw new InvalidDataException()).ToArray();
         await using var db = store.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
-        await db.LockJournal(-2, token);
+        await db.LockJournal(ResearchDb.MarketJournalLock, token);
         var ids = new Dictionary<string, long>();
         foreach (var symbol in bars.Select(b => b.Symbol).Distinct())
         {

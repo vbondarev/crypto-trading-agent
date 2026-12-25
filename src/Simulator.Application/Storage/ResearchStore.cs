@@ -51,7 +51,7 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
         var instructions = conditions != null && !await previous.AnyAsync(token)
             ? await archive(token) : null;
         await using var tx = await db.Database.BeginTransactionAsync(token);
-        await db.LockJournal(-1, token);
+        await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         if (await previous.Select(r => r.Fingerprint).SingleOrDefaultAsync(token) is string fingerprint)
         {
             return fingerprint == hash ? (202, await First(db, previous, token)) : (409, null);
@@ -163,7 +163,7 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
     {
         await using var db = Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
-        await db.LockJournal(-1, token);
+        await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var id = Guid.Parse(expected.Id);
         var row = await db.Set<RunRow>().SingleOrDefaultAsync(r => r.Id == id && r.Active && r.Version == expected.Version, token);
         if (row == null || expected.Id != next.Id || expected.Conditions != next.Conditions)

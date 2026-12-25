@@ -8,8 +8,9 @@ using Xunit;
 
 namespace Simulator.Postgres.Tests;
 
-public sealed class MigrationTests : TestDatabase
+public sealed partial class MigrationTests : TestDatabase
 {
+    private static readonly string[] History = ["20261225190000_Init"];
     protected override bool InitializeDirectory => false;
 
     [Fact]
@@ -19,7 +20,7 @@ public sealed class MigrationTests : TestDatabase
         await using var db = new ResearchDb(OwnerConnection);
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            Assert.Single(await db.Database.GetAppliedMigrationsAsync(token));
+            Assert.Equal(History, await db.Database.GetAppliedMigrationsAsync(token));
             var populated = await db.Database.SqlQueryRaw<string>("""
                 SELECT 'instruments' FROM instruments UNION ALL SELECT 'coins' FROM coins
                 UNION ALL SELECT 'news_publishers' FROM news_publishers
@@ -34,26 +35,53 @@ public sealed class MigrationTests : TestDatabase
         }
     }
 
-    [Fact]
-    public async Task IncompatibleHistoryStopsMigrationAndInitializationBeforeWrites()
+    [Theory]
+    [InlineData("20261223011740_Init")]
+    [InlineData("unknown")]
+    public async Task IncompatibleHistoryStopsMigrationAndInitializationBeforeWrites(string incompatible)
     {
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
-        await db.Database.ExecuteSqlRawAsync("""
-            UPDATE "__EFMigrationsHistory" SET "MigrationId"='20261221152930_Init';
-            INSERT INTO "__EFMigrationsHistory" VALUES
-                ('20261221211221_SharedCandles','11.0.1'),
-                ('20261222134545_NewsArchive','11.0.1'),
-                ('20261222190000_NewsDirectory','11.0.1');
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE "__EFMigrationsHistory" SET "MigrationId"={incompatible};
             INSERT INTO news_directory(generation) VALUES (19)
             """, token);
         var previous = await db.Database.GetAppliedMigrationsAsync(token);
         await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseAccess.MigrateAsync(OwnerConnection, token));
         await Assert.ThrowsAsync<InvalidOperationException>(() => DirectoryInitializer.InitializeAsync(
-            db, DirectoryInitializer.DefaultFiles(), NullLogger.Instance, token));
+            db, Fixture.Files(), NullLogger.Instance, token));
         Assert.Equal(previous, await db.Database.GetAppliedMigrationsAsync(token));
         Assert.Empty(await db.Set<InstrumentRow>().ToListAsync(token));
         Assert.Equal(19, await db.Database.SqlQueryRaw<long>("""SELECT generation AS "Value" FROM news_directory""").SingleAsync(token));
+    }
+
+    [Theory]
+    [InlineData("CREATE VIEW leftover AS SELECT 1 AS marker")]
+    [InlineData("CREATE SEQUENCE leftover")]
+    [InlineData("CREATE FUNCTION leftover() RETURNS integer LANGUAGE sql AS 'SELECT 1'")]
+    [InlineData("CREATE TYPE leftover AS ENUM ('marker')")]
+    [InlineData("CREATE TABLE leftover(id integer)")]
+    public async Task RefusesResidualSchemaBeforeCreatingMigrationHistory(string ddl)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var target = IsolatedConnection();
+        await using var db = new ResearchDb(target);
+        try
+        {
+            await db.GetService<IRelationalDatabaseCreator>().CreateAsync(token);
+            await db.Database.ExecuteSqlRawAsync(ddl, token);
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseAccess.MigrateAsync(target, token));
+            Assert.Contains("Несовместимая история", error.Message, StringComparison.Ordinal);
+            Assert.True(await db.Database.SqlQueryRaw<bool>("""
+                SELECT to_regclass('public."__EFMigrationsHistory"') IS NULL AND to_regclass('public.coins') IS NULL
+                    AND (to_regclass('public.leftover') IS NOT NULL OR to_regprocedure('public.leftover()') IS NOT NULL
+                         OR to_regtype('public.leftover') IS NOT NULL) AS "Value"
+                """).SingleAsync(token));
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync(CancellationToken.None);
+        }
     }
 
     [Fact]
@@ -63,7 +91,7 @@ public sealed class MigrationTests : TestDatabase
         var target = IsolatedConnection();
         await using var db = new ResearchDb(target);
         var migrations = db.Database.GetMigrations().ToArray();
-        Assert.Single(migrations);
+        Assert.Equal(History, migrations);
         var init = migrations[0];
         Assert.EndsWith("_Init", init);
         Assert.False(db.Database.HasPendingModelChanges());
@@ -74,7 +102,9 @@ public sealed class MigrationTests : TestDatabase
             await db.Database.ExecuteSqlRawAsync("""
                 CREATE VIEW ix_candle_series AS SELECT 1 AS id
                 """, token);
-            var failure = await Assert.ThrowsAsync<PostgresException>(() => DatabaseAccess.MigrateAsync(target, token));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseAccess.MigrateAsync(target, token));
+            // Напрямую проверяем атомарный откат DDL в EF после конфликта позднего индекса.
+            var failure = await Assert.ThrowsAsync<PostgresException>(() => db.Database.MigrateAsync(token));
             Assert.Equal(PostgresErrorCodes.DuplicateTable, failure.SqlState);
             Assert.Empty(await db.Database.GetAppliedMigrationsAsync(token));
             await db.Database.ExecuteSqlRawAsync("""
@@ -132,11 +162,12 @@ public sealed class MigrationTests : TestDatabase
         try
         {
             await db.Database.MigrateAsync(db.Database.GetMigrations().First(), token);
-            db.Add(ResearchDb.Instrument("ATOMUSDT", 42));
-            await db.SaveChangesAsync(token);
             await db.Database.ExecuteSqlRawAsync("""
+                WITH instrument AS (
+                    INSERT INTO instruments(exchange,market,symbol) VALUES ('Bybit','linear','ATOMUSDT') RETURNING id
+                )
                 INSERT INTO candle_versions (instrument_id,opened_at,closed_at,available_at,open,high,low,close,volume,source)
-                VALUES (42,0,60000,60000,1,2,1,2,5,'old'),(42,0,60000,60000,1,2,1,2,6,'old')
+                SELECT id,0,60000,60000,1,2,1,2,v,'old' FROM instrument CROSS JOIN (VALUES (5),(6)) AS versions(v) ORDER BY v
                 """, token);
             await DatabaseAccess.MigrateAsync(target, token);
             await DatabaseAccess.MigrateAsync(target, token);
@@ -147,7 +178,10 @@ public sealed class MigrationTests : TestDatabase
             Assert.Equal(new long[] { 1, 2 }, rows.Select(x => x.RevisionId));
             Assert.Equal(new decimal?[] { 5, 6 }, rows.Select(x => x.Volume));
             Assert.All(rows, x => Assert.Equal(1, x.Minutes));
-            var hour = new CandleRow { InstrumentId = 42, Minutes = 60, ClosedAt = 3600000,
+            var instrument = await db.Instruments("ATOMUSDT").SingleAsync(token);
+            Assert.True(instrument.Id > 0);
+            Assert.All(rows, x => Assert.Equal(instrument.Id, x.InstrumentId));
+            var hour = new CandleRow { InstrumentId = instrument.Id, Minutes = 60, ClosedAt = 3600000,
                 AvailableAt = 3600000, Open = 1, High = 2, Low = 1, Close = 1, Source = MarketInput.HourSource };
             db.Add(hour);
             await db.SaveChangesAsync(token);
@@ -179,7 +213,7 @@ public sealed class MigrationTests : TestDatabase
     {
         await using var db = new ResearchDb(Connection);
         foreach (var command in new[] { "CREATE TABLE unauthorized(i int)", "DELETE FROM accounts", "INSERT INTO init_state VALUES (1,true)",
-            "SELECT * FROM init_values", "UPDATE coins SET rank=1",
+            "SELECT * FROM init_values", "UPDATE coins SET name='forbidden'",
             "CREATE ROLE unauthorized", "SELECT * FROM \"__EFMigrationsHistory\"", "UPDATE candle_versions SET volume = 0" })
         {
             var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(command, TestContext.Current.CancellationToken));

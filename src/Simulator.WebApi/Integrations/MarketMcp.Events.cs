@@ -5,7 +5,7 @@ namespace Simulator.WebApi.Integrations;
 internal sealed partial class MarketMcp
 {
     internal async Task<NewsSelection> SelectionAsync(Research run, CancellationToken token) =>
-        (await store.SelectNewsAsync(run.Conditions.Symbol, token)).Limit(news.SourceLimit);
+        (await store.SelectNewsAsync(run.Conditions.Symbol, token, Guid.Parse(run.Id))).Limit(news.SourceLimit);
 
     private async Task<string?> Events(Research run, string tool, JsonElement args, CancellationToken token)
     {
@@ -179,7 +179,7 @@ internal sealed partial class MarketMcp
         var loader = news.Restore(request.Options);
         async Task<NewsSelection> Admitted()
         {
-            var active = await store.SelectNewsAsync(run.Conditions.Symbol, token);
+            var active = await store.SelectNewsAsync(run.Conditions.Symbol, token, Guid.Parse(run.Id));
             return active with
             {
                 Channels = [.. active.Channels.Where(x => selection.Channels.Any(y =>
@@ -216,6 +216,10 @@ internal sealed partial class MarketMcp
         var facts = NewsAnalysis.Select(revisions.ToArray(), channels, run.Conditions.Symbol, start, end, macro);
         var inputs = facts.Length == 0 ? [] : await source.Inputs(run, token);
         var coverage = NewsAnalysis.Coverage(scans, channels, start, end);
+        if (!current.Channels.Any(x => x.Category == "project" && !x.Trial))
+        {
+            coverage = [.. coverage, new Publication.Coverage("project", "Нет подтверждённой привязки или допущенных источников проекта, пробел")];
+        }
         var report = NewsAnalysis.Calculate(facts, coverage, inputs, start, end, token);
         // Полный текст остаётся в неизменяемом архиве. Отчёт содержит только проверяемые реквизиты.
         report = report with

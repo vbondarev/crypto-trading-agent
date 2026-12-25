@@ -1,3 +1,4 @@
+param([switch]$SyntheticContext)
 $staticFiles = 'index.html','site.css','demo.js','research.js'
 $seedFiles = @(foreach ($entry in git ls-files --stage -- 'src/Simulator.Migrator/Seed/') {
     if ($entry -cnotmatch '^100644 [0-9a-f]+ 0\tsrc/Simulator\.Migrator/(Seed/[a-z][a-z0-9_]*\.json)\z') {
@@ -6,9 +7,11 @@ $seedFiles = @(foreach ($entry in git ls-files --stage -- 'src/Simulator.Migrato
     $Matches[1]
 })
 if ($LASTEXITCODE -or !$seedFiles) { throw 'Missing tracked seed files' }
-foreach ($file in Get-ChildItem -LiteralPath 'src/Simulator.Migrator/Seed' -Force -ErrorAction Stop) {
-    if ($file.PSIsContainer -or $file.LinkType -or "Seed/$($file.Name)" -cnotin $seedFiles) {
-        throw 'Unexpected or linked seed file'
+if (!$SyntheticContext) {
+    foreach ($file in Get-ChildItem -LiteralPath 'src/Simulator.Migrator/Seed' -Force -ErrorAction Stop) {
+        if ($file.PSIsContainer -or $file.LinkType -or "Seed/$($file.Name)" -cnotin $seedFiles) {
+            throw 'Unexpected or linked seed file'
+        }
     }
 }
 $buildProjects = @(
@@ -22,6 +25,19 @@ $sourceDirectories = foreach ($buildProject in $buildProjects) { "src/$buildProj
 $buildSources = git -c core.quotePath=false ls-files -- @sourceDirectories
 if ($LASTEXITCODE -or !$buildSources) { throw 'Cannot enumerate tracked build sources' }
 
+$testInputs = @()
+if ($SyntheticContext) {
+    $testInputs = @('tests/Simulator.Core.Tests/Simulator.Core.Tests.csproj')
+    $testSources = git -c core.quotePath=false ls-files --stage -- 'tests/Simulator.Postgres.Tests/'
+    if ($LASTEXITCODE -or !$testSources) { throw 'Missing PostgreSQL test sources' }
+    foreach ($entry in $testSources) {
+        if ($entry -cnotmatch '^100644 [0-9a-f]+ 0\t(tests/Simulator\.Postgres\.Tests/[A-Za-z0-9_.]+\.cs)\z') {
+            throw 'Unexpected PostgreSQL test input'
+        }
+        $testInputs += $Matches[1]
+    }
+}
+
 $inputsForBuild = @(
     foreach ($sourcePath in $buildSources) {
         if ($sourcePath -cnotmatch '\.(cs|csproj)\z' -or $sourcePath -match '/(bin|obj)/') { continue }
@@ -32,8 +48,11 @@ $inputsForBuild = @(
     'global.json','Directory.Build.props','Directory.Packages.props','.editorconfig'
     'src/Simulator.WebApi/Codex.Dockerfile'
     'src/Simulator.WebApi/Dockerfile'
-    'src/Simulator.Hosting/appsettings.json'
-    foreach ($file in $seedFiles) { "src/Simulator.Migrator/$file" }
+    if (!$SyntheticContext) {
+        'src/Simulator.Hosting/appsettings.json'
+        foreach ($file in $seedFiles) { "src/Simulator.Migrator/$file" }
+    }
+    $testInputs
     foreach ($asset in $staticFiles) { "src/Simulator.WebApi/wwwroot/$asset" }
 )
 

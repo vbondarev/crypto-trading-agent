@@ -53,7 +53,7 @@ public sealed class ImportedNewsTests : TestDatabase
         {
             var path = Path.GetTempFileName();
             files.Add(table, path);
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, rows }), token);
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = table switch { "coins" => 4, "instruments" or "project_sources" => 2, _ => 1 }, rows }), token);
         }
 
         try
@@ -61,14 +61,15 @@ public sealed class ImportedNewsTests : TestDatabase
             var ids = new[] { "first", "second", "general" };
             await Add("coins", new[]
             {
-                new { cmc_id = 9000001, rank = 1, symbol = "BTC", name = "Synthetic base", network = "bitcoin",
-                    address = (string?)null, instrument_id = (long?)-1, snapshot_utc = "2026-01-01T00:00:00Z" },
-                new { cmc_id = 9000002, rank = 2, symbol = "WBTC", name = "Synthetic wrapped", network = "ethereum",
-                    address = (string?)"synthetic", instrument_id = (long?)null, snapshot_utc = "2026-01-01T00:00:00Z" },
+                new { id = 1, symbol = "BTC", name = "Synthetic base", network = new Dictionary<string, string?> { ["bitcoin"] = null }, instrument = SyntheticDirectory.Instrument("BTCUSDT") },
             });
+            await db.Database.ExecuteSqlRawAsync("""
+                INSERT INTO coins(symbol,name,network) SELECT 'WBTC','Synthetic wrapped',jsonb_build_object('ethereum','synthetic')
+                WHERE NOT EXISTS (SELECT FROM coins WHERE symbol='WBTC')
+                """, token);
             await Add("project_sources", ids.Take(2).Select(id => new
             {
-                symbol = "BTCUSDT", asset = "cmc:9000001", url = "https://example.org/" + id,
+                symbol = "BTCUSDT", asset = "coin:1", url = "https://example.org/" + id,
                 host = "example.org", format = "rss", proof = "synthetic", status = "verified", channel_id = id,
             }));
             await Add("news_channels", ids.Select(id => new
