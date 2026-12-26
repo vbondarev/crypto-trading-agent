@@ -51,7 +51,7 @@ public sealed class SchemaTests : TestDatabase
         {
             foreach (var symbol in new[] { "BTCUSDT", "ETHUSDT", "SOLUSDT" })
             {
-                await Assert.ThrowsAsync<InvalidOperationException>(() => app.Resolve(symbol, token));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => InstrumentStore.GetOrCreateAsync(app, symbol, token));
             }
             await transaction.CommitAsync(token);
         }
@@ -61,9 +61,9 @@ public sealed class SchemaTests : TestDatabase
         Assert.True(await store.DirectoryReadyAsync(token));
         await db.Database.ExecuteSqlRawAsync("DELETE FROM instruments WHERE (exchange,market,symbol)=('Bybit','linear','ETHUSDT')", token);
         await using var write = await app.Database.BeginTransactionAsync(token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => app.Resolve("ETHUSDT", token));
-        Assert.Empty(await app.Instruments("ETHUSDT").ToListAsync(token));
-        Assert.Equal("SOLUSDT", (await app.Resolve("SOLUSDT", token)).Symbol);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => InstrumentStore.GetOrCreateAsync(app, "ETHUSDT", token));
+        Assert.Empty(await InstrumentStore.Query(app, "ETHUSDT").ToListAsync(token));
+        Assert.Equal("SOLUSDT", (await InstrumentStore.GetOrCreateAsync(app, "SOLUSDT", token)).Symbol);
         await write.CommitAsync(token);
     }
 

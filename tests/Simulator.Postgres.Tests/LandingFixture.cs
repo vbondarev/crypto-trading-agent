@@ -121,8 +121,8 @@ internal static class LandingFixture
     private static async Task HistoryAsync(ResearchDb db, CancellationToken token)
     {
         await db.LockJournal(-2, token);
-        var bad = await db.Resolve("BADUSDT", token);
-        var early = await db.Resolve("EARLYUSDT", token);
+        var bad = await InstrumentStore.GetOrCreateAsync(db, "BADUSDT", token);
+        var early = await InstrumentStore.GetOrCreateAsync(db, "EARLYUSDT", token);
         var candle = new CandleRow
         {
             InstrumentId = bad.Id, OpenedAt = 1704056400000, ClosedAt = 1704056460000,
@@ -185,7 +185,7 @@ internal static class LandingFixture
             }
 
             var id = Guid.ParseExact(item.GetProperty("id").GetString()!, "N");
-            var instrument = await db.Resolve(form.Symbol, token);
+            var instrument = await InstrumentStore.GetOrCreateAsync(db, form.Symbol, token);
             var run = new Research(id.ToString("N"), form, template.InstructionVersion, checked(++version))
             {
                 ApiVersion = template.ApiVersion, MethodologyVersion = template.MethodologyVersion,

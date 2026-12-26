@@ -17,7 +17,7 @@ internal sealed partial class ResearchStore
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var key = Guid.Parse(id);
-        var instrument = await db.Resolve(symbol, token);
+        var instrument = await InstrumentStore.GetOrCreateAsync(db, symbol, token);
         var existing = await db.Set<InputRow>().FindAsync([key, instrument.Id, edge], token);
         if (existing == null)
         {
@@ -36,8 +36,9 @@ internal sealed partial class ResearchStore
     {
         await using var db = Open();
         var key = Guid.Parse(id);
+        var instruments = InstrumentStore.Query(db, symbol);
         var body = await db.Set<InputRow>().Where(x => x.RunId == key && x.EdgeAt == edge &&
-            db.Instruments(symbol).Any(i => i.Id == x.InstrumentId)).Select(x => x.InputBody).SingleOrDefaultAsync(token);
+            instruments.Any(i => i.Id == x.InstrumentId)).Select(x => x.InputBody).SingleOrDefaultAsync(token);
         return body == null ? null : Decode(body, edge, metrics);
     }
 
@@ -100,7 +101,8 @@ internal sealed partial class ResearchStore
     {
         await using var db = Open();
         var key = Guid.Parse(id);
-        return (await db.Set<InputRow>().Where(x => x.RunId == key && db.Instruments(symbol).Any(i => i.Id == x.InstrumentId))
+        var instruments = InstrumentStore.Query(db, symbol);
+        return (await db.Set<InputRow>().Where(x => x.RunId == key && instruments.Any(i => i.Id == x.InstrumentId))
             .OrderBy(x => x.EdgeAt).Select(x => new { x.EdgeAt, x.InputBody }).ToListAsync(token))
             .SelectMany(x => Decode(x.InputBody, x.EdgeAt, metrics)).ToList();
     }

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using Simulator.Application.Storage.Database;
 using Simulator.Application.Storage.Entities;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Application.Storage.CandleHistory;
 
@@ -81,7 +82,8 @@ internal sealed partial class History
     private static IQueryable<RangeRow> Ranges(ResearchDb db, string id, string symbol)
     {
         var run = Guid.Parse(id);
-        return db.Set<RangeRow>().Where(r => r.RunId == run && db.Instruments(symbol).Any(i => i.Id == r.InstrumentId));
+        var instruments = InstrumentStore.Query(db, symbol);
+        return db.Set<RangeRow>().Where(r => r.RunId == run && instruments.Any(i => i.Id == r.InstrumentId));
     }
 
     private static async Task CheckSession(ResearchDb db, string id, Contracts.Studies.Research expected, CancellationToken token)
@@ -103,7 +105,7 @@ internal sealed partial class History
         await CheckSession(db, id, expected, token);
         db.Add(new RangeRow
         {
-            RunId = Guid.Parse(id), InstrumentId = (await db.Instruments(symbol).SingleAsync(token)).Id, StartAt = from,
+            RunId = Guid.Parse(id), InstrumentId = (await InstrumentStore.Query(db, symbol).SingleAsync(token)).Id, StartAt = from,
             EndAt = to, RevisionLimit = revision, Digest = digest,
         });
         await db.SaveChangesAsync(token);

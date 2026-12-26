@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Simulator.Contracts.Studies;
 using Xunit;
 using Simulator.Application.Storage.Database;
+using Simulator.Application.Storage.Entities;
 using Simulator.Application.Storage.Repositories;
 using Simulator.Application.Storage.Seeding;
 
@@ -31,7 +32,7 @@ public sealed class InstrumentLinkTests : TestDatabase
         string symbol, string channel, string asset)
     {
         await using var db = new ResearchDb(OwnerConnection);
-        var existing = ResearchDb.Instrument("ATOMUSDT");
+        var existing = new InstrumentRow { Symbol = "ATOMUSDT", Exchange = "Bybit", Market = "linear" };
         db.Add(existing);
         await db.SaveChangesAsync(Token);
         Assert.Equal(new SeedCounts(6, 0, 0), (await ApplyAsync(db))["project_sources"]);

@@ -181,7 +181,7 @@ public sealed partial class MigrationTests : TestDatabase
             Assert.Equal(new long[] { 1, 2 }, rows.Select(x => x.RevisionId));
             Assert.Equal(new decimal?[] { 5, 6 }, rows.Select(x => x.Volume));
             Assert.All(rows, x => Assert.Equal(1, x.Minutes));
-            var instrument = await db.Instruments("ATOMUSDT").SingleAsync(token);
+            var instrument = await InstrumentStore.Query(db, "ATOMUSDT").SingleAsync(token);
             Assert.True(instrument.Id > 0);
             Assert.All(rows, x => Assert.Equal(instrument.Id, x.InstrumentId));
             var hour = new CandleRow { InstrumentId = instrument.Id, Minutes = 60, ClosedAt = 3600000,

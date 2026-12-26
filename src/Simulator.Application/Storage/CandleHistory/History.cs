@@ -29,7 +29,7 @@ internal sealed partial class History(ResearchStore store, ICandleCache? cache =
         var ids = new Dictionary<string, long>();
         foreach (var symbol in bars.Select(b => b.Symbol).Distinct())
         {
-            ids[symbol] = (await db.Resolve(symbol, token)).Id;
+            ids[symbol] = (await InstrumentStore.GetOrCreateAsync(db, symbol, token)).Id;
         }
 
         foreach (var bar in bars)

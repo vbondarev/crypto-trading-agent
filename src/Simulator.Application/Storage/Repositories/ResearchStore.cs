@@ -69,7 +69,7 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
             return (409, null);
         }
 
-        var instrument = await db.Resolve(conditions.Symbol, token);
+        var instrument = await InstrumentStore.GetOrCreateAsync(db, conditions.Symbol, token);
         var account = await db.Set<AccountRow>().SingleOrDefaultAsync(x => x.CodexOwnerKey == identity, token);
         if (account == null)
         {

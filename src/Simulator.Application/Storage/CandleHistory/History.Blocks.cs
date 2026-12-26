@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Simulator.Application.Storage.Database;
 using Simulator.Application.Storage.Entities;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Application.Storage.CandleHistory;
 
@@ -13,7 +14,7 @@ internal sealed partial class History
 
     private static IQueryable<CandleRow> Range(ResearchDb db, string symbol, int minutes, long from, long to, long revision) =>
         from row in db.Set<CandleRow>().AsNoTracking()
-        join instrument in db.Instruments(symbol) on row.InstrumentId equals instrument.Id
+        join instrument in InstrumentStore.Query(db, symbol) on row.InstrumentId equals instrument.Id
         where row.Minutes == minutes && row.OpenedAt >= @from && row.OpenedAt < to && row.RevisionId <= revision
         select row;
 
