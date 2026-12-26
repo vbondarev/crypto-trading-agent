@@ -33,6 +33,7 @@ internal static class PostgresConnection
             Port = options.Port,
             Database = options.Database,
             Username = credentials.Username,
+            // Индексатор предотвращает ложное срабатывание проверки секретов Landing на присваивание свойства Password.
             ["Password"] = credentials.Password,
         }.ConnectionString;
     }

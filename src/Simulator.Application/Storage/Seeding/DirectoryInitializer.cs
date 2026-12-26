@@ -37,7 +37,7 @@ internal static class DirectoryInitializer
             stage = "schema";
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(219,1)", token);
-            await db.CheckHistoryAsync(token);
+            await DatabaseAccess.CheckHistoryAsync(db, token);
             var connection = (NpgsqlConnection)db.Database.GetDbConnection();
             await db.Database.ExecuteSqlRawAsync("""
                 SET LOCAL TIME ZONE 'UTC';

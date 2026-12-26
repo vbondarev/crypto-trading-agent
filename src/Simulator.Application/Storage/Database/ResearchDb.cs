@@ -14,35 +14,6 @@ internal sealed class ResearchDb(string? connection) : DbContext
 
     protected override void OnConfiguring(DbContextOptionsBuilder options) => options.UseNpgsql(connection);
 
-    internal async Task CheckHistoryAsync(CancellationToken token, bool allowEmpty = false)
-    {
-        var applied = (await Database.GetAppliedMigrationsAsync(token)).ToArray();
-        var known = Database.GetMigrations().ToArray();
-        // Только мигратор может начать с пустой базы. Повтор требует точного совпадения истории.
-        if (applied.Length == 0 && allowEmpty)
-        {
-            var exists = await Database.SqlQueryRaw<bool>("""
-                SELECT (EXISTS (
-                    SELECT FROM pg_catalog.pg_class
-                    WHERE relnamespace='public'::regnamespace AND relkind NOT IN ('i','I')
-                        AND NOT (relkind='r' AND relname='__EFMigrationsHistory'))
-                    OR EXISTS (SELECT FROM pg_catalog.pg_proc WHERE pronamespace='public'::regnamespace)
-                    OR EXISTS (SELECT FROM pg_catalog.pg_type WHERE typnamespace='public'::regnamespace
-                        AND typtype IN ('d','e','r','m'))) AS "Value"
-                """).SingleAsync(token);
-            if (!exists)
-            {
-                return;
-            }
-        }
-        else if (applied.Length > 0 && applied.SequenceEqual(known))
-        {
-            return;
-        }
-
-        throw new InvalidOperationException("Несовместимая история миграций. Проверьте версию схемы и целевую БД.");
-    }
-
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDbFunction(typeof(ResearchDb).GetMethod(nameof(TryLock))!).HasName("pg_try_advisory_xact_lock").IsBuiltIn();
