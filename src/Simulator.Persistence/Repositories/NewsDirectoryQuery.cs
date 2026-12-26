@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Simulator.Persistence.Entities;
 using Simulator.Persistence.Database;
 using Simulator.Application.Storage.News;
 
@@ -10,15 +11,17 @@ internal static class NewsDirectoryQuery
         ResearchDb db, string symbol, Guid? runId, CancellationToken token)
     {
         await using var read = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
-        var version = await db.Database.SqlQueryRaw<DirectoryVersion>("""
-            SELECT storage_id AS "Storage", generation AS "Generation" FROM news_directory
-            """).SingleAsync(token);
-        var asset = await db.Database.SqlQuery<string>($"""
-            SELECT 'coin:'||b.id AS "Value" FROM instruments i JOIN coins b ON b.instrument_id=i.id
-            WHERE i.symbol={symbol} AND i.exchange='Bybit' AND i.market='linear'
-              AND ({runId}::uuid IS NULL OR EXISTS (
-                  SELECT FROM research_runs r WHERE r.id={runId}::uuid AND r.instrument_id=i.id))
-            """).SingleOrDefaultAsync(token);
+        var version = await db.Set<NewsDirectoryRow>()
+            .Select(d => new { d.StorageId, d.Generation }).SingleAsync(token);
+        var instruments = InstrumentStore.Query(db, symbol);
+        if (runId is { } id)
+        {
+            instruments = instruments.Where(i => db.Set<RunRow>().Any(r => r.Id == id && r.InstrumentId == i.Id));
+        }
+        var coinId = await instruments
+            .Join(db.Set<CoinRow>(), i => i.Id, c => c.InstrumentId, (_, c) => (long?)c.Id)
+            .SingleOrDefaultAsync(token);
+        var asset = coinId.HasValue ? FormattableString.Invariant($"coin:{coinId.Value}") : null;
         var entries = await db.Database.SqlQuery<NewsDirectoryEntry>($"""
             SELECT c.id AS "Id", p.id AS "Publisher", p.name AS "Name", p.category AS "Category",
                 p.purpose AS "Purpose", p.competence AS "Competence", p.reserve AS "Reserve",
@@ -34,8 +37,6 @@ internal static class NewsDirectoryQuery
             ORDER BY c.id
             """).ToArrayAsync(token);
         await read.CommitAsync(token);
-        return (version.Storage, version.Generation, entries);
+        return (version.StorageId, version.Generation, entries);
     }
-
-    private sealed record DirectoryVersion(Guid Storage, long Generation);
 }

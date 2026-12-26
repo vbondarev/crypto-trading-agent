@@ -374,10 +374,13 @@ public sealed class NewsCacheTests : TestDatabase
             if (pair.Value is CommandExecutedEventData executed && executed.Command.Connection?.Database == database)
             {
                 Interlocked.Increment(ref queries);
-                if (executed.Command.CommandText.Contains("FROM news_evidence o JOIN", StringComparison.Ordinal) ||
-                    executed.Command.CommandText.Contains("FROM news_facts f WHERE revision", StringComparison.Ordinal) &&
-                    executed.Command.CommandText.Contains("ORDER BY available", StringComparison.Ordinal) ||
-                    executed.Command.CommandText.Contains("FROM news_intervals WHERE revision", StringComparison.Ordinal))
+                // Чтение содержимого дня упорядочено. Перечень дней использует UNION ALL,
+                // а оценка размера не сортирует строки. Псевдонимы таблиц выбирает провайдер.
+                var sql = executed.Command.CommandText;
+                if (sql.Contains("ORDER BY", StringComparison.Ordinal) && !sql.Contains("UNION ALL", StringComparison.Ordinal) &&
+                    (sql.Contains("FROM news_evidence ", StringComparison.Ordinal) ||
+                     sql.Contains("FROM news_facts ", StringComparison.Ordinal) ||
+                     sql.Contains("FROM news_intervals ", StringComparison.Ordinal)))
                 {
                     Interlocked.Increment(ref payload);
                 }

@@ -1,0 +1,107 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Simulator.Application.Storage.News;
+using Simulator.Application.Studies;
+using Simulator.Contracts.Studies;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
+using Simulator.Persistence.Seeding;
+using Xunit;
+using static Simulator.Contracts.Studies.ResearchProtocol;
+
+namespace Simulator.Postgres.Tests;
+
+public sealed class NewsQueryTests : TestDatabase
+{
+    [Fact]
+    public async Task AdmissionDistinguishesUnavailableFromUnobserved()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(Connection);
+        await using var owner = new ResearchDb(OwnerConnection);
+        Assert.True(await DatabaseAccess.DirectoryReadyAsync(db, token));
+        var store = new PublicNewsStore(db);
+        Task<Guid> Revision() => db.Set<NewsChannelRow>().Where(c => c.Id == "test-a").Select(c => c.Revision).SingleAsync(token);
+        var revision = await Revision();
+        Task<long> Generation() => db.Set<NewsDirectoryRow>().Select(d => d.Generation).SingleAsync(token);
+        Assert.Null(await store.NewsEpochAsync(revision, await Generation(), token));
+        await owner.Database.ExecuteSqlRawAsync("UPDATE news_channels SET verification='trial' WHERE id='test-a'", token);
+        revision = await Revision();
+        var current = await Generation();
+        Assert.Equal(0L, await store.NewsEpochAsync(revision, current, token));
+        Assert.Null(await store.NewsEpochAsync(revision, current + 1, token));
+        Assert.Null(await store.NewsEpochAsync(revision, 0, token));
+        var empty = new NewsDay([], [], []);
+        Assert.Null(await store.RecordDayAsync(revision, current + 1, empty, token));
+        // SingleOrDefault для отсутствующего поколения возвращает ноль.
+        Assert.Equal(0L, await store.RecordDayAsync(revision, 0, empty, token));
+        await owner.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false WHERE id='test-a'", token);
+        revision = await Revision();
+        Assert.Null(await store.RecordDayAsync(revision, await Generation(), empty, token));
+        Assert.Null(await store.NewsEpochAsync(revision, await Generation(), token));
+    }
+
+    [Fact]
+    public async Task ProjectLinksRequireExactAssetAndMatchingRunInstrument()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(Connection);
+        var start = DateTimeOffset.UnixEpoch;
+        var conditions = new Conditions("ETHUSDT", "LONG", start, start.AddMinutes(1), 50, 500, 5, 50, 10, 10, 20);
+        var run = (await Stores().Research.Create("binding", JsonSerializer.SerializeToElement(conditions),
+            conditions, _ => Task.FromResult("v"), token: token)).Run!;
+        var id = Guid.Parse(run.Id);
+        async Task<string[]> Assets(string symbol, Guid? runId) =>
+            (await NewsDirectoryQuery.ReadAsync(db, symbol, runId, token)).Entries.Select(x => x.Asset).OfType<string>().Distinct().ToArray();
+        Assert.Equal(["coin:2"], await Assets("ETHUSDT", id));
+        Assert.Equal(["coin:3"], await Assets("ATOMUSDT", null));
+        Assert.Empty(await Assets("ATOMUSDT", id));
+        Assert.Empty(await Assets("ETHUSDT", Guid.Empty));
+        Assert.Empty(await Assets("UNKNOWN", null));
+
+        await using var owner = new ResearchDb(OwnerConnection);
+        owner.Add(new ProjectSourceRow("ETHUSDT", "coin:02", "https://example.org/extra", "example.org",
+            "html", "fixture", "verified", null));
+        await owner.SaveChangesAsync(token);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            DirectoryInitializer.InitializeAsync(owner, Fixture.Files(), NullLogger.Instance, token));
+        Assert.Equal("Unmapped project source", error.Message);
+    }
+
+    [Fact]
+    public async Task DayUsesFirstObservationAcrossDaysAndStrictOverlap()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(Connection);
+        var store = new PublicNewsStore(db);
+        var revision = await db.Set<NewsChannelRow>().Where(c => c.Id == "Fed").Select(c => c.Revision).SingleAsync(token);
+        const long day = NewsDay.Width, end = day * 2;
+        var body = JsonSerializer.Serialize(new Publication("Fed", "https://example.org", "item", "text", "author", day), Json);
+        var id = Hash(body);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO publication_versions VALUES ({id},{body}),('old','invalid'),('next','invalid');
+            INSERT INTO news_evidence VALUES
+                ({revision},'old',1,1,1),({revision},'old',{day},{day},{day}),
+                ({revision},'next',{end},{end},{end}),({revision},{id},{end},{end},{day});
+            INSERT INTO news_facts VALUES
+                ({revision},'old','old',1,1,'a','b','c','d',NULL,false),
+                ({revision},'old','old',{day},{day},'a','b','c','d',NULL,false),
+                ({revision},'next','next',{end},{end},'a','b','c','d',NULL,false),
+                ({revision},'z',{id},1,{day},'a','b','c','d',NULL,false),
+                ({revision},'a',{id},1,{day},'a','b','c','d',NULL,false),
+                ({revision},'b',{id},{end-1},{end},'a','b','c','d',NULL,false);
+            INSERT INTO news_intervals VALUES
+                ({revision},0,{day},1,2,true,'before',1,1),({revision},{end},{end+1},1,2,true,'after',1,1),
+                ({revision},{day},{end},2,3,true,'last',1,1),({revision},{day},{end},1,2,true,'middle',1,1),
+                ({revision},0,{day+1},1,2,true,'first',1,1);
+            """, token);
+        var epoch = await DatabaseAccess.ReadNewsEpochAsync(db, revision, token);
+        var data = await store.ReadDayAsync(revision, epoch, day, _ => true, _ => Task.CompletedTask, token);
+        Assert.NotNull(data);
+        Assert.Equal(id, Assert.Single(data.Versions).Id);
+        Assert.Equal(["a", "z", "b"], data.Facts.Select(x => x.Id));
+        Assert.Equal(["first", "middle", "last"], data.Coverage.Select(x => x.Reason));
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+}

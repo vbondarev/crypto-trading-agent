@@ -1,5 +1,6 @@
 using Simulator.Application.Storage.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Simulator.Persistence.Entities;
 using Simulator.Persistence.Database;
 using Simulator.Application.Studies;
 using System.Text.Json;
@@ -25,15 +26,18 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
             """).ToArrayAsync(token);
     }
 
-    public async Task<long?> NewsEpochAsync(Guid revision, long selection, CancellationToken token)
-    {
-        return await db.Database.SqlQuery<long?>($"""
-            SELECT coalesce(e.generation,0) AS "Value" FROM news_channels c
-            JOIN news_publishers p ON p.id=c.publisher CROSS JOIN news_directory d
-            LEFT JOIN news_epochs e ON e.revision={revision}
-            WHERE c.revision={revision} AND d.generation={selection} AND c.enabled AND ((c.automatic AND c.verification='verified') OR c.verification='trial') AND NOT p.reserve
-            """).SingleOrDefaultAsync(token);
-    }
+    private IQueryable<NewsChannelRow> EligibleChannels(Guid revision) =>
+        db.Set<NewsChannelRow>()
+            .Where(c => c.Revision == revision && c.Enabled &&
+                (c.Verification == "trial" || c.Automatic && c.Verification == "verified"))
+            .Join(db.Set<NewsPublisherRow>().Where(p => !p.Reserve), c => c.Publisher, p => p.Id, (c, _) => c);
+
+    public Task<long?> NewsEpochAsync(Guid revision, long selection, CancellationToken token) =>
+        EligibleChannels(revision)
+            .SelectMany(c => db.Set<NewsDirectoryRow>().Where(d => d.Generation == selection), (c, _) => c)
+            .LeftJoin(db.Set<NewsEpochRow>(), c => c.Revision, e => e.Revision,
+                (_, epoch) => epoch == null ? (long?)0 : epoch.Generation)
+            .SingleOrDefaultAsync(token);
 
     private sealed record DaySize(long Epoch, long Bytes);
 
@@ -97,16 +101,15 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
         var versions = new List<Publication.Revision>();
         // Restrict the day to first observations. The earlier row can be outside the
         // entire research window, even when the same feed item was downloaded today.
-        var rows = db.Database.SqlQuery<EvidenceRow>($"""
-            SELECT p.id AS "Id", p.body AS "Body", o.observed AS "Observed", o.available AS "Available"
-            FROM news_evidence o JOIN publication_versions p ON o.publication_id=p.id
-            WHERE o.revision={revision} AND ((o.phase_at>={day} AND o.phase_at<{end})
-                OR (o.available>={day} AND o.available<{end}))
-              AND NOT EXISTS (SELECT FROM news_evidence prior WHERE prior.revision=o.revision
-                  AND prior.publication_id=o.publication_id AND prior.observed<o.observed)
-            ORDER BY p.id
-            """).AsAsyncEnumerable();
-        await foreach (var row in rows.WithCancellation(token))
+        var evidence = db.Set<NewsEvidenceRow>();
+        var rows = evidence.Where(o => o.Revision == revision &&
+                ((o.PhaseAt >= day && o.PhaseAt < end) || (o.Available >= day && o.Available < end)) &&
+                !evidence.Any(prior => prior.Revision == o.Revision &&
+                    prior.PublicationId == o.PublicationId && prior.Observed < o.Observed))
+            .Join(db.Set<PublicationRow>(), o => o.PublicationId, p => p.Id, (o, p) => new { Observation = o, Publication = p })
+            .OrderBy(x => x.Publication.Id)
+            .Select(x => new EvidenceRow(x.Publication.Id, x.Publication.Body, x.Observation.Observed, x.Observation.Available));
+        await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(token))
         {
             if (Hash(row.Body) != row.Id)
             {
@@ -115,21 +118,19 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
             versions.Add(new(row.Id, JsonSerializer.Deserialize<Publication>(row.Body, Json)!,
                 row.Observed, row.Available, "Первое наблюдение этой редакции в архиве"));
         }
-        var claims = await db.Database.SqlQuery<NewsDay.Claim>($"""
-            SELECT id AS "Id",publication_id AS "Evidence", author AS "Author",action AS "Action",scope AS "Scope",
-                phase AS "Phase",phase_at AS "At",available AS "Available",supersedes AS "Supersedes",withdrawn AS "Withdrawn"
-            FROM news_facts f WHERE revision={revision} AND
-              ((phase_at>={day} AND phase_at<{end}) OR (available>={day} AND available<{end}))
-              AND NOT EXISTS (SELECT FROM news_facts prior WHERE prior.revision=f.revision
-                  AND prior.id=f.id AND prior.available<f.available)
-            ORDER BY available,id
-            """).ToArrayAsync(token);
-        var scans = await db.Database.SqlQuery<NewsDay.Scan>($"""
-            SELECT from_ms AS "From",to_ms AS "Until",observed AS "Observed",expires AS "Expires",complete AS "Complete",
-                reason AS "Reason",pages AS "Pages",items AS "Items"
-            FROM news_intervals WHERE revision={revision} AND from_ms<{end} AND to_ms>{day}
-            ORDER BY from_ms,to_ms,observed
-            """).ToArrayAsync(token);
+        var facts = db.Set<NewsFactRow>();
+        var claims = await facts.Where(f => f.Revision == revision &&
+                ((f.PhaseAt >= day && f.PhaseAt < end) || (f.Available >= day && f.Available < end)) &&
+                !facts.Any(prior => prior.Revision == f.Revision && prior.Id == f.Id && prior.Available < f.Available))
+            .OrderBy(f => f.Available).ThenBy(f => f.Id)
+            .Select(f => new NewsDay.Claim(f.Id, f.PublicationId, f.Author, f.Action, f.Scope, f.Phase,
+                f.PhaseAt, f.Available, f.Supersedes, f.Withdrawn))
+            .ToArrayAsync(token);
+        var scans = await db.Set<NewsIntervalRow>()
+            .Where(i => i.Revision == revision && i.FromMs < end && i.ToMs > day)
+            .OrderBy(i => i.FromMs).ThenBy(i => i.ToMs).ThenBy(i => i.Observed)
+            .Select(i => new NewsDay.Scan(i.FromMs, i.ToMs, i.Observed, i.Expires, i.Complete, i.Reason, i.Pages, i.Items))
+            .ToArrayAsync(token);
         return new([.. versions], [.. claims], [.. scans]);
     }
 
@@ -138,12 +139,9 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
         using var write = db.BeginWrite();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
-        if (await db.Database.SqlQuery<long>($"""
-            SELECT generation AS "Value" FROM news_directory WHERE generation={selection}
-            """).SingleOrDefaultAsync(token) != selection || !await db.Database.SqlQuery<bool>($"""
-            SELECT EXISTS(SELECT FROM news_channels c JOIN news_publishers p ON c.publisher=p.id
-                WHERE c.revision={revision} AND c.enabled AND ((c.automatic AND c.verification='verified') OR c.verification='trial') AND NOT p.reserve) AS "Value"
-            """).SingleAsync(token))
+        if (await db.Set<NewsDirectoryRow>().Where(d => d.Generation == selection)
+            .Select(d => d.Generation).SingleOrDefaultAsync(token) != selection ||
+            !await EligibleChannels(revision).AnyAsync(token))
         {
             return null;
         }

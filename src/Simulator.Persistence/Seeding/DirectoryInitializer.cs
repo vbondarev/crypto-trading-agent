@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Simulator.Persistence.Entities;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Simulator.Persistence.Database;
@@ -78,10 +79,8 @@ internal static class DirectoryInitializer
 
             stage = "references";
             await db.Database.ExecuteSqlRawAsync("SET CONSTRAINTS ALL IMMEDIATE", token);
-            if (!await CheckAsync(connection, """
-                SELECT count(*)=2 FROM instruments WHERE exchange='Bybit' AND market='linear'
-                    AND symbol IN ('BTCUSDT','ETHUSDT')
-                """, token))
+            if (await db.Set<InstrumentRow>().CountAsync(i => i.Exchange == "Bybit" && i.Market == "linear" &&
+                (i.Symbol == "BTCUSDT" || i.Symbol == "ETHUSDT"), token) != 2)
             {
                 throw new InvalidDataException("Missing journal anchors");
             }
@@ -106,15 +105,12 @@ internal static class DirectoryInitializer
                     throw new InvalidDataException("Invalid channel or market link");
                 }
             }
-            if (!await CheckAsync(connection, """
-                SELECT NOT EXISTS (
-                    SELECT FROM project_sources s
-                    WHERE s.asset LIKE 'coin:%' AND s.status='verified'
-                        AND NOT EXISTS (
-                            SELECT FROM coins b JOIN instruments i ON i.id=b.instrument_id
-                            WHERE s.asset='coin:' || b.id AND i.symbol=s.symbol
-                                AND i.exchange='Bybit' AND i.market='linear'))
-                """, token))
+            var bindings = db.Set<CoinRow>()
+                .Join(db.Set<InstrumentRow>().Where(i => i.Exchange == "Bybit" && i.Market == "linear"),
+                    c => c.InstrumentId, i => i.Id, (c, i) => new { c.Id, i.Symbol });
+            if (await db.Set<ProjectSourceRow>().AnyAsync(source =>
+                source.Status == "verified" && source.Asset.StartsWith("coin:") &&
+                !bindings.Any(b => b.Symbol == source.Symbol && source.Asset == "coin:" + b.Id.ToString()), token))
             {
                 throw new InvalidDataException("Unmapped project source");
             }

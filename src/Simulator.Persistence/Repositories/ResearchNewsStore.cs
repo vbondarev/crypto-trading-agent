@@ -31,9 +31,8 @@ internal sealed class ResearchNewsStore(ResearchDb db) : IResearchNews
 
     private static async Task<NewsSelection.Request?> RequestAsync(ResearchDb db, Guid id, CancellationToken token)
     {
-        var snapshot = await db.Database.SqlQuery<string>($"""
-            SELECT snapshot AS "Value" FROM news_requests WHERE run_id={id}
-            """).SingleOrDefaultAsync(token);
+        var snapshot = await db.Set<NewsRequestRow>().Where(r => r.RunId == id)
+            .Select(r => r.Snapshot).SingleOrDefaultAsync(token);
         return snapshot == null ? null : JsonSerializer.Deserialize<NewsSelection.Request>(snapshot, Json)
             ?? throw new InvalidDataException();
     }
@@ -121,9 +120,8 @@ internal sealed class ResearchNewsStore(ResearchDb db) : IResearchNews
             if (selection != null)
             {
                 await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
-                var current = await db.Database.SqlQuery<long>($"""
-                    SELECT generation AS "Value" FROM news_directory WHERE storage_id={selection.Storage}
-                    """).SingleOrDefaultAsync(token);
+                var current = await db.Set<NewsDirectoryRow>().Where(d => d.StorageId == selection.Storage)
+                    .Select(d => d.Generation).SingleOrDefaultAsync(token);
                 if (current != selection.Generation)
                 {
                     return null;
