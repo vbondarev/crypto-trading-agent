@@ -1,9 +1,9 @@
+using Simulator.Application.Storage.News;
 using Microsoft.EntityFrameworkCore;
 using Simulator.Application.Studies;
 using System.Text.Json;
-using static Simulator.Application.Storage.Repositories.ResearchStore;
-using Simulator.Application.Storage.Entities;
-using Simulator.Application.Storage.Repositories;
+using static Simulator.Contracts.Studies.ResearchProtocol;
+using Simulator.Persistence.Entities;
 
 namespace Simulator.Postgres.Tests;
 
@@ -11,15 +11,15 @@ namespace Simulator.Postgres.Tests;
 // The application accesses public news only through NewsCache.
 internal static class LegacyNewsFixture
 {
-    internal static async Task<ProjectSourceRow[]> Sources(this ResearchStore store, string symbol, CancellationToken token)
+    internal static async Task<ProjectSource[]> Sources(this ResearchStore store, string symbol, CancellationToken token)
     {
         await using var db = store.Open();
         var rows = await db.Set<ProjectSourceRow>().AsNoTracking()
             .Where(x => x.Symbol == symbol && x.Status == "verified").OrderBy(x => x.Url).ToArrayAsync(token);
-        return rows.Select(x => x.Asset).Distinct().Count() == 1 ? rows : [];
+        return rows.Select(x => x.Asset).Distinct().Count() == 1 ? rows.Select(x => new ProjectSource(x.Symbol, x.Asset, x.Url, x.Host, x.Format, x.Proof, x.Status, x.LastSuccess)).ToArray() : [];
     }
 
-    internal static async Task Observed(this ResearchStore store, ProjectSourceRow item, long at, CancellationToken token)
+    internal static async Task Observed(this ResearchStore store, ProjectSource item, long at, CancellationToken token)
     {
         await using var db = store.Open();
         await db.Set<ProjectSourceRow>().Where(x => x.Symbol == item.Symbol && x.Url == item.Url && x.Asset == item.Asset &&

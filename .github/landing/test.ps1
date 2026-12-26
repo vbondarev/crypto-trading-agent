@@ -13,6 +13,9 @@ if ($inputsForBuild -cmatch '^src/Simulator\.Migrator/Seed/|/appsettings\.json$|
 # The coordinator references namespaces defined below its project root.
 foreach ($path in 'src/Simulator.Coordinator/Program.cs',
     'src/Simulator.Coordinator/Configuration/CodexOptions.cs',
+    'src/Simulator.Persistence/Simulator.Persistence.csproj',
+    'src/Simulator.Persistence/Database/ResearchDb.cs',
+    'src/Simulator.Persistence/Migrations/20261225190000_Init.cs',
     'src/Simulator.Hosting/Extensions/JournalExtensions.cs') {
     if ($path -cnotin $inputsForBuild) { throw "Missing build source: $path" }
 }

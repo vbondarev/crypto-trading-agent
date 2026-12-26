@@ -1,3 +1,6 @@
+using Simulator.Persistence.CandleHistory;
+using Simulator.Persistence.Repositories;
+
 namespace Simulator.DatabaseHosting.Extensions;
 
 internal static class HistoryServices
@@ -6,7 +9,13 @@ internal static class HistoryServices
     {
         services.AddSingleton<PreparedDatabase>();
         services.AddSingleton(sp => sp.GetRequiredService<PreparedDatabase>().Store);
-        services.AddSingleton<History>();
+        services.AddSingleton<History, PostgresHistory>();
+        services.AddSingleton<IResearchFeed>(sp => sp.GetRequiredService<ResearchStore>());
+        services.AddSingleton<IResearchJournal>(sp => sp.GetRequiredService<ResearchStore>());
+        services.AddSingleton<IResearchStore>(sp => sp.GetRequiredService<ResearchStore>());
+        services.AddSingleton<INewsStorage>(sp => sp.GetRequiredService<ResearchStore>());
+        services.AddSingleton<IMarketInputs>(sp => sp.GetRequiredService<ResearchStore>());
+        services.AddSingleton<IResearchReports>(sp => sp.GetRequiredService<ResearchStore>());
     }
 
     internal static Task PrepareDatabaseAsync(this IServiceProvider services, CancellationToken token) =>

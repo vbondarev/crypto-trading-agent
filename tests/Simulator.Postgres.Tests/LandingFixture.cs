@@ -2,9 +2,8 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Simulator.Contracts.Studies;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Entities;
-using Simulator.Application.Storage.Repositories;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
 
 namespace Simulator.Postgres.Tests;
 
@@ -84,8 +83,8 @@ internal static class LandingFixture
                 var time = new DateTimeOffset(2023, 12, 31, 21, 0, 1, TimeSpan.Zero).ToUnixTimeMilliseconds();
                 var item = new Simulator.Application.Studies.Publication("Fed", "https://www.federalreserve.gov/newsevents/pressreleases/test",
                     "Synthetic release", "test", "Fed", time);
-                var json = JsonSerializer.Serialize(item, ResearchStore.Json);
-                var key = ResearchStore.Hash(json);
+                var json = JsonSerializer.Serialize(item, ResearchProtocol.Json);
+                var key = ResearchProtocol.Hash(json);
                 if (!await db.Set<PublicationRow>().AnyAsync(x => x.Id == key, token))
                 {
                     db.Add(new PublicationRow { Id = key, Body = json });
@@ -154,7 +153,7 @@ internal static class LandingFixture
     {
         var run = await Owned(db).SingleAsync(r => r.Active, token);
         var change = await db.Set<ChangeRow>().SingleAsync(c => c.RunId == run.Id && c.Version == run.Version, token);
-        var state = JsonSerializer.Deserialize<Research>(change.State, ResearchStore.Json)!;
+        var state = JsonSerializer.Deserialize<Research>(change.State, ResearchProtocol.Json)!;
         if (mode == "incompatible")
         {
             run.ApiVersion = "unsupported";
@@ -167,7 +166,7 @@ internal static class LandingFixture
         change.State = JsonSerializer.Serialize(state with
         {
             ApiVersion = run.ApiVersion, InstructionVersion = run.InstructionVersion,
-        }, ResearchStore.Json);
+        }, ResearchProtocol.Json);
     }
 
     private static async Task ArchiveAsync(ResearchDb db, JsonElement rows, CancellationToken token)
@@ -178,7 +177,7 @@ internal static class LandingFixture
         {
             var errors = new Dictionary<string, string[]>();
             var form = Conditions.Parse(item.GetProperty("conditions"), errors);
-            var status = item.GetProperty("state").Deserialize<ResearchStatus>(ResearchStore.Json);
+            var status = item.GetProperty("state").Deserialize<ResearchStatus>(ResearchProtocol.Json);
             if (errors.Count != 0 || status is not (ResearchStatus.Error or ResearchStatus.Completed))
             {
                 throw new InvalidDataException();
@@ -197,7 +196,7 @@ internal static class LandingFixture
             db.Add(new RunRow
             {
                 Id = id, ProfileId = template.ProfileId, AccountId = template.AccountId, InstrumentId = instrument.Id,
-                Version = version, RequestKey = $"fixture-{version}", Fingerprint = ResearchStore.Hash(item.GetRawText()),
+                Version = version, RequestKey = $"fixture-{version}", Fingerprint = ResearchProtocol.Hash(item.GetRawText()),
                 Status = status.ToString(), InstructionVersion = run.InstructionVersion, ApiVersion = run.ApiVersion,
                 MethodologyVersion = run.MethodologyVersion, Results = JsonSerializer.Serialize(run.Results),
                 ContextRead = run.ContextRead, Generation = run.Generation, SequenceNo = run.Sequence, Stage = run.Stage,
@@ -212,7 +211,7 @@ internal static class LandingFixture
             db.Add(new ChangeRow
             {
                 Version = version, RunId = id, RecordedAt = DateTime.UtcNow,
-                State = JsonSerializer.Serialize(run, ResearchStore.Json),
+                State = JsonSerializer.Serialize(run, ResearchProtocol.Json),
             });
             // Порядок выдачи архива определяется номером запуска.
             await db.SaveChangesAsync(token);

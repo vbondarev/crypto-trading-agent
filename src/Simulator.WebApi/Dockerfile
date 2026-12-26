@@ -5,6 +5,7 @@ COPY src/Simulator.Contracts/Simulator.Contracts.csproj src/Simulator.Contracts/
 COPY src/Simulator.Hosting/Simulator.Hosting.csproj src/Simulator.Hosting/
 COPY src/Simulator.DatabaseHosting/Simulator.DatabaseHosting.csproj src/Simulator.DatabaseHosting/
 COPY src/Simulator.Application/Simulator.Application.csproj src/Simulator.Application/
+COPY src/Simulator.Persistence/Simulator.Persistence.csproj src/Simulator.Persistence/
 COPY src/Simulator.Core/Simulator.Core.csproj src/Simulator.Core/
 
 FROM projects AS build
@@ -14,6 +15,7 @@ COPY src/Simulator.Contracts/ src/Simulator.Contracts/
 COPY src/Simulator.Hosting/ src/Simulator.Hosting/
 COPY src/Simulator.DatabaseHosting/ src/Simulator.DatabaseHosting/
 COPY src/Simulator.Application/ src/Simulator.Application/
+COPY src/Simulator.Persistence/ src/Simulator.Persistence/
 COPY src/Simulator.Core/ src/Simulator.Core/
 COPY src/Simulator.WebApi/ src/Simulator.WebApi/
 RUN dotnet publish src/Simulator.WebApi/Simulator.WebApi.csproj -r linux-x64 --self-contained false -c Release --no-restore -o /out -p:DebugType=None -p:CompressionEnabled=false
@@ -25,6 +27,7 @@ COPY src/Simulator.Contracts/ src/Simulator.Contracts/
 COPY src/Simulator.Hosting/ src/Simulator.Hosting/
 COPY src/Simulator.DatabaseHosting/ src/Simulator.DatabaseHosting/
 COPY src/Simulator.Application/ src/Simulator.Application/
+COPY src/Simulator.Persistence/ src/Simulator.Persistence/
 COPY src/Simulator.Core/ src/Simulator.Core/
 COPY src/Simulator.Migrator/ src/Simulator.Migrator/
 RUN dotnet publish src/Simulator.Migrator/Simulator.Migrator.csproj -r linux-x64 --self-contained false -c Release --no-restore -o /out -p:DebugType=None -p:CompressionEnabled=false
@@ -43,6 +46,7 @@ COPY src/Simulator.Contracts/ src/Simulator.Contracts/
 COPY src/Simulator.Hosting/ src/Simulator.Hosting/
 COPY src/Simulator.DatabaseHosting/ src/Simulator.DatabaseHosting/
 COPY src/Simulator.Application/ src/Simulator.Application/
+COPY src/Simulator.Persistence/ src/Simulator.Persistence/
 COPY src/Simulator.Core/ src/Simulator.Core/
 COPY src/Simulator.Importer/ src/Simulator.Importer/
 RUN dotnet publish src/Simulator.Importer/Simulator.Importer.csproj -r linux-x64 --self-contained false -c Release --no-restore -o /out -p:DebugType=None -p:CompressionEnabled=false

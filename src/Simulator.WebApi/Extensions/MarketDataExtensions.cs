@@ -33,7 +33,7 @@ internal static class MarketDataExtensions
         }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(NewsTransport.Handler);
         services.AddSingleton(sp => new NewsSource(sp.GetRequiredService<StorageOptions>().Simulated ? null : sp.GetRequiredService<IHttpClientFactory>(),
             sp.GetRequiredService<NewsOptions>(), sp.GetRequiredService<INewsArchive>(), sp.GetRequiredService<PostgresOptions>()));
-        services.AddSingleton<INewsArchive>(sp => new NewsCache(sp.GetRequiredService<ResearchStore>(), sp.GetRequiredService<CandleBudget>(),
+        services.AddSingleton<INewsArchive>(sp => new NewsCache(sp.GetRequiredService<INewsStorage>(), sp.GetRequiredService<CandleBudget>(),
             sp.GetRequiredService<NewsOptions>(), sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         services.AddSingleton<MarketMcp>();
     }

@@ -1,15 +1,13 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
-using Simulator.Application.Storage.Entities;
 using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Application.Storage.CandleHistory;
 
-internal sealed partial class History
+internal abstract partial class History
 {
-    internal async IAsyncEnumerable<Minute> Read(string symbol, long from, long to, long revision, [EnumeratorCancellation] CancellationToken token,
+    public async IAsyncEnumerable<Minute> Read(string symbol, long from, long to, long revision, [EnumeratorCancellation] CancellationToken token,
         long? end = null, long? decision = null, int minutes = 1)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -52,12 +50,6 @@ internal sealed partial class History
         }
     }
 
-    internal async Task<long> Revision(CancellationToken token = default)
-    {
-        await using var db = store.Open();
-        return await db.Set<CandleRow>().MaxAsync(c => (long?)c.RevisionId, token) ?? 0;
-    }
-
     private async IAsyncEnumerable<Minute> Versions(string symbol, long from, long to, long revision, [EnumeratorCancellation] CancellationToken token,
         IncrementalHash? digest = null, bool all = false, int minutes = 1)
     {
@@ -67,7 +59,7 @@ internal sealed partial class History
             token.ThrowIfCancellationRequested();
             if (digest != null)
             {
-                digest.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar, ResearchStore.Json));
+                digest.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar, ResearchProtocol.Json));
                 digest.AppendData("\n"u8);
             }
 

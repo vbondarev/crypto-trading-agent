@@ -6,10 +6,9 @@ using Simulator.Contracts.Studies;
 using Simulator.DatabaseHosting.Integrations;
 using Simulator.WebApi.Integrations;
 using Xunit;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Entities;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
 using Simulator.Application.Storage.News;
-using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
@@ -61,7 +60,7 @@ public sealed class NewsArchiveTests : TestDatabase
         var run = (await store.Create("prior", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
             owner: "prior", profile: Guid.NewGuid(), token: token)).Run!;
         run = (await store.Change(run, run with { ContextRead = true, Sequence = 2, Session = "prior", MarketDigest = "market" }, token))!;
-        var saved = JsonSerializer.Serialize(initial with { Phases = [phase with { Confirmation = proof }] }, ResearchStore.Json);
+        var saved = JsonSerializer.Serialize(initial with { Phases = [phase with { Confirmation = proof }] }, ResearchProtocol.Json);
         var pinned = (await store.PinNews(run, "Fed", [original.Id], [], [], saved, token))!;
 
         var later = await Load($"<item><title>{prefix} Decision</title><link>{url}2</link><dct:replaces>{url}</dct:replaces>" +
@@ -335,14 +334,14 @@ public sealed class NewsArchiveTests : TestDatabase
         await store.Change(first, first with { Cancelling = true }, token);
         Assert.Null(await store.PinNews(first, "Project", ids, ["shared"], catalog, "first", token));
         Assert.Null(await store.PinNews(second with { Session = first.Session }, "Project", ids, ["shared"], catalog, "foreign", token));
-        var pinned = Assert.IsType<NewsRow>(await store.PinNews(second, "Project", ids, ["shared"], catalog, "second", token));
+        var pinned = Assert.IsType<PinnedNews>(await store.PinNews(second, "Project", ids, ["shared"], catalog, "second", token));
         Assert.Null(await store.News(first.Id, token));
         await using var db = new ResearchDb(OwnerConnection);
         await db.Set<ProjectSourceRow>().Where(x => x.Symbol == form.Symbol)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "disabled"), token);
         var reopened = new ResearchStore(Connection);
         Assert.Empty(await reopened.Sources(form.Symbol, token));
-        var retry = Assert.IsType<NewsRow>(await reopened.PinNews(second, "Project", [], [], [], "replacement", token));
+        var retry = Assert.IsType<PinnedNews>(await reopened.PinNews(second, "Project", [], [], [], "replacement", token));
         Assert.Equal(pinned.Digest, retry.Digest);
         Assert.Equal("second", retry.Report);
         Assert.Equal(pinned.Evidence, retry.Evidence);

@@ -1,15 +1,47 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Entities;
-using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Application.Storage.CandleHistory;
 
 using Research = Simulator.Contracts.Studies.Research;
 
-internal sealed partial class History(ResearchStore store, ICandleCache? cache = null) : IHistoryReader
+internal abstract partial class History : IHistoryReader, ICandleReader
 {
+    internal CandleMetrics Metrics { get; } = new();
+    internal abstract bool Cached { get; }
+
+    internal abstract IAsyncEnumerable<Minute> Stream(string symbol, int minutes, long from, long to, long revision,
+        CancellationToken token);
+
+    internal abstract Task SaveBars(Minute[] bars, CancellationToken token);
+
+    internal abstract Task<long> Revision(CancellationToken token = default);
+
+    internal abstract Task<long?> Pinned(string id, string symbol, long from, long to, CancellationToken token = default);
+
+    internal abstract Task Pin(string id, string symbol, long from, long to, long revision, string digest, CancellationToken token, Contracts.Studies.Research expected);
+
+    internal abstract Task<List<(long From, long To, long? Revision)>> Parts(string id, string symbol, long from, long to, CancellationToken token = default);
+
+    internal abstract Task<string?> Page(string run, string filter, string? cursor, bool previous = false, CancellationToken token = default);
+
+    internal abstract Task RecordPage(string run, string filter, string? cursor, string text, Research expected, CancellationToken token);
+
+    internal abstract Task<(PageReservation? Lease, List<Minute> Bars, bool Busy)> Reserve(
+        string symbol, int minutes, long from, long to, HashSet<long> attempted, CancellationToken token);
+
+    internal abstract Task<HashSet<long>?> Publish(string symbol, PageReservation lease, List<Minute> bars, CancellationToken token);
+
+    internal abstract Task Release(Guid id, CancellationToken token);
+
+    public async Task ImportAsync(IReadOnlyList<string> portion, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var bars = portion.Select(line => JsonSerializer.Deserialize<Minute>(line, ResearchProtocol.Json)
+            ?? throw new InvalidDataException()).ToArray();
+        await SaveBars(bars, token);
+    }
+
     public async Task Import(IEnumerable<string> lines, CancellationToken token = default)
     {
         foreach (var batch in lines.Chunk(250))
@@ -17,41 +49,6 @@ internal sealed partial class History(ResearchStore store, ICandleCache? cache =
             await ImportAsync(batch, token);
         }
     }
-
-    public async Task ImportAsync(IReadOnlyList<string> portion, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        var bars = portion.Select(line => JsonSerializer.Deserialize<Minute>(line, ResearchStore.Json)
-            ?? throw new InvalidDataException()).ToArray();
-        await using var db = store.Open();
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        await db.LockJournal(ResearchDb.MarketJournalLock, token);
-        var ids = new Dictionary<string, long>();
-        foreach (var symbol in bars.Select(b => b.Symbol).Distinct())
-        {
-            ids[symbol] = (await InstrumentStore.GetOrCreateAsync(db, symbol, token)).Id;
-        }
-
-        foreach (var bar in bars)
-        {
-            db.Add(Row(ids[bar.Symbol], bar, 1));
-        }
-
-        await db.SaveChangesAsync(token);
-        await tx.CommitAsync(token);
-        foreach (var bar in bars.DistinctBy(x => (x.Symbol, x.Opened / BlockKey.Width(1))))
-        {
-            cache?.Invalidate(bar.Symbol, 1, bar.Opened);
-        }
-    }
-
-    private static CandleRow Row(long instrument, Minute bar, int minutes) => new()
-    {
-        InstrumentId = instrument, Minutes = minutes, OpenedAt = bar.Opened, ClosedAt = bar.Closed,
-        AvailableAt = bar.Available, Open = bar.Open ?? throw new InvalidDataException(),
-        High = bar.High ?? throw new InvalidDataException(), Low = bar.Low ?? throw new InvalidDataException(),
-        Close = bar.Close ?? throw new InvalidDataException(), Volume = bar.Volume, Source = bar.Source,
-    };
 
     public async Task<Research> Prepare(Research run, CancellationToken token)
     {

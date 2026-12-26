@@ -3,12 +3,11 @@ using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
 using Xunit;
 using Simulator.Application.Storage.CandleHistory;
-using Simulator.Application.Storage.Database;
+using Simulator.Persistence.Database;
 using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
-using History = Simulator.Application.Storage.CandleHistory.History;
 using Research = Simulator.Contracts.Studies.Research;
 
 public sealed class MarketTests : TestDatabase
@@ -19,7 +18,7 @@ public sealed class MarketTests : TestDatabase
     public async Task InputBoundariesAndImmutableRevisions()
     {
         var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var bar = new Minute("SOLUSDT", 0, Hour, Hour, 1, 2, 1, 1, 0, MarketInput.HourSource);
         Assert.Null(MarketInput.Check(bar, bar.Symbol, Hour, 60));
         Assert.NotNull(MarketInput.Check(bar, bar.Symbol, Hour - 1, 60));
@@ -58,9 +57,9 @@ public sealed class MarketTests : TestDatabase
         var hour = new Minute("SOLUSDT", 0, Hour, Hour, 1, 2, 1, 1, 0, MarketInput.HourSource);
         await store.PinHours(run.Id, hour.Symbol, 0, [hour], token);
         report = report with { Run = run.Id };
-        var json = JsonSerializer.Serialize(report, ResearchStore.Json);
+        var json = JsonSerializer.Serialize(report, ResearchProtocol.Json);
         Assert.Equal(json, await store.SaveCalculationAsync(run, json, token));
-        var digest = ResearchStore.Hash(json);
+        var digest = ResearchProtocol.Hash(json);
         Assert.False((await store.AcceptMarket(run, "wrong", report, token: TestContext.Current.CancellationToken)));
         Assert.False((await store.AcceptMarket(run with { Generation = 2 }, digest, report, token: TestContext.Current.CancellationToken)));
         Assert.False((await store.AcceptMarket(run, digest, report with { Version = "2" }, token: TestContext.Current.CancellationToken)));
@@ -129,7 +128,7 @@ public sealed class MarketTests : TestDatabase
         var floor = t - offset * 60000L;
         var conditions = new Conditions("SOLUSDT", "LONG", start, start.AddHours(48), 50, 500, 5, 50, 10, 10, 20);
         var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var run = (await store.Create("edges", JsonSerializer.SerializeToElement(1), conditions, _ => Task.FromResult("v"), token: TestContext.Current.CancellationToken)).Run!;
         var edges = MarketInput.Edges(start);
         Assert.Empty(MarketInput.Edges(start.AddMinutes(-offset)));

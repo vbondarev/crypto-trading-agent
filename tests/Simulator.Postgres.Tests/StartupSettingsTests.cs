@@ -1,3 +1,4 @@
+using Simulator.Application.Storage.Repositories;
 using Simulator.Coordinator.Configuration;
 using Simulator.Coordinator.Extensions;
 using Simulator.Coordinator.Integrations;
@@ -99,8 +100,8 @@ public sealed class StartupSettingsTests : IAsyncLifetime
         services.AddWebSettings(SettingsExtensions.LoadSettings(environment, ".", fixture.Settings), environment);
         services.AddResearchPresentation();
         services.AddCoordinatorClient();
-        services.AddSingleton(new Simulator.Application.Storage.Repositories.ResearchStore("Host=localhost"));
-        services.AddSingleton<Simulator.Application.Storage.CandleHistory.History>();
+        services.AddSingleton(new Simulator.Persistence.Repositories.ResearchStore("Host=localhost"));
+        services.AddSingleton<Simulator.Application.Storage.CandleHistory.History, PostgresHistory>();
         services.AddMarketData();
         await using var provider = services.BuildServiceProvider();
         var source = provider.GetRequiredService<IBybitMinutes>();
@@ -397,9 +398,14 @@ public sealed class StartupSettingsTests : IAsyncLifetime
             {
                 Assert.NotNull(provider.GetRequiredService<Simulator.Application.Storage.CandleHistory.History>());
             }
-            var store = provider.GetRequiredService<Simulator.Application.Storage.Repositories.ResearchStore>();
+            var store = provider.GetRequiredService<Simulator.Persistence.Repositories.ResearchStore>();
             Assert.NotNull(provider.GetRequiredService<Simulator.Application.Storage.CandleHistory.History>());
-            Assert.Same(store, provider.GetRequiredService<Simulator.Application.Storage.Repositories.ResearchStore>());
+            Assert.Same(store, provider.GetRequiredService<IResearchStore>());
+            Assert.Same(store, provider.GetRequiredService<IResearchJournal>());
+            Assert.Same(store, provider.GetRequiredService<IResearchFeed>());
+            Assert.Same(store, provider.GetRequiredService<IResearchReports>());
+            Assert.Same(store, provider.GetRequiredService<IMarketInputs>());
+            Assert.Same(store, provider.GetRequiredService<INewsStorage>());
             Assert.Equal(before, (options.Host, options.Port, options.Database, options.Role, options.Web, options.OpenProjection));
         }
         finally

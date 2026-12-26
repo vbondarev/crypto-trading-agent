@@ -1,17 +1,15 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
 using Serilog;
 using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
-using Simulator.Application.Storage.Database;
+using Simulator.Persistence.Database;
 using Simulator.Application.Storage.News;
-using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
-
-using History = Simulator.Application.Storage.CandleHistory.History;
 
 public sealed class NewsRecoveryTests : TestDatabase
 {
@@ -22,7 +20,7 @@ public sealed class NewsRecoveryTests : TestDatabase
         var store = new ResearchStore(Connection);
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var loader = new HistoryLoader(history, exchange, null);
         var access = new HistoryAccess(history, exchange, loader, store);
         var market = new MarketMcp(new NewsSource(null, NewsFixture.Limits), new MarketSource(exchange, store, history, loader), store, log);
@@ -82,5 +80,20 @@ public sealed class NewsRecoveryTests : TestDatabase
         var digest = JsonSerializer.Deserialize<JsonElement>(original).GetProperty("digest").GetString();
         Assert.Equal("accepted", Text(await Call(2, "second", "submitEvents", new { digest, conclusion = "coverage" })));
         Assert.NotNull((await store.Read(run.Id, token))!.NewsConclusion);
+
+        await owner.Database.ExecuteSqlAsync($"UPDATE research_news SET digest={new string('0', 64)} WHERE run_id={Guid.Parse(run.Id)}", token);
+        Assert.False((await store.News(run.Id, token))!.IsIntact);
+        foreach (var (tool, arguments) in new (string, object)[]
+        {
+            ("events", new { }),
+            ("submitEvents", new { }),
+            ("events", new { sources = new[] { "other" }, selection = "different" }),
+        })
+        {
+            var reply = await Call(2, "second", tool, arguments);
+            var error = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(reply).Value).GetProperty("error");
+            Assert.Equal(-32602, error.GetProperty("code").GetInt32());
+        }
+        await Assert.ThrowsAsync<InvalidDataException>(() => Call(2, "second", "events", selected));
     }
 }

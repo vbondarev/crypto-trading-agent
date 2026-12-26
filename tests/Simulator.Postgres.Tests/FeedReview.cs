@@ -1,9 +1,9 @@
+using Simulator.Contracts.Studies;
 using System.Text.Json;
 using System.Xml.Linq;
 using Simulator.Application.Studies;
 using Simulator.WebApi.Integrations;
 using Simulator.Application.Storage.News;
-using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
@@ -42,7 +42,7 @@ internal static class FeedReview
                 unique = usable.Select(x => x.Url).Distinct().Count(),
                 oldest = usable.FirstOrDefault()?.Published, latest = latest?.Published,
                 link = latest?.Url, titleLength = latest?.Title.Length, date = latest?.Record?.PublishedAs,
-                digest = latest == null ? null : ResearchStore.Hash(latest.Text)
+                digest = latest == null ? null : ResearchProtocol.Hash(latest.Text)
             }));
             return latest == null ? 1 : 0;
         }

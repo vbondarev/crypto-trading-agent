@@ -3,7 +3,6 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Serilog.Events;
 using Simulator.Contracts.Diagnostics;
-using Simulator.Application.Storage.Entities;
 
 namespace Simulator.Application.Storage.CandleHistory;
 
@@ -171,7 +170,7 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
         }
     }
 
-    private async Task<HashSet<long>?> Fetch(string symbol, CandleLease lease, Dictionary<long, string>? defects, Research? run)
+    private async Task<HashSet<long>?> Fetch(string symbol, PageReservation lease, Dictionary<long, string>? defects, Research? run)
     {
         var page = new CandleProgress(symbol, lease.Minutes, lease.StartAt, lease.EndAt);
         using var measurement = log?.Start(Operation.PageRequested, run, LogEventLevel.Debug, candles: page);

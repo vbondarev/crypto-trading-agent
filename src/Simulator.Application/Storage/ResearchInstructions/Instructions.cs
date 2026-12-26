@@ -1,5 +1,3 @@
-using Simulator.Application.Storage.Repositories;
-
 namespace Simulator.Application.Storage.ResearchInstructions;
 
 internal sealed class Instructions(string image, string archive) : IInstructions
@@ -7,10 +5,10 @@ internal sealed class Instructions(string image, string archive) : IInstructions
     public async Task<string> Pin(CancellationToken token = default)
     {
         var source = await File.ReadAllTextAsync(image, token);
-        var hash = ResearchStore.Hash(source);
+        var hash = ResearchProtocol.Hash(source);
         Directory.CreateDirectory(archive);
         var path = Path.Combine(archive, hash);
-        if (!File.Exists(path) || ResearchStore.Hash(await File.ReadAllTextAsync(path, token)) != hash)
+        if (!File.Exists(path) || ResearchProtocol.Hash(await File.ReadAllTextAsync(path, token)) != hash)
         {
             var temp = path + Guid.NewGuid().ToString("N");
             try
@@ -40,14 +38,14 @@ internal sealed class Instructions(string image, string archive) : IInstructions
         if (File.Exists(path))
         {
             var copy = await File.ReadAllTextAsync(path, token);
-            if (ResearchStore.Hash(copy) == hash)
+            if (ResearchProtocol.Hash(copy) == hash)
             {
                 return copy;
             }
         }
 
         var source = await File.ReadAllTextAsync(image, token);
-        if (ResearchStore.Hash(source) != hash)
+        if (ResearchProtocol.Hash(source) != hash)
         {
             throw new InvalidDataException();
         }

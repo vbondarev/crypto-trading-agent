@@ -1,10 +1,10 @@
+using Simulator.Contracts.Studies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Simulator.Application.Studies;
 using Xunit;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Repositories;
-using Simulator.Application.Storage.Seeding;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -34,8 +34,8 @@ public sealed partial class MigrationTests
         await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
         const string scope = "coin:2";
         var item = new Publication("project-4", "https://project.example.org/4", "Fixture", "", "legacy2", 100);
-        var body = System.Text.Json.JsonSerializer.Serialize(item, ResearchStore.Json);
-        var evidence = ResearchStore.Hash(body);
+        var body = System.Text.Json.JsonSerializer.Serialize(item, ResearchProtocol.Json);
+        var evidence = ResearchProtocol.Hash(body);
         await db.Database.ExecuteSqlAsync($"""
             UPDATE news_channels SET automatic=true, verification='verified' WHERE id='project-4';
             INSERT INTO publication_versions VALUES ({evidence},{body});

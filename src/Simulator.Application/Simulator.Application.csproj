@@ -1,13 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Simulator.Persistence" />
     <InternalsVisibleTo Include="Simulator.WebApi" />
     <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" Condition="'$(MigrationDesign)' == 'true'" />
     <ProjectReference Include="../Simulator.Contracts/Simulator.Contracts.csproj" />
     <InternalsVisibleTo Include="Simulator.DatabaseHosting" />
     <InternalsVisibleTo Include="Simulator.Importer" />
-    <InternalsVisibleTo Include="Simulator.Migrator" />
     <ProjectReference Include="../Simulator.Core/Simulator.Core.csproj" />
     <InternalsVisibleTo Include="Simulator.Core.Tests" />
   </ItemGroup>

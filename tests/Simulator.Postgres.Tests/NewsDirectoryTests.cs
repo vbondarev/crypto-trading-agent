@@ -1,8 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Repositories;
+using Simulator.Persistence.Database;
 
 namespace Simulator.Postgres.Tests;
 

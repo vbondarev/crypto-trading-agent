@@ -11,8 +11,8 @@ using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
 using Simulator.Application.Storage.CandleHistory;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Entities;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
 using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
@@ -83,7 +83,7 @@ public sealed class SharedPageTests : TestDatabase
         var capture = new Capture();
         using var log = new ResearchJournal(new LoggerConfiguration()
             .MinimumLevel.Is(debug ? LogEventLevel.Debug : LogEventLevel.Information).WriteTo.Sink(capture));
-        var history = new History(new ResearchStore(Connection));
+        var history = new PostgresHistory(new ResearchStore(Connection));
         var run = new Simulator.Contracts.Studies.Research(Guid.NewGuid().ToString("N"), Form(0, 1), "v", 1);
         var source = new Source();
         var loader = new HistoryLoader(history, source, null, log);
@@ -128,7 +128,7 @@ public sealed class SharedPageTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var source = new Source();
         var loader = new HistoryLoader(history, source, postgresSpacePath: null);
         var download = loader.ForRun();
@@ -162,7 +162,7 @@ public sealed class SharedPageTests : TestDatabase
     public async Task ProgressAcrossSeparatedGaps()
     {
         var token = TestContext.Current.CancellationToken;
-        var history = new History(new ResearchStore(Connection));
+        var history = new PostgresHistory(new ResearchStore(Connection));
         var separator = Bars(Symbol, 1, 12 * Hour - 60000, 12 * Hour).Single();
         await history.Import([System.Text.Json.JsonSerializer.Serialize(separator)], token);
         var source = new Source();
@@ -198,7 +198,7 @@ public sealed class SharedPageTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var source = new Source();
         source.Release.SetResult();
         var loader = new HistoryLoader(history, source, postgresSpacePath: null);
@@ -241,7 +241,7 @@ public sealed class SharedPageTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var source = new Source { Empty = true };
         var loader = new HistoryLoader(history, source, postgresSpacePath: null);
         var download = loader.ForRun();
@@ -269,7 +269,7 @@ public sealed class SharedPageTests : TestDatabase
         var tail = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var log = new ConcurrentQueue<(string Symbol, int Minutes, long From, long To)>();
-        SharedPage Create() => new(new History(new ResearchStore(Connection)), async (s, a, b, ct, _, m) =>
+        SharedPage Create() => new(new PostgresHistory(new ResearchStore(Connection)), async (s, a, b, ct, _, m) =>
         {
             log.Enqueue((s, m, a, b));
             if (s == Symbol && m == minutes && a == 10 * Hour)
@@ -315,7 +315,7 @@ public sealed class SharedPageTests : TestDatabase
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
-        var page = new SharedPage(new History(new ResearchStore(Connection)), async (s, a, b, ct, _, m) =>
+        var page = new SharedPage(new PostgresHistory(new ResearchStore(Connection)), async (s, a, b, ct, _, m) =>
         {
             Interlocked.Increment(ref calls);
             entered.TrySetResult();
@@ -362,7 +362,7 @@ public sealed class SharedPageTests : TestDatabase
     public async Task DeferredFailureChecksActualCoverage(bool filled)
     {
         var token = TestContext.Current.CancellationToken;
-        var history = new History(new ResearchStore(Connection));
+        var history = new PostgresHistory(new ResearchStore(Connection));
         var held = (await history.Reserve(Symbol, 60, 0, Hour, [], token)).Lease!;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var page = new SharedPage(history, (_, _, _, _, _, _) =>
@@ -390,7 +390,7 @@ public sealed class SharedPageTests : TestDatabase
     public async Task PublishReturnsActualCoverageAndKeepsSourceFailure()
     {
         var token = TestContext.Current.CancellationToken;
-        var history = new History(new ResearchStore(Connection));
+        var history = new PostgresHistory(new ResearchStore(Connection));
         var lease = (await history.Reserve(Symbol, 1, 0, 120000, [], token)).Lease!;
         var minute = Bars(Symbol, 1, 0, 60000).Single();
         await history.Import([System.Text.Json.JsonSerializer.Serialize(minute)], token);
@@ -421,7 +421,7 @@ public sealed class SharedPageTests : TestDatabase
     public async Task PartialFailureAndExpiredResponse()
     {
         var token = TestContext.Current.CancellationToken;
-        var history = new History(new ResearchStore(Connection));
+        var history = new PostgresHistory(new ResearchStore(Connection));
         var ranges = new List<(long, long)>();
         var page = new SharedPage(history, (s, a, b, _, _, m) =>
         {
@@ -443,7 +443,7 @@ public sealed class SharedPageTests : TestDatabase
         var old = (await history.Reserve(Symbol, 60, Hour, 2 * Hour, [], token)).Lease!;
         await using var db = new ResearchDb(OwnerConnection);
         await db.Database.ExecuteSqlRawAsync("UPDATE candle_leases SET expires_at=now()-interval '1 second'", token);
-        var restarted = new History(new ResearchStore(Connection));
+        var restarted = new PostgresHistory(new ResearchStore(Connection));
         Assert.Equal(4, (await page.Read(Symbol, 60, 0, 4 * Hour, 4 * Hour, token)).Count);
         Assert.Null(await restarted.Publish(Symbol, old, Bars(Symbol, 60, Hour, 2 * Hour), token));
         Assert.Equal([(0L, 4 * Hour), (Hour, 2 * Hour), (Hour, 2 * Hour), (3 * Hour, 4 * Hour)], ranges);
@@ -489,7 +489,7 @@ public sealed class SharedPageTests : TestDatabase
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var db = new ResearchDb(settings.ConnectionString);
-        var page = new SharedPage(new History(new ResearchStore(settings.ConnectionString)), async (s, a, b, ct, _, m) =>
+        var page = new SharedPage(new PostgresHistory(new ResearchStore(settings.ConnectionString)), async (s, a, b, ct, _, m) =>
         {
             await db.Database.ExecuteSqlAsync($"INSERT INTO requests VALUES ({m},{a},{b})", ct);
             await Task.Delay(250, ct);

@@ -10,7 +10,6 @@ using Simulator.WebApi.Extensions;
 using Simulator.WebApi.Integrations;
 using Xunit;
 using Simulator.Application.Storage.CandleHistory;
-using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
@@ -38,7 +37,7 @@ public sealed partial class CandleCacheTests
         builder.Services.AddSingleton<TimeProvider>(new Clock { Now = Hour });
         builder.Services.AddSingleton<IBybitMinutes>(source);
         builder.Services.AddSingleton(new ResearchStore(Connection));
-        builder.Services.AddSingleton<History>();
+        builder.Services.AddSingleton<History, PostgresHistory>();
         builder.Services.AddSingleton(sp => new HistoryLoader(sp.GetRequiredService<History>(), source, null));
         builder.Services.AddWebSettings(configuration, configuration);
         builder.Services.AddCandleCache();

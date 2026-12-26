@@ -3,7 +3,6 @@ using Simulator.Application.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
 using Simulator.Application.Storage.CandleHistory;
-using Simulator.Application.Storage.Entities;
 using Simulator.Application.Storage.News;
 using Simulator.Application.Storage.Repositories;
 
@@ -229,7 +228,7 @@ public sealed class NewsPhaseTests : TestDatabase
 
     private static Publication ProjectCopy(string title, string original)
     {
-        var source = new ProjectSourceRow("BTCUSDT", "bitcoin", "https://example.org/feed", "example.org", "rss", "proof", "verified", null);
+        var source = new ProjectSource("BTCUSDT", "bitcoin", "https://example.org/feed", "example.org", "rss", "proof", "verified", null);
         var xml = $"<rss><channel><item><title>{title}</title><link>https://example.org/copy</link>" +
             $"<guid isPermaLink=\"true\">{original}</guid></item></channel></rss>";
         return Assert.Single(NewsSource.Parse("Project", source.Url, xml, source));
@@ -293,7 +292,7 @@ public sealed class NewsPhaseTests : TestDatabase
     [Fact]
     public void StaticDocumentsAreNotEventsAndSameTitleAloneDoesNotJoinTwoVenues()
     {
-        var source = new ProjectSourceRow("BTCUSDT", "bitcoin", "https://example.org/", "example.org", "html", "proof", "verified", null);
+        var source = new ProjectSource("BTCUSDT", "bitcoin", "https://example.org/", "example.org", "html", "proof", "verified", null);
         var doc = Assert.Single(NewsSource.Parse("Project", source.Url, "<title>BTC docs</title>", source));
         var first = Exchange("BTC Update", "a", Start);
         var second = first with { Source = "OKX", Url = "https://www.okx.com/b" };

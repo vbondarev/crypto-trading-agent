@@ -7,7 +7,7 @@ internal static class ResearchMcp
     internal static string ContextText(Research run) => ResearchProtocol.ContextText(run);
 
     internal static async Task<IResult> Invoke(string id, int generation, string session, JsonElement body,
-        IResearchStore store, ResearchJournal log, HistoryAccess access, MarketMcp market, CancellationToken token)
+        IResearchReports store, ResearchJournal log, HistoryAccess access, MarketMcp market, CancellationToken token)
     {
         if (body.TryGetProperty("method", out var method) && method.GetString() == "tools/call" &&
             body.TryGetProperty("params", out var parameters) && parameters.TryGetProperty("name", out var name) &&
@@ -28,7 +28,7 @@ internal static class ResearchMcp
     }
 
     private static async Task<IResult> Process(string id, int generation, string session, JsonElement body,
-        IResearchStore store, ResearchJournal log, MarketMcp market, int retries, CancellationToken token)
+        IResearchReports store, ResearchJournal log, MarketMcp market, int retries, CancellationToken token)
     {
         var run = await store.Read(id, token);
         if (run is not { Active: true, Cancelling: false, DataVersion: not null } ||
@@ -105,7 +105,7 @@ internal static class ResearchMcp
         var parameters = body.GetProperty("params");
         var name = parameters.GetProperty("name").GetString();
         var context = ContextText(run);
-        var hash = ResearchStore.Hash(context);
+        var hash = ResearchProtocol.Hash(context);
         string text;
         if (name == ResearchContract.Context)
         {
@@ -114,9 +114,9 @@ internal static class ResearchMcp
                 return retries == 0 ? Error(-32001) : await Process(id, generation, session, body, store, log, market, retries - 1, token);
             }
 
-            var pinned = run.Sequence == 2 && store is ResearchStore database ? await database.News(id, token) : null;
-            var selection = pinned == null && run.Sequence == 2 && run.MarketDigest != null && store is ResearchStore catalog
-                ? (await catalog.RequestAsync(id, token))?.Selection ?? await market.SelectionAsync(run, token) : null;
+            var pinned = run.Sequence == 2 ? await store.News(id, token) : null;
+            var selection = pinned == null && run.Sequence == 2 && run.MarketDigest != null
+                ? (await store.RequestAsync(id, token))?.Selection ?? await market.SelectionAsync(run, token) : null;
             var saved = pinned?.Sources.Split(',', StringSplitOptions.RemoveEmptyEntries);
             text = JsonSerializer.Serialize(new
             {
@@ -124,9 +124,9 @@ internal static class ResearchMcp
                 sources = saved ?? selection?.Channels.Select(x => x.Id).ToArray(),
                 selection = pinned == null ? selection?.Key(run.Id, run.MarketDigest!) : MarketMcp.PinnedSelection(pinned),
                 roles = pinned == null ? selection?.Channels.Select(NewsAnalysis.SourceRole.Of).ToArray()
-                    : MarketMcp.ReadReport(pinned).Roles,
+                    : pinned.ReadReport().Roles,
                 acceptedExplanation = run.NewsConclusion,
-            }, ResearchStore.Json);
+            }, ResearchProtocol.Json);
         }
         else if (name == ResearchContract.Progress && run.ContextRead &&
             parameters.TryGetProperty("arguments", out var fields) &&

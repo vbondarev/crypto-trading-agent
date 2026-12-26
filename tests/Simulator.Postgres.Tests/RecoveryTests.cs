@@ -4,9 +4,8 @@ using Npgsql;
 using Simulator.Contracts.Studies;
 using Xunit;
 using Simulator.Application.Storage.CandleHistory;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Entities;
-using Simulator.Application.Storage.Repositories;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
 
 namespace Simulator.Postgres.Tests;
 
@@ -43,7 +42,7 @@ public sealed class RecoveryTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var first = new Minute("BTCUSDT", 0, 60000, 61000, 1, 2, 1, 1, 0, ResearchContract.Source);
         await history.Import([JsonSerializer.Serialize(first)], token);
         await using var db = store.Open();
@@ -87,7 +86,7 @@ public sealed class RecoveryTests : TestDatabase
             CREATE TRIGGER fail_import BEFORE INSERT ON candle_versions
                 FOR EACH ROW EXECUTE FUNCTION fail_write();
             """, token);
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var line = JsonSerializer.Serialize(new Minute("BTCUSDT", 0, 60000, 61000, 1, 2, 1, 1, 0, ResearchContract.Source));
         var failed = await Assert.ThrowsAsync<DbUpdateException>(() => history.Import([line], token));
         Assert.Equal(PostgresErrorCodes.DiskFull, Assert.IsType<PostgresException>(failed.InnerException).SqlState);

@@ -9,11 +9,9 @@ using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
-using Simulator.Application.Storage.CandleHistory;
-using Simulator.Application.Storage.Database;
+using Simulator.Persistence.Database;
 using Simulator.Application.Storage.News;
-using Simulator.Application.Storage.Repositories;
-using Simulator.Application.Storage.Seeding;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -112,7 +110,7 @@ public sealed class ImportedNewsTests : TestDatabase
         var options = NewsFixture.Limits;
         var archive = new NewsCache(store, new CandleBudget(), options, token);
         var exchange = new SimulatedMinutes();
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var mcp = new MarketMcp(new NewsSource(feeds, options, archive),
             new MarketSource(exchange, store, history, new HistoryLoader(history, exchange, null)), store, log);
         async Task<Research> Create(string symbol)
@@ -144,7 +142,7 @@ public sealed class ImportedNewsTests : TestDatabase
         Assert.Equal(new[] { "first", "second" }, selected.Channels.Select(x => x.Id));
         var model = await Events(run, selected);
         var pinned = (await store.News(run.Id, token))!;
-        Assert.Contains(MarketMcp.ReadReport(pinned).Acquisition!, x => x.Source == "second" && x.Status.Contains("503"));
+        Assert.Contains(pinned.ReadReport().Acquisition!, x => x.Source == "second" && x.Status.Contains("503"));
         Assert.Equal(new[] { "/first", "/second" }, feeds.Requests.Order());
         Assert.DoesNotContain("Late title", model);
         Assert.DoesNotContain("Undated", model);

@@ -1,7 +1,6 @@
 global using Serilog.Events;
 global using Simulator.Contracts.Diagnostics;
 global using Simulator.Application.Storage.CandleHistory;
-global using Simulator.Application.Storage.Entities;
 global using Simulator.Application.Storage.News;
 global using Simulator.Application.Storage.Repositories;
 global using Simulator.Application.Storage.ResearchInstructions;

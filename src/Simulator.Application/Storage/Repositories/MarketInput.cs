@@ -39,7 +39,7 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
             : History.Check(bar with { Closed = bar.Opened + 60000, Source = ResearchContract.Source }, symbol, now);
     }
 
-    internal static async Task<MarketInput> Read(History history, Contracts.Studies.Research run, string symbol,
+    internal static async Task<MarketInput> Read(ICandleReader history, Contracts.Studies.Research run, string symbol,
         List<Minute> earlier, bool incomplete, CancellationToken token)
     {
         var start = run.Conditions.Start.ToUnixTimeMilliseconds();
@@ -72,7 +72,7 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
             }
         }
 
-        await foreach (var hour in History.Aggregate(Checked(), Hour, null))
+        await foreach (var hour in History.Aggregate(Checked(), Hour, null).WithCancellation(token))
         {
             hours.Add(hour);
         }
@@ -80,7 +80,7 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
         {
             throw new InvalidDataException();
         }
-        var digest = ResearchStore.Hash(run.DataVersion + JsonSerializer.Serialize(earlier, ResearchStore.Json));
-        return new(symbol, hours.ToArray(), graph.ToArray(), digest, incomplete) { Boundaries = edges };
+        var digest = ResearchProtocol.Hash(run.DataVersion + JsonSerializer.Serialize(earlier, ResearchProtocol.Json));
+        return new(symbol, [.. hours], [.. graph], digest, incomplete) { Boundaries = edges };
     }
 }

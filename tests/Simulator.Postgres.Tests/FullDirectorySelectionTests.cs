@@ -4,11 +4,8 @@ using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
-using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
-
-using History = Simulator.Application.Storage.CandleHistory.History;
 
 public sealed class FullDirectorySelectionTests : TestDatabase
 {
@@ -26,7 +23,7 @@ public sealed class FullDirectorySelectionTests : TestDatabase
             owner: "owner", profile: Guid.NewGuid(), token: token)).Run!;
         Assert.True(run.Active);
         var exchange = new SimulatedMinutes();
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var loader = new HistoryLoader(history, exchange, null);
         using var log = new ResearchJournal(new LoggerConfiguration());
         var market = new MarketMcp(new NewsSource(null, options), new MarketSource(exchange, store, history, loader), store, log);

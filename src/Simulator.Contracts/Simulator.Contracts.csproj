@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Simulator.Persistence" />
     <InternalsVisibleTo Include="Simulator.Hosting" />
     <InternalsVisibleTo Include="Simulator.WebApi" />
     <InternalsVisibleTo Include="Simulator.Coordinator" />

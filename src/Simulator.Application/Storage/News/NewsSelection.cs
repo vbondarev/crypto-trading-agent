@@ -1,5 +1,3 @@
-using Simulator.Application.Storage.Repositories;
-
 namespace Simulator.Application.Storage.News;
 
 internal sealed record NewsSelection(Guid Storage, long Generation, NewsChannel[] Channels)
@@ -18,5 +16,5 @@ internal sealed record NewsSelection(Guid Storage, long Generation, NewsChannel[
     }
 
     internal string Key(string run, string digest) =>
-        ResearchStore.Hash($"{Storage:N}:{Generation}:{run}:{digest}");
+        ResearchProtocol.Hash($"{Storage:N}:{Generation}:{run}:{digest}");
 }

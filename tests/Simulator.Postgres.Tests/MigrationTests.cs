@@ -4,10 +4,10 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Entities;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
 using Simulator.Application.Storage.Repositories;
-using Simulator.Application.Storage.Seeding;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 

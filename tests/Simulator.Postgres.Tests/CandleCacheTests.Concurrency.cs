@@ -87,7 +87,7 @@ public sealed partial class CandleCacheTests
         using var cache = new CandleCache(Budget(), token);
         var events = new Events();
         using var log = new ResearchJournal(new LoggerConfiguration().WriteTo.Sink(events));
-        var history = new History(new ResearchStore(Connection), cache);
+        var history = new PostgresHistory(new ResearchStore(Connection), cache);
         var seed = new HistoryLoader(history, new Exchange(), null);
         await seed.CreatePages().Read("BTCUSDT", 60, 0, Hour, Hour, token);
         await seed.CreatePages().Read("BTCUSDT", 60, 2 * Hour, 3 * Hour, 3 * Hour, token);
@@ -110,11 +110,12 @@ public sealed partial class CandleCacheTests
         source.Pause = gate.Task;
         using var cache = new CandleCache(Budget(), token);
         using var journal = new ResearchJournal(new LoggerConfiguration());
-        var history = new History(store, cache);
+        var history = new PostgresHistory(store, cache);
         var loader = new HistoryLoader(history, source, null);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = Path.GetDirectoryName(Fixture.Settings) });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSingleton<IResearchStore>(store);
+        builder.Services.AddSingleton<IResearchReports>(store);
         builder.Services.AddSingleton(journal);
         builder.Services.AddSingleton(new HistoryAccess(history, source, loader, store));
         builder.Services.AddSingleton(new MarketMcp(new NewsSource(null), new MarketSource(source, store, history, loader), store, journal));

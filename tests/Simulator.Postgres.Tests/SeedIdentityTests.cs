@@ -2,9 +2,8 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Seeding;
-using Simulator.Application.Storage.Repositories;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 

@@ -78,7 +78,7 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
             throw new InvalidDataException();
         }
 
-        var filter = ResearchStore.Hash(JsonSerializer.Serialize(new { run.DataVersion, symbol, from, to, decision, scale }));
+        var filter = ResearchProtocol.Hash(JsonSerializer.Serialize(new { run.DataVersion, symbol, from, to, decision, scale }));
         if (await history.Page(run.Id, filter, cursor, token: token) is { } saved)
         {
             return saved;
@@ -164,9 +164,9 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
             symbol, run.DataVersion, begin, until, first, last, months, bars, gaps, decision,
             warning = gaps.Count > 0 ? "Неполное покрытие или недоступные интервалы" : null,
             next = until < to ? Guid.NewGuid().ToString("N") : null,
-        }, ResearchStore.Json);
+        }, ResearchProtocol.Json);
         await EnsureActive(run, token);
-        await history.RecordPage(run.Id, filter, cursor, text, token, run);
+        await history.RecordPage(run.Id, filter, cursor, text, run, token);
         return text;
     }
 
@@ -195,7 +195,7 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         await foreach (var bar in history.Read(symbol, from, to, version, token, run.Conditions.End.ToUnixTimeMilliseconds()))
         {
-            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar, ResearchStore.Json));
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar, ResearchProtocol.Json));
         }
 
         await history.Pin(run.Id, symbol, from, to, version, Convert.ToHexString(hash.GetHashAndReset()), token, run);

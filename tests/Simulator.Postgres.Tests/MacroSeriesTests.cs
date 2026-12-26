@@ -1,3 +1,4 @@
+using Simulator.Application.Storage.News;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
@@ -13,14 +14,10 @@ using Simulator.DatabaseHosting.Configuration;
 using Simulator.DatabaseHosting.Integrations;
 using Simulator.WebApi.Integrations;
 using Xunit;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Entities;
-using Simulator.Application.Storage.Repositories;
-using Simulator.Application.Storage.Seeding;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
-
-using History = Simulator.Application.Storage.CandleHistory.History;
 
 public sealed class MacroSeriesTests : TestDatabase
 {
@@ -140,7 +137,7 @@ public sealed class MacroSeriesTests : TestDatabase
         using var provider = new Provider(scenario);
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var loader = new HistoryLoader(history, exchange, null);
         var access = new HistoryAccess(history, exchange, loader, store);
         var market = new MarketMcp(new NewsSource(provider, options, archive, database),
@@ -190,7 +187,7 @@ public sealed class MacroSeriesTests : TestDatabase
         Assert.Equal(text, await Call("events", request));
         Assert.Equal(requested, provider.Calls.Order(StringComparer.Ordinal));
 
-        var report = Assert.IsType<NewsRow>(await store.News(run.Id, token));
+        var report = Assert.IsType<PinnedNews>(await store.News(run.Id, token));
         Assert.DoesNotContain("fixture-only-", report.Report);
         Assert.DoesNotContain("fixture-only-", report.Evidence);
         var results = MarketMcp.ReadReport(report).Acquisition!;

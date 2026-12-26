@@ -3,7 +3,6 @@ using System.Text.Json;
 using Simulator.Contracts.Studies;
 using Xunit;
 using Simulator.Application.Storage.CandleHistory;
-using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
@@ -17,7 +16,7 @@ public sealed class StorageMeasurement : TestDatabase
         var conditions = new Conditions("SOLUSDT", "LONG", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(1),
             50, 500, 5, 50, 10, 10, 20);
         var run = (await store.Create("sample", JsonSerializer.SerializeToElement(conditions), conditions, _ => Task.FromResult("sample"), token: TestContext.Current.CancellationToken)).Run!;
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var line = JsonSerializer.Serialize(new Minute("SOLUSDT", 0, 60000, 60001, 1, 2, 1, 2, 0, ResearchContract.Source));
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var finished = new CancellationTokenSource();

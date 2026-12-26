@@ -1,3 +1,4 @@
+using Simulator.Application.Storage.News;
 using System.Text.Json;
 using Simulator.WebApi.Configuration;
 using Microsoft.AspNetCore.Http;
@@ -9,12 +10,11 @@ using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
-using History = Simulator.Application.Storage.CandleHistory.History;
 using Simulator.Application.Storage.CandleHistory;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Entities;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
 using Simulator.Application.Storage.Repositories;
-using Simulator.Application.Storage.Seeding;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -123,7 +123,7 @@ internal sealed class NewsDeliveryProbe : TestDatabase
     {
         var (run, response, before, after, utc) = await ExerciseAsync(store, news, start, end, Guid.NewGuid().ToString("N"), token);
         var row = (await store.News(run.Id, token))!;
-        var pinned = JsonSerializer.Deserialize<NewsAnalysis.Report>(row.Report, ResearchStore.Json)!;
+        var pinned = JsonSerializer.Deserialize<NewsAnalysis.Report>(row.Report, ResearchProtocol.Json)!;
         Assert.Empty(pinned.Events);
         await InspectAsync(store, news, channelFormat, start, end, repeat, token, run, before, after, utc, row, pinned);
     }
@@ -135,7 +135,7 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         var key = Guid.NewGuid().ToString("N");
         var run = (await store.Create(key, JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
             owner: owner, profile: Guid.NewGuid(), token: token)).Run!;
-        run = (await store.Change(run, run with { Sequence = 1, Session = key, DataVersion = (await new History(store).Revision(token)) + "-fixture" }, token))!;
+        run = (await store.Change(run, run with { Sequence = 1, Session = key, DataVersion = (await new PostgresHistory(store).Revision(token)) + "-fixture" }, token))!;
         return await ExerciseStartedAsync(store, news, run, token);
     }
 
@@ -146,7 +146,7 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         var start = run.Conditions.Start;
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
-        var history = new History(store);
+        var history = new PostgresHistory(store);
         var loader = new HistoryLoader(history, exchange, null);
         var access = new HistoryAccess(history, exchange, loader, store);
         var market = new MarketMcp(news, new MarketSource(exchange, store, history, loader), store, log);
@@ -170,11 +170,11 @@ internal sealed class NewsDeliveryProbe : TestDatabase
             return new(symbol, rows, rows[^2..], "synthetic", true);
         }
         var report = MarketAnalysis.Calculate(run, run.Instruments().Select(Input).ToArray(), token);
-        var body = JsonSerializer.Serialize(report, ResearchStore.Json);
+        var body = JsonSerializer.Serialize(report, ResearchProtocol.Json);
         var current = (await store.Read(run.Id, token))!;
         Assert.Equal(body, await store.SaveCalculationAsync(current, body, token));
         var choices = report.Horizons.SelectMany(h => h.Cells).Select(c => c.Key + ":" + MarketInterpretation.Verdict(c));
-        Assert.Equal("accepted", await Call("submitMarket", new { digest = ResearchStore.Hash(body), choices }));
+        Assert.Equal("accepted", await Call("submitMarket", new { digest = ResearchProtocol.Hash(body), choices }));
         using var context = JsonDocument.Parse(await Call("context", new { }));
         var args = new { sources = context.RootElement.GetProperty("sources"), selection = context.RootElement.GetProperty("selection") };
         var before = news.PublisherRequests;
@@ -188,7 +188,7 @@ internal sealed class NewsDeliveryProbe : TestDatabase
 
     private static async Task InspectAsync(ResearchStore store, NewsSource news, string channelFormat, DateTimeOffset start,
         DateTimeOffset end, int repeat, CancellationToken token, Research run, long before, long after, DateTimeOffset utc,
-        NewsRow row, NewsAnalysis.Report pinned)
+        PinnedNews row, NewsAnalysis.Report pinned)
     {
         await using var db = store.Open();
         var since = utc.ToUnixTimeMilliseconds();

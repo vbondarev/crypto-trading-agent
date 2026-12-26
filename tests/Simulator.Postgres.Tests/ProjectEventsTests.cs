@@ -1,10 +1,9 @@
+using Simulator.Application.Storage.News;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Simulator.WebApi.Integrations;
 using Xunit;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Entities;
-using Simulator.Application.Storage.Repositories;
+using Simulator.Persistence.Database;
 
 namespace Simulator.Postgres.Tests;
 
@@ -69,7 +68,7 @@ public sealed class ProjectEventsTests : TestDatabase
                 AND NOT has_column_privilege('research_app','project_sources','asset','UPDATE')
                 AND NOT has_column_privilege('research_app','news_channels','automatic','UPDATE') AS "Value"
             """).SingleAsync(Token));
-        var report = MarketMcp.ReadReport(Assert.IsType<NewsRow>(await store.News(run.Id, Token)));
+        var report = MarketMcp.ReadReport(Assert.IsType<PinnedNews>(await store.News(run.Id, Token)));
         Assert.Equal(admitted ? 1 : 0, after - before);
         if (admitted)
         {

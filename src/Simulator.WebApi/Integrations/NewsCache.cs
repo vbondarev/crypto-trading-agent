@@ -3,7 +3,7 @@ using Microsoft.Extensions.Caching.Hybrid;
 namespace Simulator.WebApi.Integrations;
 
 // Only public, immutable archive rows cross this boundary. Authorization stays with the caller.
-internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget, NewsOptions settings, CancellationToken stopping) : HybridCache, INewsArchive
+internal sealed partial class NewsCache(INewsStorage store, CandleBudget budget, NewsOptions settings, CancellationToken stopping) : HybridCache, INewsArchive
 {
     private sealed record Request(Guid Storage, Guid Revision, long Epoch, long Day)
     {

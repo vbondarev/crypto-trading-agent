@@ -96,10 +96,9 @@ internal sealed partial class MarketMcp
         return "accepted";
     }
 
-    internal static string PinnedSelection(NewsRow row) => ReadReport(row).SelectionKey ?? row.Digest;
+    internal static string PinnedSelection(PinnedNews row) => ReadReport(row).SelectionKey ?? row.Digest;
 
-    internal static NewsAnalysis.Report ReadReport(NewsRow row) => ResearchStore.Hash(row.Report) == row.Digest
-        ? JsonSerializer.Deserialize<NewsAnalysis.Report>(row.Report, ResearchStore.Json)! : throw new InvalidDataException();
+    internal static NewsAnalysis.Report ReadReport(PinnedNews row) => row.ReadReport();
 
     private static Dictionary<string, string> Explanations(NewsAnalysis.Report report)
     {
@@ -128,9 +127,9 @@ internal sealed partial class MarketMcp
 
     // Журнал текущей загрузки виден владельцу, но не участвует даже косвенно в срезе модели.
     internal static string Fingerprint(NewsAnalysis.Report report) =>
-        ResearchStore.Hash(JsonSerializer.Serialize(report with { Acquisition = null, SelectionKey = null }, ResearchStore.Json));
+        ResearchProtocol.Hash(JsonSerializer.Serialize(report with { Acquisition = null, SelectionKey = null }, ResearchProtocol.Json));
 
-    internal static string Model(NewsRow row, int modelLimit)
+    internal static string Model(PinnedNews row, int modelLimit)
     {
         var report = ReadReport(row);
         return JsonSerializer.Serialize(new
@@ -143,7 +142,7 @@ internal sealed partial class MarketMcp
                 x.Fact.Time, x.Mixed, x.Reaction.After,
                 phases = x.Fact.Phases.Select(p => Statement(x.Fact, p, report.Roles)),
             }),
-        }, ResearchStore.Json);
+        }, ResearchProtocol.Json);
     }
 
     private static object Statement(NewsAnalysis.Fact fact, NewsAnalysis.PhaseWindow phase, NewsAnalysis.SourceRole[]? roles)
@@ -160,7 +159,7 @@ internal sealed partial class MarketMcp
             && parts[1].Length is > 0 and <= 64 && parts[1].All(char.IsAsciiLetterOrDigit);
         return new
         {
-            assertion = ResearchStore.Hash(JsonSerializer.Serialize(new { fact.Key, phase.Phase, phase.Time, version?.Id })),
+            assertion = ResearchProtocol.Hash(JsonSerializer.Serialize(new { fact.Key, phase.Phase, phase.Time, version?.Id })),
             phase.Phase, phase.Time, source = item?.Source, version = version?.Id,
             role = role?.Purpose, scope = role?.Category, subject = listing ? parts![0] : role?.Publisher,
             action = listing ? parts![3] : proof?.Evidence != null ? "publication" : "unclassified",
@@ -170,7 +169,7 @@ internal sealed partial class MarketMcp
         };
     }
 
-    private async Task<NewsRow?> Collect(Research run, NewsSelection.Request request, string[] channels, string key, CancellationToken token)
+    private async Task<PinnedNews?> Collect(Research run, NewsSelection.Request request, string[] channels, string key, CancellationToken token)
     {
         var start = run.Conditions.Start.ToUnixTimeMilliseconds();
         var end = run.Conditions.End.ToUnixTimeMilliseconds();
@@ -242,8 +241,8 @@ internal sealed partial class MarketMcp
             }).ToArray(),
         };
         var versions = facts.Select(x => JsonSerializer.Serialize(new { x.Key, x.Time, ids = x.Versions.Select(v => v.Id) },
-            ResearchStore.Json)).ToArray();
+            ResearchProtocol.Json)).ToArray();
         return await store.PinNews(run, key, revisions.Select(x => x.Id).Distinct().ToArray(), versions, [],
-            JsonSerializer.Serialize(report, ResearchStore.Json), token, current, Publication.Compare(revisions.ToArray(), end));
+            JsonSerializer.Serialize(report, ResearchProtocol.Json), token, current, Publication.Compare(revisions.ToArray(), end));
     }
 }

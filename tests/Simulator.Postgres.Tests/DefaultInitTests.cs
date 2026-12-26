@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
-using Simulator.Application.Storage.Database;
+using Simulator.Persistence.Database;
 
 namespace Simulator.Postgres.Tests;
 

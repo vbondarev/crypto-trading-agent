@@ -1,3 +1,4 @@
+using Simulator.Contracts.Studies;
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -6,10 +7,9 @@ using Simulator.Application.Studies;
 using Simulator.WebApi.Integrations;
 using Simulator.DatabaseHosting.Integrations;
 using Xunit;
-using Simulator.Application.Storage.Database;
-using Simulator.Application.Storage.Entities;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
 using Simulator.Application.Storage.News;
-using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
@@ -42,14 +42,15 @@ public sealed class NewsTests : TestDatabase
         await using var db = new ResearchDb(OwnerConnection);
         await db.Set<ProjectSourceRow>().Where(x => x.Url == first.Url).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "disabled"), token);
         Assert.Equal(2, (await store.Sources(first.Symbol, token)).Length);
-        db.Add(first with { Url = "https://cosmos.network/test", Host = "cosmos.network", LastSuccess = null });
+        var row = await db.Set<ProjectSourceRow>().AsNoTracking().SingleAsync(x => x.Url == first.Url && x.Symbol == first.Symbol, token);
+        db.Add(row with { Url = "https://cosmos.network/test", Host = "cosmos.network", Status = first.Status, LastSuccess = null });
         await db.SaveChangesAsync(token);
         Assert.Contains(await store.Sources(first.Symbol, token), x => x.Url == "https://cosmos.network/test");
         await using var app = new ResearchDb(Connection);
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
             app.Database.ExecuteSqlRawAsync("UPDATE project_sources SET status='verified'", token));
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
-        db.Add(first with { Asset = "ambiguous", Url = "https://cosmos.network/other" });
+        db.Add(row with { Asset = "ambiguous", Url = "https://cosmos.network/other", Status = first.Status });
         await db.SaveChangesAsync(token);
         Assert.Empty(await store.Sources(first.Symbol, token));
     }
@@ -57,7 +58,7 @@ public sealed class NewsTests : TestDatabase
     [Fact]
     public void ProjectRecordsRequireVerifiedHttpsAndValidContent()
     {
-        var item = new ProjectSourceRow("TESTUSDT", "test", "https://example.org/", "example.org", "html", "proof", "verified", null);
+        var item = new ProjectSource("TESTUSDT", "test", "https://example.org/", "example.org", "html", "proof", "verified", null);
         foreach (var url in new[] { "https://example.org.evil.test/", "http://example.org/", "https://user@example.org/",
             "https://example.org:8443/", "https://127.0.0.1/", "https://[::1]/" })
         {
@@ -183,7 +184,7 @@ public sealed class NewsTests : TestDatabase
         if (fred)
         {
             var revised = Assert.Single(await NewsSource.SeriesAsync(client, channel, credentials, july, july + NewsDay.Width, token));
-            Assert.NotEqual(ResearchStore.Hash(first.Text), ResearchStore.Hash(revised.Text));
+            Assert.NotEqual(ResearchProtocol.Hash(first.Text), ResearchProtocol.Hash(revised.Text));
             using var old = JsonDocument.Parse(first.Text);
             using var next = JsonDocument.Parse(revised.Text);
             Assert.Equal("2024-05-01", next.RootElement.GetProperty("period").GetString());
@@ -206,11 +207,8 @@ public sealed class NewsTests : TestDatabase
             var coverage = NewsAnalysis.Coverage(new(), ["Bybit"], 0, 100);
             var result = NewsAnalysis.Calculate([], coverage, [], 0, 100, TestContext.Current.CancellationToken)
                 with { Acquisition = [new("Bybit", status)] };
-            var json = JsonSerializer.Serialize(result, ResearchStore.Json);
-            return MarketMcp.Model(new NewsRow
-            {
-                RunId = Guid.Empty, Digest = ResearchStore.Hash(json), Evidence = "hidden", Report = json, Sources = "Bybit",
-            }, 20);
+            var json = JsonSerializer.Serialize(result, ResearchProtocol.Json);
+            return MarketMcp.Model(new PinnedNews("Bybit", "hidden", json, ResearchProtocol.Hash(json)), 20);
         }
         var empty = Model("Пустая выдача");
         Assert.Equal(empty, Model("Повтор страницы"));

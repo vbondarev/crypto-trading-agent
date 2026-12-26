@@ -1,3 +1,4 @@
+using Simulator.Application.Storage.Repositories;
 using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Metadata;
@@ -15,9 +16,8 @@ using Simulator.WebApi.Configuration;
 using Simulator.WebApi.Integrations;
 using Xunit;
 using Simulator.Application.Storage.CandleHistory;
-using Simulator.Application.Storage.Database;
+using Simulator.Persistence.Database;
 using Simulator.Application.Storage.News;
-using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
@@ -107,7 +107,7 @@ public sealed class NewsCacheTests : TestDatabase
         const long day = 14 * NewsDay.Width;
         const long repeat = day + 50;
         var item = new Publication("Fed", "https://www.federalreserve.gov/news", "Release", "Release", "Fed", 20);
-        var id = ResearchStore.Hash(JsonSerializer.Serialize(item, ResearchStore.Json));
+        var id = ResearchProtocol.Hash(JsonSerializer.Serialize(item, ResearchProtocol.Json));
         async Task Record(long at)
         {
             var selection = await store.SelectNewsAsync("ETHUSDT", ct);
@@ -156,15 +156,19 @@ public sealed class NewsCacheTests : TestDatabase
 
         // Check compiled Web API references, including async state machines, without a source checkout in CI.
         var api = typeof(NewsCache).Assembly;
+        Assert.DoesNotContain(api.GetReferencedAssemblies(), reference => reference.Name == "Simulator.Persistence");
+        Assert.DoesNotContain(typeof(INewsStorage).Assembly.GetReferencedAssemblies(), reference =>
+            reference.Name == "Simulator.Persistence" || reference.Name!.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal) ||
+            reference.Name.StartsWith("Npgsql", StringComparison.Ordinal));
         using var stream = File.OpenRead(api.Location);
         using var image = new PEReader(stream);
         var reader = image.GetMetadataReader();
-        string[] expected = [nameof(ResearchStore.NewsDaysAsync), nameof(ResearchStore.NewsEpochAsync),
-            nameof(ResearchStore.ReadDayAsync), nameof(ResearchStore.RecordDayAsync)];
+        string[] expected = [nameof(INewsStorage.NewsDaysAsync), nameof(INewsStorage.NewsEpochAsync),
+            nameof(INewsStorage.ReadDayAsync), nameof(INewsStorage.RecordDayAsync)];
         var calls = reader.MemberReferences.Where(handle =>
             expected.Contains(reader.GetString(reader.GetMemberReference(handle).Name)))
             .Select(handle => MetadataTokens.GetToken(handle)).Where(token =>
-                api.ManifestModule.ResolveMethod(token)?.DeclaringType == typeof(ResearchStore)).ToArray();
+                api.ManifestModule.ResolveMethod(token)?.DeclaringType == typeof(INewsStorage)).ToArray();
         Assert.Equal(expected.Length, calls.Length);
         foreach (var type in api.GetTypes())
         {
@@ -209,7 +213,7 @@ public sealed class NewsCacheTests : TestDatabase
         {
             var time = NewsDay.Width * i + 1;
             var item = new Publication("Fed", $"https://example.org/{i}", "release", new string('a', 60000), "Fed", time);
-            var id = ResearchStore.Hash(JsonSerializer.Serialize(item, ResearchStore.Json));
+            var id = ResearchProtocol.Hash(JsonSerializer.Serialize(item, ResearchProtocol.Json));
             return new Publication.Revision(id, item, time, time, "test");
         }).ToArray();
         Assert.NotNull(await writer.RecordAsync(selection, channel, new([.. rows], [], []), ct));
@@ -345,7 +349,7 @@ public sealed class NewsCacheTests : TestDatabase
         {
             var at = origin.ToUnixTimeMilliseconds() + day * index + 10;
             var item = new Publication("Fed", "https://www.federalreserve.gov/news/" + at, "release", "release", "Fed", at);
-            var id = ResearchStore.Hash(JsonSerializer.Serialize(item, ResearchStore.Json));
+            var id = ResearchProtocol.Hash(JsonSerializer.Serialize(item, ResearchProtocol.Json));
             Assert.NotNull(await direct.RecordAsync(original, fed, new([new(id, item, at, at, "test")],
                 [new(id, id, fed.Publisher, "release", fed.Topic, "Сообщение", at, at, null, false)],
                 [new(at - 10, at - 10 + day, at, long.MaxValue, true, "test", 1, 1)]), ct));
@@ -433,7 +437,7 @@ public sealed class NewsCacheTests : TestDatabase
             await store.Change(alice, alice.Finish(ResearchStatus.Cancelled), ct);
             await store.Change(other, other.Finish(ResearchStatus.Cancelled), ct);
 
-            var history = new History(store);
+            var history = new PostgresHistory(store);
             foreach (var symbol in new[] { "ETHUSDT", "BTCUSDT" })
             {
                 await history.Import(Enumerable.Range(0, 6 * 1440).Select(i =>
@@ -535,7 +539,7 @@ public sealed class NewsCacheTests : TestDatabase
         NewsDay Batch(long at, string title, string? supersedes)
         {
             var item = new Publication("Fed", "https://www.federalreserve.gov/release", title, title, "Fed", at);
-            var id = ResearchStore.Hash(JsonSerializer.Serialize(item, ResearchStore.Json));
+            var id = ResearchProtocol.Hash(JsonSerializer.Serialize(item, ResearchProtocol.Json));
             return new([new(id, item, at, at, "test")], [new(id, id, fed.Publisher, title, fed.Topic,
                 "Сообщение", at, at, supersedes, supersedes != null)], []);
         }
@@ -731,7 +735,7 @@ public sealed class NewsCacheTests : TestDatabase
         var cache = new NewsCache(archive, budget, Options(true), ct);
         var uncached = new NewsCache(archive, budget, Options(false), ct);
         var item = new Publication("Fed", "https://example.org/news", "release", "release", "Fed", 20);
-        var id = ResearchStore.Hash(JsonSerializer.Serialize(item, ResearchStore.Json));
+        var id = ResearchProtocol.Hash(JsonSerializer.Serialize(item, ResearchProtocol.Json));
         var batch = new NewsDay([new(id, item, 25, 25, "test")],
             [new("id", id, "Fed", "release", "rates", "Анонс", 20, 25, null, false)],
             [new(10, NewsDay.Width + 5, 27, 50, false, "gap", 1, 1)]);

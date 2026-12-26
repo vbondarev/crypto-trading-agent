@@ -1,6 +1,6 @@
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class MarketSource(IBybitMinutes bybit, ResearchStore store, History history, HistoryLoader loader)
+internal sealed class MarketSource(IBybitMinutes bybit, IMarketInputs store, History history, HistoryLoader loader)
 {
     // За шаг выполняем загрузку одной страницы, чтобы вовремя обработать отмену и восстановление.
     internal async Task<Research> Load(Research run, CancellationToken token, SharedPage? pages = null)
