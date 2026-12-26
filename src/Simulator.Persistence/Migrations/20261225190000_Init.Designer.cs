@@ -340,11 +340,23 @@ partial class _20261225190000_Init
                     .HasColumnType("text")
                     .HasColumnName("input_body");
 
+                b.Property<int>("InputBytes")
+                    .HasColumnType("integer")
+                    .HasColumnName("input_bytes");
+
+                b.Property<byte[]>("InputDigest")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("input_digest");
+
                 b.HasKey("RunId", "InstrumentId", "EdgeAt");
 
                 b.HasIndex("InstrumentId");
 
-                b.ToTable("market_inputs");
+                b.ToTable("market_inputs", t =>
+                    {
+                        t.HasCheckConstraint("market_inputs_metadata", "input_bytes = octet_length(input_body) AND octet_length(input_digest) = 32 AND input_digest = sha256(convert_to(input_body, 'UTF8'))");
+                    });
             });
 
         modelBuilder.Entity("Simulator.Persistence.Entities.InstrumentRow", b =>
@@ -701,6 +713,10 @@ partial class _20261225190000_Init
                     .HasColumnName("withdrawn")
                     .HasDefaultValueSql("false");
 
+                b.Property<int>("FactBytes")
+                    .HasColumnType("integer")
+                    .HasColumnName("fact_bytes");
+
                 b.HasKey("Revision", "Id", "Available")
                     .HasName("news_facts_pkey");
 
@@ -713,6 +729,8 @@ partial class _20261225190000_Init
                 b.ToTable("news_facts", t =>
                     {
                         t.ExcludeFromMigrations();
+
+                        t.HasCheckConstraint("news_facts_metadata", "fact_bytes = octet_length(ROW(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn)::text)");
                     });
             });
 
@@ -755,6 +773,10 @@ partial class _20261225190000_Init
                     .HasColumnType("text")
                     .HasColumnName("reason");
 
+                b.Property<int>("ReasonBytes")
+                    .HasColumnType("integer")
+                    .HasColumnName("reason_bytes");
+
                 b.HasKey("Revision", "FromMs", "ToMs", "Observed")
                     .HasName("news_intervals_pkey");
 
@@ -764,6 +786,8 @@ partial class _20261225190000_Init
                 b.ToTable("news_intervals", t =>
                     {
                         t.ExcludeFromMigrations();
+
+                        t.HasCheckConstraint("news_intervals_metadata", "reason_bytes = octet_length(reason)");
 
                         t.HasCheckConstraint("news_intervals_check", "from_ms < to_ms");
 
@@ -1043,9 +1067,16 @@ partial class _20261225190000_Init
                     .HasColumnType("text")
                     .HasColumnName("body");
 
+                b.Property<int>("BodyBytes")
+                    .HasColumnType("integer")
+                    .HasColumnName("body_bytes");
+
                 b.HasKey("Id");
 
-                b.ToTable("publication_versions");
+                b.ToTable("publication_versions", t =>
+                    {
+                        t.HasCheckConstraint("publication_versions_metadata", "body_bytes = octet_length(body)");
+                    });
             });
 
         modelBuilder.Entity("Simulator.Persistence.Entities.RangeRow", b =>

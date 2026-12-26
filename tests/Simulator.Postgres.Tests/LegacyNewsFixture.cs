@@ -36,7 +36,7 @@ internal static class LegacyNewsFixture
         {
             var key = Hash(body);
             await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO publication_versions (id, body) VALUES ({key}, {body}) ON CONFLICT DO NOTHING", token);
+                $"INSERT INTO publication_versions (id,body,body_bytes) VALUES ({key},{body},{System.Text.Encoding.UTF8.GetByteCount(body)}) ON CONFLICT DO NOTHING", token);
             await db.Database.ExecuteSqlAsync(
                 $"INSERT INTO publication_observations (publication_id, observed) VALUES ({key}, {observed}) ON CONFLICT DO NOTHING", token);
         }

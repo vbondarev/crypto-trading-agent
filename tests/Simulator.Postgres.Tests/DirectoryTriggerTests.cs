@@ -362,7 +362,7 @@ public sealed class DirectoryTriggerTests : TestDatabase
         await using var db = new ResearchDb(Connection);
         await using (var tx = await db.Database.BeginTransactionAsync(Token))
         {
-            db.NewsIntervals.Add(new() { Revision = revision, ToMs = 10, Observed = 22, Expires = 30, Reason = "gap" });
+            db.NewsIntervals.Add(new() { Revision = revision, ToMs = 10, Observed = 22, Expires = 30, Reason = "gap", ReasonBytes = 3 });
             await db.SaveChangesAsync(Token);
             Assert.Equal(3, await db.NewsEpochs.Select(e => e.Generation).SingleAsync(Token));
             await tx.RollbackAsync(Token);

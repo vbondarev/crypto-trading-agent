@@ -90,11 +90,13 @@ public partial class _20261225190000_Init : Migration
             columns: table => new
             {
                 id = table.Column<string>(type: "text", nullable: false),
-                body = table.Column<string>(type: "text", nullable: false)
+                body = table.Column<string>(type: "text", nullable: false),
+                body_bytes = table.Column<int>(type: "integer", nullable: false)
             },
             constraints: table =>
             {
                 table.PrimaryKey("PK_publication_versions", x => x.id);
+                table.CheckConstraint("publication_versions_metadata", "body_bytes = octet_length(body)");
             });
 
         migrationBuilder.CreateTable(
@@ -285,11 +287,14 @@ public partial class _20261225190000_Init : Migration
                 run_id = table.Column<Guid>(type: "uuid", nullable: false),
                 instrument_id = table.Column<long>(type: "bigint", nullable: false),
                 edge_at = table.Column<long>(type: "bigint", nullable: false),
-                input_body = table.Column<string>(type: "text", nullable: false)
+                input_body = table.Column<string>(type: "text", nullable: false),
+                input_bytes = table.Column<int>(type: "integer", nullable: false),
+                input_digest = table.Column<byte[]>(type: "bytea", nullable: false)
             },
             constraints: table =>
             {
                 table.PrimaryKey("PK_market_inputs", x => new { x.run_id, x.instrument_id, x.edge_at });
+                table.CheckConstraint("market_inputs_metadata", "input_bytes = octet_length(input_body) AND octet_length(input_digest) = 32 AND input_digest = sha256(convert_to(input_body, 'UTF8'))");
                 table.ForeignKey(
                     name: "FK_market_inputs_instruments_instrument_id",
                     column: x => x.instrument_id,
@@ -572,6 +577,8 @@ public partial class _20261225190000_Init : Migration
                 revision uuid NOT NULL, id text NOT NULL, publication_id text NOT NULL REFERENCES publication_versions,
                 phase_at bigint NOT NULL, available bigint NOT NULL, author text NOT NULL, action text NOT NULL,
                 scope text NOT NULL, phase text NOT NULL, supersedes text, withdrawn boolean NOT NULL DEFAULT false,
+                fact_bytes integer NOT NULL,
+                CONSTRAINT news_facts_metadata CHECK (fact_bytes = octet_length(ROW(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn)::text)),
                 PRIMARY KEY(revision,id,available)
             );
             CREATE INDEX news_facts_phase ON news_facts(revision,phase_at,available);
@@ -580,6 +587,8 @@ public partial class _20261225190000_Init : Migration
                 revision uuid NOT NULL, from_ms bigint NOT NULL, to_ms bigint NOT NULL,
                 observed bigint NOT NULL, expires bigint NOT NULL, complete boolean NOT NULL, reason text NOT NULL,
                 pages integer NOT NULL CHECK (pages >= 0), items integer NOT NULL CHECK (items >= 0),
+                reason_bytes integer NOT NULL,
+                CONSTRAINT news_intervals_metadata CHECK (reason_bytes = octet_length(reason)),
                 CHECK (from_ms < to_ms), PRIMARY KEY(revision,from_ms,to_ms,observed)
             );
             CREATE INDEX news_intervals_end ON news_intervals(revision,to_ms,expires);

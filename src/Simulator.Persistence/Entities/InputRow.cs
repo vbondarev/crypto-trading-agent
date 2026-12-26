@@ -6,4 +6,6 @@ internal sealed class InputRow
     public long InstrumentId { get; set; }
     public long EdgeAt { get; set; }
     public string InputBody { get; set; } = null!;
+    public int InputBytes { get; set; }
+    public byte[] InputDigest { get; set; } = null!;
 }

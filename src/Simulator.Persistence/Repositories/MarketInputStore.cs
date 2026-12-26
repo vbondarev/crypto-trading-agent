@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using System.Diagnostics;
 using System.Text;
+using System.Security.Cryptography;
 using Simulator.Application.Storage.Repositories;
 using Simulator.Persistence.Database;
 using Simulator.Persistence.Entities;
@@ -20,9 +21,12 @@ internal sealed class MarketInputStore(ResearchDb db) : IMarketInputs
         var existing = await db.MarketInputs.FindAsync([key, instrument.Id, edge], token);
         if (existing == null)
         {
-            db.Add(new InputRow
+            var body = JsonSerializer.Serialize(rows, Json);
+            var bytes = Encoding.UTF8.GetBytes(body);
+            db.MarketInputs.Add(new InputRow
             {
-                RunId = key, InstrumentId = instrument.Id, EdgeAt = edge, InputBody = JsonSerializer.Serialize(rows, Json),
+                RunId = key, InstrumentId = instrument.Id, EdgeAt = edge, InputBody = body,
+                InputBytes = bytes.Length, InputDigest = SHA256.HashData(bytes),
             });
             await db.SaveChangesAsync(token);
         }
@@ -50,13 +54,12 @@ internal sealed class MarketInputStore(ResearchDb db) : IMarketInputs
     public async Task<List<MarketPageStamp>> Fingerprints(string id, string symbol, CancellationToken token)
     {
         var started = Stopwatch.GetTimestamp();
-        var stamps = await db.Database.SqlQuery<MarketPageStamp>($"""
-            SELECT p.edge_at AS "Edge", sha256(convert_to(p.input_body, 'UTF8')) AS "Digest",
-                   octet_length(p.input_body) AS "Bytes"
-            FROM market_inputs p JOIN instruments i ON i.id = p.instrument_id
-            WHERE p.run_id = {Guid.Parse(id)} AND i.exchange = 'Bybit' AND i.market = 'linear' AND i.symbol = {symbol}
-            ORDER BY p.edge_at
-            """).ToListAsync(token);
+        var key = Guid.Parse(id);
+        var stamps = await db.MarketInputs.AsNoTracking().Where(p => p.RunId == key)
+            .Join(InstrumentStore.Query(db, symbol), p => p.InstrumentId, i => i.Id, (p, i) => p)
+            .OrderBy(p => p.EdgeAt)
+            .Select(p => new MarketPageStamp(p.EdgeAt, p.InputDigest, p.InputBytes))
+            .ToListAsync(token);
         CandleMetrics.Duration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds,
             new KeyValuePair<string, object?>("operation", "fingerprints"));
         CandleMetrics.Count("fingerprints", 0);

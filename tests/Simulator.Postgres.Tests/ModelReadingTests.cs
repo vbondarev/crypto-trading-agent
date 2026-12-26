@@ -59,17 +59,22 @@ public sealed class ModelReadingTests : TestDatabase
             INSERT INTO news_requests VALUES ({id},'request');
             INSERT INTO coverage_scans VALUES ('fixture',3,1,1,1);
             INSERT INTO event_versions VALUES ('event','body');
-            INSERT INTO publication_versions VALUES ('item','body');
+            INSERT INTO publication_versions(id,body,body_bytes) VALUES ('item','body',4);
             INSERT INTO publication_observations VALUES ('item',2);
             INSERT INTO news_evidence VALUES ({revision},'item',2,2,1);
-            INSERT INTO news_facts VALUES ({revision},'fact','item',1,2,'author','action','scope','phase',NULL,false);
-            INSERT INTO news_intervals VALUES ({revision},0,3,2,4,true,'ok',1,1);
+            INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn,fact_bytes)
+            SELECT v.*,octet_length(v::text) FROM (VALUES ({revision},'fact','item',1,2,'author','action','scope','phase',NULL,false))
+            AS v(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn);
+            INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items,reason_bytes)
+            SELECT v.*,octet_length(v.reason) FROM (VALUES ({revision},0,3,2,4,true,'ok',1,1))
+            AS v(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items);
             INSERT INTO candle_leases VALUES (gen_random_uuid(),{instrument},1,0,60000,now());
             INSERT INTO candle_versions (instrument_id,opened_at,closed_at,available_at,open,high,low,close,source)
                 VALUES ({instrument},0,60000,61000,1,2,1,1,'fixture');
             INSERT INTO history_pages VALUES ({id},'filter','','page',NULL,now());
             INSERT INTO history_ranges VALUES ({id},{instrument},0,60000,1,'digest');
-            INSERT INTO market_inputs VALUES ({id},{instrument},0,'input');
+            INSERT INTO market_inputs(run_id,instrument_id,edge_at,input_body,input_bytes,input_digest)
+            VALUES ({id},{instrument},0,'input',5,sha256(convert_to('input','UTF8')));
             INSERT INTO market_results VALUES ({id},'digest','calculation',now(),NULL,NULL);
             INSERT INTO research_news VALUES ({id},'sources','evidence','report','digest');
             """, token);

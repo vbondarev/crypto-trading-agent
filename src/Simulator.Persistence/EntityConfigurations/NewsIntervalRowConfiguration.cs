@@ -11,6 +11,7 @@ internal sealed class NewsIntervalRowConfiguration : IEntityTypeConfiguration<Ne
         builder.ToTable("news_intervals", t =>
         {
             t.ExcludeFromMigrations();
+            t.HasCheckConstraint("news_intervals_metadata", "reason_bytes = octet_length(reason)");
             t.HasCheckConstraint("news_intervals_check", "from_ms < to_ms");
             t.HasCheckConstraint("news_intervals_items_check", "items >= 0");
             t.HasCheckConstraint("news_intervals_pages_check", "pages >= 0");

@@ -38,13 +38,14 @@ public sealed partial class MigrationTests
         var evidence = ResearchProtocol.Hash(body);
         await db.Database.ExecuteSqlAsync($"""
             UPDATE news_channels SET automatic=true, verification='verified' WHERE id='project-4';
-            INSERT INTO publication_versions VALUES ({evidence},{body});
+            INSERT INTO publication_versions(id,body,body_bytes) VALUES ({evidence},{body},{System.Text.Encoding.UTF8.GetByteCount(body)});
             INSERT INTO publication_observations VALUES ({evidence},100);
             INSERT INTO news_evidence SELECT revision,{evidence},100,100,100
                 FROM news_channels WHERE id='project-4';
-            INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn)
-                SELECT revision,'project-evidence',{evidence},100,100,'legacy2','Fixture',{scope},'Сообщение',NULL,false
-                FROM news_channels WHERE id='project-4';
+            INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn,fact_bytes)
+                SELECT v.*,octet_length(v::text) FROM (
+                    SELECT revision,'project-evidence',{evidence},100,100,'legacy2','Fixture',{scope},'Сообщение',NULL,false
+                    FROM news_channels WHERE id='project-4') v;
             """, token);
 
         await DatabaseAccess.MigrateAsync(OwnerConnection, token);
@@ -54,9 +55,9 @@ public sealed partial class MigrationTests
         var channel = Assert.Single(selection.Channels, x => x.Id == "project-4");
         Assert.Equal("coin:2", channel.Asset);
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn)
-                VALUES ({channel.Revision},'new-retraction',{evidence},100,101,'legacy2','Fixture','coin:2',
-                    'Сообщение','project-evidence',true)
+            INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn,fact_bytes)
+                SELECT v.*,octet_length(v::text) FROM (VALUES ({channel.Revision},'new-retraction',{evidence},100,101,'legacy2','Fixture','coin:2',
+                    'Сообщение','project-evidence',true)) v
             """, token);
 
         var current = Assert.Single((await store.News.SelectNewsAsync("ETHUSDT", token)).Channels, x => x.Id == channel.Id);

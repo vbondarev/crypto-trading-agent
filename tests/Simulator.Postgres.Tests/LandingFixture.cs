@@ -87,7 +87,7 @@ internal static class LandingFixture
                 var key = ResearchProtocol.Hash(json);
                 if (!await db.PublicationVersions.AnyAsync(x => x.Id == key, token))
                 {
-                    db.Add(new PublicationRow { Id = key, Body = json });
+                    db.Add(new PublicationRow { Id = key, Body = json, BodyBytes = System.Text.Encoding.UTF8.GetByteCount(json) });
                     db.Add(new PublicationObservationRow { PublicationId = key, Observed = time });
                     await db.SaveChangesAsync(token);
                 }
@@ -100,9 +100,10 @@ internal static class LandingFixture
                     SELECT revision,{key},{time},{time},{time} FROM news_channels WHERE id='Fed' ON CONFLICT DO NOTHING
                     """, token);
                 await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase)
-                    SELECT revision,{key},{key},{time},{time},publisher,{item.Title},topic,{item.Phase}
-                    FROM news_channels WHERE id='Fed' ON CONFLICT DO NOTHING
+                    INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn,fact_bytes)
+                    SELECT v.*,octet_length(v::text) FROM (
+                        SELECT revision,{key},{key},{time},{time},publisher,{item.Title},topic,{item.Phase},NULL,false
+                        FROM news_channels WHERE id='Fed') v ON CONFLICT DO NOTHING
                     """, token);
                 break;
             case "incompatible":

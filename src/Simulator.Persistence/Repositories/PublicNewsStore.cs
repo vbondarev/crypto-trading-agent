@@ -1,3 +1,4 @@
+using System.Text;
 using Simulator.Application.Storage.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Simulator.Persistence.Entities;
@@ -77,27 +78,47 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
         return data;
     }
 
-    private static Task<DaySize> EstimateDayAsync(ResearchDb db, Guid revision, long day, long end, CancellationToken token)
+    private enum Part { Epoch, Publication, Fact, Interval }
+
+    private static async Task<DaySize> EstimateDayAsync(ResearchDb db, Guid revision, long day, long end, CancellationToken token)
     {
-        // Estimate on the same snapshot as the payload. Account for managed strings, JSON buffers,
-        // per-row objects and indexes, including all pages and intervals crossing this day.
-        return db.Database.SqlQuery<DaySize>($"""
-            SELECT coalesce((SELECT generation FROM news_epochs WHERE revision={revision}),0) AS "Epoch",
-                (4096 + coalesce((
-                    SELECT sum(2048::bigint + 6::bigint * octet_length(p.body))
-                    FROM publication_versions p JOIN (
-                        SELECT DISTINCT publication_id FROM news_evidence WHERE revision={revision} AND
-                        ((phase_at>={day} AND phase_at<{end}) OR (available>={day} AND available<{end}))
-                    ) e ON p.id=e.publication_id
-                ),0) + coalesce((
-                    SELECT sum(1024::bigint + 4::bigint * octet_length(f::text))
-                    FROM news_facts f WHERE revision={revision} AND
-                        ((phase_at>={day} AND phase_at<{end}) OR (available>={day} AND available<{end}))
-                ),0) + coalesce((
-                    SELECT sum(512::bigint + 4::bigint * octet_length(i.reason))
-                    FROM news_intervals i WHERE revision={revision} AND from_ms<{end} AND to_ms>{day}
-                ),0))::bigint AS "Bytes"
-            """).SingleAsync(token);
+        // Отдельные ветки UNION ALL не перемножают строки. EXISTS учитывает публикацию
+        // один раз по id, даже если за день она наблюдалась несколько раз.
+        var evidence = db.NewsEvidence.AsNoTracking().Where(e => e.Revision == revision &&
+            ((e.PhaseAt >= day && e.PhaseAt < end) || (e.Available >= day && e.Available < end)));
+        var publications = db.PublicationVersions.AsNoTracking().Where(p => evidence.Any(e => e.PublicationId == p.Id));
+        var facts = db.NewsFacts.AsNoTracking().Where(f => f.Revision == revision &&
+            ((f.PhaseAt >= day && f.PhaseAt < end) || (f.Available >= day && f.Available < end)));
+        var intervals = db.NewsIntervals.AsNoTracking().Where(i => i.Revision == revision && i.FromMs < end && i.ToMs > day);
+        var parts = await db.NewsEpochs.AsNoTracking().Where(e => e.Revision == revision)
+            .Select(e => new { Kind = Part.Epoch, Bytes = e.Generation })
+            .Concat(publications.Select(p => new { Kind = Part.Publication, Bytes = (long)p.BodyBytes }))
+            .Concat(facts.Select(f => new { Kind = Part.Fact, Bytes = (long)f.FactBytes }))
+            .Concat(intervals.Select(i => new { Kind = Part.Interval, Bytes = (long)i.ReasonBytes }))
+            .GroupBy(row => row.Kind)
+            .Select(g => new { Kind = g.Key, Count = g.LongCount(), Total = g.Sum(row => row.Bytes) })
+            .ToListAsync(token);
+
+        long epoch = 0, bytes = 4096;
+        checked
+        {
+            foreach (var part in parts)
+            {
+                if (part.Kind == Part.Epoch)
+                {
+                    epoch = part.Total;
+                    continue;
+                }
+                bytes += part.Kind switch
+                {
+                    Part.Publication => 2048 * part.Count + 6 * part.Total,
+                    Part.Fact => 1024 * part.Count + 4 * part.Total,
+                    Part.Interval => 512 * part.Count + 4 * part.Total,
+                    _ => throw new InvalidDataException("Unknown news size component"),
+                };
+            }
+        }
+        return new(epoch, bytes);
     }
 
     private static async Task<NewsDay> MaterializeDayAsync(ResearchDb db, Guid revision, long day, long end, CancellationToken token)
@@ -157,6 +178,7 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
             var ordered = data.Versions.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray();
             var ids = ordered.Select(x => x.Id).ToArray();
             var bodies = ordered.Select(x => JsonSerializer.Serialize(x.Item, Json)).ToArray();
+            var sizes = bodies.Select(body => Encoding.UTF8.GetByteCount(body)).ToArray();
             var stamps = ordered.Select(x => x.Observed).ToArray();
             var phases = ordered.Select(x => x.Item.Occurred ?? x.Item.Published ?? x.Observed).ToArray();
             for (var i = 0; i < ordered.Length; i++)
@@ -167,8 +189,8 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
                 }
             }
             await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO publication_versions(id,body)
-                SELECT id,body FROM unnest({ids},{bodies}) AS v(id,body) ORDER BY id ON CONFLICT DO NOTHING
+                INSERT INTO publication_versions(id,body,body_bytes)
+                SELECT id,body,size FROM unnest({ids},{bodies},{sizes}) AS v(id,body,size) ORDER BY id ON CONFLICT DO NOTHING
                 """, token);
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO publication_observations(publication_id,observed)
@@ -188,9 +210,9 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
             }
             // Earlier observations may commit last. Keep evidence append-only.
             inserted += await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn)
+                INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn,fact_bytes)
                 SELECT {revision},{fact.Id},{fact.Evidence},{fact.At},{fact.Available},{fact.Author},{fact.Action},{fact.Scope},
-                    {fact.Phase},{fact.Supersedes},{fact.Withdrawn}
+                    {fact.Phase},{fact.Supersedes},{fact.Withdrawn},{NewsFactSize.Bytes(fact)}
                 WHERE NOT EXISTS (SELECT FROM news_facts WHERE revision={revision} AND id={fact.Id} AND available<={fact.Available})
                 ON CONFLICT DO NOTHING
                 """, token);
@@ -198,9 +220,9 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
         foreach (var scan in data.Coverage)
         {
             inserted += await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items)
+                INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items,reason_bytes)
                 VALUES({revision},{scan.From},{scan.Until},{scan.Observed},{scan.Expires},{scan.Complete},
-                    {scan.Reason},{scan.Pages},{scan.Items}) ON CONFLICT DO NOTHING
+                    {scan.Reason},{scan.Pages},{scan.Items},{Encoding.UTF8.GetByteCount(scan.Reason)}) ON CONFLICT DO NOTHING
                 """, token);
         }
         var epoch = await DatabaseAccess.ReadNewsEpochAsync(db, revision, token);

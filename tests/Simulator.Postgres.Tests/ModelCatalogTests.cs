@@ -46,7 +46,7 @@ public sealed class ModelCatalogTests : TestDatabase
         var model = db.GetService<IDesignTimeModel>().Model;
         var tables = model.GetRelationalModel().Tables.ToArray();
         Assert.Equal(29, tables.Length);
-        Assert.Equal(198, tables.Sum(t => t.Columns.Count()));
+        Assert.Equal(203, tables.Sum(t => t.Columns.Count()));
         Assert.Equal(12, tables.Count(t => t.IsExcludedFromMigrations));
         Assert.False(tables.Single(t => t.Name == "project_sources").IsExcludedFromMigrations);
         Assert.DoesNotContain(model.GetEntityTypes().SelectMany(e => e.GetProperties()), p => p.IsShadowProperty());

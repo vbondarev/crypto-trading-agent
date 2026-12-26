@@ -11,4 +11,5 @@ internal sealed class NewsIntervalRow
     public string Reason { get; set; } = null!;
     public int Pages { get; set; }
     public int Items { get; set; }
+    public int ReasonBytes { get; set; }
 }

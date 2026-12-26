@@ -66,25 +66,31 @@ public sealed class NewsQueryTests : TestDatabase
         const long day = NewsDay.Width, start = day + 1, end = 7 * day + 1;
         Assert.Empty(await store.NewsDaysAsync(revision, start, end, token));
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO publication_versions VALUES ('item','body');
+            INSERT INTO publication_versions(id,body,body_bytes) VALUES ('item','body',4);
             INSERT INTO news_evidence VALUES
                 ({revision},'item',1,{5 * day},{2 * day}),
                 ({revision},'item',2,{end},{day}),
                 ({other},'item',1,{4 * day},{4 * day});
-            INSERT INTO news_facts VALUES
+            INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn,fact_bytes)
+            SELECT v.*,octet_length(v::text) FROM (VALUES
                 ({revision},'a','item',{3 * day},{6 * day},'a','b','c','d',NULL,false),
                 ({revision},'b','item',{2 * day},{5 * day},'a','b','c','d',NULL,false),
-                ({other},'a','item',{4 * day},{4 * day},'a','b','c','d',NULL,false);
-            INSERT INTO news_intervals VALUES
+                ({other},'a','item',{4 * day},{4 * day},'a','b','c','d',NULL,false))
+            AS v(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn);
+            INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items,reason_bytes)
+            SELECT v.*,octet_length(v.reason) FROM (VALUES
                 ({revision},0,{start},1,2,true,'before',1,1),
                 ({revision},{end},{end + 1},1,2,true,'after',1,1),
-                ({other},{4 * day},{5 * day},1,2,true,'other',1,1);
+                ({other},{4 * day},{5 * day},1,2,true,'other',1,1))
+            AS v(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items);
             """, token);
         Assert.Equal(new long[] { 2 * day, 3 * day, 5 * day, 6 * day }, await store.NewsDaysAsync(revision, start, end, token));
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO news_intervals VALUES
+            INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items,reason_bytes)
+            SELECT v.*,octet_length(v.reason) FROM (VALUES
                 ({revision},0,{5 * day},1,2,true,'crossing',1,1),
                 ({revision},{end - 1},{end + 1},1,2,true,'last',1,1)
+            ) AS v(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items)
             """, token);
         Assert.Equal(new long[] { day, 2 * day, 3 * day, 5 * day, 6 * day, 7 * day }, await store.NewsDaysAsync(revision, start, end, token));
         Assert.Equal(new long[] { 4 * day }, await store.NewsDaysAsync(other, start, end, token));
@@ -161,21 +167,25 @@ public sealed class NewsQueryTests : TestDatabase
         var body = JsonSerializer.Serialize(new Publication("Fed", "https://example.org", "item", "text", "author", day), Json);
         var id = Hash(body);
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO publication_versions VALUES ({id},{body}),('old','invalid'),('next','invalid');
+            INSERT INTO publication_versions(id,body,body_bytes) VALUES ({id},{body},{System.Text.Encoding.UTF8.GetByteCount(body)}),('old','invalid',7),('next','invalid',7);
             INSERT INTO news_evidence VALUES
                 ({revision},'old',1,1,1),({revision},'old',{day},{day},{day}),
                 ({revision},'next',{end},{end},{end}),({revision},{id},{end},{end},{day});
-            INSERT INTO news_facts VALUES
+            INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn,fact_bytes)
+            SELECT v.*,octet_length(v::text) FROM (VALUES
                 ({revision},'old','old',1,1,'a','b','c','d',NULL,false),
                 ({revision},'old','old',{day},{day},'a','b','c','d',NULL,false),
                 ({revision},'next','next',{end},{end},'a','b','c','d',NULL,false),
                 ({revision},'z',{id},1,{day},'a','b','c','d',NULL,false),
                 ({revision},'a',{id},1,{day},'a','b','c','d',NULL,false),
-                ({revision},'b',{id},{end-1},{end},'a','b','c','d',NULL,false);
-            INSERT INTO news_intervals VALUES
+                ({revision},'b',{id},{end-1},{end},'a','b','c','d',NULL,false))
+            AS v(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn);
+            INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items,reason_bytes)
+            SELECT v.*,octet_length(v.reason) FROM (VALUES
                 ({revision},0,{day},1,2,true,'before',1,1),({revision},{end},{end+1},1,2,true,'after',1,1),
                 ({revision},{day},{end},2,3,true,'last',1,1),({revision},{day},{end},1,2,true,'middle',1,1),
-                ({revision},0,{day+1},1,2,true,'first',1,1);
+                ({revision},0,{day+1},1,2,true,'first',1,1))
+            AS v(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items);
             """, token);
         var epoch = await DatabaseAccess.ReadNewsEpochAsync(db, revision, token);
         var data = await store.ReadDayAsync(revision, epoch, day, _ => true, _ => Task.CompletedTask, token);

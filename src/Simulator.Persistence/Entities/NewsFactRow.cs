@@ -13,4 +13,5 @@ internal sealed class NewsFactRow
     public string Phase { get; set; } = null!;
     public string? Supersedes { get; set; }
     public bool Withdrawn { get; set; }
+    public int FactBytes { get; set; }
 }

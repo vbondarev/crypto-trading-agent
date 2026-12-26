@@ -8,6 +8,7 @@ internal sealed class PublicationRowConfiguration : IEntityTypeConfiguration<Pub
 {
     public void Configure(EntityTypeBuilder<PublicationRow> builder)
     {
-        builder.ToTable("publication_versions");
+        builder.ToTable("publication_versions", t =>
+            t.HasCheckConstraint("publication_versions_metadata", "body_bytes = octet_length(body)"));
     }
 }
