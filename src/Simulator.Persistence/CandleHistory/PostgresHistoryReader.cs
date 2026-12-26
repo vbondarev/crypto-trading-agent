@@ -6,9 +6,15 @@ using Simulator.Persistence.Entities;
 
 namespace Simulator.Persistence.CandleHistory;
 
-internal sealed partial class PostgresHistory
+internal sealed class PostgresHistoryReader(ResearchDb db, CandleMetrics metrics, LoadBlock loadBlock,
+    ICandleCache? cache = null) : IHistoryReader
 {
-    internal override bool Cached => cache?.Enabled == true;
+    public async Task<long> Revision(CancellationToken token = default)
+    {
+        return await db.Set<CandleRow>().MaxAsync(c => (long?)c.RevisionId, token) ?? 0;
+    }
+
+    private bool Cached => cache?.Enabled == true;
 
     private static IQueryable<CandleRow> Range(ResearchDb db, string symbol, int minutes, long from, long to, long revision) =>
         from row in db.Set<CandleRow>().AsNoTracking()
@@ -19,7 +25,6 @@ internal sealed partial class PostgresHistory
     private async IAsyncEnumerable<CandleVersion> Direct(string symbol, int minutes, long from, long to,
         long revision, [EnumeratorCancellation] CancellationToken token)
     {
-        await using var db = contexts.Open();
         var rows = Range(db, symbol, minutes, from, to, revision).OrderBy(x => x.OpenedAt).ThenBy(x => x.RevisionId);
         long count = 0;
         try
@@ -27,17 +32,16 @@ internal sealed partial class PostgresHistory
             await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(token))
             {
                 count++;
-                yield return new(row.RevisionId, new Minute(symbol, row.OpenedAt, row.ClosedAt, row.AvailableAt,
-                    row.Open, row.High, row.Low, row.Close, row.Volume, row.Source));
+                yield return new(row.RevisionId, CandleRows.ToMinute(row, symbol));
             }
         }
         finally
         {
-            Metrics.Rows(minutes, count);
+            metrics.Rows(minutes, count);
         }
     }
 
-    internal override async IAsyncEnumerable<Minute> Stream(string symbol, int minutes, long from, long to, long revision,
+    public async IAsyncEnumerable<Minute> Stream(string symbol, int minutes, long from, long to, long revision,
         [EnumeratorCancellation] CancellationToken token)
     {
         var started = Stopwatch.GetTimestamp();
@@ -57,7 +61,6 @@ internal sealed partial class PostgresHistory
             {
                 revision = await Revision(token);
             }
-            await using var db = contexts.Open();
             if (from == long.MinValue)
             {
                 from = await Range(db, symbol, minutes, from, to, revision).MinAsync(x => (long?)x.OpenedAt, token) ?? to;
@@ -80,7 +83,8 @@ internal sealed partial class PostgresHistory
                     var info = versions.GetValueOrDefault(at / width);
                     var key = new BlockKey(symbol, minutes, at, info?.Last ?? 0);
                     var weight = 4096 + (info?.Count ?? 0) * 320 + (info?.Characters ?? 0) * 4;
-                    var block = await cache!.Read(key, weight, ct => Fill(key, weight, latest, ct), token);
+                    var load = loadBlock;
+                    var block = await cache!.Read(key, weight, ct => load(key, weight, latest, ct), token);
                     if (block == null)
                     {
                         await foreach (var row in Direct(symbol, minutes, Math.Max(at, from), Math.Min(key.End, to), revision, token))
@@ -106,7 +110,7 @@ internal sealed partial class PostgresHistory
         }
     }
 
-    private async ValueTask<CandleBlock?> Fill(BlockKey key, long weight, bool latest, CancellationToken token)
+    internal async ValueTask<CandleBlock?> Fill(BlockKey key, long weight, bool latest, CancellationToken token)
     {
         // Список ограничен метаданными и резервом фабрики. Объекты Minute неизменяемы.
         var versions = await Direct(key.Symbol, key.Minutes, key.Start, key.End, key.Revision, token).ToArrayAsync(token);
@@ -117,7 +121,6 @@ internal sealed partial class PostgresHistory
 
         if (latest)
         {
-            await using var db = contexts.Open();
             var current = await Range(db, key.Symbol, key.Minutes, key.Start, key.End, long.MaxValue)
                 .MaxAsync(x => (long?)x.RevisionId, token) ?? 0;
             CandleMetrics.Count("metadata", key.Minutes);

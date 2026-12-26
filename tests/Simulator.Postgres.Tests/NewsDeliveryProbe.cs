@@ -58,7 +58,7 @@ internal sealed class NewsDeliveryProbe : TestDatabase
             await db.Database.MigrateAsync(token);
             await DirectoryInitializer.InitializeAsync(db, files,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, token);
-            var store = new TestStores(new NpgsqlConnectionStringBuilder(target) { Options = "-c role=research_app" }.ConnectionString);
+            using var store = new TestStores(new NpgsqlConnectionStringBuilder(target) { Options = "-c role=research_app" }.ConnectionString);
             // A trial is confined to a fresh isolated database. Each HTTP request still passes normal admission.
             var defaults = await store.News.SelectNewsAsync("ETHUSDT", token);
             Assert.DoesNotContain(defaults.Channels, x => x.Publisher is "3" or "117");
@@ -135,7 +135,7 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         var key = Guid.NewGuid().ToString("N");
         var run = (await store.Research.Create(key, JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
             owner: owner, profile: Guid.NewGuid(), token: token)).Run!;
-        run = (await store.Research.Change(run, run with { Sequence = 1, Session = key, DataVersion = (await new PostgresHistory(store.Contexts).Revision(token)) + "-fixture" }, token))!;
+        run = (await store.Research.Change(run, run with { Sequence = 1, Session = key, DataVersion = (await store.Reader.Revision(token)) + "-fixture" }, token))!;
         return await ExerciseStartedAsync(store, news, run, token);
     }
 
@@ -146,10 +146,10 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         var start = run.Conditions.Start;
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
-        var history = new PostgresHistory(store.Contexts);
-        var loader = new HistoryLoader(history, exchange, null);
-        var access = new HistoryAccess(history, exchange, loader, store.Research);
-        var market = new MarketMcp(news, new MarketSource(exchange, store.Market, history, loader), store.Research, store.News, log);
+        var history = store;
+        var loader = history.Loader(exchange, null);
+        var access = new HistoryAccess(history.Reader, history.Pages, exchange, loader, store.Research);
+        var market = new MarketMcp(news, new MarketSource(exchange, store.Market, history.Reader, loader), store.Research, store.News, log);
         async Task<string> Call(string name, object arguments)
         {
             var reply = await ResearchMcp.Invoke(run.Id, run.Generation, session, JsonSerializer.SerializeToElement(new

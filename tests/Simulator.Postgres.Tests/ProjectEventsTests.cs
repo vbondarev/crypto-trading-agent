@@ -36,7 +36,7 @@ public sealed class ProjectEventsTests : TestDatabase
         await using var db = new ResearchDb(OwnerConnection);
         await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false", Token);
         const string channel = "project-4";
-        var store = new TestStores(Connection);
+        var store = Stores();
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE news_channels SET format='rss' WHERE id='project-4';
             UPDATE project_sources SET format='rss' WHERE channel_id='project-4';

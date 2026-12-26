@@ -1,4 +1,5 @@
-using Simulator.Persistence.Database;
+using Simulator.DatabaseHosting.Extensions;
+using Simulator.Application.Storage.CandleHistory;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,7 +11,6 @@ using Simulator.WebApi.Configuration;
 using Simulator.WebApi.Extensions;
 using Simulator.WebApi.Integrations;
 using Xunit;
-using Simulator.Application.Storage.CandleHistory;
 
 namespace Simulator.Postgres.Tests;
 
@@ -37,9 +37,9 @@ public sealed partial class CandleCacheTests
         builder.Services.AddSingleton(journal);
         builder.Services.AddSingleton<TimeProvider>(new Clock { Now = Hour });
         builder.Services.AddSingleton<IBybitMinutes>(source);
-        builder.Services.AddSingleton(new ResearchDbFactory(Connection));
-        builder.Services.AddSingleton<History, PostgresHistory>();
-        builder.Services.AddSingleton(sp => new HistoryLoader(sp.GetRequiredService<History>(), source, null));
+        builder.Services.AddStorage(_ => Connection);
+        builder.Services.AddSingleton(sp => new HistoryLoader(sp.GetRequiredService<CandleReader>(),
+            sp.GetRequiredService<HistoryPreparation>(), sp.GetRequiredService<ScopedReservations>(), source, null));
         builder.Services.AddWebSettings(configuration, configuration);
         builder.Services.AddCandleCache();
         await using var app = builder.Build();

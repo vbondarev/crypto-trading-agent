@@ -30,7 +30,7 @@ public sealed class NewsTests : TestDatabase
     public async Task CatalogReloadsWithoutRestartAndApplicationCannotApprove()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         var atom = await store.Contexts.Sources("ATOMUSDT", token);
         Assert.Equal(3, atom.Length);
         Assert.Equal(3, (await store.Contexts.Sources("ETHUSDT", token)).Length);
@@ -241,13 +241,13 @@ public sealed class NewsTests : TestDatabase
     [Fact]
     public async Task ConcurrentObservationsRetainOldRevisionWithoutRefetch()
     {
-        var store = new TestStores(Connection);
+        var store = Stores();
         var token = TestContext.Current.CancellationToken;
         var item = new Publication("Fed", "https://www.federalreserve.gov/a", "A", "v1", "Fed", 1);
         var keys = await Task.WhenAll(store.Contexts.Archive([item], 10, token), store.Contexts.Archive([item], 10, token));
         Assert.Equal(keys[0], keys[1]);
         await store.Contexts.Archive([item with { Text = "v2" }], 20, token);
-        var reopened = new TestStores(Connection);
+        var reopened = Stores();
         Assert.Equal("v1", Assert.Single(await reopened.Contexts.Revisions(20, token)).Item.Text);
         Assert.Equal(2, (await reopened.Contexts.Revisions(21, token)).Length);
     }

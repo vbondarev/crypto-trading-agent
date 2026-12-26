@@ -1,11 +1,14 @@
+using System.Runtime.CompilerServices;
+
 namespace Simulator.Application.Storage.CandleHistory;
 
-internal abstract partial class History
+internal static class CandleAggregator
 {
-    internal static async IAsyncEnumerable<Minute> Aggregate(IAsyncEnumerable<Minute> rows, long scale, long? decision)
+    internal static async IAsyncEnumerable<Minute> Aggregate(IAsyncEnumerable<Minute> rows, long scale, long? decision,
+        [EnumeratorCancellation] CancellationToken token = default)
     {
         var bucket = new List<Minute>();
-        await foreach (var row in rows)
+        await foreach (var row in rows.WithCancellation(token))
         {
             if (row.Opened % scale == 0)
             {

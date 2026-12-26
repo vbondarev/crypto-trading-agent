@@ -132,7 +132,7 @@ public sealed class NewsPhaseTests : TestDatabase
     [Fact]
     public async Task ControlsRequireHourlyObservationsAcrossTheEntireControlWindow()
     {
-        var store = new TestStores(Connection);
+        var store = Stores();
         var token = TestContext.Current.CancellationToken;
         var control = Start + 3 * Hour;
         var at = control + Week;
@@ -165,7 +165,7 @@ public sealed class NewsPhaseTests : TestDatabase
     [Fact]
     public async Task AnnouncementAndConfirmedListingRetainSeparateWindows()
     {
-        var store = new TestStores(Connection);
+        var store = Stores();
         var token = TestContext.Current.CancellationToken;
         var at = Start + Week;
         var plan = Exchange("Bybit will list BTCUSDT Spot at 2026-12-08 04:00 UTC", "plan", at);
@@ -192,7 +192,7 @@ public sealed class NewsPhaseTests : TestDatabase
     [Fact]
     public async Task RevisionInsidePeriodUsesItsOwnPriorRegimeForControls()
     {
-        var store = new TestStores(Connection);
+        var store = Stores();
         var token = TestContext.Current.CancellationToken;
         var control = Start + 3 * Hour;
         var at = control + Week;
@@ -237,7 +237,7 @@ public sealed class NewsPhaseTests : TestDatabase
     [Fact]
     public async Task ExplicitRescheduleJoinsReprintAndFactButNotOtherVenueOrIndependentDate()
     {
-        var store = new TestStores(Connection);
+        var store = Stores();
         var token = TestContext.Current.CancellationToken;
         var at = Start + Week;
         var announcement = Exchange("Bybit will list BTCUSDT Spot at 2026-12-08 04:00 UTC", "plan", at);

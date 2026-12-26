@@ -1,4 +1,3 @@
-using Simulator.Persistence.Database;
 using Simulator.Application.Storage.News;
 using Microsoft.EntityFrameworkCore;
 using Simulator.Application.Studies;
@@ -12,7 +11,7 @@ namespace Simulator.Postgres.Tests;
 // The application accesses public news only through NewsCache.
 internal static class LegacyNewsFixture
 {
-    internal static async Task<ProjectSource[]> Sources(this ResearchDbFactory contexts, string symbol, CancellationToken token)
+    internal static async Task<ProjectSource[]> Sources(this TestContexts contexts, string symbol, CancellationToken token)
     {
         await using var db = contexts.Open();
         var rows = await db.Set<ProjectSourceRow>().AsNoTracking()
@@ -20,7 +19,7 @@ internal static class LegacyNewsFixture
         return rows.Select(x => x.Asset).Distinct().Count() == 1 ? rows.Select(x => new ProjectSource(x.Symbol, x.Asset, x.Url, x.Host, x.Format, x.Proof, x.Status, x.LastSuccess)).ToArray() : [];
     }
 
-    internal static async Task Observed(this ResearchDbFactory contexts, ProjectSource item, long at, CancellationToken token)
+    internal static async Task Observed(this TestContexts contexts, ProjectSource item, long at, CancellationToken token)
     {
         await using var db = contexts.Open();
         await db.Set<ProjectSourceRow>().Where(x => x.Symbol == item.Symbol && x.Url == item.Url && x.Asset == item.Asset &&
@@ -28,7 +27,7 @@ internal static class LegacyNewsFixture
             (x.LastSuccess == null || x.LastSuccess < at)).ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSuccess, at), token);
     }
 
-    internal static async Task<string[]> Archive(this ResearchDbFactory contexts, Publication[] items, long observed, CancellationToken token)
+    internal static async Task<string[]> Archive(this TestContexts contexts, Publication[] items, long observed, CancellationToken token)
     {
         await using var db = contexts.Open();
         var bodies = items.Select(x => JsonSerializer.Serialize(x, Json)).Distinct().ToArray();
@@ -46,7 +45,7 @@ internal static class LegacyNewsFixture
         return ids;
     }
 
-    internal static async Task RecordCoverage(this ResearchDbFactory contexts, string source, long started, long completed, int pages, int publications, CancellationToken token)
+    internal static async Task RecordCoverage(this TestContexts contexts, string source, long started, long completed, int pages, int publications, CancellationToken token)
     {
         if (source is not ("Bybit" or "OKX") || started > completed || publications < 0 ||
             pages != (publications == 0 ? 1 : (publications - 1) / 20 + 1))
@@ -60,7 +59,7 @@ internal static class LegacyNewsFixture
             """, token);
     }
 
-    internal static async Task<Dictionary<string, long[]>> CoverageTimes(this ResearchDbFactory contexts, long before, string symbol, CancellationToken token)
+    internal static async Task<Dictionary<string, long[]>> CoverageTimes(this TestContexts contexts, long before, string symbol, CancellationToken token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
         // Биржевые списки общие для всех инструментов. Для адресов проекта полнота не установлена.
@@ -71,7 +70,7 @@ internal static class LegacyNewsFixture
         return rows.GroupBy(x => x.Source).ToDictionary(g => g.Key, g => g.Select(x => x.Completed).ToArray());
     }
 
-    internal static async Task<Dictionary<string, long[]>> ObservationTimes(this ResearchDbFactory contexts, long before, CancellationToken token)
+    internal static async Task<Dictionary<string, long[]>> ObservationTimes(this TestContexts contexts, long before, CancellationToken token)
     {
         await using var db = contexts.Open();
         var observations = await db.Set<PublicationObservationRow>().AsNoTracking()
@@ -79,7 +78,7 @@ internal static class LegacyNewsFixture
         return observations.GroupBy(x => x.PublicationId).ToDictionary(g => g.Key, g => g.Select(x => x.Observed).ToArray());
     }
 
-    internal static async Task<Publication.Revision[]> Revisions(this ResearchDbFactory contexts, long before, CancellationToken token)
+    internal static async Task<Publication.Revision[]> Revisions(this TestContexts contexts, long before, CancellationToken token)
     {
         await using var db = contexts.Open();
         // Два клиента могут завершить запись в обратном порядке. Сохраняем все наблюдения, время берём по получению.

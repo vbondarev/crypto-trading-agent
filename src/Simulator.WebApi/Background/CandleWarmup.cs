@@ -126,7 +126,7 @@ internal sealed class CandleWarmup(IBybitMinutes market, HistoryLoader loader, C
             // Ошибка получения пропуска не отменяет сохранённые границы страницы.
             saved ??= await loader.Stored(item.Symbol, item.Minutes, at, to, token);
             item.Covered += saved.Count;
-            foreach (var gap in History.Gaps(saved, at, to))
+            foreach (var gap in CandleCoverage.Gaps(saved, at, to))
             {
                 log.Write(Operation.CacheGap, level: LogEventLevel.Warning,
                     candles: new CandleProgress(item.Symbol, item.Minutes, gap.From, gap.To, 0), cutoff: gap.To);

@@ -49,7 +49,7 @@ public sealed partial class MigrationTests
 
         await DatabaseAccess.MigrateAsync(OwnerConnection, token);
         await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
-        var store = new TestStores(Connection);
+        var store = Stores();
         var selection = await store.News.SelectNewsAsync("ETHUSDT", token);
         var channel = Assert.Single(selection.Channels, x => x.Id == "project-4");
         Assert.Equal("coin:2", channel.Asset);

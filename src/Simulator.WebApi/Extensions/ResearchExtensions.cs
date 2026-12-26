@@ -5,7 +5,6 @@ internal static class ResearchExtensions
     public static void AddResearchStorage(this IServiceCollection services)
     {
         services.AddHistory();
-        services.AddSingleton<IHistoryReader>(sp => sp.GetRequiredService<History>());
         services.AddSingleton<IInstructions>(sp =>
         {
             var options = sp.GetRequiredService<StorageOptions>();
@@ -15,7 +14,7 @@ internal static class ResearchExtensions
 
     public static IServiceCollection AddResearchProcessing(this IServiceCollection services)
     {
-        services.AddSingleton<ResearchService>();
+        services.AddScoped<ResearchService>();
         services.AddHostedService<ResearchDelivery>();
         return services.AddHostedService<ResearchWorker>();
     }

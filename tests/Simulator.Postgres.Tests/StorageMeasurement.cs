@@ -12,11 +12,11 @@ public sealed class StorageMeasurement : TestDatabase
     [Fact]
     public async Task MeasureAsync()
     {
-        var store = new TestStores(Connection);
+        var store = Stores();
         var conditions = new Conditions("SOLUSDT", "LONG", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(1),
             50, 500, 5, 50, 10, 10, 20);
         var run = (await store.Research.Create("sample", JsonSerializer.SerializeToElement(conditions), conditions, _ => Task.FromResult("sample"), token: TestContext.Current.CancellationToken)).Run!;
-        var history = new PostgresHistory(store.Contexts);
+        var history = Stores();
         var line = JsonSerializer.Serialize(new Minute("SOLUSDT", 0, 60000, 60001, 1, 2, 1, 2, 0, ResearchContract.Source));
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var finished = new CancellationTokenSource();
@@ -25,7 +25,7 @@ public sealed class StorageMeasurement : TestDatabase
         {
             do
             {
-                await history.ImportAsync(Enumerable.Repeat(line, 250).ToArray(), finished.Token);
+                await history.Importer.ImportAsync(Enumerable.Repeat(line, 250).ToArray(), finished.Token);
                 started.TrySetResult();
             }
             while (!finished.IsCancellationRequested);

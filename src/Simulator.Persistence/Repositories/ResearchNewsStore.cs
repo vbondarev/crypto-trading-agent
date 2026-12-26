@@ -10,24 +10,22 @@ namespace Simulator.Persistence.Repositories;
 
 using Research = Simulator.Contracts.Studies.Research;
 
-internal sealed class ResearchNewsStore(ResearchDbFactory contexts) : IResearchNews
+internal sealed class ResearchNewsStore(ResearchDb db) : IResearchNews
 {
     public async Task<NewsSelection> SelectNewsAsync(string symbol, CancellationToken token, Guid? runId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        var directory = await NewsDirectoryQuery.ReadAsync(contexts, symbol, runId, token);
+        var directory = await NewsDirectoryQuery.ReadAsync(db, symbol, runId, token);
         return NewsSelection.Create(directory.Storage, directory.Generation, directory.Entries, token);
     }
 
     public async Task<PinnedNews?> News(string id, CancellationToken token)
     {
-        await using var db = contexts.Open();
-        return await db.Set<NewsRow>().FindAsync([Guid.Parse(id)], token) is { } row ? Map(row) : null;
+        return await db.Set<NewsRow>().AsNoTracking().SingleOrDefaultAsync(x => x.RunId == Guid.Parse(id), token) is { } row ? Map(row) : null;
     }
 
     public async Task<NewsSelection.Request?> RequestAsync(string run, CancellationToken token)
     {
-        await using var db = contexts.Open();
         return await RequestAsync(db, Guid.Parse(run), token);
     }
 
@@ -44,17 +42,32 @@ internal sealed class ResearchNewsStore(ResearchDbFactory contexts) : IResearchN
         Func<NewsSelection.Request, Task<PinnedNews?>> collect, CancellationToken token)
     {
         // Session lock outlives the short snapshot transaction. No journal/row locks over HTTP.
-        await using var db = contexts.Open();
-        await db.Database.OpenConnectionAsync(token);
         var id = Guid.Parse(run.Id);
+        await db.Database.OpenConnectionAsync(token);
+        try
+        {
+            return await CollectLockedAsync(id, run, proposed, collect, token);
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private async Task<PinnedNews?> CollectLockedAsync(Guid id, Research run, NewsSelection.Request proposed,
+        Func<NewsSelection.Request, Task<PinnedNews?>> collect, CancellationToken token)
+    {
+        // Не прерываем чтение результата неблокирующего захвата между сервером и finally.
+        token.ThrowIfCancellationRequested();
         if (!await db.Database.SqlQuery<bool>($"""
             SELECT pg_try_advisory_lock(233,hashtext({id}::text)) AS "Value"
-            """).SingleAsync(token))
+            """).SingleAsync(CancellationToken.None))
         {
             return null;
         }
         try
         {
+            token.ThrowIfCancellationRequested();
             NewsSelection.Request? saved;
             await using (var tx = await db.Database.BeginTransactionAsync(token))
             {
@@ -65,7 +78,7 @@ internal sealed class ResearchNewsStore(ResearchDbFactory contexts) : IResearchN
                 {
                     return null;
                 }
-                if (await db.Set<NewsRow>().FindAsync([id], token) is { } existing)
+                if (await db.Set<NewsRow>().AsNoTracking().SingleOrDefaultAsync(x => x.RunId == id, token) is { } existing)
                 {
                     return Map(existing);
                 }
@@ -93,7 +106,7 @@ internal sealed class ResearchNewsStore(ResearchDbFactory contexts) : IResearchN
 
     public async Task<PinnedNews?> PinNews(Research run, string sources, string[] evidence, string[] events, ProjectSource[] directory, string report, CancellationToken token, NewsSelection? selection = null, Publication.SeriesMatch[]? series = null)
     {
-        await using var db = contexts.Open();
+        using var write = db.BeginWrite();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var id = Guid.Parse(run.Id);
@@ -102,7 +115,7 @@ internal sealed class ResearchNewsStore(ResearchDbFactory contexts) : IResearchN
         {
             return null;
         }
-        var row = await db.Set<NewsRow>().FindAsync([id], token);
+        var row = await db.Set<NewsRow>().AsNoTracking().SingleOrDefaultAsync(x => x.RunId == id, token);
         if (row == null)
         {
             if (selection != null)

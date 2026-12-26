@@ -42,6 +42,15 @@ public abstract class TestDatabase : IAsyncLifetime
         Connection = new NpgsqlConnectionStringBuilder(OwnerConnection) { Options = "-c role=research_app" }.ConnectionString;
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentBag<TestStores> providers = [];
+
+    private protected TestStores Stores(string? connection = null, Simulator.Application.Storage.CandleHistory.ICandleCache? cache = null)
+    {
+        var stores = new TestStores(connection ?? Connection, cache);
+        providers.Add(stores);
+        return stores;
+    }
+
     protected string Connection { get; private set; } = null!;
 
     private protected static async Task FailWritesAsync(ResearchDb db, CancellationToken token)
@@ -66,6 +75,10 @@ public abstract class TestDatabase : IAsyncLifetime
         }
         finally
         {
+            foreach (var stores in providers)
+            {
+                stores.Dispose();
+            }
             Fixture?.Dispose();
             GC.SuppressFinalize(this);
         }

@@ -1,4 +1,4 @@
-using Simulator.Persistence.Database;
+using Simulator.DatabaseHosting.Extensions;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -88,11 +88,11 @@ public sealed partial class CandleCacheTests
         using var cache = new CandleCache(Budget(), token);
         var events = new Events();
         using var log = new ResearchJournal(new LoggerConfiguration().WriteTo.Sink(events));
-        var history = new PostgresHistory(new ResearchDbFactory(Connection), cache);
-        var seed = new HistoryLoader(history, new Exchange(), null);
+        var history = Stores(cache: cache);
+        var seed = history.Loader(new Exchange(), null);
         await seed.CreatePages().Read("BTCUSDT", 60, 0, Hour, Hour, token);
         await seed.CreatePages().Read("BTCUSDT", 60, 2 * Hour, 3 * Hour, 3 * Hour, token);
-        var loader = new HistoryLoader(history, market, null);
+        var loader = history.Loader(market, null);
         await new CandleWarmup(market, loader, cache, log, DefaultOptions(), new Clock { Now = 3 * Hour }).Warm(token);
         var gap = Assert.Single(events.Items, x => x.RenderMessage().StartsWith("CacheGap", StringComparison.Ordinal));
         Assert.Contains("ExpectedBars=1", gap.RenderMessage());
@@ -105,22 +105,22 @@ public sealed partial class CandleCacheTests
     public async Task TwoProfilesCancelOneMcpCall()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         var source = new Exchange();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         source.Pause = gate.Task;
         using var cache = new CandleCache(Budget(), token);
         using var journal = new ResearchJournal(new LoggerConfiguration());
-        var history = new PostgresHistory(store.Contexts, cache);
-        var loader = new HistoryLoader(history, source, null);
+        var history = Stores(cache: cache);
+        var loader = history.Loader(source, null);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = Path.GetDirectoryName(Fixture.Settings) });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddSingleton<IResearchStore>(store.Research);
-        builder.Services.AddSingleton<IResearchJournal>(store.Research);
-        builder.Services.AddSingleton<IResearchNews>(store.News);
         builder.Services.AddSingleton(journal);
-        builder.Services.AddSingleton(new HistoryAccess(history, source, loader, store.Research));
-        builder.Services.AddSingleton(new MarketMcp(new NewsSource(null), new MarketSource(source, store.Market, history, loader), store.Research, store.News, journal));
+        builder.Services.AddStorage(_ => Connection);
+        builder.Services.AddSingleton<HistoryQueries>();
+        builder.Services.AddScoped(sp => new HistoryAccess(history.Reader, sp.GetRequiredService<IHistoryPages>(),
+            source, loader, sp.GetRequiredService<IResearchJournal>(), sp.GetRequiredService<HistoryQueries>()));
+        builder.Services.AddSingleton(new MarketMcp(new NewsSource(null), new MarketSource(source, store.Market, history.Reader, loader), store.Research, store.News, journal));
         await using var app = builder.Build();
         app.MapResearchMcp();
         await app.StartAsync(token);

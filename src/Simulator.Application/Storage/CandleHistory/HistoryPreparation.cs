@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -5,65 +6,34 @@ namespace Simulator.Application.Storage.CandleHistory;
 
 using Research = Simulator.Contracts.Studies.Research;
 
-internal abstract partial class History : IHistoryReader, ICandleReader
+internal sealed class HistoryPreparation(IHistoryReader source)
 {
-    internal CandleMetrics Metrics { get; } = new();
-    internal abstract bool Cached { get; }
-
-    internal abstract IAsyncEnumerable<Minute> Stream(string symbol, int minutes, long from, long to, long revision,
-        CancellationToken token);
-
-    internal abstract Task SaveBars(Minute[] bars, CancellationToken token);
-
-    internal abstract Task<long> Revision(CancellationToken token = default);
-
-    internal abstract Task<long?> Pinned(string id, string symbol, long from, long to, CancellationToken token = default);
-
-    internal abstract Task Pin(string id, string symbol, long from, long to, long revision, string digest, CancellationToken token, Contracts.Studies.Research expected);
-
-    internal abstract Task<List<(long From, long To, long? Revision)>> Parts(string id, string symbol, long from, long to, CancellationToken token = default);
-
-    internal abstract Task<string?> Page(string run, string filter, string? cursor, bool previous = false, CancellationToken token = default);
-
-    internal abstract Task RecordPage(string run, string filter, string? cursor, string text, Research expected, CancellationToken token);
-
-    internal abstract Task<(PageReservation? Lease, List<Minute> Bars, bool Busy)> Reserve(
-        string symbol, int minutes, long from, long to, HashSet<long> attempted, CancellationToken token);
-
-    internal abstract Task<HashSet<long>?> Publish(string symbol, PageReservation lease, List<Minute> bars, CancellationToken token);
-
-    internal abstract Task Release(Guid id, CancellationToken token);
-
-    public async Task ImportAsync(IReadOnlyList<string> portion, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        var bars = portion.Select(line => JsonSerializer.Deserialize<Minute>(line, ResearchProtocol.Json)
-            ?? throw new InvalidDataException()).ToArray();
-        await SaveBars(bars, token);
-    }
-
-    public async Task Import(IEnumerable<string> lines, CancellationToken token = default)
-    {
-        foreach (var batch in lines.Chunk(250))
-        {
-            await ImportAsync(batch, token);
-        }
-    }
-
     public async Task<Research> Prepare(Research run, CancellationToken token)
     {
-        var revision = await Revision(token);
+        var revision = await source.Revision(token);
         var start = run.Conditions.Start.ToUnixTimeMilliseconds();
         var end = run.Conditions.End.ToUnixTimeMilliseconds();
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        // Хеш включает каждую ревизию, в том числе заменённые значения и перевод строки.
+        async IAsyncEnumerable<Minute> Observed(string symbol, [EnumeratorCancellation] CancellationToken cancellation)
+        {
+            await foreach (var bar in source.Stream(symbol, 1, long.MinValue, end, revision, cancellation))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                digest.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar, ResearchProtocol.Json));
+                digest.AppendData("\n"u8);
+                yield return bar;
+            }
+        }
+
         var gaps = new List<string>();
         foreach (var symbol in run.Instruments())
         {
             long? previous = null;
             var expected = start;
             var earlierGap = false;
-            await foreach (var bar in Versions(symbol, long.MinValue, end, revision, token, digest))
+            await foreach (var bar in CandleReader.Latest(Observed(symbol, token), token))
             {
                 var error = Check(bar, symbol, now);
                 if (bar.Opened < start)

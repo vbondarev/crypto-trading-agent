@@ -16,17 +16,17 @@ public sealed class FullDirectorySelectionTests : TestDatabase
         using var settings = JsonDocument.Parse(await File.ReadAllTextAsync(Fixture.Settings, token));
         var options = settings.RootElement.GetProperty("News").Deserialize<Simulator.WebApi.Configuration.NewsOptions>()!;
         Assert.Equal(128, options.Sources);
-        var store = new TestStores(Connection);
+        var store = Stores();
         var start = new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero);
         var form = new Conditions("BTCUSDT", "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
         var run = (await store.Research.Create("full", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
             owner: "owner", profile: Guid.NewGuid(), token: token)).Run!;
         Assert.True(run.Active);
         var exchange = new SimulatedMinutes();
-        var history = new PostgresHistory(store.Contexts);
-        var loader = new HistoryLoader(history, exchange, null);
+        var history = Stores();
+        var loader = history.Loader(exchange, null);
         using var log = new ResearchJournal(new LoggerConfiguration());
-        var market = new MarketMcp(new NewsSource(null, options), new MarketSource(exchange, store.Market, history, loader), store.Research, store.News, log);
+        var market = new MarketMcp(new NewsSource(null, options), new MarketSource(exchange, store.Market, history.Reader, loader), store.Research, store.News, log);
         var selection = await market.SelectionAsync(run, token);
         Assert.Contains(selection.Channels, item => item.Id == "Fed");
         Assert.Contains(selection.Channels, item => item.Id == "OKX");

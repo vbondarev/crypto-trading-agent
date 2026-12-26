@@ -104,15 +104,15 @@ public sealed class ImportedNewsTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
         await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false", token);
-        var store = new TestStores(Connection);
+        var store = Stores();
         using var feeds = new Feeds();
         using var log = new ResearchJournal(new LoggerConfiguration());
         var options = NewsFixture.Limits;
         var archive = new NewsCache(store.Archive, new CandleBudget(), options, token);
         var exchange = new SimulatedMinutes();
-        var history = new PostgresHistory(store.Contexts);
+        var history = Stores();
         var mcp = new MarketMcp(new NewsSource(feeds, options, archive),
-            new MarketSource(exchange, store.Market, history, new HistoryLoader(history, exchange, null)), store.Research, store.News, log);
+            new MarketSource(exchange, store.Market, history.Reader, history.Loader(exchange, null)), store.Research, store.News, log);
         async Task<Research> Create(string symbol)
         {
             var start = DateTimeOffset.Parse("2024-06-01T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
@@ -182,7 +182,7 @@ public sealed class ImportedNewsTests : TestDatabase
             Assert.Null(shared.Asset);
         }
         Assert.Equal(model, await Events(run, selected));
-        var reopened = (await new ResearchNewsStore(new(Connection)).News(run.Id, token))!;
+        var reopened = (await Stores().News.News(run.Id, token))!;
         Assert.Equal(pinned.Digest, reopened.Digest);
         Assert.Equal(pinned.Evidence, reopened.Evidence);
         Assert.Equal(pinned.Report, reopened.Report);

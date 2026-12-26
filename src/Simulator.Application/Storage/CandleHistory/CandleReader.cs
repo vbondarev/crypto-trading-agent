@@ -1,19 +1,24 @@
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
-using System.Text.Json;
 using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Application.Storage.CandleHistory;
 
-internal abstract partial class History
+internal sealed class CandleReader(IHistoryReader source, CandleMetrics metrics, ICandleCache? cache = null) : ICandleReader
 {
+    public bool Cached => cache?.Enabled == true;
+    internal CandleMetrics Metrics => metrics;
+
+    internal Task<long> Revision(CancellationToken token = default) => source.Revision(token);
+
     public async IAsyncEnumerable<Minute> Read(string symbol, long from, long to, long revision, [EnumeratorCancellation] CancellationToken token,
         long? end = null, long? decision = null, int minutes = 1)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Minute? selected = null;
-        await foreach (var item in Versions(symbol, from, to, revision, token, all: end.HasValue, minutes: minutes))
+        var rows = source.Stream(symbol, minutes, from, to, revision, token);
+        await foreach (var item in end.HasValue ? rows : Latest(rows, token))
         {
+            token.ThrowIfCancellationRequested();
             if (MarketInput.Check(item, symbol, now, minutes) == null)
             {
                 if (!end.HasValue)
@@ -50,66 +55,24 @@ internal abstract partial class History
         }
     }
 
-    private async IAsyncEnumerable<Minute> Versions(string symbol, long from, long to, long revision, [EnumeratorCancellation] CancellationToken token,
-        IncrementalHash? digest = null, bool all = false, int minutes = 1)
+    // Исходный поток упорядочен по времени открытия и номеру ревизии.
+    internal static async IAsyncEnumerable<Minute> Latest(IAsyncEnumerable<Minute> rows,
+        [EnumeratorCancellation] CancellationToken token)
     {
         Minute? previous = null;
-        await foreach (var bar in Stream(symbol, minutes, from, to, revision, token))
+        await foreach (var bar in rows.WithCancellation(token))
         {
             token.ThrowIfCancellationRequested();
-            if (digest != null)
-            {
-                digest.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar, ResearchProtocol.Json));
-                digest.AppendData("\n"u8);
-            }
-
-            if (previous != null && (all || previous.Opened != bar.Opened))
+            if (previous != null && previous.Opened != bar.Opened)
             {
                 yield return previous;
             }
-
             previous = bar;
         }
 
         if (previous != null)
         {
             yield return previous;
-        }
-    }
-
-    internal static async IAsyncEnumerable<(long From, long To)> Gaps(IAsyncEnumerable<Minute> candles, long from, long to)
-    {
-        await foreach (var item in candles)
-        {
-            if (item.Opened > from)
-            {
-                yield return (from, item.Opened);
-            }
-
-            from = item.Closed;
-        }
-
-        if (from < to)
-        {
-            yield return (from, to);
-        }
-    }
-
-    internal static IEnumerable<(long From, long To)> Gaps(IEnumerable<Minute> candles, long from, long to)
-    {
-        foreach (var item in candles)
-        {
-            if (item.Opened > from)
-            {
-                yield return (from, item.Opened);
-            }
-
-            from = item.Closed;
-        }
-
-        if (from < to)
-        {
-            yield return (from, to);
         }
     }
 }

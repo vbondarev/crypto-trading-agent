@@ -7,13 +7,12 @@ using Simulator.Application.Storage.News;
 
 namespace Simulator.Persistence.Repositories;
 
-internal sealed class PublicNewsStore(ResearchDbFactory contexts) : INewsStorage
+internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
 {
     private sealed record EvidenceRow(string Id, string Body, long Observed, long Available);
 
     public async Task<long[]> NewsDaysAsync(Guid revision, long start, long end, CancellationToken token)
     {
-        await using var db = contexts.Open();
         return await db.Database.SqlQuery<long>($"""
             SELECT DISTINCT (stamp/86400000)*86400000 AS "Value" FROM (
                 SELECT phase_at AS stamp FROM news_evidence WHERE revision={revision}
@@ -28,7 +27,6 @@ internal sealed class PublicNewsStore(ResearchDbFactory contexts) : INewsStorage
 
     public async Task<long?> NewsEpochAsync(Guid revision, long selection, CancellationToken token)
     {
-        await using var db = contexts.Open();
         return await db.Database.SqlQuery<long?>($"""
             SELECT coalesce(e.generation,0) AS "Value" FROM news_channels c
             JOIN news_publishers p ON p.id=c.publisher CROSS JOIN news_directory d
@@ -44,7 +42,6 @@ internal sealed class PublicNewsStore(ResearchDbFactory contexts) : INewsStorage
     {
         var end = checked(day + NewsDay.Width);
         const System.Data.IsolationLevel isolation = System.Data.IsolationLevel.RepeatableRead;
-        await using (var db = contexts.Open())
         await using (var tx = await db.Database.BeginTransactionAsync(isolation, token))
         {
             var size = await EstimateDayAsync(db, revision, day, end, token);
@@ -62,13 +59,12 @@ internal sealed class PublicNewsStore(ResearchDbFactory contexts) : INewsStorage
 
         // Never queue for the direct reader with a pooled connection or a snapshot held.
         await enterDirect(token);
-        await using var direct = contexts.Open();
-        await using var snapshot = await direct.Database.BeginTransactionAsync(isolation, token);
-        if (await DatabaseAccess.ReadNewsEpochAsync(direct, revision, token) != epoch)
+        await using var snapshot = await db.Database.BeginTransactionAsync(isolation, token);
+        if (await DatabaseAccess.ReadNewsEpochAsync(db, revision, token) != epoch)
         {
             return null;
         }
-        var data = await MaterializeDayAsync(direct, revision, day, end, token);
+        var data = await MaterializeDayAsync(db, revision, day, end, token);
         await snapshot.CommitAsync(token);
         return data;
     }
@@ -139,7 +135,7 @@ internal sealed class PublicNewsStore(ResearchDbFactory contexts) : INewsStorage
 
     public async Task<long?> RecordDayAsync(Guid revision, long selection, NewsDay data, CancellationToken token)
     {
-        await using var db = contexts.Open();
+        using var write = db.BeginWrite();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
         if (await db.Database.SqlQuery<long>($"""

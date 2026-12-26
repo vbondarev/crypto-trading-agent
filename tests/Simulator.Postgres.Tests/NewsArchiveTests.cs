@@ -31,7 +31,7 @@ public sealed class NewsArchiveTests : TestDatabase
     public async Task ExplicitReplacementAcrossUrlsChangesOnlyLaterDecisions(string prefix, bool withdrawn, string secondFeed)
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         var options = NewsFixture.Limits;
         options.CacheEnabled = true;
         var budget = new CandleBudget();
@@ -75,7 +75,7 @@ public sealed class NewsArchiveTests : TestDatabase
         Assert.Equal(original.Id, Check(first.Data with { Facts = [.. first.Data.Facts, change with { Author = "other" }] },
             change.Available + 1));
         Assert.NotEqual(change.Supersedes, NewsProof.DocumentId(later.Channel with { Asset = "other" }, url));
-        var reopened = (await new ResearchNewsStore(new(Connection)).News(run.Id, token))!;
+        var reopened = (await Stores().News.News(run.Id, token))!;
         Assert.Equal(pinned.Digest, reopened.Digest);
         Assert.Equal(saved, reopened.Report);
         Assert.Equal(original.Id, Check(first.Data, change.Available + 1));
@@ -85,7 +85,7 @@ public sealed class NewsArchiveTests : TestDatabase
     public async Task AtomRejectsAmbiguousTimestampsAndNormalizesAnExplicitOffset()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         await using var owner = new ResearchDb(OwnerConnection);
         await owner.Database.ExecuteSqlRawAsync("""
             UPDATE news_channels SET format='atom' WHERE id='Fed';
@@ -115,7 +115,7 @@ public sealed class NewsArchiveTests : TestDatabase
     public async Task CorrectedRegisterDocumentRetainsDatePrecisionAndPredecessor()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         var selection = await store.News.SelectNewsAsync("ETHUSDT", token);
         var cache = new NewsCache(store.Archive, new CandleBudget(), NewsFixture.Limits, token);
         using var handler = new Response("""
@@ -142,7 +142,7 @@ public sealed class NewsArchiveTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         var start = new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
-        var channels = (await new ResearchNewsStore(new(Connection)).SelectNewsAsync("ETHUSDT", token)).Channels;
+        var channels = (await Stores().News.SelectNewsAsync("ETHUSDT", token)).Channels;
         var employment = channels.Single(x => x.Id == "bls1-employment");
         var fred = employment with
         {
@@ -211,7 +211,7 @@ public sealed class NewsArchiveTests : TestDatabase
     public async Task FivePartialReadsCannotProveExchangeCoverage()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         using var index = new ExchangeIndex(21, failSecond: true);
         await ApproveAsync(token);
         for (var i = 0; i < 5; i++)
@@ -235,12 +235,12 @@ public sealed class NewsArchiveTests : TestDatabase
     public async Task ConfirmedIndexBecomesEvidenceOnlyAfterCompletion(int total)
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         using var index = new ExchangeIndex(total);
         await ApproveAsync(token);
         var result = await CollectAsync(index, store, token);
         Assert.Equal(total, result.Length);
-        var restarted = new TestStores(Connection);
+        var restarted = Stores();
         var selection = await restarted.News.SelectNewsAsync("ATOMUSDT", token);
         var cache = new NewsCache(restarted.Archive, new CandleBudget(), NewsFixture.Limits, token);
         var block = await cache.RangeAsync(selection, selection.Channels.Single(), 0, long.MaxValue, token);
@@ -274,7 +274,7 @@ public sealed class NewsArchiveTests : TestDatabase
     public async Task CommitsEachPageBeforeReadingTheNextOne()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         using var pages = new Pages(store);
         await ApproveAsync(token);
         var result = await CollectAsync(pages, store, token);
@@ -294,12 +294,12 @@ public sealed class NewsArchiveTests : TestDatabase
     public async Task EarlierObservationMayCommitAfterTheLaterOne()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         var publication = new Publication("Fed", "https://www.federalreserve.gov/a", "A", "v1", "Fed", 1);
         var id = Assert.Single(await store.Contexts.Archive([publication], 30, token));
         Assert.Empty(await store.Contexts.Revisions(30, token));
         await Task.WhenAll(store.Contexts.Archive([publication], 10, token), store.Contexts.Archive([publication], 20, token));
-        var restarted = new TestStores(Connection);
+        var restarted = Stores();
         Assert.Empty(await restarted.Contexts.Revisions(10, token));
         var first = Assert.Single(await restarted.Contexts.Revisions(11, token));
         Assert.Equal(id, first.Id);
@@ -313,7 +313,7 @@ public sealed class NewsArchiveTests : TestDatabase
     public async Task CancellationAndCatalogChangesCannotReplaceAnotherOwnersPinnedEvidence()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         var start = DateTimeOffset.UnixEpoch.AddDays(1);
         var form = new Conditions("ATOMUSDT", "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
         async Task<Research> Create(string owner)
@@ -339,7 +339,7 @@ public sealed class NewsArchiveTests : TestDatabase
         await using var db = new ResearchDb(OwnerConnection);
         await db.Set<ProjectSourceRow>().Where(x => x.Symbol == form.Symbol)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "disabled"), token);
-        var reopened = new TestStores(Connection);
+        var reopened = Stores();
         Assert.Empty(await reopened.Contexts.Sources(form.Symbol, token));
         var retry = Assert.IsType<PinnedNews>(await reopened.News.PinNews(second, "Project", [], [], [], "replacement", token));
         Assert.Equal(pinned.Digest, retry.Digest);

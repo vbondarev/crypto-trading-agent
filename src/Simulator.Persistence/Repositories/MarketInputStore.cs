@@ -8,11 +8,11 @@ using Simulator.Persistence.Entities;
 
 namespace Simulator.Persistence.Repositories;
 
-internal sealed class MarketInputStore(ResearchDbFactory contexts) : IMarketInputs
+internal sealed class MarketInputStore(ResearchDb db) : IMarketInputs
 {
     public async Task<Minute[]> PinHours(string id, string symbol, long edge, Minute[] rows, CancellationToken token = default, CandleMetrics? metrics = null)
     {
-        await using var db = contexts.Open();
+        using var write = db.BeginWrite();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var key = Guid.Parse(id);
@@ -33,7 +33,6 @@ internal sealed class MarketInputStore(ResearchDbFactory contexts) : IMarketInpu
 
     public async Task<Minute[]?> Hours(string id, string symbol, long edge, CancellationToken token, CandleMetrics? metrics = null)
     {
-        await using var db = contexts.Open();
         var key = Guid.Parse(id);
         var instruments = InstrumentStore.Query(db, symbol);
         var body = await db.Set<InputRow>().Where(x => x.RunId == key && x.EdgeAt == edge &&
@@ -50,7 +49,6 @@ internal sealed class MarketInputStore(ResearchDbFactory contexts) : IMarketInpu
 
     public async Task<List<MarketPageStamp>> Fingerprints(string id, string symbol, CancellationToken token)
     {
-        await using var db = contexts.Open();
         var started = Stopwatch.GetTimestamp();
         var stamps = await db.Database.SqlQuery<MarketPageStamp>($"""
             SELECT p.edge_at AS "Edge", sha256(convert_to(p.input_body, 'UTF8')) AS "Digest",
@@ -67,7 +65,6 @@ internal sealed class MarketInputStore(ResearchDbFactory contexts) : IMarketInpu
 
     public async Task<List<Minute>> Earlier(string id, string symbol, CancellationToken token = default, CandleMetrics? metrics = null)
     {
-        await using var db = contexts.Open();
         var key = Guid.Parse(id);
         var instruments = InstrumentStore.Query(db, symbol);
         return (await db.Set<InputRow>().Where(x => x.RunId == key && instruments.Any(i => i.Id == x.InstrumentId))

@@ -7,9 +7,8 @@ namespace Simulator.Persistence.Repositories;
 internal static class NewsDirectoryQuery
 {
     internal static async Task<(Guid Storage, long Generation, NewsDirectoryEntry[] Entries)> ReadAsync(
-        ResearchDbFactory contexts, string symbol, Guid? runId, CancellationToken token)
+        ResearchDb db, string symbol, Guid? runId, CancellationToken token)
     {
-        await using var db = contexts.Open();
         await using var read = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
         var version = await db.Database.SqlQueryRaw<DirectoryVersion>("""
             SELECT storage_id AS "Storage", generation AS "Generation" FROM news_directory

@@ -5,9 +5,10 @@ using System.Text.Json;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class HistoryAccess(History history, IBybitMinutes market, HistoryLoader loader, IResearchJournal store)
+internal sealed class HistoryAccess(CandleReader history, IHistoryPages journal,
+    IBybitMinutes market, HistoryLoader loader, IResearchJournal store, HistoryQueries? coordination = null)
 {
-    private readonly ConcurrentDictionary<string, TaskCompletionSource> queries = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> queries = coordination ?? new HistoryQueries();
 
     public async Task<IResult> Query(Research run, JsonElement call, JsonElement args, CancellationToken token)
     {
@@ -79,14 +80,14 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
         }
 
         var filter = ResearchProtocol.Hash(JsonSerializer.Serialize(new { run.DataVersion, symbol, from, to, decision, scale }));
-        if (await history.Page(run.Id, filter, cursor, token: token) is { } saved)
+        if (await journal.Page(run.Id, filter, cursor, token: token) is { } saved)
         {
             return saved;
         }
 
         if (cursor != null)
         {
-            var previous = await history.Page(run.Id, filter, cursor, true, token) ?? throw new InvalidDataException();
+            var previous = await journal.Page(run.Id, filter, cursor, true, token) ?? throw new InvalidDataException();
             from = JsonSerializer.Deserialize<JsonElement>(previous).GetProperty("until").GetInt64();
         }
 
@@ -112,27 +113,27 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
 
         var until = scale == 0 ? to : Math.Min(to, begin / scale * scale + 250 * scale);
         var early = Math.Min(start, until);
-        var parts = await history.Parts(run.Id, symbol, begin, early, token);
+        var parts = await journal.Parts(run.Id, symbol, begin, early, token);
         foreach (var part in parts.Where(p => p.Revision == null))
         {
             await Supplement(run, symbol, part.From, part.To, token);
         }
 
-        var segments = await history.Parts(run.Id, symbol, begin, early, token);
+        var segments = await journal.Parts(run.Id, symbol, begin, early, token);
         if (until > start)
         {
             segments.Add((Math.Max(start, begin), until, long.Parse(run.DataVersion!.Split('-')[0], CultureInfo.InvariantCulture)));
         }
 
         var rows = segments.ToAsyncEnumerable().SelectMany(p => history.Read(symbol, p.From, p.To, p.Revision!.Value, token, end, decision));
-        var selected = History.Aggregate(rows, Math.Max(scale, 60000), decision);
+        var selected = CandleAggregator.Aggregate(rows, Math.Max(scale, 60000), decision, token);
         var months = new SortedDictionary<string, long>();
         var bars = new List<Minute>();
         var gaps = new List<long[]>();
         var position = begin;
         long? first = null;
         long? last = null;
-        await foreach (var bar in selected.WithCancellation(token))
+        await foreach (var bar in selected)
         {
             first ??= bar.Opened;
             last = bar.Closed;
@@ -166,7 +167,7 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
             next = until < to ? Guid.NewGuid().ToString("N") : null,
         }, ResearchProtocol.Json);
         await EnsureActive(run, token);
-        await history.RecordPage(run.Id, filter, cursor, text, run, token);
+        await journal.RecordPage(run.Id, filter, cursor, text, run, token);
         return text;
     }
 
@@ -175,7 +176,7 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var pages = loader.CreatePages();
-            var gaps = await History.Gaps(history.Read(symbol, from, to, long.MaxValue, token), from, to).ToListAsync(token);
+            var gaps = await CandleCoverage.Gaps(history.Read(symbol, from, to, long.MaxValue, token), from, to, token).ToListAsync(token);
             foreach (var gap in gaps)
             {
                 for (var at = gap.From; at < gap.To; at += 60000000)
@@ -198,6 +199,6 @@ internal sealed class HistoryAccess(History history, IBybitMinutes market, Histo
             hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(bar, ResearchProtocol.Json));
         }
 
-        await history.Pin(run.Id, symbol, from, to, version, Convert.ToHexString(hash.GetHashAndReset()), token, run);
+        await journal.Pin(run.Id, symbol, from, to, version, Convert.ToHexString(hash.GetHashAndReset()), token, run);
     }
 }

@@ -9,7 +9,7 @@ namespace Simulator.Application.Storage.CandleHistory;
 using Research = Simulator.Contracts.Studies.Research;
 
 // Один проход по странице. Повтор дефектов решает вызывающий сценарий.
-internal sealed class SharedPage(History history, Func<string, long, long, CancellationToken,
+internal sealed class SharedPage(ICandleReader history, IPageReservations reservations, Func<string, long, long, CancellationToken,
     Dictionary<long, string>?, int, Task<List<Minute>>> download, Func<long, bool>? space = null,
     ResearchJournal? log = null)
 {
@@ -59,7 +59,7 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
             // Пока ждали пересечение, другой участник мог уже закрыть этот пропуск.
             var covered = await history.Read(symbol, failure.From, failure.To, long.MaxValue, token,
                 minutes: minutes).CountAsync(token);
-            if (covered != (failure.To - failure.From) / (minutes * 60000L))
+            if (!CandleCoverage.Complete(covered, failure.From, failure.To, minutes))
             {
                 failure.Error.Throw();
             }
@@ -67,7 +67,7 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
         if (history.Cached)
         {
             var cached = await history.Read(symbol, from, to, long.MaxValue, token, minutes: minutes).ToListAsync(token);
-            if (cached.Count == (to - from) / (minutes * 60000L))
+            if (CandleCoverage.Complete(cached.Count, from, to, minutes))
             {
                 return cached;
             }
@@ -82,7 +82,7 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            var (lease, bars, busy) = await history.Reserve(symbol, minutes, from, to, attempted, token);
+            var (lease, bars, busy) = await reservations.Reserve(symbol, minutes, from, to, attempted, token);
             if (bars.Count > count)
             {
                 count = bars.Count;
@@ -123,7 +123,7 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
                     continue;
                 }
                 var skipped = Attempted(symbol, minutes, ahead, end, false);
-                lease = (await history.Reserve(symbol, minutes, ahead, end, skipped, token)).Lease;
+                lease = (await reservations.Reserve(symbol, minutes, ahead, end, skipped, token)).Lease;
                 ahead = lease?.EndAt ?? end;
                 if (lease == null)
                 {
@@ -179,7 +179,7 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
         {
             var rows = await download(symbol, lease.StartAt, lease.EndAt, timeout.Token, defects, lease.Minutes)
                 .WaitAsync(timeout.Token);
-            var saved = await history.Publish(symbol, lease, rows, timeout.Token);
+            var saved = await reservations.Publish(symbol, lease, rows, timeout.Token);
             if (saved != null && history.Cached)
             {
                 await history.Read(symbol, lease.StartAt, lease.EndAt, long.MaxValue, timeout.Token,
@@ -205,7 +205,7 @@ internal sealed class SharedPage(History history, Func<string, long, long, Cance
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
         {
-            await history.Release(id, cleanup.Token);
+            await reservations.Release(id, cleanup.Token);
         }
         catch (Exception error)
         {

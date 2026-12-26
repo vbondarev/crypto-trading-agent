@@ -6,7 +6,7 @@ namespace Simulator.Application.Storage.Repositories;
 
 internal static class MarketHistory
 {
-    internal static async Task<List<Minute>> Earlier(this IMarketInputs inputs, Contracts.Studies.Research run, string symbol, History history, CancellationToken token)
+    internal static async Task<List<Minute>> Earlier(this IMarketInputs inputs, Contracts.Studies.Research run, string symbol, CandleReader history, CancellationToken token)
     {
         if (!history.Cached)
         {

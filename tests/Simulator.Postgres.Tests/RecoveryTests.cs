@@ -16,7 +16,7 @@ public sealed class RecoveryTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         var settings = new NpgsqlConnectionStringBuilder(Connection) { Pooling = false };
-        var store = new TestStores(settings.ConnectionString);
+        var store = Stores(settings.ConnectionString);
         var form = new Conditions("BTCUSDT", "LONG", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(1),
             50, 500, 5, 50, 10, 10, 20);
         var body = JsonSerializer.SerializeToElement(form);
@@ -41,10 +41,10 @@ public sealed class RecoveryTests : TestDatabase
     public async Task LateWriterCannotPassAnUncommittedCandle()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
-        var history = new PostgresHistory(store.Contexts);
+        var store = Stores();
+        var history = Stores();
         var first = new Minute("BTCUSDT", 0, 60000, 61000, 1, 2, 1, 1, 0, ResearchContract.Source);
-        await history.Import([JsonSerializer.Serialize(first)], token);
+        await history.Importer.Import([JsonSerializer.Serialize(first)], token);
         await using var db = store.Contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(-2, token);
@@ -55,41 +55,41 @@ public sealed class RecoveryTests : TestDatabase
         db.Add(row);
         await db.SaveChangesAsync(token);
 
-        var later = history.Import([JsonSerializer.Serialize(first with { Available = 63000, Volume = 3 })], token);
-        var original = await history.Revision(token);
+        var later = history.Importer.Import([JsonSerializer.Serialize(first with { Available = 63000, Volume = 3 })], token);
+        var original = await history.Reader.Revision(token);
         Assert.False(later.IsCompleted);
         await tx.CommitAsync(token);
         await later;
-        var latest = await history.Revision(token);
+        var latest = await history.Reader.Revision(token);
         Assert.True(original < row.RevisionId && row.RevisionId < latest);
-        Assert.Equal(first, await history.Read(first.Symbol, 0, 60000, original, token).SingleAsync(token));
-        Assert.Equal(2, (await history.Read(first.Symbol, 0, 60000, latest, token, 63000).SingleAsync(token)).Volume);
-        Assert.Equal(3, (await history.Read(first.Symbol, 0, 60000, latest, token).SingleAsync(token)).Volume);
+        Assert.Equal(first, await history.Reader.Read(first.Symbol, 0, 60000, original, token).SingleAsync(token));
+        Assert.Equal(2, (await history.Reader.Read(first.Symbol, 0, 60000, latest, token, 63000).SingleAsync(token)).Volume);
+        Assert.Equal(3, (await history.Reader.Read(first.Symbol, 0, 60000, latest, token).SingleAsync(token)).Volume);
     }
 
     [Fact]
     public async Task DiskFailureRollsBackBothStateAndJournal()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         var form = new Conditions("BTCUSDT", "LONG", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddMinutes(1),
             50, 500, 5, 50, 10, 10, 20);
         var original = (await store.Research.Create("first", JsonSerializer.SerializeToElement(form), form,
             _ => Task.FromResult("v"), owner: "fixture", token: token)).Run!;
         await using var db = new ResearchDb(OwnerConnection);
         await FailWritesAsync(db, token);
-        var history = new PostgresHistory(store.Contexts);
+        var history = Stores();
         var line = JsonSerializer.Serialize(new Minute("BTCUSDT", 0, 60000, 61000, 1, 2, 1, 1, 0, ResearchContract.Source));
-        var failed = await Assert.ThrowsAsync<DbUpdateException>(() => history.Import([line], token));
+        var failed = await Assert.ThrowsAsync<DbUpdateException>(() => history.Importer.Import([line], token));
         Assert.Equal(PostgresErrorCodes.DiskFull, Assert.IsType<PostgresException>(failed.InnerException).SqlState);
-        Assert.Equal(0, await history.Revision(token));
+        Assert.Equal(0, await history.Reader.Revision(token));
         var change = original with { Sequence = 1 };
         var error = await Assert.ThrowsAsync<PostgresException>(() => store.Research.Change(original, change, token));
         Assert.Equal(PostgresErrorCodes.DiskFull, error.SqlState);
         Assert.Equal(original.Version, await store.Research.LatestVersion(token));
         Assert.Equal(0, (await store.Research.Read(original.Id, token))!.Sequence);
         await db.Database.ExecuteSqlRawAsync("DROP FUNCTION fail_write() CASCADE", token);
-        await history.Import([line], token);
+        await history.Importer.Import([line], token);
         Assert.Equal(1, (await store.Research.Change(original, change, token))!.Sequence);
         Assert.Single(await store.Research.Changes(original.Version, "fixture", token));
     }

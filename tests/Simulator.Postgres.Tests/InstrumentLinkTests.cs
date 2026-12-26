@@ -35,7 +35,7 @@ public sealed class InstrumentLinkTests : TestDatabase
         db.Add(existing);
         await db.SaveChangesAsync(Token);
         Assert.Equal(new SeedCounts(6, 0, 0), (await ApplyAsync(db))["project_sources"]);
-        var store = new TestStores(Connection);
+        var store = Stores();
         var start = new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero);
         var form = new Conditions(symbol, "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
         var run = (await store.Research.Create("link", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),

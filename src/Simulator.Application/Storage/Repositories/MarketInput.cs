@@ -30,13 +30,13 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
     {
         if (minutes == 1)
         {
-            return History.Check(bar, symbol, now);
+            return HistoryPreparation.Check(bar, symbol, now);
         }
 
         return minutes != 60 || bar.Source != HourSource || bar.Opened % Hour != 0 ||
             bar.Closed != bar.Opened + Hour || bar.Available < bar.Closed
             ? "неверный интервал H1"
-            : History.Check(bar with { Closed = bar.Opened + 60000, Source = ResearchContract.Source }, symbol, now);
+            : HistoryPreparation.Check(bar with { Closed = bar.Opened + 60000, Source = ResearchContract.Source }, symbol, now);
     }
 
     internal static async Task<MarketInput> Read(ICandleReader history, Contracts.Studies.Research run, string symbol,
@@ -72,7 +72,7 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
             }
         }
 
-        await foreach (var hour in History.Aggregate(Checked(), Hour, null).WithCancellation(token))
+        await foreach (var hour in CandleAggregator.Aggregate(Checked(), Hour, null, token))
         {
             hours.Add(hour);
         }

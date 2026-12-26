@@ -106,7 +106,7 @@ public sealed class MacroSeriesTests : TestDatabase
     public async Task FirstStudyLoadsAdmittedSeriesThroughContextAndEvents(string scenario)
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         await using var db = new ResearchDb(OwnerConnection);
         Assert.Equal(All, (await db.Database.SqlQueryRaw<string>("""
             SELECT id FROM news_channels WHERE enabled AND automatic AND verification='verified'
@@ -137,11 +137,11 @@ public sealed class MacroSeriesTests : TestDatabase
         using var provider = new Provider(scenario);
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
-        var history = new PostgresHistory(store.Contexts);
-        var loader = new HistoryLoader(history, exchange, null);
-        var access = new HistoryAccess(history, exchange, loader, store.Research);
+        var history = Stores();
+        var loader = history.Loader(exchange, null);
+        var access = new HistoryAccess(history.Reader, history.Pages, exchange, loader, store.Research);
         var market = new MarketMcp(new NewsSource(provider, options, archive, database),
-            new MarketSource(exchange, store.Market, history, loader), store.Research, store.News, log);
+            new MarketSource(exchange, store.Market, history.Reader, loader), store.Research, store.News, log);
         var start = new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero);
         var form = new Conditions("BTCUSDT", "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
         var run = (await store.Research.Create("macro", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),

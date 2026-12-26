@@ -1,6 +1,8 @@
+using Simulator.DatabaseHosting.Integrations;
+
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class HistoryDownload(History history, HistoryLoader loader, ResearchJournal? log)
+internal sealed class HistoryDownload(ICandleReader history, HistoryPreparation preparation, HistoryLoader loader, ResearchJournal? log)
 {
     private readonly Queue<(string Symbol, long From, long To, bool Repeated)> pending = new();
     internal SharedPage Pages { get; } = loader.CreatePages();
@@ -19,7 +21,7 @@ internal sealed class HistoryDownload(History history, HistoryLoader loader, Res
         foreach (var symbol in run.Instruments())
         {
             counts[symbol] = required;
-            await foreach (var gap in History.Gaps(history.Read(symbol, from, to, long.MaxValue, token), from, to).WithCancellation(token))
+            await foreach (var gap in CandleCoverage.Gaps(history.Read(symbol, from, to, long.MaxValue, token), from, to, token))
             {
                 counts[symbol] -= (gap.To - gap.From) / MinuteMs;
                 pending.Enqueue((symbol, gap.From, gap.To, false));
@@ -42,7 +44,7 @@ internal sealed class HistoryDownload(History history, HistoryLoader loader, Res
         if (!pending.TryPeek(out var part))
         {
             current = null;
-            return await history.Prepare(run with { Preparation = progress with { Symbol = null }, Reason = null }, token);
+            return await preparation.Prepare(run with { Preparation = progress with { Symbol = null }, Reason = null }, token);
         }
 
         var (symbol, from, end, repeated) = part;
@@ -71,11 +73,11 @@ internal sealed class HistoryDownload(History history, HistoryLoader loader, Res
             var counts = new Dictionary<string, long>(next.Counts);
             counts[symbol] += bars.Count;
             next = next with { Counts = counts, From = to };
-            foreach (var gap in History.Gaps(bars, from, to))
+            foreach (var gap in CandleCoverage.Gaps(bars, from, to))
             {
                 if (repeated)
                 {
-                    return History.Missing(run with { Preparation = next with { From = gap.From, To = gap.To } },
+                    return HistoryPreparation.Missing(run with { Preparation = next with { From = gap.From, To = gap.To } },
                         symbol, gap.From, defects.GetValueOrDefault(gap.From, "пропуск свечи") + " после повтора");
                 }
 
@@ -94,7 +96,7 @@ internal sealed class HistoryDownload(History history, HistoryLoader loader, Res
 
             return run with { Preparation = next };
         }
-        catch (Exception error) when (HistoryLoader.NoSpace(error))
+        catch (Exception error) when (PostgresConnection.NoSpace(error))
         {
             return loader.DiskFull(run with { Preparation = next });
         }

@@ -1,6 +1,6 @@
 namespace Simulator.WebApi.Integrations;
 
-internal sealed class CoordinatorClient(BrowserSessions sessions, IResearchJournal store, IInstructions instructions,
+internal sealed class CoordinatorClient(BrowserSessions sessions, ScopedOperation<IResearchJournal> operations, IInstructions instructions,
     IHttpClientFactory clients, ResearchJournal log)
 {
     public async Task<Research> Poll(Research run, CancellationToken token)
@@ -34,7 +34,7 @@ internal sealed class CoordinatorClient(BrowserSessions sessions, IResearchJourn
                     return run.Finish(ResearchStatus.Error, "Комплект инструкций недоступен. Начните новый запуск.");
                 }
 
-                var access = await store.Access(run.Id, token);
+                var access = await operations.Run(store => store.Access(run.Id, token));
                 if (access == null || sessions.Profile(access.Value.Owner, access.Value.Profile) is not { } profile)
                 {
                     return ResearchTransitions.Transition(run, new(CoordinatorStatus.Login));

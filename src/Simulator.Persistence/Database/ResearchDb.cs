@@ -3,15 +3,36 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Simulator.Persistence.Database;
 
-internal sealed class ResearchDb(string? connection) : DbContext
+internal sealed class ResearchDb(DbContextOptions<ResearchDb> options) : DbContext(options)
 {
     internal const long ResearchJournalLock = -1;
     internal const long MarketJournalLock = -2;
 
     // Инструменты EF строят модель без подключения к рабочему стенду.
-    public ResearchDb() : this(null) { }
+    public ResearchDb() : this((string?)null) { }
 
-    protected override void OnConfiguring(DbContextOptionsBuilder options) => options.UseNpgsql(connection);
+    internal ResearchDb(string? connection)
+        : this(new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(connection).Options) { }
+
+    // Одна операция записи владеет отслеживаемыми сущностями даже при откате или отмене.
+    internal WriteSession BeginWrite() => new(this);
+
+    internal readonly struct WriteSession : IDisposable
+    {
+        private readonly ResearchDb db;
+
+        internal WriteSession(ResearchDb db)
+        {
+            this.db = db;
+            if (db.ChangeTracker.HasChanges())
+            {
+                throw new InvalidOperationException("The context contains pending changes.");
+            }
+            db.ChangeTracker.Clear();
+        }
+
+        public void Dispose() => db.ChangeTracker.Clear();
+    }
 
     protected override void OnModelCreating(ModelBuilder model)
     {

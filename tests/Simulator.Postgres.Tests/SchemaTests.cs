@@ -44,7 +44,7 @@ public sealed class SchemaTests : TestDatabase
 
         await using var app = new ResearchDb(Connection);
         Assert.False(await DatabaseAccess.DirectoryReadyAsync(app, token));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new ResearchNewsStore(new(Connection)).SelectNewsAsync("ETHUSDT", token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Stores().News.SelectNewsAsync("ETHUSDT", token));
         await using (var transaction = await app.Database.BeginTransactionAsync(token))
         {
             foreach (var symbol in new[] { "BTCUSDT", "ETHUSDT", "SOLUSDT" })

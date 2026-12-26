@@ -99,7 +99,7 @@ public sealed class NewsCacheTests : TestDatabase
     public async Task RepeatedFeedItemRetainsFirstObservationRegardlessOfCommitOrder(bool enabled, bool reversed)
     {
         var ct = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         var budget = new CandleBudget();
         budget.Update(400000, 50);
         var cache = new NewsCache(store.Archive, budget, Options(enabled), ct);
@@ -202,7 +202,7 @@ public sealed class NewsCacheTests : TestDatabase
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='Fed'
             """, ct);
-        var store = new TestStores(Connection);
+        var store = Stores();
         var selection = await store.News.SelectNewsAsync("ETHUSDT", ct);
         var channel = selection.Channels.Single(x => x.Id == "Fed");
         var budget = new CandleBudget();
@@ -289,7 +289,7 @@ public sealed class NewsCacheTests : TestDatabase
         var ct = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
         await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false WHERE id<>'Fed'", ct);
-        var store = new TestStores(Connection);
+        var store = Stores();
         var bytes = System.Text.Encoding.UTF8.GetByteCount(ControlledFeed.Body);
         async Task<string> Run(int responseBytes, int items, int hours, int seconds, bool stall)
         {
@@ -339,7 +339,7 @@ public sealed class NewsCacheTests : TestDatabase
             UPDATE news_channels SET automatic=false;
             UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='Fed'
             """, ct);
-        var store = new TestStores(Connection);
+        var store = Stores();
         const long day = NewsDay.Width;
         var origin = new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var original = await store.News.SelectNewsAsync("ETHUSDT", ct);
@@ -437,10 +437,10 @@ public sealed class NewsCacheTests : TestDatabase
             await store.Research.Change(alice, alice.Finish(ResearchStatus.Cancelled), ct);
             await store.Research.Change(other, other.Finish(ResearchStatus.Cancelled), ct);
 
-            var history = new PostgresHistory(store.Contexts);
+            var history = Stores();
             foreach (var symbol in new[] { "ETHUSDT", "BTCUSDT" })
             {
-                await history.Import(Enumerable.Range(0, 6 * 1440).Select(i =>
+                await history.Importer.Import(Enumerable.Range(0, 6 * 1440).Select(i =>
                 {
                     var at = origin.ToUnixTimeMilliseconds() + i * 60000L;
                     return JsonSerializer.Serialize(new Minute(symbol, at, at + 60000, at + 60000, 100, 101, 99, 100, 1, ResearchContract.Source));
@@ -504,7 +504,7 @@ public sealed class NewsCacheTests : TestDatabase
             UPDATE news_channels SET automatic=false;
             UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='Fed'
             """, ct);
-        var store = new TestStores(Connection);
+        var store = Stores();
         var first = await store.News.SelectNewsAsync("ETHUSDT", ct);
         var cache = new NewsCache(store.Archive, new CandleBudget(), Options(false), ct);
         var fed = first.Channels.Single(x => x.Id == "Fed");
@@ -530,7 +530,7 @@ public sealed class NewsCacheTests : TestDatabase
             UPDATE news_channels SET automatic=false;
             UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='Fed'
             """, ct);
-        var store = new TestStores(Connection);
+        var store = Stores();
         var budget = new CandleBudget();
         budget.Update(1000000, 50);
         var cache = new NewsCache(store.Archive, budget, Options(true), ct);
@@ -562,7 +562,7 @@ public sealed class NewsCacheTests : TestDatabase
         var current = await cache.RangeAsync(latest, updated, 0, 21, ct);
         Assert.Equal(2, current!.Versions.Length);
         Assert.True(current.Facts.Last().Withdrawn);
-        var restarted = new NewsCache(new PublicNewsStore(new(Connection)), new CandleBudget(), Options(false), ct);
+        var restarted = new NewsCache(Stores().Archive, new CandleBudget(), Options(false), ct);
         Assert.Equal(JsonSerializer.Serialize(current), JsonSerializer.Serialize(await restarted.RangeAsync(latest, updated, 0, 21, ct)));
     }
 
@@ -592,7 +592,7 @@ public sealed class NewsCacheTests : TestDatabase
             UPDATE news_channels SET automatic=false;
             UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='source-register'
             """, ct);
-        var store = new TestStores(Connection);
+        var store = Stores();
         var cache = new NewsCache(store.Archive, new CandleBudget(), Options(false), ct);
         using var feed = new RegisterFeed();
         var source = new NewsSource(feed, NewsFixture.Limits, cache);
@@ -693,7 +693,7 @@ public sealed class NewsCacheTests : TestDatabase
             UPDATE news_channels SET automatic=false;
             UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='Fed'
             """, ct);
-        var archive = new TestStores(Connection);
+        var archive = Stores();
         var alice = await archive.News.SelectNewsAsync("ETHUSDT", ct);
         var bob = await archive.News.SelectNewsAsync("ATOMUSDT", ct);
         using var feed = new DelayedFeed();
@@ -727,7 +727,7 @@ public sealed class NewsCacheTests : TestDatabase
             UPDATE news_channels SET automatic=false;
             UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='Fed'
             """, ct);
-        var archive = new TestStores(Connection);
+        var archive = Stores();
         var original = await archive.News.SelectNewsAsync("ETHUSDT", ct);
         var fed = original.Channels.Single(x => x.Id == "Fed");
         var budget = new CandleBudget();

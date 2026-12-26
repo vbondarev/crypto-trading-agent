@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Simulator.Application.Storage.Repositories;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
@@ -17,13 +19,13 @@ public sealed class NewsRecoveryTests : TestDatabase
     public async Task LostSessionRetainsSubsetAndRejectsOldCaller()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new TestStores(Connection);
+        var store = Stores();
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
-        var history = new PostgresHistory(store.Contexts);
-        var loader = new HistoryLoader(history, exchange, null);
-        var access = new HistoryAccess(history, exchange, loader, store.Research);
-        var market = new MarketMcp(new NewsSource(null, NewsFixture.Limits), new MarketSource(exchange, store.Market, history, loader), store.Research, store.News, log);
+        var history = Stores();
+        var loader = history.Loader(exchange, null);
+        var access = new HistoryAccess(history.Reader, history.Pages, exchange, loader, store.Research);
+        var market = new MarketMcp(new NewsSource(null, NewsFixture.Limits), new MarketSource(exchange, store.Market, history.Reader, loader), store.Research, store.News, log);
         var start = DateTimeOffset.UnixEpoch.AddDays(1);
         var form = new Conditions("ATOMUSDT", "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
         var run = (await store.Research.Create("test", JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult("v"),
@@ -49,16 +51,20 @@ public sealed class NewsRecoveryTests : TestDatabase
             0, form.End.ToUnixTimeMilliseconds());
         // Only one connection for the lock and the saved request. Simulate a competing
         // collector with its own pool while the first one is still inside collect.
-        var collector = new TestStores(new Npgsql.NpgsqlConnectionStringBuilder(Connection)
+        var collector = Stores(new Npgsql.NpgsqlConnectionStringBuilder(Connection)
         {
             MaxPoolSize = 1, Timeout = 2, ApplicationName = "news-collector",
         }.ConnectionString);
+        await using var competing = store.CreateScope();
+        var contender = competing.ServiceProvider.GetRequiredService<IResearchNews>();
+        var competingDb = competing.ServiceProvider.GetRequiredService<ResearchDb>();
         Assert.Null(await collector.News.WithRequestAsync(run, proposed, async snapshot =>
         {
             Assert.Contains("Fed", snapshot.Selection.Channels.Select(x => x.Id));
             Assert.NotEmpty(snapshot.Selection.Exclusions);
             Assert.NotNull(await store.News.RequestAsync(run.Id, token));
-            Assert.Null(await store.News.WithRequestAsync(run, proposed, _ => throw new InvalidOperationException(), token));
+            Assert.Null(await contender.WithRequestAsync(run, proposed, _ => throw new InvalidOperationException(), token));
+            Assert.Equal(System.Data.ConnectionState.Closed, competingDb.Database.GetDbConnection().State);
             return null; // Simulate an interrupted operation before pinning.
         }, token));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -79,7 +85,7 @@ public sealed class NewsRecoveryTests : TestDatabase
 
         var limited = NewsFixture.Limits;
         limited.Sources = limited.ModelItems = 1;
-        market = new MarketMcp(new NewsSource(null, limited), new MarketSource(exchange, store.Market, history, loader), store.Research, store.News, log);
+        market = new MarketMcp(new NewsSource(null, limited), new MarketSource(exchange, store.Market, history.Reader, loader), store.Research, store.News, log);
         Assert.Single((await market.SelectionAsync(run, token)).Channels);
         var original = Text(await Call(1, "first", "events", selected));
         Assert.Equal(20, MarketMcp.ReadReport((await store.News.News(run.Id, token))!).ModelLimit);
