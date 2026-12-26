@@ -16,7 +16,6 @@ internal sealed class ResearchDb(string? connection) : DbContext
 
     protected override void OnModelCreating(ModelBuilder model)
     {
-        model.HasDbFunction(typeof(ResearchDb).GetMethod(nameof(TryLock))!).HasName("pg_try_advisory_xact_lock").IsBuiltIn();
         model.ApplyConfigurationsFromAssembly(typeof(ResearchDb).Assembly);
 
         foreach (var entity in model.Model.GetEntityTypes())
@@ -34,9 +33,6 @@ internal sealed class ResearchDb(string? connection) : DbContext
     internal IQueryable<InstrumentRow> Instruments(string symbol) =>
         Set<InstrumentRow>().Where(i => i.Exchange == "Bybit" && i.Market == "linear" && i.Symbol == symbol);
 
-    // EF переводит вызов в функцию PostgreSQL. Блокировка живёт до конца транзакции.
-    public static bool TryLock(long id) => throw new NotSupportedException();
-
     internal async Task LockJournal(long id, CancellationToken token)
     {
         if (Database.CurrentTransaction == null)
@@ -44,10 +40,12 @@ internal sealed class ResearchDb(string? connection) : DbContext
             throw new InvalidOperationException("Нужна транзакция для записи журнала.");
         }
 
-        // Проекция одной строки без изменения ключей, на которые ссылаются свечи.
-        var anchor = Instruments("BTCUSDT");
+        // Блокировка действует до завершения текущей транзакции.
+        var acquired = Database.SqlQuery<bool>($"""
+            SELECT pg_try_advisory_xact_lock({id}) AS "Value"
+            """);
         var delay = 2;
-        while (!await anchor.Select(i => TryLock(id)).SingleAsync(token))
+        while (!await acquired.SingleAsync(token))
         {
             await Task.Delay(delay, token);
             delay = Math.Min(50, delay * 2);
@@ -69,6 +67,11 @@ internal sealed class ResearchDb(string? connection) : DbContext
             if (row != null)
             {
                 return row;
+            }
+
+            if (!await DatabaseAccess.DirectoryReadyAsync(this, token))
+            {
+                throw new InvalidOperationException("Справочник инструментов не инициализирован.");
             }
 
             row = Instrument(symbol);

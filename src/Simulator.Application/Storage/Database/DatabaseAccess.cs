@@ -4,6 +4,11 @@ namespace Simulator.Application.Storage.Database;
 
 internal static class DatabaseAccess
 {
+    internal static Task<bool> DirectoryReadyAsync(ResearchDb db, CancellationToken token) =>
+        db.Database.SqlQueryRaw<bool>("""
+            SELECT EXISTS (SELECT FROM init_state WHERE id=1 AND ready) AS "Value"
+            """).SingleAsync(token);
+
     internal static async Task MigrateAsync(string connection, CancellationToken token = default)
     {
         await using var db = new ResearchDb(connection);

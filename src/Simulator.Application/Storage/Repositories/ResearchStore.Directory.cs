@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Simulator.Application.Storage.Database;
 using Simulator.Application.Storage.News;
 
 namespace Simulator.Application.Storage.Repositories;
@@ -8,9 +9,7 @@ internal sealed partial class ResearchStore
     internal async Task<bool> DirectoryReadyAsync(CancellationToken token)
     {
         await using var db = Open();
-        return await db.Database.SqlQueryRaw<bool>("""
-            SELECT EXISTS (SELECT FROM init_state WHERE id=1 AND ready) AS "Value"
-            """).SingleAsync(token);
+        return await DatabaseAccess.DirectoryReadyAsync(db, token);
     }
 
     internal async Task<NewsSelection> SelectNewsAsync(string symbol, CancellationToken token,

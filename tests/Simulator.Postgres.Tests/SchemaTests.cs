@@ -68,6 +68,27 @@ public sealed class SchemaTests : TestDatabase
     }
 
     [Fact]
+    public async Task JournalLockWorksBeforeSeedAndReleasesOnRollback()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var holder = new ResearchDb(Connection);
+        await using var contender = new ResearchDb(Connection);
+        await using var holding = await holder.Database.BeginTransactionAsync(token);
+        await using var waiting = await contender.Database.BeginTransactionAsync(token);
+        var key = ResearchDb.MarketJournalLock;
+        var tryLock = contender.Database.SqlQuery<bool>($"""
+            SELECT pg_try_advisory_xact_lock({key}) AS "Value"
+            """);
+
+        await holder.LockJournal(key, token);
+        Assert.False(await tryLock.SingleAsync(token));
+
+        await holding.RollbackAsync(token);
+        Assert.True(await tryLock.SingleAsync(token));
+        Assert.Empty(await contender.Set<InstrumentRow>().ToListAsync(token));
+    }
+
+    [Fact]
     public async Task AdditionalCoinsSurviveInitialLoadAndReplay()
     {
         var token = TestContext.Current.CancellationToken;
