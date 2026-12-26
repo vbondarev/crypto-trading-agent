@@ -182,6 +182,59 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("research_changes");
             });
 
+        modelBuilder.Entity("Simulator.Persistence.Entities.CoinRow", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                NpgsqlPropertyBuilderExtensions.HasIdentityOptions(id, 101L, null, null, null, null, null);
+
+                b.Property<long?>("InstrumentId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("instrument_id");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("name");
+
+                b.Property<string>("Network")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("network")
+                    .HasDefaultValueSql("'{}'::jsonb");
+
+                b.Property<string>("Symbol")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("symbol");
+
+                b.HasKey("Id")
+                    .HasName("coins_pkey");
+
+                b.HasIndex("InstrumentId")
+                    .IsUnique()
+                    .HasDatabaseName("coins_instrument")
+                    .HasFilter("instrument_id IS NOT NULL");
+
+                b.ToTable("coins", t =>
+                    {
+                        t.ExcludeFromMigrations();
+
+                        t.HasCheckConstraint("coins_id_check", "id > 0");
+
+                        t.HasCheckConstraint("coins_name_check", "btrim(name) <> ''");
+
+                        t.HasCheckConstraint("coins_symbol_check", "btrim(symbol) <> ''");
+
+                        t.HasCheckConstraint("networks_valid", "valid_coin_networks(network)");
+                    });
+            });
+
         modelBuilder.Entity("Simulator.Persistence.Entities.CoverageScanRow", b =>
             {
                 b.Property<string>("Source")
@@ -223,6 +276,51 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("event_versions");
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.InitStateRow", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Ready")
+                    .HasColumnType("boolean")
+                    .HasColumnName("ready");
+
+                b.HasKey("Id")
+                    .HasName("init_state_pkey");
+
+                b.ToTable("init_state", t =>
+                    {
+                        t.ExcludeFromMigrations();
+
+                        t.HasCheckConstraint("init_state_id_check", "id = 1");
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.InitValueRow", b =>
+            {
+                b.Property<string>("TableName")
+                    .HasColumnType("text")
+                    .HasColumnName("table_name");
+
+                b.Property<string>("RowKey")
+                    .HasColumnType("text")
+                    .HasColumnName("row_key");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("payload");
+
+                b.HasKey("TableName", "RowKey")
+                    .HasName("init_values_pkey");
+
+                b.ToTable("init_values", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
             });
 
         modelBuilder.Entity("Simulator.Persistence.Entities.InputRow", b =>
@@ -283,6 +381,476 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("instruments", t =>
                     {
                         t.HasCheckConstraint("instruments_positive_id", "id>0");
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsChannelHistoryRow", b =>
+            {
+                b.Property<Guid>("Revision")
+                    .HasColumnType("uuid")
+                    .HasColumnName("revision");
+
+                b.Property<DateTime>("ArchivedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("archived_at");
+
+                b.Property<bool>("Automatic")
+                    .HasColumnType("boolean")
+                    .HasColumnName("automatic");
+
+                b.Property<DateTime?>("CheckedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("checked_at");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("enabled");
+
+                b.Property<string>("Format")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("format");
+
+                b.Property<string>("Id")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("id");
+
+                b.Property<string>("Limitations")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("limitations");
+
+                b.Property<string>("Parameters")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("parameters");
+
+                b.Property<string>("Proof")
+                    .HasColumnType("text")
+                    .HasColumnName("proof");
+
+                b.Property<string>("Publisher")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("publisher");
+
+                b.Property<string>("Topic")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("topic");
+
+                b.Property<string>("Url")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("url");
+
+                b.Property<string>("Verification")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("verification");
+
+                b.HasKey("Revision")
+                    .HasName("news_channel_history_pkey");
+
+                b.HasIndex("Id", "ArchivedAt")
+                    .HasDatabaseName("news_channel_history_by_id");
+
+                b.ToTable("news_channel_history", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsChannelRow", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("text")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Automatic")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasColumnName("automatic")
+                    .HasDefaultValueSql("false");
+
+                b.Property<DateTime?>("CheckedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("checked_at");
+
+                b.Property<bool>("Enabled")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasColumnName("enabled")
+                    .HasDefaultValueSql("false");
+
+                b.Property<string>("Format")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("format");
+
+                b.Property<string>("Limitations")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text")
+                    .HasColumnName("limitations")
+                    .HasDefaultValueSql("'Охват истории не установлен'::text");
+
+                b.Property<string>("Parameters")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("parameters")
+                    .HasDefaultValueSql("'{}'::jsonb");
+
+                b.Property<string>("Proof")
+                    .HasColumnType("text")
+                    .HasColumnName("proof");
+
+                b.Property<string>("Publisher")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("publisher");
+
+                b.Property<Guid>("Revision")
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("uuid")
+                    .HasColumnName("revision")
+                    .HasDefaultValueSql("gen_random_uuid()");
+
+                b.Property<string>("Topic")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("topic");
+
+                b.Property<string>("Url")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("url");
+
+                b.Property<string>("Verification")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text")
+                    .HasColumnName("verification")
+                    .HasDefaultValueSql("'pending'::text");
+
+                b.HasKey("Id")
+                    .HasName("news_channels_pkey");
+
+                b.HasAlternateKey("Publisher", "Url", "Topic")
+                    .HasName("news_channels_publisher_url_topic_key");
+
+                b.HasIndex("Revision")
+                    .IsUnique()
+                    .HasDatabaseName("news_channel_identity");
+
+                b.ToTable("news_channels", t =>
+                    {
+                        t.ExcludeFromMigrations();
+
+                        t.HasCheckConstraint("news_channels_check", "(verification = 'pending') OR ((checked_at IS NOT NULL) AND (length(btrim(proof)) > 0) AND (proof IS NOT NULL))");
+
+                        t.HasCheckConstraint("news_channels_check1", "(NOT automatic) OR (verification = 'verified')");
+
+                        t.HasCheckConstraint("news_channels_format_check", "format IN ('rss', 'atom', 'html', 'bybit', 'okx', 'bls1', 'bls2', 'fred', 'register', 'unknown')");
+
+                        t.HasCheckConstraint("news_channels_id_check", "id ~ '^[a-zA-Z0-9-]{1,96}$'");
+
+                        t.HasCheckConstraint("news_channels_parameters_check", "jsonb_typeof(parameters) = 'object'");
+
+                        t.HasCheckConstraint("news_channels_verification_check", "verification IN ('pending', 'origin', 'trial', 'verified', 'failed')");
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsDirectoryRow", b =>
+            {
+                b.Property<bool>("Singleton")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasColumnName("singleton")
+                    .HasDefaultValueSql("true");
+
+                b.Property<long>("Generation")
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("bigint")
+                    .HasColumnName("generation")
+                    .HasDefaultValueSql("1");
+
+                b.Property<Guid>("StorageId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("storage_id")
+                    .HasDefaultValueSql("gen_random_uuid()");
+
+                b.HasKey("Singleton")
+                    .HasName("news_directory_pkey");
+
+                b.ToTable("news_directory", t =>
+                    {
+                        t.ExcludeFromMigrations();
+
+                        t.HasCheckConstraint("news_directory_singleton_check", "singleton");
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsEpochRow", b =>
+            {
+                b.Property<Guid>("Revision")
+                    .HasColumnType("uuid")
+                    .HasColumnName("revision");
+
+                b.Property<long>("Generation")
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("bigint")
+                    .HasColumnName("generation");
+
+                b.HasKey("Revision")
+                    .HasName("news_epochs_pkey");
+
+                b.ToTable("news_epochs", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsEvidenceRow", b =>
+            {
+                b.Property<Guid>("Revision")
+                    .HasColumnType("uuid")
+                    .HasColumnName("revision");
+
+                b.Property<string>("PublicationId")
+                    .HasColumnType("text")
+                    .HasColumnName("publication_id");
+
+                b.Property<long>("Observed")
+                    .HasColumnType("bigint")
+                    .HasColumnName("observed");
+
+                b.Property<long>("PhaseAt")
+                    .HasColumnType("bigint")
+                    .HasColumnName("phase_at");
+
+                b.Property<long>("Available")
+                    .HasColumnType("bigint")
+                    .HasColumnName("available");
+
+                b.HasKey("Revision", "PublicationId", "Observed", "PhaseAt")
+                    .HasName("news_evidence_pkey");
+
+                b.HasIndex("Revision", "Available")
+                    .HasDatabaseName("news_evidence_available");
+
+                b.HasIndex("Revision", "PhaseAt", "Available")
+                    .HasDatabaseName("news_evidence_phase");
+
+                b.ToTable("news_evidence", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsFactRow", b =>
+            {
+                b.Property<Guid>("Revision")
+                    .HasColumnType("uuid")
+                    .HasColumnName("revision");
+
+                b.Property<string>("Id")
+                    .HasColumnType("text")
+                    .HasColumnName("id");
+
+                b.Property<long>("Available")
+                    .HasColumnType("bigint")
+                    .HasColumnName("available");
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("action");
+
+                b.Property<string>("Author")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("author");
+
+                b.Property<string>("Phase")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("phase");
+
+                b.Property<long>("PhaseAt")
+                    .HasColumnType("bigint")
+                    .HasColumnName("phase_at");
+
+                b.Property<string>("PublicationId")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("publication_id");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("scope");
+
+                b.Property<string>("Supersedes")
+                    .HasColumnType("text")
+                    .HasColumnName("supersedes");
+
+                b.Property<bool>("Withdrawn")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasColumnName("withdrawn")
+                    .HasDefaultValueSql("false");
+
+                b.HasKey("Revision", "Id", "Available")
+                    .HasName("news_facts_pkey");
+
+                b.HasIndex("PublicationId")
+                    .HasDatabaseName("news_facts_evidence");
+
+                b.HasIndex("Revision", "PhaseAt", "Available")
+                    .HasDatabaseName("news_facts_phase");
+
+                b.ToTable("news_facts", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsIntervalRow", b =>
+            {
+                b.Property<Guid>("Revision")
+                    .HasColumnType("uuid")
+                    .HasColumnName("revision");
+
+                b.Property<long>("FromMs")
+                    .HasColumnType("bigint")
+                    .HasColumnName("from_ms");
+
+                b.Property<long>("ToMs")
+                    .HasColumnType("bigint")
+                    .HasColumnName("to_ms");
+
+                b.Property<long>("Observed")
+                    .HasColumnType("bigint")
+                    .HasColumnName("observed");
+
+                b.Property<bool>("Complete")
+                    .HasColumnType("boolean")
+                    .HasColumnName("complete");
+
+                b.Property<long>("Expires")
+                    .HasColumnType("bigint")
+                    .HasColumnName("expires");
+
+                b.Property<int>("Items")
+                    .HasColumnType("integer")
+                    .HasColumnName("items");
+
+                b.Property<int>("Pages")
+                    .HasColumnType("integer")
+                    .HasColumnName("pages");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("reason");
+
+                b.HasKey("Revision", "FromMs", "ToMs", "Observed")
+                    .HasName("news_intervals_pkey");
+
+                b.HasIndex("Revision", "ToMs", "Expires")
+                    .HasDatabaseName("news_intervals_end");
+
+                b.ToTable("news_intervals", t =>
+                    {
+                        t.ExcludeFromMigrations();
+
+                        t.HasCheckConstraint("news_intervals_check", "from_ms < to_ms");
+
+                        t.HasCheckConstraint("news_intervals_items_check", "items >= 0");
+
+                        t.HasCheckConstraint("news_intervals_pages_check", "pages >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsPublisherRow", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("text")
+                    .HasColumnName("id");
+
+                b.Property<string>("Category")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("category");
+
+                b.Property<string>("Competence")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text")
+                    .HasColumnName("competence")
+                    .HasDefaultValueSql("''::text");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("name");
+
+                b.Property<string>("Purpose")
+                    .HasColumnType("text")
+                    .HasColumnName("purpose");
+
+                b.Property<bool>("Reserve")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasColumnName("reserve")
+                    .HasDefaultValueSql("false");
+
+                b.Property<bool>("Selected")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasColumnName("selected")
+                    .HasDefaultValueSql("false");
+
+                b.HasKey("Id")
+                    .HasName("news_publishers_pkey");
+
+                b.ToTable("news_publishers", t =>
+                    {
+                        t.ExcludeFromMigrations();
+
+                        t.HasCheckConstraint("news_publishers_category_check", "category IN ('macro', 'crypto', 'project')");
+
+                        t.HasCheckConstraint("news_publishers_check", "reserve OR (purpose IS NOT NULL)");
+
+                        t.HasCheckConstraint("news_publishers_id_check", "id ~ '^[a-z0-9-]{1,60}$'");
+
+                        t.HasCheckConstraint("news_publishers_name_check", "btrim(name) <> ''");
+
+                        t.HasCheckConstraint("news_publishers_purpose_check", "purpose IN ('primary', 'discovery', 'context')");
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsRequestRow", b =>
+            {
+                b.Property<Guid>("RunId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("run_id");
+
+                b.Property<string>("Snapshot")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("snapshot");
+
+                b.HasKey("RunId")
+                    .HasName("news_requests_pkey");
+
+                b.ToTable("news_requests", t =>
+                    {
+                        t.ExcludeFromMigrations();
                     });
             });
 
@@ -418,6 +986,10 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text")
                     .HasColumnName("asset");
+
+                b.Property<string>("ChannelId")
+                    .HasColumnType("text")
+                    .HasColumnName("channel_id");
 
                 b.Property<string>("Format")
                     .IsRequired()
@@ -754,6 +1326,15 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Simulator.Persistence.Entities.CoinRow", b =>
+            {
+                b.HasOne("Simulator.Persistence.Entities.InstrumentRow", null)
+                    .WithMany()
+                    .HasForeignKey("InstrumentId")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .HasConstraintName("coins_instrument_id_fkey");
+            });
+
         modelBuilder.Entity("Simulator.Persistence.Entities.InputRow", b =>
             {
                 b.HasOne("Simulator.Persistence.Entities.InstrumentRow", null)
@@ -767,6 +1348,46 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsChannelRow", b =>
+            {
+                b.HasOne("Simulator.Persistence.Entities.NewsPublisherRow", null)
+                    .WithMany()
+                    .HasForeignKey("Publisher")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired()
+                    .HasConstraintName("news_channels_publisher_fkey");
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsEvidenceRow", b =>
+            {
+                b.HasOne("Simulator.Persistence.Entities.PublicationRow", null)
+                    .WithMany()
+                    .HasForeignKey("PublicationId")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired()
+                    .HasConstraintName("news_evidence_publication_id_fkey");
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsFactRow", b =>
+            {
+                b.HasOne("Simulator.Persistence.Entities.PublicationRow", null)
+                    .WithMany()
+                    .HasForeignKey("PublicationId")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired()
+                    .HasConstraintName("news_facts_publication_id_fkey");
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.NewsRequestRow", b =>
+            {
+                b.HasOne("Simulator.Persistence.Entities.RunRow", null)
+                    .WithMany()
+                    .HasForeignKey("RunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("news_requests_run_id_fkey");
             });
 
         modelBuilder.Entity("Simulator.Persistence.Entities.NewsRow", b =>
@@ -794,6 +1415,15 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.ProjectSourceRow", b =>
+            {
+                b.HasOne("Simulator.Persistence.Entities.NewsChannelRow", null)
+                    .WithMany()
+                    .HasForeignKey("ChannelId")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .HasConstraintName("project_sources_channel_id_fkey");
             });
 
         modelBuilder.Entity("Simulator.Persistence.Entities.PublicationObservationRow", b =>

@@ -11,6 +11,7 @@ internal sealed class ChangeRowConfiguration : IEntityTypeConfiguration<ChangeRo
         builder.ToTable("research_changes");
         builder.HasKey(x => x.Version);
         builder.Property(x => x.Version).ValueGeneratedNever();
+        builder.HasIndex(x => x.RunId);
         builder.HasOne<RunRow>().WithMany().HasForeignKey(x => x.RunId);
     }
 }

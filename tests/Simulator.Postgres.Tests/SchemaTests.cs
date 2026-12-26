@@ -16,7 +16,7 @@ public sealed class SchemaTests : TestDatabase
     protected override bool WithoutEther => true;
     protected override bool InitializeDirectory => false;
 
-    // Проверяем результат миграций, включая произвольный SQL и новые таблицы вне модели EF.
+    // Проверяем результат миграций, включая таблицы, созданные вручную в SQL миграции.
     private static Task CheckEmptyAsync(ResearchDb db, CancellationToken token) =>
         db.Database.ExecuteSqlRawAsync("""
             DO $guard$

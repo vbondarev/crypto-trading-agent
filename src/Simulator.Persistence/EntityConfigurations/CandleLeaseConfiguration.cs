@@ -9,6 +9,7 @@ internal sealed class CandleLeaseConfiguration : IEntityTypeConfiguration<Candle
     public void Configure(EntityTypeBuilder<CandleLease> builder)
     {
         builder.ToTable("candle_leases");
+        builder.HasIndex(x => x.InstrumentId);
         builder.HasOne<InstrumentRow>().WithMany().HasForeignKey(x => x.InstrumentId);
         builder.HasIndex(x => x.ExpiresAt);
     }

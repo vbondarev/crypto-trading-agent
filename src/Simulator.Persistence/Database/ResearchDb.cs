@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 
 namespace Simulator.Persistence.Database;
 
@@ -33,6 +34,11 @@ internal sealed class ResearchDb(DbContextOptions<ResearchDb> options) : DbConte
 
         public void Dispose() => db.ChangeTracker.Clear();
     }
+
+    // В Init нет индексов по project_sources.channel_id и news_evidence.publication_id.
+    // Индексы внешних ключей перечислены явно в конфигурациях таблиц.
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+        configurationBuilder.Conventions.Remove(typeof(ForeignKeyIndexConvention));
 
     protected override void OnModelCreating(ModelBuilder model)
     {

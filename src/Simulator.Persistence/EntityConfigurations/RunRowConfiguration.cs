@@ -9,6 +9,7 @@ internal sealed class RunRowConfiguration : IEntityTypeConfiguration<RunRow>
     public void Configure(EntityTypeBuilder<RunRow> builder)
     {
         builder.ToTable("research_runs");
+        builder.HasIndex(x => x.InstrumentId);
         builder.HasOne<AccountRow>().WithMany().HasForeignKey(x => x.AccountId);
         builder.Property(x => x.RunNo).ValueGeneratedOnAdd();
         builder.HasIndex(x => x.RunNo).IsUnique();
