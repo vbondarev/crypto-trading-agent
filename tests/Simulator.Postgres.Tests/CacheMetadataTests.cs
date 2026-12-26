@@ -182,6 +182,7 @@ public sealed class CacheMetadataTests : TestDatabase
                 Assert.Equal(epoch, await archive.RecordDayAsync(revision, selection.Generation, data, Token));
             }
             var expected = await OriginalAsync(db, revision, day, day + width);
+            string? cached = null;
             foreach (var limit in new[] { expected, expected - 1 })
             {
                 commands.Clear();
@@ -207,6 +208,15 @@ public sealed class CacheMetadataTests : TestDatabase
                 Assert.NotNull(result);
                 Assert.Equal(1, reads);
                 Assert.Equal(limit < expected, direct);
+                var json = JsonSerializer.Serialize(result);
+                if (direct)
+                {
+                    Assert.Equal(cached, json);
+                }
+                else
+                {
+                    cached = json;
+                }
                 Assert.Equal(day is 0 or width ? 2 : 0, result.Versions.Length);
             }
         }

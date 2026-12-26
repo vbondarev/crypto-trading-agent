@@ -19,10 +19,14 @@ public sealed class NewsRecoveryTests : TestDatabase
     public async Task LostSessionRetainsSubsetAndRejectsOldCaller()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = Stores();
+        var settings = new Npgsql.NpgsqlConnectionStringBuilder(Connection)
+        {
+            MaxPoolSize = 2, Timeout = 5, ApplicationName = "news-recovery",
+        };
+        var store = Stores(settings.ConnectionString);
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
-        var history = Stores();
+        var history = Stores(settings.ConnectionString);
         var loader = history.Loader(exchange, null);
         var access = new HistoryAccess(history.Reader, history.Pages, exchange, loader, store.Research);
         var market = new MarketMcp(new NewsSource(null, NewsFixture.Limits), new MarketSource(exchange, store.Market, history.Reader, loader), store.Research, store.News, log);
@@ -101,6 +105,8 @@ public sealed class NewsRecoveryTests : TestDatabase
         var digest = JsonSerializer.Deserialize<JsonElement>(original).GetProperty("digest").GetString();
         Assert.Equal("accepted", Text(await Call(2, "second", "submitEvents", new { digest, conclusion = "coverage" })));
         Assert.NotNull((await store.Research.Read(run.Id, token))!.NewsConclusion);
+        Assert.Equal(1, await owner.NewsRequests.CountAsync(token));
+        Assert.Equal(1, await owner.ResearchNews.CountAsync(token));
 
         await owner.Database.ExecuteSqlAsync($"UPDATE research_news SET digest={new string('0', 64)} WHERE run_id={Guid.Parse(run.Id)}", token);
         Assert.False((await store.News.News(run.Id, token))!.IsIntact);

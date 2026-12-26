@@ -545,7 +545,23 @@ async function run() {
       assert.equal(rows.filter(line=>line.includes(' Error ')).length,1);
       assert(rows.some(line=>line.includes(' Information ')));
     }
+    // Повторный запуск Compose выполняет migrate и init на том же томе.
+    // Сравниваем сохранённое исследование и справочники до запуска следующего сценария.
+    assert.match(failed.id,/^[a-f0-9]{32}$/i);
+    const checkpoint=()=>{
+      const saved=query(`SELECT row_to_json(r),row_to_json(p),c.state
+        FROM research_runs r JOIN research_parameters p ON p.run_id=r.id
+        JOIN research_changes c ON c.run_id=r.id AND c.version=r.version
+        WHERE r.id='${failed.id}'::uuid;`).trim();
+      assert(saved.length>0);
+      assert.equal(query('SELECT "MigrationId" FROM "__EFMigrationsHistory";').trim(),'20261225190000_Init');
+      const directory=['coins','instruments','news_publishers','news_channels','project_sources','news_directory']
+        .map(table=>query(`SELECT to_jsonb(t) FROM ${table} t ORDER BY 1;`));
+      return require('node:crypto').createHash('sha256').update(JSON.stringify([saved,directory])).digest('hex');
+    };
+    const beforeRestart=checkpoint();
     await recreatePair();
+    assert.equal(checkpoint(),beforeRestart);
     scenario('ok');
     await submit();
     const success=await wait(r=>!r.active);

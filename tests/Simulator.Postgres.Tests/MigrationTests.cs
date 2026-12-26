@@ -217,7 +217,8 @@ public sealed partial class MigrationTests : TestDatabase
         await using var db = new ResearchDb(Connection);
         foreach (var command in new[] { "CREATE TABLE unauthorized(i int)", "DELETE FROM accounts", "INSERT INTO init_state VALUES (1,true)",
             "SELECT * FROM init_values", "SELECT * FROM news_channel_history", "UPDATE coins SET name='forbidden'",
-            "CREATE ROLE unauthorized", "SELECT * FROM \"__EFMigrationsHistory\"", "UPDATE candle_versions SET volume = 0" })
+            "CREATE ROLE unauthorized", "SELECT * FROM \"__EFMigrationsHistory\"", "DELETE FROM \"__EFMigrationsHistory\"",
+            "UPDATE candle_versions SET volume = 0" })
         {
             var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(command, TestContext.Current.CancellationToken));
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);

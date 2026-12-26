@@ -62,6 +62,30 @@ public sealed class AdvisoryLockTests : TestDatabase
     }
 
     [Fact]
+    public async Task PhysicalDisconnectReleasesCollectionLock()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        await using var contender = new ResearchDb(Connection);
+        Task<bool> Available() => contender.Database.SqlQuery<bool>($"""
+            SELECT pg_try_advisory_xact_lock(233, hashtext({id}::text)) AS "Value"
+            """).SingleAsync(token);
+        var settings = new Npgsql.NpgsqlConnectionStringBuilder(Connection) { Pooling = false };
+        await using (var holder = new ResearchDb(settings.ConnectionString))
+        {
+            await holder.Database.OpenConnectionAsync(token);
+            Assert.True(await AdvisoryLocks.TryLockCollectionAsync(holder, id));
+            Assert.False(await Available());
+        }
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!await Available())
+        {
+            await Task.Delay(20, limit.Token);
+        }
+    }
+
+    [Fact]
     public async Task CollectionSurvivesRollbackAndReleasesOriginalRunKey()
     {
         var token = TestContext.Current.CancellationToken;

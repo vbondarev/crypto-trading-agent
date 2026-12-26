@@ -264,8 +264,10 @@ public sealed class DirectoryTriggerTests : TestDatabase
         Assert.True((await fed.SingleAsync(Token)).Automatic);
     }
 
-    [Fact]
-    public async Task BatchSizeDoesNotMultiplyCommandsOrGenerationAndEveryRevisionIsArchived()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BatchSizeDoesNotMultiplyCommandsOrGenerationAndEveryRevisionIsArchived(bool proofOnly)
     {
         var commands = new List<string>();
         var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(OwnerConnection)
@@ -304,7 +306,9 @@ public sealed class DirectoryTriggerTests : TestDatabase
             Assert.Equal(size, original.Length);
             Assert.Equal(before + 1, await GenerationAsync(db));
             var history = db.NewsChannelHistory.Where(h => ids.Contains(h.Id));
-            var update = rows.Select(r => r with { topic = "changed-" + r.id }).ToArray();
+            var update = rows.Select(r => proofOnly
+                ? r with { proof = "changed-" + r.id }
+                : r with { topic = "changed-" + r.id }).ToArray();
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, rows = update }), Token);
             commands.Clear();
             var changed = await DirectoryInitializer.InitializeAsync(db, files, NullLogger.Instance, Token);
@@ -317,6 +321,14 @@ public sealed class DirectoryTriggerTests : TestDatabase
             Assert.All(current, c =>
             {
                 Assert.DoesNotContain(c.Revision, original);
+                if (proofOnly)
+                {
+                    Assert.Equal("test", c.Topic);
+                    Assert.Equal("changed-" + c.Id, c.Proof);
+                    Assert.Equal("verified", c.Verification);
+                    Assert.True(c.Automatic);
+                    return;
+                }
                 Assert.Equal("changed-" + c.Id, c.Topic);
                 Assert.Equal("pending", c.Verification);
                 Assert.False(c.Automatic);

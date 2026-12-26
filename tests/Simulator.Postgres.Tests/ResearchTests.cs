@@ -1,4 +1,8 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Seeding;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
 using Xunit;
@@ -12,6 +16,40 @@ public sealed class ResearchTests : TestDatabase
         {"symbol":"SOLUSDT","side":"LONG","start":"2024-01-01T00:00+03:00","end":"2024-01-01T00:01+03:00",
          "margin":"Cross","deposit":50,"capital":500,"leverage":5,"reinvest":50,"gain":10,"loss":10,"sensitivity":20}
         """);
+
+    [Fact]
+    public async Task RepeatedMigrationAndSeedKeepStoredResearch()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = Stores().Research;
+        var created = await store.Create("restart", Body, Conditions.Parse(Body, []), _ => Task.FromResult("v"), token: token);
+        var id = created.Run!.Id;
+        var before = await store.Read(id, token);
+        Assert.NotNull(before);
+        await DatabaseAccess.MigrateAsync(OwnerConnection, token);
+        await using var db = new ResearchDb(OwnerConnection);
+        await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
+        Assert.Equal(["20261225190000_Init"], await db.Database.GetAppliedMigrationsAsync(token));
+        var after = await Stores().Research.Read(id, token);
+        Assert.Equal(JsonSerializer.Serialize(before), JsonSerializer.Serialize(after));
+    }
+
+    [Fact]
+    public async Task EarlyExitReleasesOnlyHistoryConnection()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var history = Stores(new Npgsql.NpgsqlConnectionStringBuilder(Connection) { MaxPoolSize = 1, Timeout = 3 }.ConnectionString);
+        var first = new Minute("BTCUSDT", 0, 60000, 61000, 1, 2, 1, 1, 0, ResearchContract.Source);
+        var next = new Minute("BTCUSDT", 60000, 120000, 121000, 1, 2, 1, 1, 0, ResearchContract.Source);
+        await history.Importer.Import([JsonSerializer.Serialize(first), JsonSerializer.Serialize(next)], token);
+        var revision = await history.Reader.Revision(token);
+        await using (var stream = history.Reader.Read(first.Symbol, 0, 120000, revision, token).GetAsyncEnumerator(token))
+        {
+            Assert.True(await stream.MoveNextAsync());
+            Assert.Equal(first, stream.Current);
+        }
+        Assert.Equal(revision, await history.Reader.Revision(token));
+    }
 
     [Fact]
     public async Task RegistrationAndBtcImportHaveIndependentLocks()

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -63,6 +64,39 @@ public sealed class SchemaTests : TestDatabase
         Assert.Empty(await InstrumentStore.Query(app, "ETHUSDT").ToListAsync(token));
         Assert.Equal("SOLUSDT", (await InstrumentStore.GetOrCreateAsync(app, "SOLUSDT", token)).Symbol);
         await write.CommitAsync(token);
+    }
+
+    [Fact]
+    public async Task ConcurrentCreationAfterInitReturnsOneInstrument()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var owner = new ResearchDb(OwnerConnection);
+        await DirectoryInitializer.InitializeAsync(owner, Fixture.Files(), NullLogger.Instance, token);
+        const string symbol = "SOLUSDT";
+        Assert.False(await InstrumentStore.Query(owner, symbol).AnyAsync(token));
+
+        var attempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(Connection)
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted, data =>
+            {
+                if (data is CommandExecutedEventData command &&
+                    command.Command.CommandText.Contains("pg_try_advisory_xact_lock", StringComparison.Ordinal))
+                {
+                    attempted.TrySetResult();
+                }
+            }).Options;
+        await using var first = new ResearchDb(Connection);
+        await using var second = new ResearchDb(options);
+        await using var writer = await first.Database.BeginTransactionAsync(token);
+        await using var contender = await second.Database.BeginTransactionAsync(token);
+        var created = await InstrumentStore.GetOrCreateAsync(first, symbol, token);
+        var pending = InstrumentStore.GetOrCreateAsync(second, symbol, token);
+        await attempted.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+        Assert.False(pending.IsCompleted);
+        await writer.CommitAsync(token);
+        Assert.Equal(created.Id, (await pending).Id);
+        await contender.CommitAsync(token);
+        Assert.Equal(created.Id, (await InstrumentStore.Query(owner, symbol).SingleAsync(token)).Id);
     }
 
     [Fact]
