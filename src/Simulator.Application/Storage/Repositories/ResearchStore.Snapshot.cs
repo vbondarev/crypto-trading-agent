@@ -30,22 +30,39 @@ internal sealed partial class ResearchStore
         return (await db.Set<ResultRow>().FindAsync([Guid.Parse(id)], token))?.Calculation;
     }
 
-    internal async Task SaveCalculation(string id, string json, CancellationToken token = default)
+    internal async Task<string?> SaveCalculationAsync(Research expected, string json, CancellationToken token = default)
     {
+        if (expected is not { Active: true, Cancelling: false, ContextRead: true, Sequence: 1 or 2, Session: not null, DataVersion: not null })
+        {
+            return null;
+        }
+
         await using var db = Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
-        var key = Guid.Parse(id);
-        if (await db.Set<RunRow>().AnyAsync(r => r.Id == key && r.Active && !r.Cancelling, token) && await db.Set<ResultRow>().FindAsync([key], token) == null)
+        var key = Guid.Parse(expected.Id);
+        if (!await db.Set<RunRow>().AnyAsync(r => r.Id == key && r.Active && !r.Cancelling && r.ContextRead &&
+            r.Generation == expected.Generation && r.CoordinatorSessionId == expected.Session &&
+            r.SequenceNo == expected.Sequence && r.DataVersion == expected.DataVersion &&
+            r.ApiVersion == expected.ApiVersion && r.InstructionVersion == expected.InstructionVersion &&
+            r.MethodologyVersion == expected.MethodologyVersion, token))
         {
-            db.Add(new ResultRow
+            return null;
+        }
+
+        var result = await db.Set<ResultRow>().FindAsync([key], token);
+        if (result == null)
+        {
+            result = new ResultRow
             {
                 RunId = key, CalculationDigest = Hash(json), Calculation = json, CalculatedAt = DateTime.UtcNow,
-            });
+            };
+            db.Add(result);
             await db.SaveChangesAsync(token);
         }
 
         await tx.CommitAsync(token);
+        return result.Calculation;
     }
 
     internal async Task<bool> AcceptMarket(Research expected, string digest, MarketAnalysis.Report report, CancellationToken token = default)

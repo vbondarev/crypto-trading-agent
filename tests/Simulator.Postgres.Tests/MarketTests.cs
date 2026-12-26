@@ -59,7 +59,7 @@ public sealed class MarketTests : TestDatabase
         await store.PinHours(run.Id, hour.Symbol, 0, [hour], token);
         report = report with { Run = run.Id };
         var json = JsonSerializer.Serialize(report, ResearchStore.Json);
-        await store.SaveCalculation(run.Id, json, token: TestContext.Current.CancellationToken);
+        Assert.Equal(json, await store.SaveCalculationAsync(run, json, token));
         var digest = ResearchStore.Hash(json);
         Assert.False((await store.AcceptMarket(run, "wrong", report, token: TestContext.Current.CancellationToken)));
         Assert.False((await store.AcceptMarket(run with { Generation = 2 }, digest, report, token: TestContext.Current.CancellationToken)));
@@ -75,8 +75,46 @@ public sealed class MarketTests : TestDatabase
         Assert.Null((await restarted.Snapshot(run.Id, "other", token: TestContext.Current.CancellationToken)));
         Assert.Empty((await restarted.Archive("other", token: TestContext.Current.CancellationToken)));
         Assert.Equal(run.Id, Assert.Single((await restarted.Archive("owner", token: TestContext.Current.CancellationToken))).Id);
-        await restarted.SaveCalculation(run.Id, "{}", token: TestContext.Current.CancellationToken);
+        Assert.Null(await restarted.SaveCalculationAsync(run, "{}", token));
         Assert.Equal(json, (await restarted.Snapshot(run.Id, "owner", token: TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public async Task CalculationRejectsStaleSessionAndDataVersion()
+    {
+        var store = new ResearchStore(Connection);
+        var token = TestContext.Current.CancellationToken;
+        var run = await StartCalculationAsync(store, token);
+        var next = (await store.Change(run, run with { Generation = run.Generation + 1, Session = "next" }, token))!;
+        var current = (await store.Change(next, next with { DataVersion = "2" }, token))!;
+
+        Assert.Null(await store.SaveCalculationAsync(run with { DataVersion = current.DataVersion }, "{}", token));
+        Assert.Null(await store.SaveCalculationAsync(next, "{}", token));
+        Assert.Null(await store.Calculation(current.Id, token));
+        Assert.Equal("{}", await store.SaveCalculationAsync(current, "{}", token));
+    }
+
+    [Fact]
+    public async Task ParallelCalculationsReturnTheSamePersistedResult()
+    {
+        var store = new ResearchStore(Connection);
+        var token = TestContext.Current.CancellationToken;
+        var run = await StartCalculationAsync(store, token);
+        const string first = """{"market":"first"}""";
+        const string second = """{"market":"second"}""";
+
+        var results = await Task.WhenAll(store.SaveCalculationAsync(run, first, token), store.SaveCalculationAsync(run, second, token));
+        var saved = await store.Calculation(run.Id, token);
+
+        Assert.True(saved is first or second);
+        Assert.All(results, result => Assert.Equal(saved, result));
+    }
+
+    private static async Task<Research> StartCalculationAsync(ResearchStore store, CancellationToken token)
+    {
+        var run = (await store.Create("calculation", JsonSerializer.SerializeToElement(1), Calculate(4).Conditions,
+            _ => Task.FromResult("v"), token: token)).Run!;
+        return (await store.Change(run, run with { DataVersion = "1", Sequence = 1, ContextRead = true, Session = "session" }, token))!;
     }
 
     [Theory]

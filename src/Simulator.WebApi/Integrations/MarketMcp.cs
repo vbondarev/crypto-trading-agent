@@ -29,11 +29,12 @@ internal sealed partial class MarketMcp(NewsSource news, MarketSource source, Re
         if (tool == "market" && json == null)
         {
             var calculated = MarketAnalysis.Calculate(run, await source.Inputs(run, token), token);
-            json = JsonSerializer.Serialize(calculated, ResearchStore.Json);
-            await store.SaveCalculation(run.Id, json, token);
+            json = await store.SaveCalculationAsync(run, JsonSerializer.Serialize(calculated, ResearchStore.Json), token);
         }
-        if (json == null || await store.Read(run.Id, token) is not { Active: true, Cancelling: false } current ||
-            current.Generation != run.Generation || current.Session != run.Session || current.Sequence != run.Sequence)
+        if (json == null || await store.Read(run.Id, token) is not { Active: true, Cancelling: false, ContextRead: true } current ||
+            current.Generation != run.Generation || current.Session != run.Session || current.Sequence != run.Sequence ||
+            current.DataVersion != run.DataVersion || current.ApiVersion != run.ApiVersion ||
+            current.InstructionVersion != run.InstructionVersion || current.MethodologyVersion != run.MethodologyVersion)
         {
             return Error();
         }

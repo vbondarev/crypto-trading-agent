@@ -171,7 +171,8 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         }
         var report = MarketAnalysis.Calculate(run, run.Instruments().Select(Input).ToArray(), token);
         var body = JsonSerializer.Serialize(report, ResearchStore.Json);
-        await store.SaveCalculation(run.Id, body, token);
+        var current = (await store.Read(run.Id, token))!;
+        Assert.Equal(body, await store.SaveCalculationAsync(current, body, token));
         var choices = report.Horizons.SelectMany(h => h.Cells).Select(c => c.Key + ":" + MarketInterpretation.Verdict(c));
         Assert.Equal("accepted", await Call("submitMarket", new { digest = ResearchStore.Hash(body), choices }));
         using var context = JsonDocument.Parse(await Call("context", new { }));
