@@ -12,6 +12,40 @@ internal static class SeedRules
     internal static bool ResetsPublisher(IEnumerable<string> fields) =>
         fields.Any(f => f is "name" or "category" or "purpose" or "competence");
 
+    // Одна группа Seed — одна команда с точным SET. Пустой SET обозначает вставку.
+    internal static long GenerationDelta(string table, string[] fields, int count) => table switch
+    {
+        "coins" when fields.Length == 0 || fields.Contains("instrument_id") => count,
+        "news_publishers" => 1L + (ResetsPublisher(fields) ? count : 0),
+        "news_channels" or "project_sources" => 1,
+        _ => 0,
+    };
+
+    // Отсутствие прямой правки канала означает каскад от издателя.
+    // Ревизию создаёт PostgreSQL, прогнозируем только содержимое новой версии.
+    internal static JsonObject PredictChannel(JsonObject prior, SeedChange? change)
+    {
+        var next = prior.DeepClone().AsObject();
+        next.Remove("revision");
+        if (change != null)
+        {
+            foreach (var field in change.Fields)
+            {
+                next[field] = change.Values[field]?.DeepClone();
+            }
+            if (!ResetsChannel(change.Fields))
+            {
+                return next;
+            }
+            next["limitations"] = "Требуется повторная проверка";
+        }
+        next["verification"] = "pending";
+        next["automatic"] = false;
+        next["checked_at"] = null;
+        next["proof"] = null;
+        return next;
+    }
+
     internal static SeedChange? Decide(SeedTable table, JsonObject input, JsonObject? current, JsonObject? previous,
         bool initial)
     {

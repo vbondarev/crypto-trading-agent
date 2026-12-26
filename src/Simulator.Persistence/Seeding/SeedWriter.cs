@@ -38,15 +38,24 @@ internal sealed class SeedWriter(ResearchDb db, SeedTable table, JsonElement cha
         }
 
         // UPDATE OF зависит от списка столбцов, а поколение справочника — от числа команд.
-        foreach (var group in changes.GroupBy(change => string.Join(',', change.Fields)))
+        var groups = changes.GroupBy(change => string.Join(',', change.Fields)).Select(g => g.ToArray()).ToArray();
+        var delta = groups.Sum(g => SeedRules.GenerationDelta(table.Name, g[0].Fields, g.Length));
+        // На первой загрузке строка поколения создаётся последней. До этого триггеры обновляют ноль строк.
+        var before = groups.Length != 0 && table.Name is not ("instruments" or "news_directory")
+            ? await SeedReader.GenerationAsync(db, token) : null;
+        foreach (var group in groups)
         {
-            await ApplyGroupAsync(group.ToArray(), token);
+            await ApplyGroupAsync(group, current, token);
+        }
+        if (before.HasValue && await SeedReader.GenerationAsync(db, token) != checked(before.Value + delta))
+        {
+            throw new InvalidDataException("Unexpected directory generation after seed");
         }
         var inserted = changes.Count(c => c.Insert);
         return new(inserted, changes.Count - inserted, inputs.Length - changes.Count);
     }
 
-    private async Task ApplyGroupAsync(SeedChange[] group, CancellationToken token)
+    private async Task ApplyGroupAsync(SeedChange[] group, Dictionary<string, JsonObject> current, CancellationToken token)
     {
         var fields = group[0].Fields;
         var columns = string.Join(',', table.Columns);
@@ -57,12 +66,33 @@ internal sealed class SeedWriter(ResearchDb db, SeedTable table, JsonElement cha
             ? $"INSERT INTO public.{table.Name} ({columns}) SELECT {columns} FROM {input}"
             : $"UPDATE public.{table.Name} dst SET {assignments} FROM {input} WHERE {match}";
         var values = group.Select(c => c.Values).ToArray();
-        await WriteAsync(sql, values, token);
-
-        var payloads = group.ToDictionary(c => c.Key, c => c.Payload);
-        if (table.Name == "news_channels" && SeedRules.ResetsChannel(fields))
+        var publisherReset = table.Name == "news_publishers" && SeedRules.ResetsPublisher(fields);
+        var prior = new Dictionary<string, JsonObject>();
+        var expected = new Dictionary<string, JsonObject>();
+        if (publisherReset)
         {
-            var actual = await SeedReader.CurrentAsync(db, table, values, token);
+            var ids = values.Select(v => v["id"]!.GetValue<string>()).ToArray();
+            var channelTable = SeedTable.Ordered.Single(t => t.Name == "news_channels");
+            prior = await SeedReader.PublisherChannelsAsync(db, channelTable, ids, token);
+            foreach (var (key, row) in prior)
+            {
+                expected.Add(key, SeedRules.PredictChannel(row, null));
+            }
+        }
+        else if (table.Name == "news_channels" && !group[0].Insert)
+        {
+            foreach (var change in group)
+            {
+                prior.Add(change.Key, current[change.Key]);
+                expected.Add(change.Key, SeedRules.PredictChannel(current[change.Key], change));
+            }
+        }
+
+        await WriteAsync(sql, values, token);
+        var actual = prior.Count == 0 ? null : await SeedReader.CheckedChannelsAsync(db, prior, expected, token);
+        var payloads = group.ToDictionary(c => c.Key, c => c.Payload);
+        if (!publisherReset && actual != null && SeedRules.ResetsChannel(fields))
+        {
             foreach (var change in group)
             {
                 payloads[change.Key] = SeedRules.AfterReset(change.Payload, actual[change.Key],
@@ -70,22 +100,16 @@ internal sealed class SeedWriter(ResearchDb db, SeedTable table, JsonElement cha
             }
         }
         await RecordAsync(table.Name, payloads, token);
-        if (table.Name == "news_publishers" && SeedRules.ResetsPublisher(fields))
+        if (publisherReset && actual != null)
         {
-            await RecordPublisherResetAsync(values.Select(v => v["id"]!.GetValue<string>()).ToArray(), token);
+            await RecordPublisherResetAsync(actual, token);
         }
     }
 
     // Триггер сбрасывает допуск даже при поставке без файла каналов.
-    private async Task RecordPublisherResetAsync(string[] ids, CancellationToken token)
+    private async Task RecordPublisherResetAsync(Dictionary<string, JsonObject> actual, CancellationToken token)
     {
-        var channelTable = SeedTable.Ordered.Single(t => t.Name == "news_channels");
-        var actual = await SeedReader.PublisherChannelsAsync(db, channelTable, ids, token);
-        if (actual.Count == 0)
-        {
-            return;
-        }
-        var previous = await SeedReader.PreviousAsync(db, channelTable.Name, actual.Keys.ToArray(), token);
+        var previous = await SeedReader.PreviousAsync(db, "news_channels", actual.Keys.ToArray(), token);
         if (previous.Count == 0)
         {
             return;
@@ -99,7 +123,7 @@ internal sealed class SeedWriter(ResearchDb db, SeedTable table, JsonElement cha
             var time = incoming.GetValueOrDefault(channel["id"]!.GetValue<string>());
             return SeedRules.AfterReset(p.Value, channel, time, publisher: true);
         });
-        await RecordAsync(channelTable.Name, payloads, token);
+        await RecordAsync("news_channels", payloads, token);
     }
 
     private Task RecordAsync(string name, Dictionary<string, JsonObject> payloads, CancellationToken token) =>

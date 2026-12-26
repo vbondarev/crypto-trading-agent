@@ -84,6 +84,33 @@ internal static class SeedReader
         string[] ids, CancellationToken token) =>
         ReadAsync(db.NewsChannels.Where(c => ids.Contains(c.Publisher)), table, token);
 
+    internal static Task<long?> GenerationAsync(ResearchDb db, CancellationToken token) =>
+        db.NewsDirectory.Select(d => (long?)d.Generation).SingleOrDefaultAsync(token);
+
+    internal static async Task<Dictionary<string, JsonObject>> CheckedChannelsAsync(ResearchDb db,
+        Dictionary<string, JsonObject> prior, Dictionary<string, JsonObject> expected, CancellationToken token)
+    {
+        var table = SeedTable.Ordered.Single(t => t.Name == "news_channels");
+        var revisions = prior.Values.Select(c => c["revision"]!.GetValue<Guid>()).ToArray();
+        var history = await ReadAsync(db.NewsChannelHistory.Where(c => revisions.Contains(c.Revision)), table, token);
+        var actual = await CurrentAsync(db, table, prior.Values.ToArray(), token);
+        foreach (var (key, old) in prior)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!history.TryGetValue(key, out var archived) || !JsonNode.DeepEquals(old, archived) ||
+                !actual.TryGetValue(key, out var current) || JsonNode.DeepEquals(old["revision"], current["revision"]))
+            {
+                throw new InvalidDataException("Unexpected channel archive or revision");
+            }
+            current.Remove("revision");
+            if (!JsonNode.DeepEquals(current, expected[key]))
+            {
+                throw new InvalidDataException("Unexpected channel state after seed");
+            }
+        }
+        return actual;
+    }
+
     private static async Task<Dictionary<string, JsonObject>> ReadAsync<T>(IQueryable<T> query, SeedTable table,
         CancellationToken token) where T : class
     {
@@ -95,10 +122,11 @@ internal static class SeedReader
             {
                 row["network"] = JsonNode.Parse(coin.Network);
             }
-            if (entity is NewsChannelRow channel)
+            if (entity is NewsChannelRow or NewsChannelHistoryRow)
             {
-                row["parameters"] = JsonNode.Parse(channel.Parameters);
-                row["checked_at"] = channel.CheckedAt is { } time ? SeedJson.Format(time) : null;
+                row.Remove("archived_at");
+                row["parameters"] = JsonNode.Parse(row["parameters"]!.GetValue<string>());
+                row["checked_at"] = row["checked_at"] is { } time ? SeedJson.Format(time.GetValue<DateTime>()) : null;
             }
             result.Add(SeedJson.Key(table, row), row);
         }
