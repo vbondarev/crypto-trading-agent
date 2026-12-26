@@ -13,7 +13,6 @@ using Simulator.WebApi.Integrations;
 using Xunit;
 using Simulator.Application.Storage.CandleHistory;
 using Simulator.Persistence.Database;
-using Simulator.Persistence.Entities;
 using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
@@ -215,11 +214,11 @@ public sealed class SharedPageTests : TestDatabase
         await history.Importer.Import([System.Text.Json.JsonSerializer.Serialize(minute)], token);
         var revision = await history.Reader.Revision(token);
         await using var db = new ResearchDb(OwnerConnection);
-        var original = await db.Set<CandleRow>().AsNoTracking().SingleAsync(x => x.Minutes == 60, token);
+        var original = await db.CandleVersions.AsNoTracking().SingleAsync(x => x.Minutes == 60, token);
         foreach (var volume in new[] { 5, 9 })
         {
             var available = volume == 5 ? Hour : 3 * Hour;
-            var correction = await db.Set<CandleRow>().AsNoTracking().SingleAsync(x => x.RevisionId == original.RevisionId, token);
+            var correction = await db.CandleVersions.AsNoTracking().SingleAsync(x => x.RevisionId == original.RevisionId, token);
             correction.RevisionId = 0;
             correction.Volume = volume;
             correction.AvailableAt = available;
@@ -348,12 +347,12 @@ public sealed class SharedPageTests : TestDatabase
             Assert.Single(await second);
         }
         await using var db = new ResearchDb(Connection);
-        for (var i = 0; i < 100 && await db.Set<CandleLease>().AnyAsync(token); i++)
+        for (var i = 0; i < 100 && await db.CandleLeases.AnyAsync(token); i++)
         {
             await Task.Delay(50, token);
         }
-        Assert.Empty(await db.Set<CandleLease>().ToListAsync(token));
-        Assert.Single(await db.Set<CandleRow>().ToListAsync(token));
+        Assert.Empty(await db.CandleLeases.ToListAsync(token));
+        Assert.Single(await db.CandleVersions.ToListAsync(token));
         Assert.Equal(1, calls);
     }
 
@@ -421,12 +420,12 @@ public sealed class SharedPageTests : TestDatabase
         Assert.Equal(PostgresErrorCodes.DiskFull, failure.SqlState);
         await Assert.ThrowsAsync<PostgresException>(() => writer.SaveBars([.. bars], token));
         Assert.Empty(cache.Invalidated);
-        Assert.True(await db.Set<CandleLease>().AnyAsync(x => x.Id == lease.Id, token));
+        Assert.True(await db.CandleLeases.AnyAsync(x => x.Id == lease.Id, token));
         Assert.Empty(await reader.Stream(Symbol, 1, 0, 60000, long.MaxValue, token).ToArrayAsync(token));
 
         await db.Database.ExecuteSqlRawAsync("DROP FUNCTION reject_candle() CASCADE", token);
         Assert.Equal(0L, Assert.Single((await reservations.Publish(Symbol, lease, bars, token))!));
-        Assert.False(await db.Set<CandleLease>().AnyAsync(x => x.Id == lease.Id, token));
+        Assert.False(await db.CandleLeases.AnyAsync(x => x.Id == lease.Id, token));
         Assert.Equal((Symbol, 1, 0L), Assert.Single(cache.Invalidated));
         Assert.Null(await reservations.Publish(Symbol, lease, bars, token));
         Assert.Single(cache.Invalidated);
@@ -496,7 +495,7 @@ public sealed class SharedPageTests : TestDatabase
         Assert.Equal(4, (await page.Read(Symbol, 60, 0, 4 * Hour, 4 * Hour, token)).Count);
         Assert.Null(await restarted.Publish(Symbol, old, Bars(Symbol, 60, Hour, 2 * Hour), token));
         Assert.Equal([(0L, 4 * Hour), (Hour, 2 * Hour), (Hour, 2 * Hour), (3 * Hour, 4 * Hour)], ranges);
-        Assert.Equal(4, await db.Set<CandleRow>().CountAsync(token));
+        Assert.Equal(4, await db.CandleVersions.CountAsync(token));
     }
 
     [Fact]

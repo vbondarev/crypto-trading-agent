@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Simulator.Persistence.Database;
 
@@ -10,6 +12,31 @@ namespace Simulator.Postgres.Tests;
 public sealed class ModelCatalogTests : TestDatabase
 {
     protected override bool InitializeDirectory => false;
+
+    [Fact]
+    public async Task NamedSetsCoverEveryTableForBothContextConstructors()
+    {
+        await using var direct = new ResearchDb(OwnerConnection);
+        await using var scope = Stores().CreateScope();
+        var scoped = scope.ServiceProvider.GetRequiredService<ResearchDb>();
+        var sets = typeof(ResearchDb).GetProperties()
+            .Where(p => p.PropertyType.IsGenericType && p.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>))
+            .ToDictionary(p => p.PropertyType.GenericTypeArguments[0]);
+        Assert.Equal(29, sets.Count);
+
+        foreach (var db in new[] { direct, scoped })
+        {
+            var entities = db.Model.GetEntityTypes().ToArray();
+            Assert.Equal(entities.Length, sets.Count);
+            foreach (var entity in entities)
+            {
+                var property = sets[entity.ClrType];
+                Assert.Equal(entity.GetTableName(), JsonNamingPolicy.SnakeCaseLower.ConvertName(property.Name));
+                var set = Assert.IsAssignableFrom<IQueryable>(property.GetValue(db));
+                Assert.Equal(entity.ClrType, set.ElementType);
+            }
+        }
+    }
 
     [Fact]
     public async Task RelationalModelMatchesCleanPostgresCatalog()

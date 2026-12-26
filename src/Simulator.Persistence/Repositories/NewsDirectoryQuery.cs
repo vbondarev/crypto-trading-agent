@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Simulator.Persistence.Entities;
 using Simulator.Persistence.Database;
 using Simulator.Application.Storage.News;
 
@@ -11,15 +10,15 @@ internal static class NewsDirectoryQuery
         ResearchDb db, string symbol, Guid? runId, CancellationToken token)
     {
         await using var read = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
-        var version = await db.Set<NewsDirectoryRow>()
+        var version = await db.NewsDirectory
             .Select(d => new { d.StorageId, d.Generation }).SingleAsync(token);
         var instruments = InstrumentStore.Query(db, symbol);
         if (runId is { } id)
         {
-            instruments = instruments.Where(i => db.Set<RunRow>().Any(r => r.Id == id && r.InstrumentId == i.Id));
+            instruments = instruments.Where(i => db.ResearchRuns.Any(r => r.Id == id && r.InstrumentId == i.Id));
         }
         var coinId = await instruments
-            .Join(db.Set<CoinRow>(), i => i.Id, c => c.InstrumentId, (_, c) => (long?)c.Id)
+            .Join(db.Coins, i => i.Id, c => c.InstrumentId, (_, c) => (long?)c.Id)
             .SingleOrDefaultAsync(token);
         var asset = coinId.HasValue ? FormattableString.Invariant($"coin:{coinId.Value}") : null;
         var entries = await db.Database.SqlQuery<NewsDirectoryEntry>($"""

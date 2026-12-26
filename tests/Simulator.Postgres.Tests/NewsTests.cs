@@ -8,7 +8,6 @@ using Simulator.WebApi.Integrations;
 using Simulator.DatabaseHosting.Integrations;
 using Xunit;
 using Simulator.Persistence.Database;
-using Simulator.Persistence.Entities;
 using Simulator.Application.Storage.News;
 
 namespace Simulator.Postgres.Tests;
@@ -40,9 +39,9 @@ public sealed class NewsTests : TestDatabase
         await store.Contexts.Observed(first, 23, token);
         Assert.Equal(23L, (await store.Contexts.Sources(first.Symbol, token))[0].LastSuccess);
         await using var db = new ResearchDb(OwnerConnection);
-        await db.Set<ProjectSourceRow>().Where(x => x.Url == first.Url).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "disabled"), token);
+        await db.ProjectSources.Where(x => x.Url == first.Url).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "disabled"), token);
         Assert.Equal(2, (await store.Contexts.Sources(first.Symbol, token)).Length);
-        var row = await db.Set<ProjectSourceRow>().AsNoTracking().SingleAsync(x => x.Url == first.Url && x.Symbol == first.Symbol, token);
+        var row = await db.ProjectSources.AsNoTracking().SingleAsync(x => x.Url == first.Url && x.Symbol == first.Symbol, token);
         db.Add(row with { Url = "https://cosmos.network/test", Host = "cosmos.network", Status = first.Status, LastSuccess = null });
         await db.SaveChangesAsync(token);
         Assert.Contains(await store.Contexts.Sources(first.Symbol, token), x => x.Url == "https://cosmos.network/test");

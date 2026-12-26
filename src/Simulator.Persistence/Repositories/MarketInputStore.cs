@@ -17,7 +17,7 @@ internal sealed class MarketInputStore(ResearchDb db) : IMarketInputs
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var key = Guid.Parse(id);
         var instrument = await InstrumentStore.GetOrCreateAsync(db, symbol, token);
-        var existing = await db.Set<InputRow>().FindAsync([key, instrument.Id, edge], token);
+        var existing = await db.MarketInputs.FindAsync([key, instrument.Id, edge], token);
         if (existing == null)
         {
             db.Add(new InputRow
@@ -35,7 +35,7 @@ internal sealed class MarketInputStore(ResearchDb db) : IMarketInputs
     {
         var key = Guid.Parse(id);
         var instruments = InstrumentStore.Query(db, symbol);
-        var body = await db.Set<InputRow>().Where(x => x.RunId == key && x.EdgeAt == edge &&
+        var body = await db.MarketInputs.Where(x => x.RunId == key && x.EdgeAt == edge &&
             instruments.Any(i => i.Id == x.InstrumentId)).Select(x => x.InputBody).SingleOrDefaultAsync(token);
         return body == null ? null : Decode(body, edge, metrics);
     }
@@ -67,7 +67,7 @@ internal sealed class MarketInputStore(ResearchDb db) : IMarketInputs
     {
         var key = Guid.Parse(id);
         var instruments = InstrumentStore.Query(db, symbol);
-        return (await db.Set<InputRow>().Where(x => x.RunId == key && instruments.Any(i => i.Id == x.InstrumentId))
+        return (await db.MarketInputs.Where(x => x.RunId == key && instruments.Any(i => i.Id == x.InstrumentId))
             .OrderBy(x => x.EdgeAt).Select(x => new { x.EdgeAt, x.InputBody }).ToListAsync(token))
             .SelectMany(x => Decode(x.InputBody, x.EdgeAt, metrics)).ToList();
     }

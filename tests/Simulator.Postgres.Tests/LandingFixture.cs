@@ -85,7 +85,7 @@ internal static class LandingFixture
                     "Synthetic release", "test", "Fed", time);
                 var json = JsonSerializer.Serialize(item, ResearchProtocol.Json);
                 var key = ResearchProtocol.Hash(json);
-                if (!await db.Set<PublicationRow>().AnyAsync(x => x.Id == key, token))
+                if (!await db.PublicationVersions.AnyAsync(x => x.Id == key, token))
                 {
                     db.Add(new PublicationRow { Id = key, Body = json });
                     db.Add(new PublicationObservationRow { PublicationId = key, Observed = time });
@@ -147,12 +147,12 @@ internal static class LandingFixture
     }
 
     private static IQueryable<RunRow> Owned(ResearchDb db) =>
-        db.Set<RunRow>().Where(r => db.Set<AccountRow>().Any(a => a.Id == r.AccountId && a.CodexOwnerKey == Owner));
+        db.ResearchRuns.Where(r => db.Accounts.Any(a => a.Id == r.AccountId && a.CodexOwnerKey == Owner));
 
     private static async Task ChangeVersionAsync(ResearchDb db, string mode, CancellationToken token)
     {
         var run = await Owned(db).SingleAsync(r => r.Active, token);
-        var change = await db.Set<ChangeRow>().SingleAsync(c => c.RunId == run.Id && c.Version == run.Version, token);
+        var change = await db.ResearchChanges.SingleAsync(c => c.RunId == run.Id && c.Version == run.Version, token);
         var state = JsonSerializer.Deserialize<Research>(change.State, ResearchProtocol.Json)!;
         if (mode == "incompatible")
         {
@@ -172,7 +172,7 @@ internal static class LandingFixture
     private static async Task ArchiveAsync(ResearchDb db, JsonElement rows, CancellationToken token)
     {
         var template = await Owned(db).OrderByDescending(r => r.RunNo).FirstAsync(token);
-        var version = await db.Set<ChangeRow>().MaxAsync(c => c.Version, token);
+        var version = await db.ResearchChanges.MaxAsync(c => c.Version, token);
         foreach (var item in rows.EnumerateArray())
         {
             var errors = new Dictionary<string, string[]>();

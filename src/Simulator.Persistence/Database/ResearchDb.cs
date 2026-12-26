@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
+using Simulator.Persistence.Entities;
 
 namespace Simulator.Persistence.Database;
 
@@ -14,6 +15,36 @@ internal sealed class ResearchDb(DbContextOptions<ResearchDb> options) : DbConte
 
     internal ResearchDb(string? connection)
         : this(new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(connection).Options) { }
+
+    public DbSet<AccountRow> Accounts { get; set; } = null!;
+    public DbSet<CandleLease> CandleLeases { get; set; } = null!;
+    public DbSet<CandleRow> CandleVersions { get; set; } = null!;
+    public DbSet<CoinRow> Coins { get; set; } = null!;
+    public DbSet<CoverageScanRow> CoverageScans { get; set; } = null!;
+    public DbSet<EventRow> EventVersions { get; set; } = null!;
+    public DbSet<PageRow> HistoryPages { get; set; } = null!;
+    public DbSet<RangeRow> HistoryRanges { get; set; } = null!;
+    public DbSet<InitStateRow> InitState { get; set; } = null!;
+    public DbSet<InitValueRow> InitValues { get; set; } = null!;
+    public DbSet<InstrumentRow> Instruments { get; set; } = null!;
+    public DbSet<InputRow> MarketInputs { get; set; } = null!;
+    public DbSet<ResultRow> MarketResults { get; set; } = null!;
+    public DbSet<NewsChannelHistoryRow> NewsChannelHistory { get; set; } = null!;
+    public DbSet<NewsChannelRow> NewsChannels { get; set; } = null!;
+    public DbSet<NewsDirectoryRow> NewsDirectory { get; set; } = null!;
+    public DbSet<NewsEpochRow> NewsEpochs { get; set; } = null!;
+    public DbSet<NewsEvidenceRow> NewsEvidence { get; set; } = null!;
+    public DbSet<NewsFactRow> NewsFacts { get; set; } = null!;
+    public DbSet<NewsIntervalRow> NewsIntervals { get; set; } = null!;
+    public DbSet<NewsPublisherRow> NewsPublishers { get; set; } = null!;
+    public DbSet<NewsRequestRow> NewsRequests { get; set; } = null!;
+    public DbSet<ProjectSourceRow> ProjectSources { get; set; } = null!;
+    public DbSet<PublicationObservationRow> PublicationObservations { get; set; } = null!;
+    public DbSet<PublicationRow> PublicationVersions { get; set; } = null!;
+    public DbSet<ChangeRow> ResearchChanges { get; set; } = null!;
+    public DbSet<NewsRow> ResearchNews { get; set; } = null!;
+    public DbSet<ParametersRow> ResearchParameters { get; set; } = null!;
+    public DbSet<RunRow> ResearchRuns { get; set; } = null!;
 
     // Одна операция записи владеет отслеживаемыми сущностями даже при откате или отмене.
     internal WriteSession BeginWrite() => new(this);

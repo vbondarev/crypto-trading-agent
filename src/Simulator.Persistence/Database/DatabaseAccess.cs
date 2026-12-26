@@ -1,16 +1,15 @@
 using Microsoft.EntityFrameworkCore;
-using Simulator.Persistence.Entities;
 
 namespace Simulator.Persistence.Database;
 
 internal static class DatabaseAccess
 {
     internal static Task<long> ReadNewsEpochAsync(ResearchDb db, Guid revision, CancellationToken token) =>
-        db.Set<NewsEpochRow>().Where(e => e.Revision == revision)
+        db.NewsEpochs.Where(e => e.Revision == revision)
             .Select(e => e.Generation).SingleOrDefaultAsync(token);
 
     internal static Task<bool> DirectoryReadyAsync(ResearchDb db, CancellationToken token) =>
-        db.Set<InitStateRow>().AnyAsync(s => s.Id == 1 && s.Ready, token);
+        db.InitState.AnyAsync(s => s.Id == 1 && s.Ready, token);
 
     internal static async Task MigrateAsync(string connection, CancellationToken token = default)
     {

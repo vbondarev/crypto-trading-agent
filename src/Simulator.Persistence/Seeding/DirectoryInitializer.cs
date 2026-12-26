@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Simulator.Persistence.Entities;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Simulator.Persistence.Database;
@@ -79,7 +78,7 @@ internal static class DirectoryInitializer
 
             stage = "references";
             await db.Database.ExecuteSqlRawAsync("SET CONSTRAINTS ALL IMMEDIATE", token);
-            if (await db.Set<InstrumentRow>().CountAsync(i => i.Exchange == "Bybit" && i.Market == "linear" &&
+            if (await db.Instruments.CountAsync(i => i.Exchange == "Bybit" && i.Market == "linear" &&
                 (i.Symbol == "BTCUSDT" || i.Symbol == "ETHUSDT"), token) != 2)
             {
                 throw new InvalidDataException("Missing journal anchors");
@@ -105,10 +104,10 @@ internal static class DirectoryInitializer
                     throw new InvalidDataException("Invalid channel or market link");
                 }
             }
-            var bindings = db.Set<CoinRow>()
-                .Join(db.Set<InstrumentRow>().Where(i => i.Exchange == "Bybit" && i.Market == "linear"),
+            var bindings = db.Coins
+                .Join(db.Instruments.Where(i => i.Exchange == "Bybit" && i.Market == "linear"),
                     c => c.InstrumentId, i => i.Id, (c, i) => new { c.Id, i.Symbol });
-            if (await db.Set<ProjectSourceRow>().AnyAsync(source =>
+            if (await db.ProjectSources.AnyAsync(source =>
                 source.Status == "verified" && source.Asset.StartsWith("coin:") &&
                 !bindings.Any(b => b.Symbol == source.Symbol && source.Asset == "coin:" + b.Id.ToString()), token))
             {

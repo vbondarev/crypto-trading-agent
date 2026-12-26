@@ -10,7 +10,7 @@ internal static class InstrumentStore
     private const string Market = "linear";
 
     internal static IQueryable<InstrumentRow> Query(ResearchDb db, string symbol) =>
-        db.Set<InstrumentRow>().Where(i => i.Exchange == Exchange && i.Market == Market && i.Symbol == symbol);
+        db.Instruments.Where(i => i.Exchange == Exchange && i.Market == Market && i.Symbol == symbol);
 
     internal static async Task<InstrumentRow> GetOrCreateAsync(ResearchDb db, string symbol, CancellationToken token)
     {

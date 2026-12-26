@@ -27,15 +27,15 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
     }
 
     private IQueryable<NewsChannelRow> EligibleChannels(Guid revision) =>
-        db.Set<NewsChannelRow>()
+        db.NewsChannels
             .Where(c => c.Revision == revision && c.Enabled &&
                 (c.Verification == "trial" || c.Automatic && c.Verification == "verified"))
-            .Join(db.Set<NewsPublisherRow>().Where(p => !p.Reserve), c => c.Publisher, p => p.Id, (c, _) => c);
+            .Join(db.NewsPublishers.Where(p => !p.Reserve), c => c.Publisher, p => p.Id, (c, _) => c);
 
     public Task<long?> NewsEpochAsync(Guid revision, long selection, CancellationToken token) =>
         EligibleChannels(revision)
-            .SelectMany(c => db.Set<NewsDirectoryRow>().Where(d => d.Generation == selection), (c, _) => c)
-            .LeftJoin(db.Set<NewsEpochRow>(), c => c.Revision, e => e.Revision,
+            .SelectMany(c => db.NewsDirectory.Where(d => d.Generation == selection), (c, _) => c)
+            .LeftJoin(db.NewsEpochs, c => c.Revision, e => e.Revision,
                 (_, epoch) => epoch == null ? (long?)0 : epoch.Generation)
             .SingleOrDefaultAsync(token);
 
@@ -101,12 +101,12 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
         var versions = new List<Publication.Revision>();
         // Restrict the day to first observations. The earlier row can be outside the
         // entire research window, even when the same feed item was downloaded today.
-        var evidence = db.Set<NewsEvidenceRow>();
+        var evidence = db.NewsEvidence;
         var rows = evidence.Where(o => o.Revision == revision &&
                 ((o.PhaseAt >= day && o.PhaseAt < end) || (o.Available >= day && o.Available < end)) &&
                 !evidence.Any(prior => prior.Revision == o.Revision &&
                     prior.PublicationId == o.PublicationId && prior.Observed < o.Observed))
-            .Join(db.Set<PublicationRow>(), o => o.PublicationId, p => p.Id, (o, p) => new { Observation = o, Publication = p })
+            .Join(db.PublicationVersions, o => o.PublicationId, p => p.Id, (o, p) => new { Observation = o, Publication = p })
             .OrderBy(x => x.Publication.Id)
             .Select(x => new EvidenceRow(x.Publication.Id, x.Publication.Body, x.Observation.Observed, x.Observation.Available));
         await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(token))
@@ -118,7 +118,7 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
             versions.Add(new(row.Id, JsonSerializer.Deserialize<Publication>(row.Body, Json)!,
                 row.Observed, row.Available, "Первое наблюдение этой редакции в архиве"));
         }
-        var facts = db.Set<NewsFactRow>();
+        var facts = db.NewsFacts;
         var claims = await facts.Where(f => f.Revision == revision &&
                 ((f.PhaseAt >= day && f.PhaseAt < end) || (f.Available >= day && f.Available < end)) &&
                 !facts.Any(prior => prior.Revision == f.Revision && prior.Id == f.Id && prior.Available < f.Available))
@@ -126,7 +126,7 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
             .Select(f => new NewsDay.Claim(f.Id, f.PublicationId, f.Author, f.Action, f.Scope, f.Phase,
                 f.PhaseAt, f.Available, f.Supersedes, f.Withdrawn))
             .ToArrayAsync(token);
-        var scans = await db.Set<NewsIntervalRow>()
+        var scans = await db.NewsIntervals
             .Where(i => i.Revision == revision && i.FromMs < end && i.ToMs > day)
             .OrderBy(i => i.FromMs).ThenBy(i => i.ToMs).ThenBy(i => i.Observed)
             .Select(i => new NewsDay.Scan(i.FromMs, i.ToMs, i.Observed, i.Expires, i.Complete, i.Reason, i.Pages, i.Items))
@@ -139,7 +139,7 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
         using var write = db.BeginWrite();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
-        if (await db.Set<NewsDirectoryRow>().Where(d => d.Generation == selection)
+        if (await db.NewsDirectory.Where(d => d.Generation == selection)
             .Select(d => d.Generation).SingleOrDefaultAsync(token) != selection ||
             !await EligibleChannels(revision).AnyAsync(token))
         {

@@ -11,13 +11,13 @@ internal sealed class PostgresHistoryReader(ResearchDb db, CandleMetrics metrics
 {
     public async Task<long> Revision(CancellationToken token = default)
     {
-        return await db.Set<CandleRow>().MaxAsync(c => (long?)c.RevisionId, token) ?? 0;
+        return await db.CandleVersions.MaxAsync(c => (long?)c.RevisionId, token) ?? 0;
     }
 
     private bool Cached => cache?.Enabled == true;
 
     private static IQueryable<CandleRow> Range(ResearchDb db, string symbol, int minutes, long from, long to, long revision) =>
-        from row in db.Set<CandleRow>().AsNoTracking()
+        from row in db.CandleVersions.AsNoTracking()
         join instrument in InstrumentStore.Query(db, symbol) on row.InstrumentId equals instrument.Id
         where row.Minutes == minutes && row.OpenedAt >= @from && row.OpenedAt < to && row.RevisionId <= revision
         select row;

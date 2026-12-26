@@ -17,7 +17,7 @@ internal sealed partial class ResearchStore
             return null;
         }
 
-        return await (from result in db.Set<ResultRow>()
+        return await (from result in db.MarketResults
                 join run in Runs(db, owner) on result.RunId equals run.Id
                 where run.Id == key && !run.Active && run.Status == "MarketReady" && run.MarketDigest == result.CalculationDigest
                 select result.Snapshot).SingleOrDefaultAsync(token);
@@ -25,7 +25,7 @@ internal sealed partial class ResearchStore
 
     public async Task<string?> Calculation(string id, CancellationToken token = default)
     {
-        return (await db.Set<ResultRow>().AsNoTracking().SingleOrDefaultAsync(x => x.RunId == Guid.Parse(id), token))?.Calculation;
+        return (await db.MarketResults.AsNoTracking().SingleOrDefaultAsync(x => x.RunId == Guid.Parse(id), token))?.Calculation;
     }
 
     public async Task<string?> SaveCalculationAsync(Research expected, string json, CancellationToken token = default)
@@ -39,7 +39,7 @@ internal sealed partial class ResearchStore
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var key = Guid.Parse(expected.Id);
-        if (!await db.Set<RunRow>().AnyAsync(r => r.Id == key && r.Active && !r.Cancelling && r.ContextRead &&
+        if (!await db.ResearchRuns.AnyAsync(r => r.Id == key && r.Active && !r.Cancelling && r.ContextRead &&
             r.Generation == expected.Generation && r.CoordinatorSessionId == expected.Session &&
             r.SequenceNo == expected.Sequence && r.DataVersion == expected.DataVersion &&
             r.ApiVersion == expected.ApiVersion && r.InstructionVersion == expected.InstructionVersion &&
@@ -48,7 +48,7 @@ internal sealed partial class ResearchStore
             return null;
         }
 
-        var result = await db.Set<ResultRow>().FindAsync([key], token);
+        var result = await db.MarketResults.FindAsync([key], token);
         if (result == null)
         {
             result = new ResultRow
@@ -75,8 +75,8 @@ internal sealed partial class ResearchStore
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var key = Guid.Parse(expected.Id);
-        var row = await db.Set<RunRow>().FindAsync([key], token);
-        var result = await db.Set<ResultRow>().FindAsync([key], token);
+        var row = await db.ResearchRuns.FindAsync([key], token);
+        var result = await db.MarketResults.FindAsync([key], token);
         if (row == null || !row.Active || row.Cancelling || row.Version != expected.Version || !row.ContextRead ||
             row.CoordinatorSessionId != expected.Session || row.Generation != expected.Generation || row.SequenceNo != 1 ||
             row.DataVersion != report.Version || row.InstructionVersion != report.Instructions || row.MethodologyVersion != report.Method ||
@@ -85,7 +85,7 @@ internal sealed partial class ResearchStore
             return false;
         }
 
-        var current = Decode((await db.Set<ChangeRow>().FindAsync([row.Version], token))!.State);
+        var current = Decode((await db.ResearchChanges.FindAsync([row.Version], token))!.State);
         result.Snapshot = JsonSerializer.Serialize(report, Json);
         result.AcceptedAt = DateTime.UtcNow;
         await Save(db, row, current with { Sequence = 2, Stage = 1, MarketDigest = digest, Action = "Рынок принят. Проверяем события" }, token);

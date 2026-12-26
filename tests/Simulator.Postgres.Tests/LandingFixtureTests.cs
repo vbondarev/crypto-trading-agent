@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Simulator.Persistence.Database;
-using Simulator.Persistence.Entities;
 
 namespace Simulator.Postgres.Tests;
 
@@ -13,9 +12,9 @@ public sealed class LandingFixtureTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
         await LandingFixture.ApplyAsync(db, "history", default, token);
-        var row = await db.Set<CandleRow>().AsNoTracking().SingleAsync(token);
+        var row = await db.CandleVersions.AsNoTracking().SingleAsync(token);
         Assert.Equal(0m, row.Volume);
-        Assert.Equal("EARLYUSDT", (await db.Set<InstrumentRow>().SingleAsync(i => i.Id == row.InstrumentId, token)).Symbol);
+        Assert.Equal("EARLYUSDT", (await db.Instruments.SingleAsync(i => i.Id == row.InstrumentId, token)).Symbol);
     }
 
     [Theory]

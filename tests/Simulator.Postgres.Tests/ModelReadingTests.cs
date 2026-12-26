@@ -22,23 +22,23 @@ public sealed class ModelReadingTests : TestDatabase
         var run = (await Stores().Research.Create("catalog", JsonSerializer.SerializeToElement(conditions),
             conditions, _ => Task.FromResult("v"), token: token)).Run!;
         var id = Guid.Parse(run.Id);
-        var instrument = (await app.Set<InstrumentRow>().SingleAsync(x => x.Symbol == "BTCUSDT", token)).Id;
-        var directory = await app.Set<NewsDirectoryRow>().SingleAsync(token);
-        var channel = await app.Set<NewsChannelRow>().SingleAsync(x => x.Id == "test-a", token);
+        var instrument = (await app.Instruments.SingleAsync(x => x.Symbol == "BTCUSDT", token)).Id;
+        var directory = await app.NewsDirectory.SingleAsync(token);
+        var channel = await app.NewsChannels.SingleAsync(x => x.Id == "test-a", token);
         var revision = channel.Revision;
         Assert.NotEqual(Guid.Empty, revision);
         Assert.Equal(JsonValueKind.Object, JsonSerializer.Deserialize<JsonElement>(channel.Parameters).ValueKind);
-        Assert.NotEmpty(await app.Set<NewsPublisherRow>().ToArrayAsync(token));
-        Assert.True((await app.Set<InitStateRow>().SingleAsync(token)).Ready);
-        Assert.NotEmpty(await owner.Set<InitValueRow>().AsNoTracking().ToArrayAsync(token));
-        var coin = await app.Set<CoinRow>().SingleAsync(x => x.Id == 4, token);
+        Assert.NotEmpty(await app.NewsPublishers.ToArrayAsync(token));
+        Assert.True((await app.InitState.SingleAsync(token)).Ready);
+        Assert.NotEmpty(await owner.InitValues.AsNoTracking().ToArrayAsync(token));
+        var coin = await app.Coins.SingleAsync(x => x.Id == 4, token);
         Assert.Null(coin.InstrumentId);
         Assert.Equal("Contract-AbC", JsonSerializer.Deserialize<JsonElement>(coin.Network).GetProperty("test-net").GetString());
 
         owner.Add(new ProjectSourceRow("BTCUSDT", "coin:1", "https://example.org/no-channel", "example.org",
             "html", "fixture", "verified", null));
         await owner.SaveChangesAsync(token);
-        var sources = await app.Set<ProjectSourceRow>().ToArrayAsync(token);
+        var sources = await app.ProjectSources.ToArrayAsync(token);
         Assert.Contains(sources, x => x.ChannelId == "project-1");
         Assert.Contains(sources, x => x.ChannelId == null && x.LastSuccess == null);
 
@@ -46,13 +46,13 @@ public sealed class ModelReadingTests : TestDatabase
             UPDATE news_channels SET topic='another' WHERE id='test-a';
             DELETE FROM news_channels WHERE id='test-a';
             """, token);
-        var versions = await owner.Set<NewsChannelHistoryRow>().Where(x => x.Id == "test-a").ToArrayAsync(token);
+        var versions = await owner.NewsChannelHistory.Where(x => x.Id == "test-a").ToArrayAsync(token);
         Assert.Equal(2, versions.Select(x => x.Revision).Distinct().Count());
         Assert.Contains(versions, x => x.Revision == revision);
         Assert.Contains(versions, x => x.Topic == "another" && x.Proof == null && x.CheckedAt == null);
         Assert.All(versions, x => Assert.Equal(DateTimeKind.Utc, x.ArchivedAt.Kind));
-        Assert.False(await app.Set<NewsChannelRow>().AnyAsync(x => x.Id == "test-a", token));
-        var updated = await app.Set<NewsDirectoryRow>().SingleAsync(token);
+        Assert.False(await app.NewsChannels.AnyAsync(x => x.Id == "test-a", token));
+        var updated = await app.NewsDirectory.SingleAsync(token);
         Assert.Equal(directory.StorageId, updated.StorageId);
         Assert.True(updated.Generation > directory.Generation);
 
@@ -75,26 +75,26 @@ public sealed class ModelReadingTests : TestDatabase
             INSERT INTO market_results VALUES ({id},'digest','calculation',now(),NULL,NULL);
             INSERT INTO research_news VALUES ({id},'sources','evidence','report','digest');
             """, token);
-        Assert.Equal("request", (await app.Set<NewsRequestRow>().SingleAsync(token)).Snapshot);
-        Assert.Equal(3, (await app.Set<NewsEpochRow>().SingleAsync(x => x.Revision == revision, token)).Generation);
-        Assert.Equal(revision, (await app.Set<NewsEvidenceRow>().SingleAsync(token)).Revision);
-        Assert.Null((await app.Set<NewsFactRow>().SingleAsync(token)).Supersedes);
-        Assert.True((await app.Set<NewsIntervalRow>().SingleAsync(token)).Complete);
-        await app.Set<AccountRow>().SingleAsync(token);
-        await app.Set<RunRow>().SingleAsync(token);
-        await app.Set<ParametersRow>().SingleAsync(token);
-        await app.Set<ChangeRow>().SingleAsync(token);
-        await app.Set<CoverageScanRow>().SingleAsync(token);
-        await app.Set<EventRow>().SingleAsync(token);
-        await app.Set<PublicationRow>().SingleAsync(token);
-        await app.Set<PublicationObservationRow>().SingleAsync(token);
-        await app.Set<CandleLease>().SingleAsync(token);
-        await app.Set<CandleRow>().SingleAsync(token);
-        await app.Set<PageRow>().SingleAsync(token);
-        await app.Set<RangeRow>().SingleAsync(token);
-        await app.Set<InputRow>().SingleAsync(token);
-        await app.Set<ResultRow>().SingleAsync(token);
-        await app.Set<NewsRow>().SingleAsync(token);
+        Assert.Equal("request", (await app.NewsRequests.SingleAsync(token)).Snapshot);
+        Assert.Equal(3, (await app.NewsEpochs.SingleAsync(x => x.Revision == revision, token)).Generation);
+        Assert.Equal(revision, (await app.NewsEvidence.SingleAsync(token)).Revision);
+        Assert.Null((await app.NewsFacts.SingleAsync(token)).Supersedes);
+        Assert.True((await app.NewsIntervals.SingleAsync(token)).Complete);
+        await app.Accounts.SingleAsync(token);
+        await app.ResearchRuns.SingleAsync(token);
+        await app.ResearchParameters.SingleAsync(token);
+        await app.ResearchChanges.SingleAsync(token);
+        await app.CoverageScans.SingleAsync(token);
+        await app.EventVersions.SingleAsync(token);
+        await app.PublicationVersions.SingleAsync(token);
+        await app.PublicationObservations.SingleAsync(token);
+        await app.CandleLeases.SingleAsync(token);
+        await app.CandleVersions.SingleAsync(token);
+        await app.HistoryPages.SingleAsync(token);
+        await app.HistoryRanges.SingleAsync(token);
+        await app.MarketInputs.SingleAsync(token);
+        await app.MarketResults.SingleAsync(token);
+        await app.ResearchNews.SingleAsync(token);
     }
 
     [Fact]

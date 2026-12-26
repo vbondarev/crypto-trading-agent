@@ -14,7 +14,7 @@ internal sealed class PostgresPageReservations(ResearchDb db, CandleMetrics metr
     private async Task<List<Minute>> Coverage(ResearchDb db, long instrument, string symbol,
         int minutes, long from, long to, DateTime now, CancellationToken token)
     {
-        var rows = await db.Set<CandleRow>().AsNoTracking()
+        var rows = await db.CandleVersions.AsNoTracking()
             .Where(x => x.InstrumentId == instrument && x.Minutes == minutes && x.OpenedAt >= from && x.OpenedAt < to)
             .GroupBy(x => x.OpenedAt).Select(g => g.OrderByDescending(x => x.RevisionId).First())
             .ToListAsync(token);
@@ -34,7 +34,7 @@ internal sealed class PostgresPageReservations(ResearchDb db, CandleMetrics metr
         await db.LockJournal(ResearchDb.MarketJournalLock, token);
         var instrument = (await InstrumentStore.GetOrCreateAsync(db, symbol, token)).Id;
         var now = await Clock(db, token);
-        var leases = db.Set<CandleLease>();
+        var leases = db.CandleLeases;
         await leases.Where(x => x.ExpiresAt <= now).ExecuteDeleteAsync(token);
         var held = await leases.Where(x => x.InstrumentId == instrument && x.Minutes == minutes &&
             x.StartAt < to && x.EndAt > from).ToListAsync(token);
@@ -77,7 +77,7 @@ internal sealed class PostgresPageReservations(ResearchDb db, CandleMetrics metr
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.MarketJournalLock, token);
         var now = await Clock(db, token);
-        if (await db.Set<CandleLease>().Where(x => x.Id == lease.Id && x.ExpiresAt > now).ExecuteDeleteAsync(token) != 1)
+        if (await db.CandleLeases.Where(x => x.Id == lease.Id && x.ExpiresAt > now).ExecuteDeleteAsync(token) != 1)
         {
             return null;
         }
@@ -109,6 +109,6 @@ internal sealed class PostgresPageReservations(ResearchDb db, CandleMetrics metr
 
     public async Task Release(Guid id, CancellationToken token)
     {
-        await db.Set<CandleLease>().Where(x => x.Id == id).ExecuteDeleteAsync(token);
+        await db.CandleLeases.Where(x => x.Id == id).ExecuteDeleteAsync(token);
     }
 }

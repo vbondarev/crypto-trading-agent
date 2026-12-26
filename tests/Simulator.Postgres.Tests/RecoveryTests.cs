@@ -5,7 +5,6 @@ using Simulator.Contracts.Studies;
 using Xunit;
 using Simulator.Application.Storage.CandleHistory;
 using Simulator.Persistence.Database;
-using Simulator.Persistence.Entities;
 
 namespace Simulator.Postgres.Tests;
 
@@ -48,7 +47,7 @@ public sealed class RecoveryTests : TestDatabase
         await using var db = store.Contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(-2, token);
-        var row = await db.Set<CandleRow>().AsNoTracking().SingleAsync(token);
+        var row = await db.CandleVersions.AsNoTracking().SingleAsync(token);
         row.RevisionId = 0;
         row.Volume = 2;
         row.AvailableAt = 62000;

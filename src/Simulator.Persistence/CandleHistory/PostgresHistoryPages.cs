@@ -17,14 +17,14 @@ internal sealed class PostgresHistoryPages(ResearchDb db) : IHistoryPages
     {
         var run = Guid.Parse(id);
         var instruments = InstrumentStore.Query(db, symbol);
-        return db.Set<RangeRow>().Where(r => r.RunId == run && instruments.Any(i => i.Id == r.InstrumentId));
+        return db.HistoryRanges.Where(r => r.RunId == run && instruments.Any(i => i.Id == r.InstrumentId));
     }
 
     private static async Task CheckSession(ResearchDb db, string id, Research expected, CancellationToken token)
     {
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var key = Guid.Parse(id);
-        if (expected.Id != id || expected.Session == null || !await db.Set<RunRow>().AnyAsync(r =>
+        if (expected.Id != id || expected.Session == null || !await db.ResearchRuns.AnyAsync(r =>
             r.Id == key && r.Active && !r.Cancelling && r.ContextRead &&
             r.Generation == expected.Generation && r.CoordinatorSessionId == expected.Session, token))
         {
@@ -78,7 +78,7 @@ internal sealed class PostgresHistoryPages(ResearchDb db) : IHistoryPages
         }
 
         var key = cursor ?? string.Empty;
-        return await db.Set<PageRow>().Where(p => p.RunId == id && p.FilterKey == filter &&
+        return await db.HistoryPages.Where(p => p.RunId == id && p.FilterKey == filter &&
             (previous ? p.NextCursor == key : p.CursorKey == key)).Select(p => p.ResponseBody).FirstOrDefaultAsync(token);
     }
 

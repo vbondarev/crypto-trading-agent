@@ -7,7 +7,6 @@ using Simulator.DatabaseHosting.Integrations;
 using Simulator.WebApi.Integrations;
 using Xunit;
 using Simulator.Persistence.Database;
-using Simulator.Persistence.Entities;
 using Simulator.Application.Storage.News;
 
 namespace Simulator.Postgres.Tests;
@@ -337,7 +336,7 @@ public sealed class NewsArchiveTests : TestDatabase
         var pinned = Assert.IsType<PinnedNews>(await store.News.PinNews(second, "Project", ids, ["shared"], catalog, "second", token));
         Assert.Null(await store.News.News(first.Id, token));
         await using var db = new ResearchDb(OwnerConnection);
-        await db.Set<ProjectSourceRow>().Where(x => x.Symbol == form.Symbol)
+        await db.ProjectSources.Where(x => x.Symbol == form.Symbol)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "disabled"), token);
         var reopened = Stores();
         Assert.Empty(await reopened.Contexts.Sources(form.Symbol, token));

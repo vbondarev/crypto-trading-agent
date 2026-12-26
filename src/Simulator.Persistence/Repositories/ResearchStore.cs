@@ -13,12 +13,12 @@ internal sealed partial class ResearchStore(ResearchDb db) : IResearchStore, IRe
     private static Research Decode(string json) => JsonSerializer.Deserialize<Research>(json, Json)!;
 
     private static IQueryable<RunRow> Runs(ResearchDb db, string? owner = null) =>
-        db.Set<RunRow>().Where(r => owner == null ||
-            db.Set<AccountRow>().Any(a => a.Id == r.AccountId && a.CodexOwnerKey == owner));
+        db.ResearchRuns.Where(r => owner == null ||
+            db.Accounts.Any(a => a.Id == r.AccountId && a.CodexOwnerKey == owner));
 
     private static IQueryable<string> States(ResearchDb db, IQueryable<RunRow> runs) =>
         runs.OrderByDescending(r => r.RunNo).Select(r =>
-            db.Set<ChangeRow>().Where(c => c.Version == r.Version && c.RunId == r.Id).Select(c => c.State).Single());
+            db.ResearchChanges.Where(c => c.Version == r.Version && c.RunId == r.Id).Select(c => c.State).Single());
 
     private static async Task<Research?> First(ResearchDb db, IQueryable<RunRow> runs, CancellationToken token) =>
         await States(db, runs).FirstOrDefaultAsync(token) is string state ? Decode(state) : null;
@@ -62,7 +62,7 @@ internal sealed partial class ResearchStore(ResearchDb db) : IResearchStore, IRe
         }
 
         var instrument = await InstrumentStore.GetOrCreateAsync(db, conditions.Symbol, token);
-        var account = await db.Set<AccountRow>().SingleOrDefaultAsync(x => x.CodexOwnerKey == identity, token);
+        var account = await db.Accounts.SingleOrDefaultAsync(x => x.CodexOwnerKey == identity, token);
         if (account == null)
         {
             account = new() { CodexOwnerKey = identity, CreatedAt = DateTime.UtcNow };
@@ -96,8 +96,8 @@ internal sealed partial class ResearchStore(ResearchDb db) : IResearchStore, IRe
             return null;
         }
 
-        var access = await (from run in db.Set<RunRow>()
-                      join account in db.Set<AccountRow>() on run.AccountId equals account.Id
+        var access = await (from run in db.ResearchRuns
+                      join account in db.Accounts on run.AccountId equals account.Id
                       where run.Id == key && account.CodexOwnerKey != string.Empty
                       select new { account.CodexOwnerKey, run.ProfileId }).SingleOrDefaultAsync(token);
         return access == null ? null : (access.CodexOwnerKey, access.ProfileId);
@@ -134,7 +134,7 @@ internal sealed partial class ResearchStore(ResearchDb db) : IResearchStore, IRe
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
         var runs = Runs(db, owner);
-        return (await db.Set<ChangeRow>().Where(c => c.Version > after && runs.Any(r => r.Id == c.RunId))
+        return (await db.ResearchChanges.Where(c => c.Version > after && runs.Any(r => r.Id == c.RunId))
             .OrderBy(c => c.Version).Take(100).Select(c => c.State).ToListAsync(token)).Select(Decode).ToList();
     }
 
@@ -144,7 +144,7 @@ internal sealed partial class ResearchStore(ResearchDb db) : IResearchStore, IRe
     }
 
     private static async Task<long> Last(ResearchDb db, CancellationToken token) =>
-        await db.Set<ChangeRow>().MaxAsync(c => (long?)c.Version, token) ?? 0;
+        await db.ResearchChanges.MaxAsync(c => (long?)c.Version, token) ?? 0;
 
     public async Task<Research?> Change(Research expected, Research next, CancellationToken token = default)
     {
@@ -152,7 +152,7 @@ internal sealed partial class ResearchStore(ResearchDb db) : IResearchStore, IRe
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var id = Guid.Parse(expected.Id);
-        var row = await db.Set<RunRow>().SingleOrDefaultAsync(r => r.Id == id && r.Active && r.Version == expected.Version, token);
+        var row = await db.ResearchRuns.SingleOrDefaultAsync(r => r.Id == id && r.Active && r.Version == expected.Version, token);
         if (row == null || expected.Id != next.Id || expected.Conditions != next.Conditions)
         {
             return null;

@@ -12,7 +12,6 @@ using Simulator.WebApi.Integrations;
 using Xunit;
 using Simulator.Application.Storage.CandleHistory;
 using Simulator.Persistence.Database;
-using Simulator.Persistence.Entities;
 using Simulator.Application.Storage.Repositories;
 using Simulator.Persistence.Seeding;
 
@@ -192,7 +191,7 @@ internal sealed class NewsDeliveryProbe : TestDatabase
     {
         await using var db = store.Contexts.Open();
         var since = utc.ToUnixTimeMilliseconds();
-        var observed = await db.Set<PublicationObservationRow>().Where(x => x.Observed >= since)
+        var observed = await db.PublicationObservations.Where(x => x.Observed >= since)
             .Select(x => x.PublicationId).Distinct().ToArrayAsync(token);
         var ids = observed.ToHashSet();
         var versions = (await store.Contexts.Revisions(long.MaxValue, token)).Where(v => ids.Contains(v.Id)).ToArray();

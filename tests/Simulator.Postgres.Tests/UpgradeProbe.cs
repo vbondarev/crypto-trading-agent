@@ -6,6 +6,8 @@ namespace Simulator.Postgres.Tests;
 // Контекст только для проверки обновления на одноразовой базе с применённой Init.
 internal sealed class UpgradeProbe(string connection) : DbContext
 {
+    public DbSet<AccountRow> Accounts { get; set; } = null!;
+
     protected override void OnConfiguring(DbContextOptionsBuilder options) => options.UseNpgsql(connection);
 
     protected override void OnModelCreating(ModelBuilder model)

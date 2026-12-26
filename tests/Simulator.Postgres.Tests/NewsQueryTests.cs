@@ -22,9 +22,9 @@ public sealed class NewsQueryTests : TestDatabase
         await using var owner = new ResearchDb(OwnerConnection);
         Assert.True(await DatabaseAccess.DirectoryReadyAsync(db, token));
         var store = new PublicNewsStore(db);
-        Task<Guid> Revision() => db.Set<NewsChannelRow>().Where(c => c.Id == "test-a").Select(c => c.Revision).SingleAsync(token);
+        Task<Guid> Revision() => db.NewsChannels.Where(c => c.Id == "test-a").Select(c => c.Revision).SingleAsync(token);
         var revision = await Revision();
-        Task<long> Generation() => db.Set<NewsDirectoryRow>().Select(d => d.Generation).SingleAsync(token);
+        Task<long> Generation() => db.NewsDirectory.Select(d => d.Generation).SingleAsync(token);
         Assert.Null(await store.NewsEpochAsync(revision, await Generation(), token));
         await owner.Database.ExecuteSqlRawAsync("UPDATE news_channels SET verification='trial' WHERE id='test-a'", token);
         revision = await Revision();
@@ -75,7 +75,7 @@ public sealed class NewsQueryTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(Connection);
         var store = new PublicNewsStore(db);
-        var revision = await db.Set<NewsChannelRow>().Where(c => c.Id == "Fed").Select(c => c.Revision).SingleAsync(token);
+        var revision = await db.NewsChannels.Where(c => c.Id == "Fed").Select(c => c.Revision).SingleAsync(token);
         const long day = NewsDay.Width, end = day * 2;
         var body = JsonSerializer.Serialize(new Publication("Fed", "https://example.org", "item", "text", "author", day), Json);
         var id = Hash(body);

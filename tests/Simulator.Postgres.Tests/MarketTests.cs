@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using Simulator.Persistence.Entities;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
 using Xunit;
@@ -130,7 +129,7 @@ public sealed class MarketTests : TestDatabase
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => reports.AcceptMarket(run, digest, report, token));
         Assert.Equal(PostgresErrorCodes.DiskFull, error.SqlState);
-        var result = await db.Set<ResultRow>().AsNoTracking().SingleAsync(token);
+        var result = await db.MarketResults.AsNoTracking().SingleAsync(token);
         Assert.Null(result.Snapshot);
         Assert.Null(result.AcceptedAt);
         Assert.Equal(run.Version, await store.Research.LatestVersion(token));
@@ -153,7 +152,7 @@ public sealed class MarketTests : TestDatabase
         var reports = scope.ServiceProvider.GetRequiredService<IResearchReports>();
         Assert.Equal(json, await reports.SaveCalculationAsync(run, json, token));
         var db = scope.ServiceProvider.GetRequiredService<ResearchDb>();
-        await db.Set<RunRow>().SingleAsync(token);
+        await db.ResearchRuns.SingleAsync(token);
         var next = (await store.Research.Change(run, run with { Generation = run.Generation + 1, Session = "next" }, token))!;
         Assert.False(await reports.AcceptMarket(run, ResearchProtocol.Hash(json), report, token));
         Assert.Equal(next.Version, (await reports.Read(run.Id, token))!.Version);

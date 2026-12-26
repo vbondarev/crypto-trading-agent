@@ -83,7 +83,7 @@ public sealed class SchemaTests : TestDatabase
 
         await holding.RollbackAsync(token);
         Assert.True(await tryLock.SingleAsync(token));
-        Assert.Empty(await contender.Set<InstrumentRow>().ToListAsync(token));
+        Assert.Empty(await contender.Instruments.ToListAsync(token));
     }
 
     [Fact]
