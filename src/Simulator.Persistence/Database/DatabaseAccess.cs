@@ -4,6 +4,11 @@ namespace Simulator.Persistence.Database;
 
 internal static class DatabaseAccess
 {
+    internal static Task<long> ReadNewsEpochAsync(ResearchDb db, Guid revision, CancellationToken token) =>
+        db.Database.SqlQuery<long>($"""
+            SELECT generation AS "Value" FROM news_epochs WHERE revision={revision}
+            """).SingleOrDefaultAsync(token);
+
     internal static Task<bool> DirectoryReadyAsync(ResearchDb db, CancellationToken token) =>
         db.Database.SqlQueryRaw<bool>("""
             SELECT EXISTS (SELECT FROM init_state WHERE id=1 AND ready) AS "Value"

@@ -1,3 +1,4 @@
+using Simulator.Persistence.Database;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,7 +37,7 @@ public sealed partial class CandleCacheTests
         builder.Services.AddSingleton(journal);
         builder.Services.AddSingleton<TimeProvider>(new Clock { Now = Hour });
         builder.Services.AddSingleton<IBybitMinutes>(source);
-        builder.Services.AddSingleton(new ResearchStore(Connection));
+        builder.Services.AddSingleton(new ResearchDbFactory(Connection));
         builder.Services.AddSingleton<History, PostgresHistory>();
         builder.Services.AddSingleton(sp => new HistoryLoader(sp.GetRequiredService<History>(), source, null));
         builder.Services.AddWebSettings(configuration, configuration);

@@ -30,11 +30,12 @@ internal sealed partial class ResearchController(ResearchService research, IRese
         await database.Snapshot(id, HttpContext.Viewer().Owner!, HttpContext.RequestAborted) is { } json ? Content(json, "application/json") : NotFound();
 
     [HttpGet("{id}/events")]
-    public async Task<IActionResult> Events(string id, [FromServices] IResearchReports database)
+    public async Task<IActionResult> Events(string id, [FromServices] IResearchReports database,
+        [FromServices] IResearchNews researchNews)
     {
         var token = HttpContext.RequestAborted;
         if (await database.Snapshot(id, HttpContext.Viewer().Owner!, token) == null ||
-            await database.News(id, token) is not { IsIntact: true } row)
+            await researchNews.News(id, token) is not { IsIntact: true } row)
         {
             return NotFound();
         }

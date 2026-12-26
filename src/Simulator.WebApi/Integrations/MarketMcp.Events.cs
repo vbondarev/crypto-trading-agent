@@ -5,7 +5,7 @@ namespace Simulator.WebApi.Integrations;
 internal sealed partial class MarketMcp
 {
     internal async Task<NewsSelection> SelectionAsync(Research run, CancellationToken token) =>
-        (await store.SelectNewsAsync(run.Conditions.Symbol, token, Guid.Parse(run.Id))).Limit(news.SourceLimit);
+        (await researchNews.SelectNewsAsync(run.Conditions.Symbol, token, Guid.Parse(run.Id))).Limit(news.SourceLimit);
 
     private async Task<string?> Events(Research run, string tool, JsonElement args, CancellationToken token)
     {
@@ -14,7 +14,7 @@ internal sealed partial class MarketMcp
         {
             return null;
         }
-        var row = await store.News(run.Id, token);
+        var row = await researchNews.News(run.Id, token);
         if (tool == "events")
         {
             if (args.EnumerateObject().Count() != 2 || !args.TryGetProperty("sources", out var list) ||
@@ -37,7 +37,7 @@ internal sealed partial class MarketMcp
                 log.Write(Operation.NewsStarted, run);
                 try
                 {
-                    var saved = await store.RequestAsync(run.Id, token);
+                    var saved = await researchNews.RequestAsync(run.Id, token);
                     var selection = saved?.Selection ?? await SelectionAsync(run, token);
                     if (version.GetString() != selection.Key(run.Id, run.MarketDigest) ||
                         !channels.SequenceEqual(selection.Channels.Select(x => x.Id).Order(StringComparer.Ordinal)))
@@ -47,7 +47,7 @@ internal sealed partial class MarketMcp
                     var proposed = saved ?? new NewsSelection.Request(selection, news.Settings,
                         Math.Max(0, run.Conditions.Start.ToUnixTimeMilliseconds() - news.Context),
                         run.Conditions.End.ToUnixTimeMilliseconds());
-                    row = await store.WithRequestAsync(run, proposed,
+                    row = await researchNews.WithRequestAsync(run, proposed,
                         request => Collect(run, request, channels, key, token), token);
                 }
                 catch (OperationCanceledException)
@@ -178,7 +178,7 @@ internal sealed partial class MarketMcp
         var loader = news.Restore(request.Options);
         async Task<NewsSelection> Admitted()
         {
-            var active = await store.SelectNewsAsync(run.Conditions.Symbol, token, Guid.Parse(run.Id));
+            var active = await researchNews.SelectNewsAsync(run.Conditions.Symbol, token, Guid.Parse(run.Id));
             return active with
             {
                 Channels = [.. active.Channels.Where(x => selection.Channels.Any(y =>
@@ -242,7 +242,7 @@ internal sealed partial class MarketMcp
         };
         var versions = facts.Select(x => JsonSerializer.Serialize(new { x.Key, x.Time, ids = x.Versions.Select(v => v.Id) },
             ResearchProtocol.Json)).ToArray();
-        return await store.PinNews(run, key, revisions.Select(x => x.Id).Distinct().ToArray(), versions, [],
+        return await researchNews.PinNews(run, key, revisions.Select(x => x.Id).Distinct().ToArray(), versions, [],
             JsonSerializer.Serialize(report, ResearchProtocol.Json), token, current, Publication.Compare(revisions.ToArray(), end));
     }
 }

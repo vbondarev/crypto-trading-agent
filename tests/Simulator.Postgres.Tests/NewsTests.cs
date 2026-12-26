@@ -30,29 +30,29 @@ public sealed class NewsTests : TestDatabase
     public async Task CatalogReloadsWithoutRestartAndApplicationCannotApprove()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
-        var atom = await store.Sources("ATOMUSDT", token);
+        var store = new TestStores(Connection);
+        var atom = await store.Contexts.Sources("ATOMUSDT", token);
         Assert.Equal(3, atom.Length);
-        Assert.Equal(3, (await store.Sources("ETHUSDT", token)).Length);
+        Assert.Equal(3, (await store.Contexts.Sources("ETHUSDT", token)).Length);
         Assert.All(atom, row => Assert.True(NewsTransport.Trusted(row)));
-        Assert.Empty(await store.Sources("UNKNOWNUSDT", token));
+        Assert.Empty(await store.Contexts.Sources("UNKNOWNUSDT", token));
         var first = atom[0];
-        await store.Observed(first, 23, token);
-        Assert.Equal(23L, (await store.Sources(first.Symbol, token))[0].LastSuccess);
+        await store.Contexts.Observed(first, 23, token);
+        Assert.Equal(23L, (await store.Contexts.Sources(first.Symbol, token))[0].LastSuccess);
         await using var db = new ResearchDb(OwnerConnection);
         await db.Set<ProjectSourceRow>().Where(x => x.Url == first.Url).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "disabled"), token);
-        Assert.Equal(2, (await store.Sources(first.Symbol, token)).Length);
+        Assert.Equal(2, (await store.Contexts.Sources(first.Symbol, token)).Length);
         var row = await db.Set<ProjectSourceRow>().AsNoTracking().SingleAsync(x => x.Url == first.Url && x.Symbol == first.Symbol, token);
         db.Add(row with { Url = "https://cosmos.network/test", Host = "cosmos.network", Status = first.Status, LastSuccess = null });
         await db.SaveChangesAsync(token);
-        Assert.Contains(await store.Sources(first.Symbol, token), x => x.Url == "https://cosmos.network/test");
+        Assert.Contains(await store.Contexts.Sources(first.Symbol, token), x => x.Url == "https://cosmos.network/test");
         await using var app = new ResearchDb(Connection);
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
             app.Database.ExecuteSqlRawAsync("UPDATE project_sources SET status='verified'", token));
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
         db.Add(row with { Asset = "ambiguous", Url = "https://cosmos.network/other", Status = first.Status });
         await db.SaveChangesAsync(token);
-        Assert.Empty(await store.Sources(first.Symbol, token));
+        Assert.Empty(await store.Contexts.Sources(first.Symbol, token));
     }
 
     [Fact]
@@ -241,15 +241,15 @@ public sealed class NewsTests : TestDatabase
     [Fact]
     public async Task ConcurrentObservationsRetainOldRevisionWithoutRefetch()
     {
-        var store = new ResearchStore(Connection);
+        var store = new TestStores(Connection);
         var token = TestContext.Current.CancellationToken;
         var item = new Publication("Fed", "https://www.federalreserve.gov/a", "A", "v1", "Fed", 1);
-        var keys = await Task.WhenAll(store.Archive([item], 10, token), store.Archive([item], 10, token));
+        var keys = await Task.WhenAll(store.Contexts.Archive([item], 10, token), store.Contexts.Archive([item], 10, token));
         Assert.Equal(keys[0], keys[1]);
-        await store.Archive([item with { Text = "v2" }], 20, token);
-        var reopened = new ResearchStore(Connection);
-        Assert.Equal("v1", Assert.Single(await reopened.Revisions(20, token)).Item.Text);
-        Assert.Equal(2, (await reopened.Revisions(21, token)).Length);
+        await store.Contexts.Archive([item with { Text = "v2" }], 20, token);
+        var reopened = new TestStores(Connection);
+        Assert.Equal("v1", Assert.Single(await reopened.Contexts.Revisions(20, token)).Item.Text);
+        Assert.Equal(2, (await reopened.Contexts.Revisions(21, token)).Length);
     }
 
     [Theory]

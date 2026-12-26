@@ -1,3 +1,4 @@
+using Simulator.Application.Storage.Repositories;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using Simulator.Application.Studies;
@@ -9,17 +10,24 @@ namespace Simulator.Persistence.Repositories;
 
 using Research = Simulator.Contracts.Studies.Research;
 
-internal sealed partial class ResearchStore
+internal sealed class ResearchNewsStore(ResearchDbFactory contexts) : IResearchNews
 {
+    public async Task<NewsSelection> SelectNewsAsync(string symbol, CancellationToken token, Guid? runId = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        var directory = await NewsDirectoryQuery.ReadAsync(contexts, symbol, runId, token);
+        return NewsSelection.Create(directory.Storage, directory.Generation, directory.Entries, token);
+    }
+
     public async Task<PinnedNews?> News(string id, CancellationToken token)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         return await db.Set<NewsRow>().FindAsync([Guid.Parse(id)], token) is { } row ? Map(row) : null;
     }
 
     public async Task<NewsSelection.Request?> RequestAsync(string run, CancellationToken token)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         return await RequestAsync(db, Guid.Parse(run), token);
     }
 
@@ -36,7 +44,7 @@ internal sealed partial class ResearchStore
         Func<NewsSelection.Request, Task<PinnedNews?>> collect, CancellationToken token)
     {
         // Session lock outlives the short snapshot transaction. No journal/row locks over HTTP.
-        await using var db = Open();
+        await using var db = contexts.Open();
         await db.Database.OpenConnectionAsync(token);
         var id = Guid.Parse(run.Id);
         if (!await db.Database.SqlQuery<bool>($"""
@@ -85,7 +93,7 @@ internal sealed partial class ResearchStore
 
     public async Task<PinnedNews?> PinNews(Research run, string sources, string[] evidence, string[] events, ProjectSource[] directory, string report, CancellationToken token, NewsSelection? selection = null, Publication.SeriesMatch[]? series = null)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var id = Guid.Parse(run.Id);
@@ -110,7 +118,7 @@ internal sealed partial class ResearchStore
                 foreach (var item in selection.Channels.OrderBy(x => x.Revision))
                 {
                     await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(232,hashtext({item.Revision}::text))", token);
-                    var epoch = await ReadEpochAsync(db, item.Revision, token);
+                    var epoch = await DatabaseAccess.ReadNewsEpochAsync(db, item.Revision, token);
                     if (epoch != item.Epoch)
                     {
                         return null;

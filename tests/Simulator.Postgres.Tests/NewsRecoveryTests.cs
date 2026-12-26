@@ -17,18 +17,18 @@ public sealed class NewsRecoveryTests : TestDatabase
     public async Task LostSessionRetainsSubsetAndRejectsOldCaller()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
+        var store = new TestStores(Connection);
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
-        var history = new PostgresHistory(store);
+        var history = new PostgresHistory(store.Contexts);
         var loader = new HistoryLoader(history, exchange, null);
-        var access = new HistoryAccess(history, exchange, loader, store);
-        var market = new MarketMcp(new NewsSource(null, NewsFixture.Limits), new MarketSource(exchange, store, history, loader), store, log);
+        var access = new HistoryAccess(history, exchange, loader, store.Research);
+        var market = new MarketMcp(new NewsSource(null, NewsFixture.Limits), new MarketSource(exchange, store.Market, history, loader), store.Research, store.News, log);
         var start = DateTimeOffset.UnixEpoch.AddDays(1);
         var form = new Conditions("ATOMUSDT", "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
-        var run = (await store.Create("test", JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult("v"),
+        var run = (await store.Research.Create("test", JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult("v"),
             owner: "owner", profile: Guid.NewGuid(), token: token)).Run!;
-        run = (await store.Change(run, run with
+        run = (await store.Research.Change(run, run with
         {
             ContextRead = true, Sequence = 2, Session = "first", MarketDigest = "market", DataVersion = "1-pin",
         }, token))!;
@@ -36,7 +36,7 @@ public sealed class NewsRecoveryTests : TestDatabase
             ResearchMcp.Invoke(run.Id, generation, session, JsonSerializer.SerializeToElement(new
             {
                 method = "tools/call", id = 1, @params = new { name, arguments },
-            }), store, log, access, market, token);
+            }), store.Research, store.News, log, access, market, token);
         static string Text(IResult reply) => JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(reply).Value)
             .GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
         await using var owner = new ResearchDb(OwnerConnection);
@@ -45,33 +45,49 @@ public sealed class NewsRecoveryTests : TestDatabase
         var first = JsonSerializer.Deserialize<JsonElement>(Text(await Call(1, "first", "context", new { })));
         var selected = new { sources = new[] { "Bybit", "Fed" }, selection = first.GetProperty("selection") };
         var loading = new NewsSource(null, NewsFixture.Limits);
-        var proposed = new NewsSelection.Request(await store.SelectNewsAsync(form.Symbol, token), loading.Settings,
+        var proposed = new NewsSelection.Request(await store.News.SelectNewsAsync(form.Symbol, token), loading.Settings,
             0, form.End.ToUnixTimeMilliseconds());
         // Only one connection for the lock and the saved request. Simulate a competing
         // collector with its own pool while the first one is still inside collect.
-        var collector = new ResearchStore(new Npgsql.NpgsqlConnectionStringBuilder(Connection)
+        var collector = new TestStores(new Npgsql.NpgsqlConnectionStringBuilder(Connection)
         {
             MaxPoolSize = 1, Timeout = 2, ApplicationName = "news-collector",
         }.ConnectionString);
-        Assert.Null(await collector.WithRequestAsync(run, proposed, async snapshot =>
+        Assert.Null(await collector.News.WithRequestAsync(run, proposed, async snapshot =>
         {
             Assert.Contains("Fed", snapshot.Selection.Channels.Select(x => x.Id));
             Assert.NotEmpty(snapshot.Selection.Exclusions);
-            Assert.NotNull(await store.RequestAsync(run.Id, token));
-            Assert.Null(await store.WithRequestAsync(run, proposed, _ => throw new InvalidOperationException(), token));
+            Assert.NotNull(await store.News.RequestAsync(run.Id, token));
+            Assert.Null(await store.News.WithRequestAsync(run, proposed, _ => throw new InvalidOperationException(), token));
             return null; // Simulate an interrupted operation before pinning.
         }, token));
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            collector.News.WithRequestAsync(run, proposed, _ =>
+            {
+                cancellation.Cancel();
+                return Task.FromCanceled<PinnedNews?>(cancellation.Token);
+            }, cancellation.Token));
+        // A different pool must be able to acquire the session lock after cancellation.
+        var reacquired = false;
+        await store.News.WithRequestAsync(run, proposed, _ =>
+        {
+            reacquired = true;
+            return Task.FromResult<PinnedNews?>(null);
+        }, token);
+        Assert.True(reacquired);
+
         var limited = NewsFixture.Limits;
         limited.Sources = limited.ModelItems = 1;
-        market = new MarketMcp(new NewsSource(null, limited), new MarketSource(exchange, store, history, loader), store, log);
+        market = new MarketMcp(new NewsSource(null, limited), new MarketSource(exchange, store.Market, history, loader), store.Research, store.News, log);
         Assert.Single((await market.SelectionAsync(run, token)).Channels);
         var original = Text(await Call(1, "first", "events", selected));
-        Assert.Equal(20, MarketMcp.ReadReport((await store.News(run.Id, token))!).ModelLimit);
+        Assert.Equal(20, MarketMcp.ReadReport((await store.News.News(run.Id, token))!).ModelLimit);
         Assert.Equal(original, Text(await Call(1, "first", "events", selected)));
         await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(owner.Database,
             "UPDATE news_channels SET enabled=false WHERE id='Fed'", token);
         Assert.Equal(original, Text(await Call(1, "first", "events", selected)));
-        run = (await store.Change(run, run with { Session = "second", Generation = 2, ContextRead = false }, token))!;
+        run = (await store.Research.Change(run, run with { Session = "second", Generation = 2, ContextRead = false }, token))!;
         var context = JsonSerializer.Deserialize<JsonElement>(Text(await Call(2, "second", "context", new { })));
         Assert.Equal(selected.sources, context.GetProperty("pinnedSources").Deserialize<string[]>());
         Assert.Equal(first.GetProperty("roles").GetRawText(), context.GetProperty("roles").GetRawText());
@@ -79,10 +95,10 @@ public sealed class NewsRecoveryTests : TestDatabase
         Assert.Equal(original, Text(await Call(2, "second", "events", new { selected.sources, selection = context.GetProperty("selection") })));
         var digest = JsonSerializer.Deserialize<JsonElement>(original).GetProperty("digest").GetString();
         Assert.Equal("accepted", Text(await Call(2, "second", "submitEvents", new { digest, conclusion = "coverage" })));
-        Assert.NotNull((await store.Read(run.Id, token))!.NewsConclusion);
+        Assert.NotNull((await store.Research.Read(run.Id, token))!.NewsConclusion);
 
         await owner.Database.ExecuteSqlAsync($"UPDATE research_news SET digest={new string('0', 64)} WHERE run_id={Guid.Parse(run.Id)}", token);
-        Assert.False((await store.News(run.Id, token))!.IsIntact);
+        Assert.False((await store.News.News(run.Id, token))!.IsIntact);
         foreach (var (tool, arguments) in new (string, object)[]
         {
             ("events", new { }),

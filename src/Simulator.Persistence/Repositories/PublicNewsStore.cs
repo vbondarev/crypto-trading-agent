@@ -1,3 +1,4 @@
+using Simulator.Application.Storage.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Simulator.Persistence.Database;
 using Simulator.Application.Studies;
@@ -6,13 +7,13 @@ using Simulator.Application.Storage.News;
 
 namespace Simulator.Persistence.Repositories;
 
-internal sealed partial class ResearchStore
+internal sealed class PublicNewsStore(ResearchDbFactory contexts) : INewsStorage
 {
     private sealed record EvidenceRow(string Id, string Body, long Observed, long Available);
 
     public async Task<long[]> NewsDaysAsync(Guid revision, long start, long end, CancellationToken token)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         return await db.Database.SqlQuery<long>($"""
             SELECT DISTINCT (stamp/86400000)*86400000 AS "Value" FROM (
                 SELECT phase_at AS stamp FROM news_evidence WHERE revision={revision}
@@ -27,7 +28,7 @@ internal sealed partial class ResearchStore
 
     public async Task<long?> NewsEpochAsync(Guid revision, long selection, CancellationToken token)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         return await db.Database.SqlQuery<long?>($"""
             SELECT coalesce(e.generation,0) AS "Value" FROM news_channels c
             JOIN news_publishers p ON p.id=c.publisher CROSS JOIN news_directory d
@@ -38,17 +39,12 @@ internal sealed partial class ResearchStore
 
     private sealed record DaySize(long Epoch, long Bytes);
 
-    private static Task<long> ReadEpochAsync(ResearchDb db, Guid revision, CancellationToken token) =>
-        db.Database.SqlQuery<long>($"""
-            SELECT generation AS "Value" FROM news_epochs WHERE revision={revision}
-            """).SingleOrDefaultAsync(token);
-
     public async Task<NewsDay?> ReadDayAsync(Guid revision, long epoch, long day,
         Func<long, bool> tryReserve, Func<CancellationToken, Task> enterDirect, CancellationToken token)
     {
         var end = checked(day + NewsDay.Width);
         const System.Data.IsolationLevel isolation = System.Data.IsolationLevel.RepeatableRead;
-        await using (var db = Open())
+        await using (var db = contexts.Open())
         await using (var tx = await db.Database.BeginTransactionAsync(isolation, token))
         {
             var size = await EstimateDayAsync(db, revision, day, end, token);
@@ -66,9 +62,9 @@ internal sealed partial class ResearchStore
 
         // Never queue for the direct reader with a pooled connection or a snapshot held.
         await enterDirect(token);
-        await using var direct = Open();
+        await using var direct = contexts.Open();
         await using var snapshot = await direct.Database.BeginTransactionAsync(isolation, token);
-        if (await ReadEpochAsync(direct, revision, token) != epoch)
+        if (await DatabaseAccess.ReadNewsEpochAsync(direct, revision, token) != epoch)
         {
             return null;
         }
@@ -143,7 +139,7 @@ internal sealed partial class ResearchStore
 
     public async Task<long?> RecordDayAsync(Guid revision, long selection, NewsDay data, CancellationToken token)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
         if (await db.Database.SqlQuery<long>($"""
@@ -207,7 +203,7 @@ internal sealed partial class ResearchStore
                     {scan.Reason},{scan.Pages},{scan.Items}) ON CONFLICT DO NOTHING
                 """, token);
         }
-        var epoch = await ReadEpochAsync(db, revision, token);
+        var epoch = await DatabaseAccess.ReadNewsEpochAsync(db, revision, token);
         await tx.CommitAsync(token);
         return epoch;
     }

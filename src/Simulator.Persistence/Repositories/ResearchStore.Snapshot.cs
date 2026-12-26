@@ -12,7 +12,7 @@ internal sealed partial class ResearchStore
 {
     public async Task<string?> Snapshot(string id, string owner, CancellationToken token = default)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         if (!Guid.TryParseExact(id, "N", out var key))
         {
             return null;
@@ -26,7 +26,7 @@ internal sealed partial class ResearchStore
 
     public async Task<string?> Calculation(string id, CancellationToken token = default)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         return (await db.Set<ResultRow>().FindAsync([Guid.Parse(id)], token))?.Calculation;
     }
 
@@ -37,7 +37,7 @@ internal sealed partial class ResearchStore
             return null;
         }
 
-        await using var db = Open();
+        await using var db = contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var key = Guid.Parse(expected.Id);
@@ -73,7 +73,7 @@ internal sealed partial class ResearchStore
         {
             return false;
         }
-        await using var db = Open();
+        await using var db = contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var key = Guid.Parse(expected.Id);

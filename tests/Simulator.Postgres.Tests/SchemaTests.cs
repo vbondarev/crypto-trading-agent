@@ -42,10 +42,9 @@ public sealed class SchemaTests : TestDatabase
         Assert.Empty(model.GetEntityTypes().SelectMany(entity => entity.GetSeedData()));
         await CheckEmptyAsync(db, token);
 
-        var store = new ResearchStore(Connection);
-        Assert.False(await store.DirectoryReadyAsync(token));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SelectNewsAsync("ETHUSDT", token));
         await using var app = new ResearchDb(Connection);
+        Assert.False(await DatabaseAccess.DirectoryReadyAsync(app, token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new ResearchNewsStore(new(Connection)).SelectNewsAsync("ETHUSDT", token));
         await using (var transaction = await app.Database.BeginTransactionAsync(token))
         {
             foreach (var symbol in new[] { "BTCUSDT", "ETHUSDT", "SOLUSDT" })
@@ -57,7 +56,7 @@ public sealed class SchemaTests : TestDatabase
         await CheckEmptyAsync(db, token);
 
         await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
-        Assert.True(await store.DirectoryReadyAsync(token));
+        Assert.True(await DatabaseAccess.DirectoryReadyAsync(app, token));
         await db.Database.ExecuteSqlRawAsync("DELETE FROM instruments WHERE (exchange,market,symbol)=('Bybit','linear','ETHUSDT')", token);
         await using var write = await app.Database.BeginTransactionAsync(token);
         await Assert.ThrowsAsync<InvalidOperationException>(() => InstrumentStore.GetOrCreateAsync(app, "ETHUSDT", token));
@@ -92,17 +91,17 @@ public sealed class SchemaTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
-        var store = new ResearchStore(Connection);
+        await using var app = new ResearchDb(Connection);
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO coins(symbol,name)
             VALUES ('EXT1','Outside one'),
                    ('EXT2','Outside two')
             """, token);
-        Assert.False(await store.DirectoryReadyAsync(token));
+        Assert.False(await DatabaseAccess.DirectoryReadyAsync(app, token));
         for (var pass = 0; pass < 2; pass++)
         {
             await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
-            Assert.True(await store.DirectoryReadyAsync(token));
+            Assert.True(await DatabaseAccess.DirectoryReadyAsync(app, token));
             Assert.True(await db.Database.SqlQueryRaw<bool>("""
                 SELECT count(*)=102 AND count(*) FILTER (WHERE id BETWEEN 1 AND 100)=100
                     AND count(*) FILTER (WHERE (id,symbol,name) IN (

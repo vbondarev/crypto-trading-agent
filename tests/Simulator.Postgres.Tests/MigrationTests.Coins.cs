@@ -49,8 +49,8 @@ public sealed partial class MigrationTests
 
         await DatabaseAccess.MigrateAsync(OwnerConnection, token);
         await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
-        var store = new ResearchStore(Connection);
-        var selection = await store.SelectNewsAsync("ETHUSDT", token);
+        var store = new TestStores(Connection);
+        var selection = await store.News.SelectNewsAsync("ETHUSDT", token);
         var channel = Assert.Single(selection.Channels, x => x.Id == "project-4");
         Assert.Equal("coin:2", channel.Asset);
         await db.Database.ExecuteSqlAsync($"""
@@ -59,8 +59,8 @@ public sealed partial class MigrationTests
                     'Сообщение','project-evidence',true)
             """, token);
 
-        var current = Assert.Single((await store.SelectNewsAsync("ETHUSDT", token)).Channels, x => x.Id == channel.Id);
-        var day = await store.ReadDayAsync(current.Revision, current.Epoch, 0, _ => false, _ => Task.CompletedTask, token);
+        var current = Assert.Single((await store.News.SelectNewsAsync("ETHUSDT", token)).Channels, x => x.Id == channel.Id);
+        var day = await store.Archive.ReadDayAsync(current.Revision, current.Epoch, 0, _ => false, _ => Task.CompletedTask, token);
         Assert.NotNull(day);
         Assert.Equal(item, Assert.Single(day.Versions).Item);
         Assert.Collection(day.Facts,

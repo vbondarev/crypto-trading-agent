@@ -1,3 +1,4 @@
+using Simulator.Persistence.Database;
 using System.Text.Json;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
@@ -19,8 +20,8 @@ public sealed class ResearchTests : TestDatabase
     public async Task RegistrationAndBtcImportHaveIndependentLocks()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
-        var history = new PostgresHistory(store);
+        var store = new ResearchStore(new(Connection));
+        var history = new PostgresHistory(new ResearchDbFactory(Connection));
         var first = new Minute("BTCUSDT", 0, 60000, 61000, 1.00000000000001m, 2, 1, 1, 0, ResearchContract.Source);
         var registration = store.Create("start", Body, Conditions.Parse(Body, []), _ => Task.FromResult("v"), token: token);
         var import = history.Import([JsonSerializer.Serialize(first)], token);
@@ -34,7 +35,7 @@ public sealed class ResearchTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         var form = Conditions.Parse(Body, []);
-        var store = new ResearchStore(Connection);
+        var store = new ResearchStore(new(Connection));
         var attempts = await Task.WhenAll(Enumerable.Range(0, 8).Select(async i =>
             await store.Create("same", Body, form, _ => Task.FromResult("bundle"), owner: i % 2 == 0 ? "one" : "two", profile: Guid.NewGuid(), token: token)));
         Assert.All(attempts, a => Assert.Equal(202, a.Status));
@@ -48,7 +49,7 @@ public sealed class ResearchTests : TestDatabase
         var mark = await store.LatestVersion(token: TestContext.Current.CancellationToken);
         await Task.WhenAll(active.Select(async r => (await store.Change(r, r.Id == original.Id
             ? r.Finish(ResearchStatus.Cancelled) : r with { Stage = 2 }, token))));
-        var restarted = new ResearchStore(Connection);
+        var restarted = new ResearchStore(new(Connection));
         Assert.Equal(second.Id, Assert.Single((await restarted.ActiveRuns(token: TestContext.Current.CancellationToken))).Id);
         Assert.Equal(original.Id, Assert.Single((await restarted.Changes(mark, "one", token: TestContext.Current.CancellationToken))).Id);
         Assert.Equal(second.Id, Assert.Single((await restarted.Changes(mark, "two", token: TestContext.Current.CancellationToken))).Id);
@@ -62,14 +63,14 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task GapsUseLastValidRevisionAfterRestart()
     {
-        var history = new PostgresHistory(new ResearchStore(Connection));
+        var history = new PostgresHistory(new ResearchDbFactory(Connection));
         var first = new Minute("SOLUSDT", 0, 60000, 61000, 1, 2, 1, 1, 0, ResearchContract.Source);
         Task Insert(Minute item) => history.Import([JsonSerializer.Serialize(item)], token: TestContext.Current.CancellationToken);
         await Insert(first);
         await Insert(first with { Opened = 120000, Closed = 180000, Available = 180000 });
         var version = await history.Revision(token: TestContext.Current.CancellationToken);
         await Insert(first with { Volume = null });
-        var recovered = new PostgresHistory(new ResearchStore(Connection));
+        var recovered = new PostgresHistory(new ResearchDbFactory(Connection));
         var token = TestContext.Current.CancellationToken;
         async Task<(long, long)[]> Missing(long revision) =>
             await History.Gaps(recovered.Read(first.Symbol, 0, 240000, revision, token), 0, 240000).ToArrayAsync(token);
@@ -86,7 +87,7 @@ public sealed class ResearchTests : TestDatabase
     [InlineData("ETHUSDT")]
     public async Task HistoryUsesOnlyVersionsKnownAtTheCutoff(string symbol)
     {
-        var history = new PostgresHistory(new ResearchStore(Connection));
+        var history = new PostgresHistory(new ResearchDbFactory(Connection));
         var first = new Minute(symbol, 0, 60000, 62000, 1, 2, 1, 1, 0, ResearchContract.Source);
         Task Add(long time, decimal volume) => history.Import([JsonSerializer.Serialize(first with { Available = time, Volume = volume })], token: TestContext.Current.CancellationToken);
         await Add(62000, 0);
@@ -108,8 +109,8 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task PageScopeAndSupplementsSurviveRestart()
     {
-        var history = new PostgresHistory(new ResearchStore(Connection));
-        var store = new ResearchStore(Connection);
+        var history = new PostgresHistory(new ResearchDbFactory(Connection));
+        var store = new ResearchStore(new(Connection));
         var run = (await store.Create("page", Body, Conditions.Parse(Body, []), _ => Task.FromResult("v"), token: TestContext.Current.CancellationToken)).Run!;
         var session = (await store.Change(run, run with { Session = "active", ContextRead = true }, token: TestContext.Current.CancellationToken))!;
         var id = session.Id;
@@ -122,7 +123,7 @@ public sealed class ResearchTests : TestDatabase
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             history.Pin(id, "BTCUSDT", 120000, 180000, 6, "late", token, session));
         await Assert.ThrowsAsync<InvalidDataException>(() => history.RecordPage(id, "late", null, "{}", session, token));
-        var copy = new PostgresHistory(new ResearchStore(Connection));
+        var copy = new PostgresHistory(new ResearchDbFactory(Connection));
         Assert.Equal(3, (await copy.Parts(id, "BTCUSDT", 0, 180000, token: TestContext.Current.CancellationToken)).Count());
         Assert.Equal(5, (await copy.Pinned(id, "BTCUSDT", 60000, 120000, token: TestContext.Current.CancellationToken)));
         Assert.Null((await copy.Page("other", "filter", "cursor", true, token: TestContext.Current.CancellationToken)));
@@ -133,7 +134,7 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task OwnerIsolation()
     {
-        var store = new ResearchStore(Connection);
+        var store = new ResearchStore(new(Connection));
         var conditions = Conditions.Parse(Body, []);
         var legacy = (await store.Create("same", Body, conditions, _ => Task.FromResult("bundle"), token: TestContext.Current.CancellationToken)).Run!;
         Assert.Null((await store.Access(legacy.Id, token: TestContext.Current.CancellationToken)));
@@ -158,7 +159,7 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task StartUsesInstructionProvider()
     {
-        var store = new ResearchStore(Connection);
+        var store = new ResearchStore(new(Connection));
         var service = new ResearchService(store, new UnavailableInstructions());
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.Start("test", Body, [], token: TestContext.Current.CancellationToken));
         Assert.Null((await store.Read(token: TestContext.Current.CancellationToken)));
@@ -167,7 +168,7 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task SingleWriterAndReplay()
     {
-        var store = new ResearchStore(Connection);
+        var store = new ResearchStore(new(Connection));
         var errors = new Dictionary<string, string[]>();
         var form = Conditions.Parse(Body, errors);
         Assert.Empty(errors);
@@ -180,7 +181,7 @@ public sealed class ResearchTests : TestDatabase
         Assert.Equal(409, (await store.Create(accepted.key, JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult(string.Empty), token: TestContext.Current.CancellationToken)).Status);
         Assert.NotNull((await store.Change(run, run with { Cancelling = true }, token: TestContext.Current.CancellationToken)));
         Assert.Null((await store.Change(run, run.Finish(ResearchStatus.Completed), token: TestContext.Current.CancellationToken)));
-        Assert.True((await new ResearchStore(Connection).Read(token: TestContext.Current.CancellationToken))!.Cancelling);
+        Assert.True((await new ResearchStore(new(Connection)).Read(token: TestContext.Current.CancellationToken))!.Cancelling);
         Assert.Empty((await store.Archive("fixture", token: TestContext.Current.CancellationToken)));
     }
 
@@ -190,8 +191,8 @@ public sealed class ResearchTests : TestDatabase
     [InlineData("ETHUSDT")]
     public async Task HistoryCoverage(string symbol)
     {
-        var store = new ResearchStore(Connection);
-        var history = new PostgresHistory(store);
+        var store = new ResearchStore(new(Connection));
+        var history = new PostgresHistory(new ResearchDbFactory(Connection));
         var form = Conditions.Parse(Body, []);
         var run = (await store.Create("key", Body, form, _ => Task.FromResult("version"), token: TestContext.Current.CancellationToken)).Run!;
         var start = form.Start.ToUnixTimeMilliseconds();
@@ -227,11 +228,11 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task DamagedCandleReleasesTheSlot()
     {
-        var store = new ResearchStore(Connection);
+        var store = new ResearchStore(new(Connection));
         var form = Conditions.Parse(Body, []);
         var run = (await store.Create("one", Body, form, _ => Task.FromResult("test"), token: TestContext.Current.CancellationToken)).Run!;
-        await Assert.ThrowsAsync<JsonException>(() => new PostgresHistory(store).Import(["{"], token: TestContext.Current.CancellationToken));
-        var failed = (await store.Change(run, (await new PostgresHistory(store).Prepare(run, TestContext.Current.CancellationToken)), token: TestContext.Current.CancellationToken))!;
+        await Assert.ThrowsAsync<JsonException>(() => new PostgresHistory(new ResearchDbFactory(Connection)).Import(["{"], token: TestContext.Current.CancellationToken));
+        var failed = (await store.Change(run, (await new PostgresHistory(new ResearchDbFactory(Connection)).Prepare(run, TestContext.Current.CancellationToken)), token: TestContext.Current.CancellationToken))!;
         Assert.False(failed.Active);
         Assert.Null(failed.Session);
         Assert.Contains("SOLUSDT", failed.Reason);

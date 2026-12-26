@@ -44,6 +44,19 @@ public abstract class TestDatabase : IAsyncLifetime
 
     protected string Connection { get; private set; } = null!;
 
+    private protected static async Task FailWritesAsync(ResearchDb db, CancellationToken token)
+    {
+        // Воспроизводим код исчерпания места только в тестовой БД, без заполнения диска хоста.
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE SQLSTATE '53100'; END; $$;
+            CREATE CONSTRAINT TRIGGER fail_commit AFTER INSERT ON research_changes
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_write();
+            CREATE TRIGGER fail_import BEFORE INSERT ON candle_versions
+                FOR EACH ROW EXECUTE FUNCTION fail_write();
+            """, token);
+    }
+
     public async ValueTask DisposeAsync()
     {
         await using var db = new ResearchDb(OwnerConnection);

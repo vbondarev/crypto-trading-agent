@@ -19,7 +19,7 @@ internal sealed partial class PostgresHistory
     private async IAsyncEnumerable<CandleVersion> Direct(string symbol, int minutes, long from, long to,
         long revision, [EnumeratorCancellation] CancellationToken token)
     {
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         var rows = Range(db, symbol, minutes, from, to, revision).OrderBy(x => x.OpenedAt).ThenBy(x => x.RevisionId);
         long count = 0;
         try
@@ -57,7 +57,7 @@ internal sealed partial class PostgresHistory
             {
                 revision = await Revision(token);
             }
-            await using var db = store.Open();
+            await using var db = contexts.Open();
             if (from == long.MinValue)
             {
                 from = await Range(db, symbol, minutes, from, to, revision).MinAsync(x => (long?)x.OpenedAt, token) ?? to;
@@ -117,7 +117,7 @@ internal sealed partial class PostgresHistory
 
         if (latest)
         {
-            await using var db = store.Open();
+            await using var db = contexts.Open();
             var current = await Range(db, key.Symbol, key.Minutes, key.Start, key.End, long.MaxValue)
                 .MaxAsync(x => (long?)x.RevisionId, token) ?? 0;
             CandleMetrics.Count("metadata", key.Minutes);

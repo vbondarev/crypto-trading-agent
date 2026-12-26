@@ -2,7 +2,7 @@ using Microsoft.Extensions.Caching.Hybrid;
 
 namespace Simulator.WebApi.Integrations;
 
-// Один экземпляр принадлежит одному ResearchStore. Других клиентов и общего L2 нет.
+// Один экземпляр принадлежит одному экземпляру приложения. Других клиентов и общего L2 нет.
 internal sealed class CandleCache(CandleBudget budget, CancellationToken stopping, ResearchJournal? journal = null) : HybridCache, ICandleCache, IDisposable
 {
     private sealed record Request(BlockKey Key, long Weight, Func<CancellationToken, ValueTask<CandleBlock?>> Factory);

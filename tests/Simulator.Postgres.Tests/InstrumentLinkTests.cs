@@ -35,13 +35,13 @@ public sealed class InstrumentLinkTests : TestDatabase
         db.Add(existing);
         await db.SaveChangesAsync(Token);
         Assert.Equal(new SeedCounts(6, 0, 0), (await ApplyAsync(db))["project_sources"]);
-        var store = new ResearchStore(Connection);
+        var store = new TestStores(Connection);
         var start = new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero);
         var form = new Conditions(symbol, "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
-        var run = (await store.Create("link", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
+        var run = (await store.Research.Create("link", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
             owner: "owner", profile: Guid.NewGuid(), token: Token)).Run!;
         var id = Guid.Parse(run.Id);
-        var before = await store.SelectNewsAsync(symbol, Token, id);
+        var before = await store.News.SelectNewsAsync(symbol, Token, id);
         Assert.DoesNotContain(before.Channels, item => item.Category == "project");
         await ConfigureChannelsAsync(db);
         Assert.Equal(new SeedCounts(0, 0, 6), (await ApplyAsync(db))["project_sources"]);
@@ -57,7 +57,7 @@ public sealed class InstrumentLinkTests : TestDatabase
                     AND count(*) FILTER (WHERE last_success=42)=6 FROM project_sources)
                 AND (SELECT NOT enabled FROM news_channels WHERE id='project-2') AS "Value"
             """).SingleAsync(Token));
-        var after = await store.SelectNewsAsync(symbol, Token, id);
+        var after = await store.News.SelectNewsAsync(symbol, Token, id);
         Assert.True(after.Generation > before.Generation);
         Assert.Contains(after.Channels, item => item.Id == channel && item.Asset == asset);
         Assert.DoesNotContain(after.Channels, item => item.Id is "project-2" or "source-80" or "source-244");
@@ -65,7 +65,7 @@ public sealed class InstrumentLinkTests : TestDatabase
         await db.Database.ExecuteSqlAsync($"""
             UPDATE project_sources SET asset='coin:1' WHERE channel_id={channel}
             """, Token);
-        var mismatched = await store.SelectNewsAsync(symbol, Token, id);
+        var mismatched = await store.News.SelectNewsAsync(symbol, Token, id);
         Assert.DoesNotContain(mismatched.Channels, item => item.Id == channel);
     }
 

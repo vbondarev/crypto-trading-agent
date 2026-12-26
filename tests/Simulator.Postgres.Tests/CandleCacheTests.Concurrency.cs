@@ -1,3 +1,4 @@
+using Simulator.Persistence.Database;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -87,7 +88,7 @@ public sealed partial class CandleCacheTests
         using var cache = new CandleCache(Budget(), token);
         var events = new Events();
         using var log = new ResearchJournal(new LoggerConfiguration().WriteTo.Sink(events));
-        var history = new PostgresHistory(new ResearchStore(Connection), cache);
+        var history = new PostgresHistory(new ResearchDbFactory(Connection), cache);
         var seed = new HistoryLoader(history, new Exchange(), null);
         await seed.CreatePages().Read("BTCUSDT", 60, 0, Hour, Hour, token);
         await seed.CreatePages().Read("BTCUSDT", 60, 2 * Hour, 3 * Hour, 3 * Hour, token);
@@ -104,21 +105,22 @@ public sealed partial class CandleCacheTests
     public async Task TwoProfilesCancelOneMcpCall()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
+        var store = new TestStores(Connection);
         var source = new Exchange();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         source.Pause = gate.Task;
         using var cache = new CandleCache(Budget(), token);
         using var journal = new ResearchJournal(new LoggerConfiguration());
-        var history = new PostgresHistory(store, cache);
+        var history = new PostgresHistory(store.Contexts, cache);
         var loader = new HistoryLoader(history, source, null);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = Path.GetDirectoryName(Fixture.Settings) });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddSingleton<IResearchStore>(store);
-        builder.Services.AddSingleton<IResearchReports>(store);
+        builder.Services.AddSingleton<IResearchStore>(store.Research);
+        builder.Services.AddSingleton<IResearchJournal>(store.Research);
+        builder.Services.AddSingleton<IResearchNews>(store.News);
         builder.Services.AddSingleton(journal);
-        builder.Services.AddSingleton(new HistoryAccess(history, source, loader, store));
-        builder.Services.AddSingleton(new MarketMcp(new NewsSource(null), new MarketSource(source, store, history, loader), store, journal));
+        builder.Services.AddSingleton(new HistoryAccess(history, source, loader, store.Research));
+        builder.Services.AddSingleton(new MarketMcp(new NewsSource(null), new MarketSource(source, store.Market, history, loader), store.Research, store.News, journal));
         await using var app = builder.Build();
         app.MapResearchMcp();
         await app.StartAsync(token);
@@ -127,9 +129,9 @@ public sealed partial class CandleCacheTests
             DateTimeOffset.UnixEpoch.AddHours(3), 50, 500, 5, 50, 10, 10, 20);
         async Task<string> Create(string profile)
         {
-            var run = (await store.Create(profile, Call, form, _ => Task.FromResult("v"),
+            var run = (await store.Research.Create(profile, Call, form, _ => Task.FromResult("v"),
                 owner: profile, profile: Guid.NewGuid(), token: token)).Run!;
-            var saved = await store.Change(run, run with { DataVersion = "0-test", Session = profile, Sequence = 1, ContextRead = true }, token);
+            var saved = await store.Research.Change(run, run with { DataVersion = "0-test", Session = profile, Sequence = 1, ContextRead = true }, token);
             return $"/mcp/{saved!.Id}/{saved.Generation}/{profile}";
         }
 

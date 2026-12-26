@@ -8,10 +8,8 @@ namespace Simulator.Persistence.Repositories;
 
 using Research = Simulator.Contracts.Studies.Research;
 
-internal sealed partial class ResearchStore(string connection) : IResearchStore, IResearchFeed, INewsStorage, IMarketInputs, IResearchReports
+internal sealed partial class ResearchStore(ResearchDbFactory contexts) : IResearchStore, IResearchFeed, IResearchReports
 {
-    internal ResearchDb Open() => new(connection);
-
     private static Research Decode(string json) => JsonSerializer.Deserialize<Research>(json, Json)!;
 
     private static IQueryable<RunRow> Runs(ResearchDb db, string? owner = null) =>
@@ -27,7 +25,7 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
 
     public async Task<Research?> FindRequest(string key, CancellationToken token = default)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         return await First(db, Runs(db).Where(r => r.RequestKey == key), token);
     }
 
@@ -41,7 +39,7 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
             key = ResearchKeys.ScopedKey(owner, key);
         }
 
-        await using var db = Open();
+        await using var db = contexts.Open();
         var runs = Runs(db, identity);
         var previous = runs.Where(r => r.RequestKey == key);
         // Не держим блокировку журнала во время чтения и закрепления комплекта инструкций.
@@ -99,7 +97,7 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
             return null;
         }
 
-        await using var db = Open();
+        await using var db = contexts.Open();
         var access = await (from run in db.Set<RunRow>()
                       join account in db.Set<AccountRow>() on run.AccountId equals account.Id
                       where run.Id == key && account.CodexOwnerKey != string.Empty
@@ -109,13 +107,13 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
 
     public async Task<Research?> Latest(string owner, CancellationToken token = default)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         return await First(db, Runs(db, owner), token);
     }
 
     public async Task<Research?> Read(string? id = null, CancellationToken token = default)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         if (id == null)
         {
             return await First(db, Runs(db), token);
@@ -127,21 +125,21 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
     public async Task<List<Research>> Archive(string owner, CancellationToken token = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        await using var db = Open();
+        await using var db = contexts.Open();
         return (await States(db, Runs(db, owner).Where(r => !r.Active && !r.IsProbe &&
             (r.Status == "Completed" || r.Status == "Error" || r.Status == "MarketReady"))).ToListAsync(token)).Select(Decode).ToList();
     }
 
     public async Task<List<Research>> ActiveRuns(CancellationToken token = default)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         return (await States(db, Runs(db).Where(r => r.Active)).ToListAsync(token)).Select(Decode).ToList();
     }
 
     public async Task<List<Research>> Changes(long after, string owner, CancellationToken token = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        await using var db = Open();
+        await using var db = contexts.Open();
         var runs = Runs(db, owner);
         return (await db.Set<ChangeRow>().Where(c => c.Version > after && runs.Any(r => r.Id == c.RunId))
             .OrderBy(c => c.Version).Take(100).Select(c => c.State).ToListAsync(token)).Select(Decode).ToList();
@@ -149,7 +147,7 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
 
     public async Task<long> LatestVersion(CancellationToken token = default)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         return await Last(db, token);
     }
 
@@ -158,7 +156,7 @@ internal sealed partial class ResearchStore(string connection) : IResearchStore,
 
     public async Task<Research?> Change(Research expected, Research next, CancellationToken token = default)
     {
-        await using var db = Open();
+        await using var db = contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var id = Guid.Parse(expected.Id);

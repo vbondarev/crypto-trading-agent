@@ -96,7 +96,7 @@ public sealed class NewsDirectoryTests : TestDatabase
             UPDATE news_channels SET enabled=true,automatic=true,verification='verified',proof='synthetic',checked_at=now()
             WHERE id='Fed'
             """, token);
-        Assert.DoesNotContain((await new ResearchStore(Connection).SelectNewsAsync("ETHUSDT", token)).Channels,
+        Assert.DoesNotContain((await new ResearchNewsStore(new(Connection)).SelectNewsAsync("ETHUSDT", token)).Channels,
             x => x.Id == "Fed");
     }
 
@@ -112,7 +112,7 @@ public sealed class NewsDirectoryTests : TestDatabase
             UPDATE news_channels SET parameters=jsonb_build_object('pageSize',0) WHERE id='Bybit';
             UPDATE news_channels SET automatic=true,verification='verified',checked_at=now(),proof='test' WHERE id='Bybit';
             """, token);
-        var before = await new ResearchStore(Connection).SelectNewsAsync("ATOMUSDT", token);
+        var before = await new ResearchNewsStore(new(Connection)).SelectNewsAsync("ATOMUSDT", token);
         Assert.Equal(7, before.Channels.Count(x => x.Id.StartsWith("fixture-", StringComparison.Ordinal)));
         Assert.DoesNotContain(before.Channels, x => x.Id == "Bybit");
         await db.Database.ExecuteSqlRawAsync("""
@@ -120,7 +120,7 @@ public sealed class NewsDirectoryTests : TestDatabase
             UPDATE news_channels SET automatic=true,verification='verified',checked_at=now(),proof='test' WHERE id='Bybit';
             UPDATE news_channels SET enabled=false WHERE id='fixture-2';
             """, token);
-        var after = await new ResearchStore(Connection).SelectNewsAsync("ATOMUSDT", token);
+        var after = await new ResearchNewsStore(new(Connection)).SelectNewsAsync("ATOMUSDT", token);
         Assert.Contains(after.Channels, x => x.Id == "Bybit");
         Assert.DoesNotContain(after.Channels, x => x.Id == "fixture-2");
         Assert.True(after.Generation > before.Generation);
@@ -131,31 +131,31 @@ public sealed class NewsDirectoryTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
-        var store = new ResearchStore(Connection);
+        var store = new TestStores(Connection);
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE news_channels SET automatic=true,verification='verified',proof='synthetic',checked_at=now()
             WHERE id IN ('source-244','Fed','OKX')
             """, token);
-        var eth = await store.SelectNewsAsync("ETHUSDT", token);
+        var eth = await store.News.SelectNewsAsync("ETHUSDT", token);
         Assert.DoesNotContain(eth.Channels, x => x.Publisher is "244" or "80");
         Assert.Contains("издателя", eth.Exclusions["source-244"]);
         Assert.Contains("издателя", eth.Exclusions["source-80"]);
-        var atom = await store.SelectNewsAsync("ATOMUSDT", token);
+        var atom = await store.News.SelectNewsAsync("ATOMUSDT", token);
         Assert.DoesNotContain(atom.Channels, x => x.Publisher == "244");
         Assert.Contains(atom.Channels, x => x.Id == "Fed" && x.Asset == null);
         Assert.Contains(atom.Channels, x => x.Id == "OKX" && x.Asset == null);
         await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false WHERE id='Fed'", token);
         await DatabaseAccess.MigrateAsync(OwnerConnection, token);
-        var after = await new ResearchStore(Connection).SelectNewsAsync("ATOMUSDT", token);
+        var after = await new ResearchNewsStore(new(Connection)).SelectNewsAsync("ATOMUSDT", token);
         Assert.Equal(atom.Storage, after.Storage);
         Assert.True(after.Generation > atom.Generation);
         Assert.DoesNotContain(after.Channels, x => x.Id == "Fed");
         await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=true WHERE id='Fed'", token);
-        Assert.Contains((await store.SelectNewsAsync("ATOMUSDT", token)).Channels, x => x.Id == "Fed");
+        Assert.Contains((await store.News.SelectNewsAsync("ATOMUSDT", token)).Channels, x => x.Id == "Fed");
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE news_channels SET url='https://example.invalid/other',enabled=true,verification='verified'
             WHERE id='Fed'
             """, token);
-        Assert.DoesNotContain((await store.SelectNewsAsync("ETHUSDT", token)).Channels, x => x.Id == "Fed");
+        Assert.DoesNotContain((await store.News.SelectNewsAsync("ETHUSDT", token)).Channels, x => x.Id == "Fed");
     }
 }

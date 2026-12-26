@@ -58,9 +58,9 @@ internal sealed class NewsDeliveryProbe : TestDatabase
             await db.Database.MigrateAsync(token);
             await DirectoryInitializer.InitializeAsync(db, files,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, token);
-            var store = new ResearchStore(new NpgsqlConnectionStringBuilder(target) { Options = "-c role=research_app" }.ConnectionString);
+            var store = new TestStores(new NpgsqlConnectionStringBuilder(target) { Options = "-c role=research_app" }.ConnectionString);
             // A trial is confined to a fresh isolated database. Each HTTP request still passes normal admission.
-            var defaults = await store.SelectNewsAsync("ETHUSDT", token);
+            var defaults = await store.News.SelectNewsAsync("ETHUSDT", token);
             Assert.DoesNotContain(defaults.Channels, x => x.Publisher is "3" or "117");
             await db.Database.ExecuteSqlAsync($"UPDATE news_channels SET enabled=false WHERE id<>{id}", token);
             var trial = !defaults.Channels.Any(c => c.Id == id);
@@ -76,12 +76,12 @@ internal sealed class NewsDeliveryProbe : TestDatabase
                     WHERE id={id} AND url={reviewedUrl}
                     """, token));
             }
-            var selected = Assert.Single((await store.SelectNewsAsync("ETHUSDT", token)).Channels);
+            var selected = Assert.Single((await store.News.SelectNewsAsync("ETHUSDT", token)).Channels);
             Assert.Equal(reviewedUrl, selected.Url);
             Assert.Equal(trial, selected.Trial);
             Assert.True(NewsSource.Trusted(selected));
 
-            var cache = new NewsCache(store, new CandleBudget(), limits, token);
+            var cache = new NewsCache(store.Archive, new CandleBudget(), limits, token);
             var source = new NewsSource(new PublicClient(limits), limits, cache);
             foreach (var year in new[] { 2026, 2024 })
             {
@@ -93,7 +93,7 @@ internal sealed class NewsDeliveryProbe : TestDatabase
                 }
             }
             await db.Database.ExecuteSqlAsync($"UPDATE news_channels SET enabled=false WHERE id={id}", token);
-            Assert.Empty((await store.SelectNewsAsync("ETHUSDT", token)).Channels);
+            Assert.Empty((await store.News.SelectNewsAsync("ETHUSDT", token)).Channels);
             return 0;
         }
         finally
@@ -118,44 +118,44 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         }
     }
 
-    private static async Task StudyAsync(ResearchStore store, NewsSource news, string channelFormat, DateTimeOffset start, DateTimeOffset end,
+    private static async Task StudyAsync(TestStores store, NewsSource news, string channelFormat, DateTimeOffset start, DateTimeOffset end,
         int repeat, CancellationToken token)
     {
         var (run, response, before, after, utc) = await ExerciseAsync(store, news, start, end, Guid.NewGuid().ToString("N"), token);
-        var row = (await store.News(run.Id, token))!;
+        var row = (await store.News.News(run.Id, token))!;
         var pinned = JsonSerializer.Deserialize<NewsAnalysis.Report>(row.Report, ResearchProtocol.Json)!;
         Assert.Empty(pinned.Events);
         await InspectAsync(store, news, channelFormat, start, end, repeat, token, run, before, after, utc, row, pinned);
     }
 
     internal static async Task<(Research Run, string Response, long Before, long After, DateTimeOffset Utc)> ExerciseAsync(
-        ResearchStore store, NewsSource news, DateTimeOffset start, DateTimeOffset end, string owner, CancellationToken token)
+        TestStores store, NewsSource news, DateTimeOffset start, DateTimeOffset end, string owner, CancellationToken token)
     {
         var form = new Conditions("ETHUSDT", "LONG", start, end, 50, 500, 5, 50, 10, 10, 20);
         var key = Guid.NewGuid().ToString("N");
-        var run = (await store.Create(key, JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
+        var run = (await store.Research.Create(key, JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
             owner: owner, profile: Guid.NewGuid(), token: token)).Run!;
-        run = (await store.Change(run, run with { Sequence = 1, Session = key, DataVersion = (await new PostgresHistory(store).Revision(token)) + "-fixture" }, token))!;
+        run = (await store.Research.Change(run, run with { Sequence = 1, Session = key, DataVersion = (await new PostgresHistory(store.Contexts).Revision(token)) + "-fixture" }, token))!;
         return await ExerciseStartedAsync(store, news, run, token);
     }
 
     internal static async Task<(Research Run, string Response, long Before, long After, DateTimeOffset Utc)> ExerciseStartedAsync(
-        ResearchStore store, NewsSource news, Research run, CancellationToken token)
+        TestStores store, NewsSource news, Research run, CancellationToken token)
     {
         var session = run.Session!;
         var start = run.Conditions.Start;
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
-        var history = new PostgresHistory(store);
+        var history = new PostgresHistory(store.Contexts);
         var loader = new HistoryLoader(history, exchange, null);
-        var access = new HistoryAccess(history, exchange, loader, store);
-        var market = new MarketMcp(news, new MarketSource(exchange, store, history, loader), store, log);
+        var access = new HistoryAccess(history, exchange, loader, store.Research);
+        var market = new MarketMcp(news, new MarketSource(exchange, store.Market, history, loader), store.Research, store.News, log);
         async Task<string> Call(string name, object arguments)
         {
             var reply = await ResearchMcp.Invoke(run.Id, run.Generation, session, JsonSerializer.SerializeToElement(new
             {
                 method = "tools/call", id = 1, @params = new { name, arguments },
-            }), store, log, access, market, token);
+            }), store.Research, store.News, log, access, market, token);
             return JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(reply).Value)
                 .GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
         }
@@ -171,8 +171,8 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         }
         var report = MarketAnalysis.Calculate(run, run.Instruments().Select(Input).ToArray(), token);
         var body = JsonSerializer.Serialize(report, ResearchProtocol.Json);
-        var current = (await store.Read(run.Id, token))!;
-        Assert.Equal(body, await store.SaveCalculationAsync(current, body, token));
+        var current = (await store.Research.Read(run.Id, token))!;
+        Assert.Equal(body, await store.Research.SaveCalculationAsync(current, body, token));
         var choices = report.Horizons.SelectMany(h => h.Cells).Select(c => c.Key + ":" + MarketInterpretation.Verdict(c));
         Assert.Equal("accepted", await Call("submitMarket", new { digest = ResearchProtocol.Hash(body), choices }));
         using var context = JsonDocument.Parse(await Call("context", new { }));
@@ -186,16 +186,16 @@ internal sealed class NewsDeliveryProbe : TestDatabase
         return (run, response, before, after, utc);
     }
 
-    private static async Task InspectAsync(ResearchStore store, NewsSource news, string channelFormat, DateTimeOffset start,
+    private static async Task InspectAsync(TestStores store, NewsSource news, string channelFormat, DateTimeOffset start,
         DateTimeOffset end, int repeat, CancellationToken token, Research run, long before, long after, DateTimeOffset utc,
         PinnedNews row, NewsAnalysis.Report pinned)
     {
-        await using var db = store.Open();
+        await using var db = store.Contexts.Open();
         var since = utc.ToUnixTimeMilliseconds();
         var observed = await db.Set<PublicationObservationRow>().Where(x => x.Observed >= since)
             .Select(x => x.PublicationId).Distinct().ToArrayAsync(token);
         var ids = observed.ToHashSet();
-        var versions = (await store.Revisions(long.MaxValue, token)).Where(v => ids.Contains(v.Id)).ToArray();
+        var versions = (await store.Contexts.Revisions(long.MaxValue, token)).Where(v => ids.Contains(v.Id)).ToArray();
         var dates = versions.Select(v => v.Item.Published).ToArray();
         await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new
         {

@@ -1,3 +1,4 @@
+using Simulator.Persistence.Database;
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -117,12 +118,12 @@ public sealed partial class CandleCacheTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         var clock = new Clock();
         var source = new Exchange { Clock = clock };
-        var store = new ResearchStore(Connection);
+        var store = new TestStores(Connection);
         using var journal = new ResearchJournal(new LoggerConfiguration());
         foreach (var limit in new[] { 32000000, 1500000, 0 })
         {
             using var cache = new CandleCache(Budget(limit), token);
-            var history = new PostgresHistory(store, cache);
+            var history = new PostgresHistory(store.Contexts, cache);
             var loader = new HistoryLoader(history, source, null);
             await new CandleWarmup(source, loader, cache, journal, DefaultOptions(), clock).Warm(token);
             Assert.InRange(cache.Weight, 0, limit);
@@ -154,7 +155,7 @@ public sealed partial class CandleCacheTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         var source = new Exchange { Failed = true };
         using var cache = new CandleCache(Budget(), token);
-        var history = new PostgresHistory(new ResearchStore(Connection), cache);
+        var history = new PostgresHistory(new ResearchDbFactory(Connection), cache);
         using var journal = new ResearchJournal(new LoggerConfiguration());
         var clock = new Clock { Now = 2 * Hour };
         await new CandleWarmup(source, new HistoryLoader(history, source, null), cache, journal, DefaultOptions(), clock).Warm(token);
@@ -165,10 +166,10 @@ public sealed partial class CandleCacheTests : TestDatabase
     public async Task CorrectionsRetainPinnedRows()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
-        var writer = new PostgresHistory(store);
+        var store = new TestStores(Connection);
+        var writer = new PostgresHistory(store.Contexts);
         using var cache = new CandleCache(Budget(), token);
-        var reader = new PostgresHistory(store, cache);
+        var reader = new PostgresHistory(store.Contexts, cache);
         var bar = new Minute(Symbol, 0, 60000, 60000, 10, 20, 5, 11, 1, ResearchContract.Source);
         await writer.ImportAsync([JsonSerializer.Serialize(bar)], token);
         var old = await reader.Revision(token);
@@ -183,7 +184,7 @@ public sealed partial class CandleCacheTests : TestDatabase
     public async Task FiveNewProfilePairs()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
+        var store = new TestStores(Connection);
         var exchange = new Exchange();
         using var log = new ResearchJournal(new LoggerConfiguration());
         using var cache = new CandleCache(Budget(), token);
@@ -193,11 +194,11 @@ public sealed partial class CandleCacheTests : TestDatabase
         var round = 0;
         async Task<(string Result, long[] Rows)> Measure(bool enabled)
         {
-            var history = new PostgresHistory(store, enabled ? cache : null);
+            var history = new PostgresHistory(store.Contexts, enabled ? cache : null);
             var loader = new HistoryLoader(history, exchange, null);
             var download = loader.ForRun();
-            var market = new MarketSource(exchange, store, history, loader);
-            var original = (await store.Create($"key{++round}", Call, form, _ => Task.FromResult("v"),
+            var market = new MarketSource(exchange, store.Market, history, loader);
+            var original = (await store.Research.Create($"key{++round}", Call, form, _ => Task.FromResult("v"),
                 owner: $"profile{round}", token: token)).Run!;
             var run = original;
             using var trace = new CandleSqlTrace(Connection);
@@ -216,15 +217,15 @@ public sealed partial class CandleCacheTests : TestDatabase
                 run = await market.Load(run, token);
             }
             Assert.NotNull(run.Session);
-            run = (await store.Change(original, run with { ContextRead = true, Sequence = 1 }, token))!;
-            Assert.Null(await store.Calculation(run.Id, token));
-            var reply = Assert.IsAssignableFrom<IValueHttpResult>(await new MarketMcp(new NewsSource(null), market, store, log)
+            run = (await store.Research.Change(original, run with { ContextRead = true, Sequence = 1 }, token))!;
+            Assert.Null(await store.Research.Calculation(run.Id, token));
+            var reply = Assert.IsAssignableFrom<IValueHttpResult>(await new MarketMcp(new NewsSource(null), market, store.Research, store.News, log)
                 .Invoke(run, Call, "market", JsonSerializer.SerializeToElement(new { }), token));
             var analysis = JsonSerializer.Serialize(reply.Value);
             Assert.Contains("result", analysis);
             var context = timer.Elapsed.TotalMilliseconds - preparation;
             var prior = stats.MinutesRead;
-            var page = Assert.IsAssignableFrom<IValueHttpResult>(await new HistoryAccess(history, exchange, loader, store)
+            var page = Assert.IsAssignableFrom<IValueHttpResult>(await new HistoryAccess(history, exchange, loader, store.Research)
                 .Query(run, Call, args, token));
             var text = JsonSerializer.Serialize(page.Value);
             Assert.Contains("result", text);
@@ -238,7 +239,7 @@ public sealed partial class CandleCacheTests : TestDatabase
                 var snapshots = new List<Minute>();
                 foreach (var symbol in run.Instruments())
                 {
-                    snapshots.AddRange(await store.Earlier(run.Id, symbol, token));
+                    snapshots.AddRange(await store.Market.Earlier(run.Id, symbol, token));
                 }
                 var edges = snapshots.LongCount(x => x.Closed - x.Opened == 60000);
                 var hours = snapshots.Count - edges;
@@ -251,7 +252,7 @@ public sealed partial class CandleCacheTests : TestDatabase
                 Assert.Equal(enabled ? new long[4] : expected, rows);
                 Assert.Equal(stats.MinutesRead + stats.HoursRead, trace.CandleRows);
             }
-            var calculation = await store.Calculation(run.Id, token) ?? throw new InvalidDataException();
+            var calculation = await store.Research.Calculation(run.Id, token) ?? throw new InvalidDataException();
             Assert.Contains(ResearchProtocol.Hash(calculation), analysis);
             var report = JsonSerializer.Deserialize<MarketAnalysis.Report>(calculation, ResearchProtocol.Json)!;
             Assert.Equal(run.Id, report.Run);
@@ -277,25 +278,25 @@ public sealed partial class CandleCacheTests : TestDatabase
     public async Task RestoresPinnedEdgeAfterCorrectionAndRollback()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
+        var store = new TestStores(Connection);
         using var cache = new CandleCache(Budget(), token);
-        var history = new PostgresHistory(store, cache);
+        var history = new PostgresHistory(store.Contexts, cache);
         var start = DateTimeOffset.UnixEpoch.AddDays(65).AddMinutes(1);
         var form = new Conditions(Symbol, "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
-        var run = (await store.Create("pin", Call, form, _ => Task.FromResult("v"), owner: "a", token: token)).Run!;
+        var run = (await store.Research.Create("pin", Call, form, _ => Task.FromResult("v"), owner: "a", token: token)).Run!;
         var at = start.ToUnixTimeMilliseconds();
         var bar = new Minute(Symbol, at - 60000, at, at, 10, 20, 5, 11, 1, ResearchContract.Source);
         await history.ImportAsync([JsonSerializer.Serialize(bar)], token);
-        await store.PinHours(run.Id, Symbol, -1, [bar], token);
-        Assert.Equal(bar, Assert.Single(await store.Earlier(run, Symbol, history, token)));
+        await store.Market.PinHours(run.Id, Symbol, -1, [bar], token);
+        Assert.Equal(bar, Assert.Single(await store.Market.Earlier(run, Symbol, history, token)));
         Assert.Equal(0, history.Metrics.JsonMinutes);
         var revision = await history.Revision(token);
-        var writer = new PostgresHistory(store);
+        var writer = new PostgresHistory(store.Contexts);
         await Assert.ThrowsAsync<Microsoft.EntityFrameworkCore.DbUpdateException>(() =>
             writer.ImportAsync([JsonSerializer.Serialize(bar with { Close = 0 })], token));
         Assert.Equal(revision, await history.Revision(token));
         await writer.ImportAsync([JsonSerializer.Serialize(bar with { Close = 14 })], token);
-        Assert.Equal(bar, Assert.Single(await store.Earlier(run, Symbol, history, token)));
+        Assert.Equal(bar, Assert.Single(await store.Market.Earlier(run, Symbol, history, token)));
         Assert.Equal(1, history.Metrics.JsonMinutes);
         Assert.Equal(14, (await history.Read(Symbol, at - 60000, at, long.MaxValue, token).SingleAsync(token)).Close);
     }
@@ -304,14 +305,14 @@ public sealed partial class CandleCacheTests : TestDatabase
     public async Task PartialOverlapEvictionAndFallback()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
+        var store = new TestStores(Connection);
         var source = new Exchange();
-        var direct = new PostgresHistory(store);
+        var direct = new PostgresHistory(store.Contexts);
         var rows = await source.Page(Symbol, 0, 72 * Hour, token);
         await direct.Import(rows.Select(row => JsonSerializer.Serialize(row)), token);
         var budget = Budget(1150000);
         using var cache = new CandleCache(budget, token);
-        var history = new PostgresHistory(store, cache);
+        var history = new PostgresHistory(store.Contexts, cache);
         foreach (var start in new[] { 0, 24, 0 })
         {
             long before = history.Metrics.MinutesRead;
@@ -328,7 +329,7 @@ public sealed partial class CandleCacheTests : TestDatabase
         Assert.Equal(rows, await history.Read(Symbol, 0, 72 * Hour, long.MaxValue, token).ToListAsync(token));
         using var failed = new CandleCache(Budget(), token);
         failed.Dispose();
-        Assert.Equal(rows, await new PostgresHistory(store, failed).Read(Symbol, 0, 72 * Hour, long.MaxValue, token).ToListAsync(token));
+        Assert.Equal(rows, await new PostgresHistory(store.Contexts, failed).Read(Symbol, 0, 72 * Hour, long.MaxValue, token).ToListAsync(token));
     }
     [Fact]
     public async Task HttpAndResearchDuringBackgroundDownload()
@@ -338,8 +339,8 @@ public sealed partial class CandleCacheTests : TestDatabase
         var source = new Exchange { Pause = gate.Task };
         using var cache = new CandleCache(Budget(), token);
         using var journal = new ResearchJournal(new LoggerConfiguration());
-        var store = new ResearchStore(Connection);
-        var history = new PostgresHistory(store, cache);
+        var store = new TestStores(Connection);
+        var history = new PostgresHistory(store.Contexts, cache);
         var loader = new HistoryLoader(history, source, null);
         var clock = new Clock { Now = Hour };
         var worker = new CandleWarmup(source, loader, cache, journal, DefaultOptions(), clock);
@@ -358,7 +359,7 @@ public sealed partial class CandleCacheTests : TestDatabase
             response.EnsureSuccessStatusCode();
             var conditions = new Conditions("BTCUSDT", "LONG", DateTimeOffset.UnixEpoch,
                 DateTimeOffset.UnixEpoch.AddHours(1), 50, 500, 5, 50, 10, 10, 20);
-            var run = (await store.Create("during", Call, conditions, _ => Task.FromResult("v"),
+            var run = (await store.Research.Create("during", Call, conditions, _ => Task.FromResult("v"),
                 owner: "during", token: token)).Run!;
             var download = loader.ForRun();
             run = await download.Step(run, token);
@@ -393,7 +394,7 @@ public sealed partial class CandleCacheTests : TestDatabase
         var events = new Events();
         using var journal = new ResearchJournal(new LoggerConfiguration().WriteTo.Sink(events));
         using var cache = new CandleCache(Budget(), token);
-        var loader = new HistoryLoader(new PostgresHistory(new ResearchStore(Connection), cache), source, null);
+        var loader = new HistoryLoader(new PostgresHistory(new ResearchDbFactory(Connection), cache), source, null);
         var warm = new CandleWarmup(source, loader, cache, journal, DefaultOptions(), new Clock { Now = 0 });
         if (expected == "CacheCancelled")
         {

@@ -9,7 +9,7 @@ internal sealed partial class PostgresHistory
 {
     internal override async Task<long?> Pinned(string id, string symbol, long from, long to, CancellationToken token = default)
     {
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         return await Ranges(db, id, symbol).Where(r => r.StartAt <= from && r.EndAt >= to)
             .Select(r => (long?)r.RevisionLimit).SingleOrDefaultAsync(token);
     }
@@ -35,7 +35,7 @@ internal sealed partial class PostgresHistory
 
     internal override async Task Pin(string id, string symbol, long from, long to, long revision, string digest, CancellationToken token, Contracts.Studies.Research expected)
     {
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await CheckSession(db, id, expected, token);
         db.Add(new RangeRow
@@ -50,7 +50,7 @@ internal sealed partial class PostgresHistory
     internal override async Task<List<(long From, long To, long? Revision)>> Parts(string id, string symbol, long from, long to, CancellationToken token = default)
     {
         var segments = new List<(long From, long To, long? Revision)>();
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         var ranges = Ranges(db, id, symbol).Where(r => r.EndAt > from && r.StartAt < to).OrderBy(r => r.StartAt);
         await foreach (var range in ranges.AsAsyncEnumerable().WithCancellation(token))
         {
@@ -74,7 +74,7 @@ internal sealed partial class PostgresHistory
 
     internal override async Task<string?> Page(string run, string filter, string? cursor, bool previous = false, CancellationToken token = default)
     {
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         if (!Guid.TryParseExact(run, "N", out var id))
         {
             return null;
@@ -87,7 +87,7 @@ internal sealed partial class PostgresHistory
 
     internal override async Task RecordPage(string run, string filter, string? cursor, string text, Research expected, CancellationToken token)
     {
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await CheckSession(db, run, expected, token);
         using var doc = JsonDocument.Parse(text);

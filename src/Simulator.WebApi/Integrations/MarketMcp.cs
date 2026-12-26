@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed partial class MarketMcp(NewsSource news, MarketSource source, IResearchReports store, ResearchJournal log)
+internal sealed partial class MarketMcp(NewsSource news, MarketSource source, IResearchReports store, IResearchNews researchNews, ResearchJournal log)
 {
     internal async Task<IResult> Invoke(Research run, JsonElement call, string tool, JsonElement args, CancellationToken token)
     {

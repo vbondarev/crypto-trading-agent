@@ -1,3 +1,4 @@
+using Simulator.Persistence.Database;
 using Simulator.Application.Storage.Repositories;
 using Simulator.Coordinator.Configuration;
 using Simulator.Coordinator.Extensions;
@@ -100,7 +101,7 @@ public sealed class StartupSettingsTests : IAsyncLifetime
         services.AddWebSettings(SettingsExtensions.LoadSettings(environment, ".", fixture.Settings), environment);
         services.AddResearchPresentation();
         services.AddCoordinatorClient();
-        services.AddSingleton(new Simulator.Persistence.Repositories.ResearchStore("Host=localhost"));
+        services.AddSingleton(new ResearchDbFactory("Host=localhost"));
         services.AddSingleton<Simulator.Application.Storage.CandleHistory.History, PostgresHistory>();
         services.AddMarketData();
         await using var provider = services.BuildServiceProvider();
@@ -398,14 +399,18 @@ public sealed class StartupSettingsTests : IAsyncLifetime
             {
                 Assert.NotNull(provider.GetRequiredService<Simulator.Application.Storage.CandleHistory.History>());
             }
-            var store = provider.GetRequiredService<Simulator.Persistence.Repositories.ResearchStore>();
+            var store = provider.GetRequiredService<ResearchStore>();
             Assert.NotNull(provider.GetRequiredService<Simulator.Application.Storage.CandleHistory.History>());
             Assert.Same(store, provider.GetRequiredService<IResearchStore>());
             Assert.Same(store, provider.GetRequiredService<IResearchJournal>());
             Assert.Same(store, provider.GetRequiredService<IResearchFeed>());
             Assert.Same(store, provider.GetRequiredService<IResearchReports>());
-            Assert.Same(store, provider.GetRequiredService<IMarketInputs>());
-            Assert.Same(store, provider.GetRequiredService<INewsStorage>());
+            var inputs = Assert.IsType<MarketInputStore>(provider.GetRequiredService<IMarketInputs>());
+            Assert.Same(inputs, provider.GetRequiredService<IMarketInputs>());
+            var archive = Assert.IsType<PublicNewsStore>(provider.GetRequiredService<INewsStorage>());
+            Assert.Same(archive, provider.GetRequiredService<INewsStorage>());
+            var news = Assert.IsType<ResearchNewsStore>(provider.GetRequiredService<IResearchNews>());
+            Assert.Same(news, provider.GetRequiredService<IResearchNews>());
             Assert.Equal(before, (options.Host, options.Port, options.Database, options.Role, options.Web, options.OpenProjection));
         }
         finally

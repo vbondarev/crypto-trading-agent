@@ -4,11 +4,11 @@ using Simulator.Persistence.Entities;
 
 namespace Simulator.Persistence.CandleHistory;
 
-internal sealed partial class PostgresHistory(ResearchStore store, ICandleCache? cache = null) : History
+internal sealed partial class PostgresHistory(ResearchDbFactory contexts, ICandleCache? cache = null) : History
 {
     internal override async Task SaveBars(Minute[] bars, CancellationToken token)
     {
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.MarketJournalLock, token);
         var ids = new Dictionary<string, long>();
@@ -40,7 +40,7 @@ internal sealed partial class PostgresHistory(ResearchStore store, ICandleCache?
 
     internal override async Task<long> Revision(CancellationToken token = default)
     {
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         return await db.Set<CandleRow>().MaxAsync(c => (long?)c.RevisionId, token) ?? 0;
     }
 }

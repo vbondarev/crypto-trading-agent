@@ -28,7 +28,7 @@ internal sealed partial class PostgresHistory
     internal override async Task<(PageReservation? Lease, List<Minute> Bars, bool Busy)> Reserve(
         string symbol, int minutes, long from, long to, HashSet<long> attempted, CancellationToken token)
     {
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.MarketJournalLock, token);
         var instrument = (await InstrumentStore.GetOrCreateAsync(db, symbol, token)).Id;
@@ -72,7 +72,7 @@ internal sealed partial class PostgresHistory
 
     internal override async Task<HashSet<long>?> Publish(string symbol, PageReservation lease, List<Minute> bars, CancellationToken token)
     {
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.MarketJournalLock, token);
         var now = await Clock(db, token);
@@ -107,7 +107,7 @@ internal sealed partial class PostgresHistory
 
     internal override async Task Release(Guid id, CancellationToken token)
     {
-        await using var db = store.Open();
+        await using var db = contexts.Open();
         await db.Set<CandleLease>().Where(x => x.Id == id).ExecuteDeleteAsync(token);
     }
 }
