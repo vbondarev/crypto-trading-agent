@@ -1,8 +1,9 @@
 using Microsoft.EntityFrameworkCore;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using System.Text.Json;
-using static Simulator.Application.Storage.ResearchStore;
+using static Simulator.Application.Storage.Repositories.ResearchStore;
+using Simulator.Application.Storage.Entities;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 

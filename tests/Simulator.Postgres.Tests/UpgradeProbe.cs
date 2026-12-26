@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Simulator.Application.Storage;
+using Simulator.Application.Storage.Entities;
 
 namespace Simulator.Postgres.Tests;
 

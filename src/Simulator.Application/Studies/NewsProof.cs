@@ -1,4 +1,5 @@
-using Simulator.Application.Storage;
+using Simulator.Application.Storage.News;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Application.Studies;
 

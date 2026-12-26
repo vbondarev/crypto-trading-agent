@@ -1,6 +1,6 @@
-using Simulator.Application.Storage;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Application.Storage.News;
 
 namespace Simulator.Postgres.Tests;
 

@@ -4,12 +4,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Serilog;
 using Simulator.Contracts.Diagnostics;
-using Simulator.Application.Storage;
 using Simulator.WebApi.Background;
 using Simulator.WebApi.Configuration;
 using Simulator.WebApi.Extensions;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 

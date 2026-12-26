@@ -1,15 +1,17 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Serilog;
-using Simulator.Application.Storage;
 using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Application.Storage.Database;
+using Simulator.Application.Storage.News;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
-using History = Simulator.Application.Storage.History;
+using History = Simulator.Application.Storage.CandleHistory.History;
 
 public sealed class NewsRecoveryTests : TestDatabase
 {

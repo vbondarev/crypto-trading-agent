@@ -1,12 +1,15 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
 using Simulator.DatabaseHosting.Integrations;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Application.Storage.Database;
+using Simulator.Application.Storage.Entities;
+using Simulator.Application.Storage.News;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 

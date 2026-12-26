@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using Simulator.Application.Storage;
 using Simulator.Contracts.Studies;
+using Simulator.Application.Storage.Database;
+using Simulator.Application.Storage.Entities;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 

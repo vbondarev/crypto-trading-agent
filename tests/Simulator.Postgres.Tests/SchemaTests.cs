@@ -4,8 +4,11 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
-using Simulator.Application.Storage;
 using Xunit;
+using Simulator.Application.Storage.Database;
+using Simulator.Application.Storage.Entities;
+using Simulator.Application.Storage.Repositories;
+using Simulator.Application.Storage.Seeding;
 
 namespace Simulator.Postgres.Tests;
 

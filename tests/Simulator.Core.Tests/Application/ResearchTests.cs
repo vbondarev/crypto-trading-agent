@@ -1,12 +1,13 @@
 using System.Text.Json;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.ResearchInstructions;
 
 namespace Simulator.Core.Tests.Application;
 
-using History = Simulator.Application.Storage.History;
+using History = Simulator.Application.Storage.CandleHistory.History;
 
 public sealed class ResearchTests : IDisposable
 {

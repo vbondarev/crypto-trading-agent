@@ -4,13 +4,17 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Serilog;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
-using History = Simulator.Application.Storage.History;
+using History = Simulator.Application.Storage.CandleHistory.History;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.Database;
+using Simulator.Application.Storage.Entities;
+using Simulator.Application.Storage.Repositories;
+using Simulator.Application.Storage.Seeding;
 
 namespace Simulator.Postgres.Tests;
 

@@ -5,11 +5,15 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Serilog;
-using Simulator.Application.Storage;
 using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.Database;
+using Simulator.Application.Storage.News;
+using Simulator.Application.Storage.Repositories;
+using Simulator.Application.Storage.Seeding;
 
 namespace Simulator.Postgres.Tests;
 

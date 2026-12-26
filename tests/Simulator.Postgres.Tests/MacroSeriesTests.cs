@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Serilog;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
@@ -14,10 +13,14 @@ using Simulator.DatabaseHosting.Configuration;
 using Simulator.DatabaseHosting.Integrations;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Application.Storage.Database;
+using Simulator.Application.Storage.Entities;
+using Simulator.Application.Storage.Repositories;
+using Simulator.Application.Storage.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
-using History = Simulator.Application.Storage.History;
+using History = Simulator.Application.Storage.CandleHistory.History;
 
 public sealed class MacroSeriesTests : TestDatabase
 {

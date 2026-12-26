@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Xml.Linq;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.WebApi.Integrations;
+using Simulator.Application.Storage.News;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 

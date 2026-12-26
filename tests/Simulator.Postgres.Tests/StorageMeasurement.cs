@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
-using Simulator.Application.Storage;
 using Simulator.Contracts.Studies;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 

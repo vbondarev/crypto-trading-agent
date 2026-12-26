@@ -1,8 +1,11 @@
 using System.Text.Json;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.Entities;
+using Simulator.Application.Storage.News;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 

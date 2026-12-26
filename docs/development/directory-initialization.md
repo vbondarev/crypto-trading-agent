@@ -18,7 +18,7 @@
 
 ## Контракт файлов
 
-Для coins.json требуется версия 4, для instruments.json и project_sources.json версия 2, для остальных файлов версия 1. Данные находятся в массиве rows. [Реестр](../../src/Simulator.Application/Storage/SeedTable.cs) задаёт порядок и точный набор полей, включая nullable-поля. В явном режиме после init следуют пары имени таблицы и пути. Пример для изменения двух таблиц после полной загрузки в доверенном каталоге опубликованной сборки
+Для coins.json требуется версия 4, для instruments.json и project_sources.json версия 2, для остальных файлов версия 1. Данные находятся в массиве rows. [Реестр](../../src/Simulator.Application/Storage/Seeding/SeedTable.cs) задаёт порядок и точный набор полей, включая nullable-поля. В явном режиме после init следуют пары имени таблицы и пути. Пример для изменения двух таблиц после полной загрузки в доверенном каталоге опубликованной сборки
 
 ```powershell
 ./Simulator.Migrator init news_channels ./update/news_channels.json news_publishers ./update/news_publishers.json

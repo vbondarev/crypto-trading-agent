@@ -1,12 +1,14 @@
 using System.Text.Json;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.Database;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
-using History = Simulator.Application.Storage.History;
+using History = Simulator.Application.Storage.CandleHistory.History;
 using Research = Simulator.Contracts.Studies.Research;
 
 public sealed class MarketTests : TestDatabase

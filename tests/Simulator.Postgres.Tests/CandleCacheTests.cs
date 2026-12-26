@@ -9,12 +9,13 @@ using Simulator.Hosting.Extensions;
 using Serilog;
 using Serilog.Events;
 using Simulator.Contracts.Diagnostics;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Background;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 

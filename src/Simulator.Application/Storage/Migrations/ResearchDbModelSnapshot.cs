@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
-using Simulator.Application.Storage;
+using Simulator.Application.Storage.Database;
 
 #nullable disable
 
@@ -27,7 +27,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-        modelBuilder.Entity("Simulator.Application.Storage.AccountRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.AccountRow", b =>
             {
                 var id = b.Property<long>("Id")
                     .ValueGeneratedOnAdd()
@@ -53,7 +53,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("accounts");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.CandleLease", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.CandleLease", b =>
             {
                 b.Property<Guid>("Id")
                     .ValueGeneratedOnAdd()
@@ -89,7 +89,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("candle_leases");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.CandleRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.CandleRow", b =>
             {
                 var revisionId = b.Property<long>("RevisionId")
                     .ValueGeneratedOnAdd()
@@ -156,7 +156,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.ChangeRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.ChangeRow", b =>
             {
                 b.Property<long>("Version")
                     .HasColumnType("bigint")
@@ -182,7 +182,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("research_changes");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.CoverageScanRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.CoverageScanRow", b =>
             {
                 b.Property<string>("Source")
                     .HasColumnType("text")
@@ -209,7 +209,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("coverage_scans");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.EventRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.EventRow", b =>
             {
                 b.Property<string>("Id")
                     .HasColumnType("text")
@@ -225,7 +225,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("event_versions");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.InputRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.InputRow", b =>
             {
                 b.Property<Guid>("RunId")
                     .HasColumnType("uuid")
@@ -251,7 +251,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("market_inputs");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.InstrumentRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.InstrumentRow", b =>
             {
                 var id = b.Property<long>("Id")
                     .ValueGeneratedOnAdd()
@@ -286,7 +286,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.NewsRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.NewsRow", b =>
             {
                 b.Property<Guid>("RunId")
                     .HasColumnType("uuid")
@@ -317,7 +317,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("research_news");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.PageRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.PageRow", b =>
             {
                 b.Property<Guid>("RunId")
                     .HasColumnType("uuid")
@@ -349,7 +349,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("history_pages");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.ParametersRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.ParametersRow", b =>
             {
                 b.Property<Guid>("RunId")
                     .HasColumnType("uuid")
@@ -404,7 +404,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.ProjectSourceRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.ProjectSourceRow", b =>
             {
                 b.Property<string>("Symbol")
                     .HasColumnType("text")
@@ -448,7 +448,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("project_sources");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.PublicationObservationRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.PublicationObservationRow", b =>
             {
                 b.Property<string>("PublicationId")
                     .HasColumnType("text")
@@ -463,7 +463,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("publication_observations");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.PublicationRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.PublicationRow", b =>
             {
                 b.Property<string>("Id")
                     .HasColumnType("text")
@@ -479,7 +479,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.ToTable("publication_versions");
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.RangeRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.RangeRow", b =>
             {
                 b.Property<Guid>("RunId")
                     .HasColumnType("uuid")
@@ -516,7 +516,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.ResultRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.ResultRow", b =>
             {
                 b.Property<Guid>("RunId")
                     .HasColumnType("uuid")
@@ -552,7 +552,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.RunRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.RunRow", b =>
             {
                 b.Property<Guid>("Id")
                     .ValueGeneratedOnAdd()
@@ -727,117 +727,117 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.CandleLease", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.CandleLease", b =>
             {
-                b.HasOne("Simulator.Application.Storage.InstrumentRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.InstrumentRow", null)
                     .WithMany()
                     .HasForeignKey("InstrumentId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.CandleRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.CandleRow", b =>
             {
-                b.HasOne("Simulator.Application.Storage.InstrumentRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.InstrumentRow", null)
                     .WithMany()
                     .HasForeignKey("InstrumentId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.ChangeRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.ChangeRow", b =>
             {
-                b.HasOne("Simulator.Application.Storage.RunRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.RunRow", null)
                     .WithMany()
                     .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.InputRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.InputRow", b =>
             {
-                b.HasOne("Simulator.Application.Storage.InstrumentRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.InstrumentRow", null)
                     .WithMany()
                     .HasForeignKey("InstrumentId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
-                b.HasOne("Simulator.Application.Storage.RunRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.RunRow", null)
                     .WithMany()
                     .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.NewsRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.NewsRow", b =>
             {
-                b.HasOne("Simulator.Application.Storage.RunRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.RunRow", null)
                     .WithMany()
                     .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.PageRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.PageRow", b =>
             {
-                b.HasOne("Simulator.Application.Storage.RunRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.RunRow", null)
                     .WithMany()
                     .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.ParametersRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.ParametersRow", b =>
             {
-                b.HasOne("Simulator.Application.Storage.RunRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.RunRow", null)
                     .WithMany()
                     .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.PublicationObservationRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.PublicationObservationRow", b =>
             {
-                b.HasOne("Simulator.Application.Storage.PublicationRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.PublicationRow", null)
                     .WithMany()
                     .HasForeignKey("PublicationId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.RangeRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.RangeRow", b =>
             {
-                b.HasOne("Simulator.Application.Storage.InstrumentRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.InstrumentRow", null)
                     .WithMany()
                     .HasForeignKey("InstrumentId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
-                b.HasOne("Simulator.Application.Storage.RunRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.RunRow", null)
                     .WithMany()
                     .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.ResultRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.ResultRow", b =>
             {
-                b.HasOne("Simulator.Application.Storage.RunRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.RunRow", null)
                     .WithMany()
                     .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Application.Storage.RunRow", b =>
+        modelBuilder.Entity("Simulator.Application.Storage.Entities.RunRow", b =>
             {
-                b.HasOne("Simulator.Application.Storage.AccountRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.AccountRow", null)
                     .WithMany()
                     .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
-                b.HasOne("Simulator.Application.Storage.InstrumentRow", null)
+                b.HasOne("Simulator.Application.Storage.Entities.InstrumentRow", null)
                     .WithMany()
                     .HasForeignKey("InstrumentId")
                     .OnDelete(DeleteBehavior.Cascade)

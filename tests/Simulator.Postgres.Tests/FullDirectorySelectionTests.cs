@@ -1,14 +1,14 @@
 using System.Text.Json;
 using Serilog;
-using Simulator.Application.Storage;
 using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
-using History = Simulator.Application.Storage.History;
+using History = Simulator.Application.Storage.CandleHistory.History;
 
 public sealed class FullDirectorySelectionTests : TestDatabase
 {

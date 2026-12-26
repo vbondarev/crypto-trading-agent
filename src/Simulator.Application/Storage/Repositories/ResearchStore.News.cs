@@ -1,0 +1,132 @@
+using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
+using Simulator.Application.Studies;
+using Simulator.Application.Storage.Database;
+using Simulator.Application.Storage.Entities;
+using Simulator.Application.Storage.News;
+
+namespace Simulator.Application.Storage.Repositories;
+
+using Research = Simulator.Contracts.Studies.Research;
+
+internal sealed partial class ResearchStore
+{
+    internal async Task<NewsRow?> News(string id, CancellationToken token)
+    {
+        await using var db = Open();
+        return await db.Set<NewsRow>().FindAsync([Guid.Parse(id)], token);
+    }
+
+    internal async Task<NewsSelection.Request?> RequestAsync(string run, CancellationToken token)
+    {
+        await using var db = Open();
+        var snapshot = await db.Database.SqlQuery<string>($"""
+            SELECT snapshot AS "Value" FROM news_requests WHERE run_id={Guid.Parse(run)}
+            """).SingleOrDefaultAsync(token);
+        return snapshot == null ? null : JsonSerializer.Deserialize<NewsSelection.Request>(snapshot, Json)
+            ?? throw new InvalidDataException();
+    }
+
+    internal async Task<NewsRow?> WithRequestAsync(Research run, NewsSelection.Request proposed,
+        Func<NewsSelection.Request, Task<NewsRow?>> collect, CancellationToken token)
+    {
+        // Session lock outlives the short snapshot transaction. No journal/row locks over HTTP.
+        await using var db = Open();
+        await db.Database.OpenConnectionAsync(token);
+        var id = Guid.Parse(run.Id);
+        if (!await db.Database.SqlQuery<bool>($"""
+            SELECT pg_try_advisory_lock(233,hashtext({id}::text)) AS "Value"
+            """).SingleAsync(token))
+        {
+            return null;
+        }
+        try
+        {
+            await using (var tx = await db.Database.BeginTransactionAsync(token))
+            {
+                await db.LockJournal(ResearchDb.ResearchJournalLock, token);
+                if (!await db.Set<RunRow>().AnyAsync(x => x.Id == id && x.Active && !x.Cancelling && x.SequenceNo == 2 &&
+                    x.Generation == run.Generation && x.CoordinatorSessionId == run.Session && x.ContextRead &&
+                    x.MarketDigest == run.MarketDigest, token))
+                {
+                    return null;
+                }
+                if (await db.Set<NewsRow>().FindAsync([id], token) is { } existing)
+                {
+                    return existing;
+                }
+                await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
+                var body = JsonSerializer.Serialize(proposed, Json);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO news_requests(run_id,snapshot)
+                    SELECT {id},{body} FROM news_directory WHERE generation={proposed.Selection.Generation}
+                        AND storage_id={proposed.Selection.Storage}
+                    ON CONFLICT DO NOTHING
+                    """, token);
+                await tx.CommitAsync(token);
+            }
+            var saved = await RequestAsync(run.Id, token);
+            return saved == null || saved.Selection.Generation != proposed.Selection.Generation ||
+                saved.Selection.Storage != proposed.Selection.Storage ||
+                !saved.Selection.Channels.Select(x => x.Id).SequenceEqual(proposed.Selection.Channels.Select(x => x.Id))
+                ? null : await collect(saved);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock(233,hashtext({id}::text))", CancellationToken.None);
+        }
+    }
+
+    internal async Task<NewsRow?> PinNews(Research run, string sources, string[] evidence, string[] events, ProjectSourceRow[] directory, string report, CancellationToken token, NewsSelection? selection = null, Publication.SeriesMatch[]? series = null)
+    {
+        await using var db = Open();
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await db.LockJournal(ResearchDb.ResearchJournalLock, token);
+        var id = Guid.Parse(run.Id);
+        if (!await db.Set<RunRow>().AnyAsync(x => x.Id == id && x.Active && !x.Cancelling && x.SequenceNo == 2 &&
+            x.Generation == run.Generation && x.CoordinatorSessionId == run.Session && x.ContextRead && x.MarketDigest == run.MarketDigest, token))
+        {
+            return null;
+        }
+        var row = await db.Set<NewsRow>().FindAsync([id], token);
+        if (row == null)
+        {
+            if (selection != null)
+            {
+                await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
+                var current = await db.Database.SqlQuery<long>($"""
+                    SELECT generation AS "Value" FROM news_directory WHERE storage_id={selection.Storage}
+                    """).SingleOrDefaultAsync(token);
+                if (current != selection.Generation)
+                {
+                    return null;
+                }
+                foreach (var item in selection.Channels.OrderBy(x => x.Revision))
+                {
+                    await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(232,hashtext({item.Revision}::text))", token);
+                    var epoch = await db.Database.SqlQuery<long>($"""
+                        SELECT generation AS "Value" FROM news_epochs WHERE revision={item.Revision}
+                        """).SingleOrDefaultAsync(token);
+                    if (epoch != item.Epoch)
+                    {
+                        return null;
+                    }
+                }
+            }
+            foreach (var body in events)
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"INSERT INTO event_versions (id, body) VALUES ({Hash(body)}, {body}) ON CONFLICT DO NOTHING", token);
+            }
+            row = new NewsRow
+            {
+                RunId = id, Sources = sources, Evidence = JsonSerializer.Serialize(new { evidence, directory, selection, series, versions = events.Select(Hash) }, Json),
+                Report = report, Digest = Hash(report),
+            };
+            db.Add(row);
+            await db.SaveChangesAsync(token);
+        }
+        await tx.CommitAsync(token);
+        return row;
+    }
+}
