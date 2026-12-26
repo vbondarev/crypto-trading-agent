@@ -34,7 +34,7 @@ internal sealed partial class NewsSource(IHttpClientFactory? clients, NewsOption
     }
 
     internal static async Task<Publication.Batch> Exchange(HttpClient client, NewsChannel channel, NewsOptions options, long from, CancellationToken token,
-        Func<Publication[], long, ProjectSourceRow?, Task>? save = null,
+        Func<Publication[], long, ProjectSource?, Task>? save = null,
         Func<long, long, int, int, Task>? complete = null, Func<CancellationToken, Task>? before = null)
     {
         var source = channel.Id;
@@ -151,7 +151,7 @@ internal sealed partial class NewsSource(IHttpClientFactory? clients, NewsOption
             var fresh = 0;
             foreach (var pub in page)
             {
-                items.TryAdd(ResearchStore.Hash(pub.Text), pub);
+                items.TryAdd(ResearchProtocol.Hash(pub.Text), pub);
                 if (seen.Add(pub.Url))
                 {
                     fresh++;
@@ -192,7 +192,7 @@ internal sealed partial class NewsSource(IHttpClientFactory? clients, NewsOption
         return new(items.Values.ToArray(), new(source, status + ". Полнота редакций не доказана"));
     }
 
-    internal static Publication[] Parse(string source, string address, string text, ProjectSourceRow? entry = null, string? articleHost = null, Action? rejected = null)
+    internal static Publication[] Parse(string source, string address, string text, ProjectSource? entry = null, string? articleHost = null, Action? rejected = null)
     {
         if (source is "Bybit" or "OKX")
         {

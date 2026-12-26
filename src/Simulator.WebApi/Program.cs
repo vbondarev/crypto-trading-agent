@@ -42,7 +42,7 @@ public static class Program
             journal.Write(Operation.ServiceStarted);
             await app.WaitForShutdownAsync(token);
         });
-    });
+    }, HistoryServices.DatabaseStartupDiagnostic);
 
     private static void ConfigureWeb(WebApplication app, ResearchJournal journal)
     {

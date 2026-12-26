@@ -1,12 +1,14 @@
 using System.Text.Json;
-using Simulator.Application.Storage;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Seeding;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
 
 namespace Simulator.Postgres.Tests;
-
-using History = Simulator.Application.Storage.History;
 
 public sealed class ResearchTests : TestDatabase
 {
@@ -16,17 +18,51 @@ public sealed class ResearchTests : TestDatabase
         """);
 
     [Fact]
+    public async Task RepeatedMigrationAndSeedKeepStoredResearch()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = Stores().Research;
+        var created = await store.Create("restart", Body, Conditions.Parse(Body, []), _ => Task.FromResult("v"), token: token);
+        var id = created.Run!.Id;
+        var before = await store.Read(id, token);
+        Assert.NotNull(before);
+        await DatabaseAccess.MigrateAsync(OwnerConnection, token);
+        await using var db = new ResearchDb(OwnerConnection);
+        await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
+        Assert.Equal(["20261225190000_Init"], await db.Database.GetAppliedMigrationsAsync(token));
+        var after = await Stores().Research.Read(id, token);
+        Assert.Equal(JsonSerializer.Serialize(before), JsonSerializer.Serialize(after));
+    }
+
+    [Fact]
+    public async Task EarlyExitReleasesOnlyHistoryConnection()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var history = Stores(new Npgsql.NpgsqlConnectionStringBuilder(Connection) { MaxPoolSize = 1, Timeout = 3 }.ConnectionString);
+        var first = new Minute("BTCUSDT", 0, 60000, 61000, 1, 2, 1, 1, 0, ResearchContract.Source);
+        var next = new Minute("BTCUSDT", 60000, 120000, 121000, 1, 2, 1, 1, 0, ResearchContract.Source);
+        await history.Importer.Import([JsonSerializer.Serialize(first), JsonSerializer.Serialize(next)], token);
+        var revision = await history.Reader.Revision(token);
+        await using (var stream = history.Reader.Read(first.Symbol, 0, 120000, revision, token).GetAsyncEnumerator(token))
+        {
+            Assert.True(await stream.MoveNextAsync());
+            Assert.Equal(first, stream.Current);
+        }
+        Assert.Equal(revision, await history.Reader.Revision(token));
+    }
+
+    [Fact]
     public async Task RegistrationAndBtcImportHaveIndependentLocks()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var store = Stores().Research;
+        var history = Stores();
         var first = new Minute("BTCUSDT", 0, 60000, 61000, 1.00000000000001m, 2, 1, 1, 0, ResearchContract.Source);
         var registration = store.Create("start", Body, Conditions.Parse(Body, []), _ => Task.FromResult("v"), token: token);
-        var import = history.Import([JsonSerializer.Serialize(first)], token);
+        var import = history.Importer.Import([JsonSerializer.Serialize(first)], token);
         await Task.WhenAll(registration, import);
         Assert.Equal(202, (await registration).Status);
-        Assert.Equal(first, await history.Read(first.Symbol, 0, 60000, long.MaxValue, token).SingleAsync(token));
+        Assert.Equal(first, await history.Reader.Read(first.Symbol, 0, 60000, long.MaxValue, token).SingleAsync(token));
     }
 
     [Fact]
@@ -34,7 +70,7 @@ public sealed class ResearchTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         var form = Conditions.Parse(Body, []);
-        var store = new ResearchStore(Connection);
+        var store = Stores().Research;
         var attempts = await Task.WhenAll(Enumerable.Range(0, 8).Select(async i =>
             await store.Create("same", Body, form, _ => Task.FromResult("bundle"), owner: i % 2 == 0 ? "one" : "two", profile: Guid.NewGuid(), token: token)));
         Assert.All(attempts, a => Assert.Equal(202, a.Status));
@@ -48,7 +84,7 @@ public sealed class ResearchTests : TestDatabase
         var mark = await store.LatestVersion(token: TestContext.Current.CancellationToken);
         await Task.WhenAll(active.Select(async r => (await store.Change(r, r.Id == original.Id
             ? r.Finish(ResearchStatus.Cancelled) : r with { Stage = 2 }, token))));
-        var restarted = new ResearchStore(Connection);
+        var restarted = Stores().Research;
         Assert.Equal(second.Id, Assert.Single((await restarted.ActiveRuns(token: TestContext.Current.CancellationToken))).Id);
         Assert.Equal(original.Id, Assert.Single((await restarted.Changes(mark, "one", token: TestContext.Current.CancellationToken))).Id);
         Assert.Equal(second.Id, Assert.Single((await restarted.Changes(mark, "two", token: TestContext.Current.CancellationToken))).Id);
@@ -62,17 +98,17 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task GapsUseLastValidRevisionAfterRestart()
     {
-        var history = new History(new ResearchStore(Connection));
+        var history = Stores();
         var first = new Minute("SOLUSDT", 0, 60000, 61000, 1, 2, 1, 1, 0, ResearchContract.Source);
-        Task Insert(Minute item) => history.Import([JsonSerializer.Serialize(item)], token: TestContext.Current.CancellationToken);
+        Task Insert(Minute item) => history.Importer.Import([JsonSerializer.Serialize(item)], token: TestContext.Current.CancellationToken);
         await Insert(first);
         await Insert(first with { Opened = 120000, Closed = 180000, Available = 180000 });
-        var version = await history.Revision(token: TestContext.Current.CancellationToken);
+        var version = await history.Reader.Revision(token: TestContext.Current.CancellationToken);
         await Insert(first with { Volume = null });
-        var recovered = new History(new ResearchStore(Connection));
+        var recovered = Stores().Reader;
         var token = TestContext.Current.CancellationToken;
         async Task<(long, long)[]> Missing(long revision) =>
-            await History.Gaps(recovered.Read(first.Symbol, 0, 240000, revision, token), 0, 240000).ToArrayAsync(token);
+            await CandleCoverage.Gaps(recovered.Read(first.Symbol, 0, 240000, revision, token), 0, 240000, token).ToArrayAsync(token);
         Assert.Equal([(60000L, 120000L), (180000L, 240000L)], await Missing(version));
         Assert.Equal([(0L, 120000L), (180000L, 240000L)], await Missing(long.MaxValue));
         await Insert(first);
@@ -86,16 +122,16 @@ public sealed class ResearchTests : TestDatabase
     [InlineData("ETHUSDT")]
     public async Task HistoryUsesOnlyVersionsKnownAtTheCutoff(string symbol)
     {
-        var history = new History(new ResearchStore(Connection));
+        var history = Stores();
         var first = new Minute(symbol, 0, 60000, 62000, 1, 2, 1, 1, 0, ResearchContract.Source);
-        Task Add(long time, decimal volume) => history.Import([JsonSerializer.Serialize(first with { Available = time, Volume = volume })], token: TestContext.Current.CancellationToken);
+        Task Add(long time, decimal volume) => history.Importer.Import([JsonSerializer.Serialize(first with { Available = time, Volume = volume })], token: TestContext.Current.CancellationToken);
         await Add(62000, 0);
         await Add(90000, 3);
-        var revision = await history.Revision(token: TestContext.Current.CancellationToken);
+        var revision = await history.Reader.Revision(token: TestContext.Current.CancellationToken);
         await Add(125000, 99);
         var token = TestContext.Current.CancellationToken;
         async Task<Minute[]> Read(long end, long? decision = null, long version = long.MaxValue) =>
-            await history.Read(symbol, 0, 60000, version, token, end, decision).ToArrayAsync(token);
+            await history.Reader.Read(symbol, 0, 60000, version, token, end, decision).ToArrayAsync(token);
         Assert.Empty(await Read(120000, 62000));
         Assert.Equal(0, Assert.Single(await Read(120000, 90000)).Volume);
         Assert.Equal(3, Assert.Single(await Read(120000, 90001)).Volume);
@@ -108,21 +144,21 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task PageScopeAndSupplementsSurviveRestart()
     {
-        var history = new History(new ResearchStore(Connection));
-        var store = new ResearchStore(Connection);
+        var history = Stores();
+        var store = Stores().Research;
         var run = (await store.Create("page", Body, Conditions.Parse(Body, []), _ => Task.FromResult("v"), token: TestContext.Current.CancellationToken)).Run!;
         var session = (await store.Change(run, run with { Session = "active", ContextRead = true }, token: TestContext.Current.CancellationToken))!;
         var id = session.Id;
-        await history.RecordPage(id, "filter", null, """{"next":"cursor"}""", TestContext.Current.CancellationToken, session);
-        await history.Pin(id, "BTCUSDT", 60000, 120000, 5, "digest", TestContext.Current.CancellationToken, session);
+        await history.Pages.RecordPage(id, "filter", null, """{"next":"cursor"}""", session, TestContext.Current.CancellationToken);
+        await history.Pages.Pin(id, "BTCUSDT", 60000, 120000, 5, "digest", TestContext.Current.CancellationToken, session);
         await Assert.ThrowsAsync<Microsoft.EntityFrameworkCore.DbUpdateException>(() =>
-            history.Pin(id, "BTCUSDT", 0, 120000, 6, "other", TestContext.Current.CancellationToken, session));
+            history.Pages.Pin(id, "BTCUSDT", 0, 120000, 6, "other", TestContext.Current.CancellationToken, session));
         var token = TestContext.Current.CancellationToken;
         Assert.NotNull(await store.Change(session, session with { Cancelling = true }, token));
         await Assert.ThrowsAsync<InvalidDataException>(() =>
-            history.Pin(id, "BTCUSDT", 120000, 180000, 6, "late", token, session));
-        await Assert.ThrowsAsync<InvalidDataException>(() => history.RecordPage(id, "late", null, "{}", token, session));
-        var copy = new History(new ResearchStore(Connection));
+            history.Pages.Pin(id, "BTCUSDT", 120000, 180000, 6, "late", token, session));
+        await Assert.ThrowsAsync<InvalidDataException>(() => history.Pages.RecordPage(id, "late", null, "{}", session, token));
+        var copy = Stores().Pages;
         Assert.Equal(3, (await copy.Parts(id, "BTCUSDT", 0, 180000, token: TestContext.Current.CancellationToken)).Count());
         Assert.Equal(5, (await copy.Pinned(id, "BTCUSDT", 60000, 120000, token: TestContext.Current.CancellationToken)));
         Assert.Null((await copy.Page("other", "filter", "cursor", true, token: TestContext.Current.CancellationToken)));
@@ -133,7 +169,7 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task OwnerIsolation()
     {
-        var store = new ResearchStore(Connection);
+        var store = Stores().Research;
         var conditions = Conditions.Parse(Body, []);
         var legacy = (await store.Create("same", Body, conditions, _ => Task.FromResult("bundle"), token: TestContext.Current.CancellationToken)).Run!;
         Assert.Null((await store.Access(legacy.Id, token: TestContext.Current.CancellationToken)));
@@ -158,7 +194,7 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task StartUsesInstructionProvider()
     {
-        var store = new ResearchStore(Connection);
+        var store = Stores().Research;
         var service = new ResearchService(store, new UnavailableInstructions());
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.Start("test", Body, [], token: TestContext.Current.CancellationToken));
         Assert.Null((await store.Read(token: TestContext.Current.CancellationToken)));
@@ -167,7 +203,7 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task SingleWriterAndReplay()
     {
-        var store = new ResearchStore(Connection);
+        var store = Stores().Research;
         var errors = new Dictionary<string, string[]>();
         var form = Conditions.Parse(Body, errors);
         Assert.Empty(errors);
@@ -180,7 +216,7 @@ public sealed class ResearchTests : TestDatabase
         Assert.Equal(409, (await store.Create(accepted.key, JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult(string.Empty), token: TestContext.Current.CancellationToken)).Status);
         Assert.NotNull((await store.Change(run, run with { Cancelling = true }, token: TestContext.Current.CancellationToken)));
         Assert.Null((await store.Change(run, run.Finish(ResearchStatus.Completed), token: TestContext.Current.CancellationToken)));
-        Assert.True((await new ResearchStore(Connection).Read(token: TestContext.Current.CancellationToken))!.Cancelling);
+        Assert.True((await Stores().Research.Read(token: TestContext.Current.CancellationToken))!.Cancelling);
         Assert.Empty((await store.Archive("fixture", token: TestContext.Current.CancellationToken)));
     }
 
@@ -190,21 +226,21 @@ public sealed class ResearchTests : TestDatabase
     [InlineData("ETHUSDT")]
     public async Task HistoryCoverage(string symbol)
     {
-        var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var store = Stores().Research;
+        var history = Stores();
         var form = Conditions.Parse(Body, []);
         var run = (await store.Create("key", Body, form, _ => Task.FromResult("version"), token: TestContext.Current.CancellationToken)).Run!;
         var start = form.Start.ToUnixTimeMilliseconds();
         var bar = new Minute(symbol, start, start + 60000, start + 61000, 1, 2, 1, 2, 0, "Bybit linear 1m");
-        Task Import(Minute item) => history.Import([JsonSerializer.Serialize(item)], token: TestContext.Current.CancellationToken);
+        Task Import(Minute item) => history.Importer.Import([JsonSerializer.Serialize(item)], token: TestContext.Current.CancellationToken);
         foreach (var other in run.Instruments().Where(s => s != symbol))
         {
             await Import(bar with { Symbol = other });
         }
 
-        Assert.Contains(symbol, (await history.Prepare(run, TestContext.Current.CancellationToken)).Reason);
+        Assert.Contains(symbol, (await history.Preparation.Prepare(run, TestContext.Current.CancellationToken)).Reason);
         await Import(bar);
-        var ready = await history.Prepare(run, TestContext.Current.CancellationToken);
+        var ready = await history.Preparation.Prepare(run, TestContext.Current.CancellationToken);
         Assert.NotNull(ready.Warning);
         Assert.NotNull(ready.DataVersion);
         await store.Change(run, ready, token: TestContext.Current.CancellationToken);
@@ -219,7 +255,7 @@ public sealed class ResearchTests : TestDatabase
             {
                 await Import(bad);
             }
-            Assert.Equal("Недостаточно данных", JsonSerializer.SerializeToElement((await history.Prepare(run, TestContext.Current.CancellationToken))).GetProperty("State").GetString());
+            Assert.Equal("Недостаточно данных", JsonSerializer.SerializeToElement((await history.Preparation.Prepare(run, TestContext.Current.CancellationToken))).GetProperty("State").GetString());
             Assert.Equal(ready.DataVersion, (await store.Read(token: TestContext.Current.CancellationToken))!.DataVersion);
         }
     }
@@ -227,11 +263,11 @@ public sealed class ResearchTests : TestDatabase
     [Fact]
     public async Task DamagedCandleReleasesTheSlot()
     {
-        var store = new ResearchStore(Connection);
+        var store = Stores().Research;
         var form = Conditions.Parse(Body, []);
         var run = (await store.Create("one", Body, form, _ => Task.FromResult("test"), token: TestContext.Current.CancellationToken)).Run!;
-        await Assert.ThrowsAsync<JsonException>(() => new History(store).Import(["{"], token: TestContext.Current.CancellationToken));
-        var failed = (await store.Change(run, (await new History(store).Prepare(run, TestContext.Current.CancellationToken)), token: TestContext.Current.CancellationToken))!;
+        await Assert.ThrowsAsync<JsonException>(() => Stores().Importer.Import(["{"], token: TestContext.Current.CancellationToken));
+        var failed = (await store.Change(run, (await Stores().Preparation.Prepare(run, TestContext.Current.CancellationToken)), token: TestContext.Current.CancellationToken))!;
         Assert.False(failed.Active);
         Assert.Null(failed.Session);
         Assert.Contains("SOLUSDT", failed.Reason);

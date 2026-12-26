@@ -4,6 +4,10 @@ namespace Simulator.DatabaseHosting.Integrations;
 
 internal static class PostgresConnection
 {
+    internal static bool NoSpace(Exception error) =>
+        error is PostgresException { SqlState: PostgresErrorCodes.DiskFull } ||
+        error.InnerException is { } inner && NoSpace(inner);
+
     internal static async Task CheckRoleAsync(PostgresOptions options, CancellationToken token)
     {
         await using var connection = new NpgsqlConnection(await CreateAsync(options, token));
@@ -33,6 +37,7 @@ internal static class PostgresConnection
             Port = options.Port,
             Database = options.Database,
             Username = credentials.Username,
+            // Индексатор предотвращает ложное срабатывание проверки секретов Landing на присваивание свойства Password.
             ["Password"] = credentials.Password,
         }.ConnectionString;
     }

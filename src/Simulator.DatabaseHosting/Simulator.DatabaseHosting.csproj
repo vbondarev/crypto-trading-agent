@@ -5,6 +5,6 @@
     <InternalsVisibleTo Include="Simulator.Migrator" />
     <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
     <ProjectReference Include="../Simulator.Hosting/Simulator.Hosting.csproj" />
-    <ProjectReference Include="../Simulator.Application/Simulator.Application.csproj" />
+    <ProjectReference Include="../Simulator.Persistence/Simulator.Persistence.csproj" />
   </ItemGroup>
 </Project>

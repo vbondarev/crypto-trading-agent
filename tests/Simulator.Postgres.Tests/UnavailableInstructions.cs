@@ -1,4 +1,4 @@
-using Simulator.Application.Storage;
+using Simulator.Application.Storage.ResearchInstructions;
 
 namespace Simulator.Postgres.Tests;
 

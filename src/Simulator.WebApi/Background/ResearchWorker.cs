@@ -1,6 +1,8 @@
+using Simulator.DatabaseHosting.Integrations;
+
 namespace Simulator.WebApi.Background;
 
-internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader history, MarketSource market,
+internal sealed class ResearchWorker(ScopedOperation<IResearchJournal> operations, HistoryLoader history, MarketSource market,
     CoordinatorClient coordinator, ResearchJournal log, ResearchWorkerOptions options) : BackgroundService
 {
     private sealed class Job(HistoryDownload loader) : IDisposable
@@ -25,7 +27,7 @@ internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader histo
                     // Пока ActiveRuns читает записи, выполняющийся шаг может сохранить
                     // новую версию. Следующий шаг запустим только после свежего опроса.
                     var busy = jobs.Where(pair => !pair.Value.Work.IsCompleted).Select(pair => pair.Key).ToHashSet();
-                    var active = await store.ActiveRuns(stoppingToken);
+                    var active = await operations.Run(store => store.ActiveRuns(stoppingToken));
                     var ids = active.Select(r => r.Id).ToHashSet();
                     foreach (var (id, old) in jobs.ToArray())
                     {
@@ -101,7 +103,7 @@ internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader histo
                 {
                     return;
                 }
-                if (await store.Change(run, next, token) is not { } saved)
+                if (await operations.Run(store => store.Change(run, next, token)) is not { } saved)
                 {
                     // Версия изменилась. Восстановим очередь по сохранённым свечам.
                     job.Loader = history.ForRun();
@@ -126,9 +128,9 @@ internal sealed class ResearchWorker(IResearchJournal store, HistoryLoader histo
             }
             // Ошибка записи не подтверждает остановку координатора.
             // До подтверждения сохраняем блокировку запуска и ожидание отмены.
-            catch (Exception error) when (run.Session == null && !run.Cancelling && HistoryLoader.NoSpace(error))
+            catch (Exception error) when (run.Session == null && !run.Cancelling && PostgresConnection.NoSpace(error))
             {
-                if (await store.Change(run, history.DiskFull(run), token) is { } saved)
+                if (await operations.Run(store => store.Change(run, history.DiskFull(run), token)) is { } saved)
                 {
                     span.Finish(Operation.Failed, saved, LogEventLevel.Error);
                 }

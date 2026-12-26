@@ -2,8 +2,9 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
-using Simulator.Application.Storage;
 using Xunit;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -48,9 +49,13 @@ public sealed class CoinNetworkTests : TestDatabase
             await Assert.ThrowsAnyAsync<JsonException>(() => ApplyAsync(duplicate));
         }
         await using var db = new ResearchDb(OwnerConnection);
-        var violation = await Assert.ThrowsAsync<PostgresException>(() =>
-            db.Database.ExecuteSqlRawAsync("UPDATE coins SET network=jsonb_build_object('Upper',NULL) WHERE id=4", Token));
-        Assert.Equal(PostgresErrorCodes.CheckViolation, violation.SqlState);
+        foreach (var json in new[] { "null", "[]", """{"Upper":null}""", """{"new":false}""" })
+        {
+            var violation = await Assert.ThrowsAsync<PostgresException>(() =>
+                db.Coins.Where(c => c.Id == 4).ExecuteUpdateAsync(s => s.SetProperty(c => c.Network, json), Token));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, violation.SqlState);
+            Assert.Equal("networks_valid", violation.ConstraintName);
+        }
         Assert.True(await db.Database.SqlQueryRaw<bool>("""
             SELECT network=jsonb_build_object('test-net','Contract-AbC') AS "Value" FROM coins WHERE id=4
             """).SingleAsync(Token));

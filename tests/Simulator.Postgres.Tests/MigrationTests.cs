@@ -3,8 +3,11 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
-using Simulator.Application.Storage;
 using Xunit;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
+using Simulator.Application.Storage.Repositories;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -51,7 +54,7 @@ public sealed partial class MigrationTests : TestDatabase
         await Assert.ThrowsAsync<InvalidOperationException>(() => DirectoryInitializer.InitializeAsync(
             db, Fixture.Files(), NullLogger.Instance, token));
         Assert.Equal(previous, await db.Database.GetAppliedMigrationsAsync(token));
-        Assert.Empty(await db.Set<InstrumentRow>().ToListAsync(token));
+        Assert.Empty(await db.Instruments.ToListAsync(token));
         Assert.Equal(19, await db.Database.SqlQueryRaw<long>("""SELECT generation AS "Value" FROM news_directory""").SingleAsync(token));
     }
 
@@ -118,7 +121,7 @@ public sealed partial class MigrationTests : TestDatabase
             await DatabaseAccess.MigrateAsync(target, token);
             Assert.Equal(migrations, await db.Database.GetAppliedMigrationsAsync(token));
             Assert.Empty(await db.Database.GetPendingMigrationsAsync(token));
-            Assert.Equal("fixture", (await db.Set<AccountRow>().AsNoTracking().SingleAsync(token)).CodexOwnerKey);
+            Assert.Equal("fixture", (await db.Accounts.AsNoTracking().SingleAsync(token)).CodexOwnerKey);
         }
         finally
         {
@@ -139,7 +142,7 @@ public sealed partial class MigrationTests : TestDatabase
         // Только этот контекст видит следующую тестовую миграцию в той же базе.
         await using var next = new UpgradeProbe(OwnerConnection);
         await next.Database.MigrateAsync(token);
-        var row = await next.Set<AccountRow>().SingleAsync(token);
+        var row = await next.Accounts.SingleAsync(token);
         Assert.Equal(account.Id, row.Id);
         Assert.Equal("before", row.CodexOwnerKey);
         var marker = next.Entry(row).Property<int>("UpgradeMarker");
@@ -174,18 +177,18 @@ public sealed partial class MigrationTests : TestDatabase
             await using var clean = new ResearchDb(OwnerConnection);
             Assert.Equal(await Schema(clean, token), await Schema(db, token));
             Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync(token));
-            var rows = await db.Set<CandleRow>().OrderBy(x => x.RevisionId).ToArrayAsync(token);
+            var rows = await db.CandleVersions.OrderBy(x => x.RevisionId).ToArrayAsync(token);
             Assert.Equal(new long[] { 1, 2 }, rows.Select(x => x.RevisionId));
             Assert.Equal(new decimal?[] { 5, 6 }, rows.Select(x => x.Volume));
             Assert.All(rows, x => Assert.Equal(1, x.Minutes));
-            var instrument = await db.Instruments("ATOMUSDT").SingleAsync(token);
+            var instrument = await InstrumentStore.Query(db, "ATOMUSDT").SingleAsync(token);
             Assert.True(instrument.Id > 0);
             Assert.All(rows, x => Assert.Equal(instrument.Id, x.InstrumentId));
             var hour = new CandleRow { InstrumentId = instrument.Id, Minutes = 60, ClosedAt = 3600000,
                 AvailableAt = 3600000, Open = 1, High = 2, Low = 1, Close = 1, Source = MarketInput.HourSource };
             db.Add(hour);
             await db.SaveChangesAsync(token);
-            Assert.Single(await db.Set<CandleRow>().Where(x => x.Minutes == 60).ToListAsync(token));
+            Assert.Single(await db.CandleVersions.Where(x => x.Minutes == 60).ToListAsync(token));
             foreach (var sql in new[] { "INSERT INTO candle_versions SELECT * FROM candle_versions LIMIT 1",
                 "UPDATE candle_versions SET minutes=2, closed_at=120000 WHERE minutes=60" })
             {
@@ -213,13 +216,14 @@ public sealed partial class MigrationTests : TestDatabase
     {
         await using var db = new ResearchDb(Connection);
         foreach (var command in new[] { "CREATE TABLE unauthorized(i int)", "DELETE FROM accounts", "INSERT INTO init_state VALUES (1,true)",
-            "SELECT * FROM init_values", "UPDATE coins SET name='forbidden'",
-            "CREATE ROLE unauthorized", "SELECT * FROM \"__EFMigrationsHistory\"", "UPDATE candle_versions SET volume = 0" })
+            "SELECT * FROM init_values", "SELECT * FROM news_channel_history", "UPDATE coins SET name='forbidden'",
+            "CREATE ROLE unauthorized", "SELECT * FROM \"__EFMigrationsHistory\"", "DELETE FROM \"__EFMigrationsHistory\"",
+            "UPDATE candle_versions SET volume = 0" })
         {
             var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(command, TestContext.Current.CancellationToken));
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
         }
 
-        Assert.Equal(17, db.Model.GetEntityTypes().Count());
+        Assert.Equal(29, db.Model.GetEntityTypes().Count());
     }
 }

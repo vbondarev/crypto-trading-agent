@@ -1,8 +1,9 @@
+using Simulator.Application.Storage.News;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
-using Simulator.Application.Storage;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Persistence.Database;
 
 namespace Simulator.Postgres.Tests;
 
@@ -35,7 +36,7 @@ public sealed class ProjectEventsTests : TestDatabase
         await using var db = new ResearchDb(OwnerConnection);
         await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false", Token);
         const string channel = "project-4";
-        var store = new ResearchStore(Connection);
+        var store = Stores();
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE news_channels SET format='rss' WHERE id='project-4';
             UPDATE project_sources SET format='rss' WHERE channel_id='project-4';
@@ -53,11 +54,11 @@ public sealed class ProjectEventsTests : TestDatabase
         }
 
         var admitted = enabled && bound;
-        Assert.Equal(admitted, (await store.SelectNewsAsync("ETHUSDT", Token)).Channels.Any(x => x.Id == channel));
-        Assert.DoesNotContain((await store.SelectNewsAsync("ETHUSDT", Token, Guid.NewGuid())).Channels, x => x.Id == channel);
+        Assert.Equal(admitted, (await store.News.SelectNewsAsync("ETHUSDT", Token)).Channels.Any(x => x.Id == channel));
+        Assert.DoesNotContain((await store.News.SelectNewsAsync("ETHUSDT", Token, Guid.NewGuid())).Channels, x => x.Id == channel);
         using var feed = new ProjectFeed();
         var limits = NewsFixture.Limits;
-        var source = new NewsSource(feed, limits, new NewsCache(store, new CandleBudget(), limits, Token));
+        var source = new NewsSource(feed, limits, new NewsCache(store.Archive, new CandleBudget(), limits, Token));
         var start = DateTimeOffset.UnixEpoch.AddDays(1);
         var (run, _, before, after, _) = await NewsDeliveryProbe.ExerciseAsync(store, source, start, start.AddDays(1), "owner", Token);
         Assert.True(await db.Database.SqlQueryRaw<bool>("""
@@ -67,7 +68,7 @@ public sealed class ProjectEventsTests : TestDatabase
                 AND NOT has_column_privilege('research_app','project_sources','asset','UPDATE')
                 AND NOT has_column_privilege('research_app','news_channels','automatic','UPDATE') AS "Value"
             """).SingleAsync(Token));
-        var report = MarketMcp.ReadReport(Assert.IsType<NewsRow>(await store.News(run.Id, Token)));
+        var report = MarketMcp.ReadReport(Assert.IsType<PinnedNews>(await store.News.News(run.Id, Token)));
         Assert.Equal(admitted ? 1 : 0, after - before);
         if (admitted)
         {

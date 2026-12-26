@@ -35,7 +35,7 @@ internal static class Program
             return;
         }
         await DatabaseAccess.MigrateAsync(connection, token);
-    });
+    }, HistoryServices.DatabaseStartupDiagnostic);
 
     internal static Task<IReadOnlyDictionary<string, SeedCounts>> InitializeAsync(
         ResearchDb db, string[] arguments, ILogger logger, CancellationToken token)

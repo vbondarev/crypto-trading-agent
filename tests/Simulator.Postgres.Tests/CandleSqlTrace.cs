@@ -44,7 +44,8 @@ internal sealed class CandleSqlTrace : IObserver<DiagnosticListener>, IObserver<
         }
         var text = data.Command.CommandText;
         Total++;
-        if (text.Contains("sha256(", StringComparison.Ordinal))
+        if (text.StartsWith("SELECT", StringComparison.Ordinal) && text.Contains("input_digest", StringComparison.Ordinal) &&
+            text.Contains("input_bytes", StringComparison.Ordinal) && !text.Contains("input_body", StringComparison.Ordinal))
         {
             Fingerprints++;
             FingerprintMs += data.Duration.TotalMilliseconds;

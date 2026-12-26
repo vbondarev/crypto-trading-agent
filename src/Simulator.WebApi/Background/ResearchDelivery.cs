@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace Simulator.WebApi.Background;
 
-internal sealed class ResearchDelivery(BrowserSessions sessions, IResearchFeed store,
+internal sealed class ResearchDelivery(BrowserSessions sessions, ScopedOperation<IResearchFeed> operations,
     IHubContext<ResearchHub> hub, ResearchJournal log, DeliveryReceipts receipts, ResearchWorkerOptions options) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -18,7 +18,7 @@ internal sealed class ResearchDelivery(BrowserSessions sessions, IResearchFeed s
                 {
                     // При подключении клиент получает последний снимок от SignalR.
                     // Фиксируем границу рассылки до чтения списка подключённых владельцев.
-                    var committed = await store.LatestVersion(stoppingToken);
+                    var committed = await operations.Run(store => store.LatestVersion(stoppingToken));
                     var owners = sessions.Owners();
                     foreach (var (owner, previous) in delivery.ToArray())
                     {
@@ -61,7 +61,7 @@ internal sealed class ResearchDelivery(BrowserSessions sessions, IResearchFeed s
         using var span = log.Begin(Operation.Poll);
         try
         {
-            var changes = await store.Changes(after, owner, token);
+            var changes = await operations.Run(store => store.Changes(after, owner, token));
             if (changes.Count == 0)
             {
                 return committed;

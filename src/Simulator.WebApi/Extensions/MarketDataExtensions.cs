@@ -20,11 +20,15 @@ internal static class MarketDataExtensions
             ? new SimulatedMinutes() : new BybitMinutes(sp.GetRequiredService<IHttpClientFactory>()));
 
         services.AddSingleton(sp => new HistoryLoader(
-            sp.GetRequiredService<History>(), sp.GetRequiredService<IBybitMinutes>(),
+            sp.GetRequiredService<CandleReader>(), sp.GetRequiredService<HistoryPreparation>(),
+            sp.GetRequiredService<ScopedReservations>(), sp.GetRequiredService<IBybitMinutes>(),
             sp.GetRequiredService<StorageOptions>().PostgresSpacePath,
             sp.GetRequiredService<ResearchJournal>()));
-        services.AddSingleton<HistoryAccess>();
-        services.AddSingleton<MarketSource>();
+        services.AddSingleton<HistoryQueries>();
+        services.AddScoped<HistoryAccess>();
+        services.AddSingleton(sp => new MarketSource(sp.GetRequiredService<IBybitMinutes>(),
+            sp.GetRequiredService<MarketOperations>(), sp.GetRequiredService<CandleReader>(),
+            sp.GetRequiredService<HistoryLoader>()));
         services.AddHttpClient("news", (sp, client) =>
         {
             var options = sp.GetRequiredService<NewsOptions>();
@@ -33,8 +37,8 @@ internal static class MarketDataExtensions
         }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(NewsTransport.Handler);
         services.AddSingleton(sp => new NewsSource(sp.GetRequiredService<StorageOptions>().Simulated ? null : sp.GetRequiredService<IHttpClientFactory>(),
             sp.GetRequiredService<NewsOptions>(), sp.GetRequiredService<INewsArchive>(), sp.GetRequiredService<PostgresOptions>()));
-        services.AddSingleton<INewsArchive>(sp => new NewsCache(sp.GetRequiredService<ResearchStore>(), sp.GetRequiredService<CandleBudget>(),
+        services.AddSingleton<INewsArchive>(sp => new NewsCache(sp.GetRequiredService<NewsOperations>(), sp.GetRequiredService<CandleBudget>(),
             sp.GetRequiredService<NewsOptions>(), sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
-        services.AddSingleton<MarketMcp>();
+        services.AddScoped<MarketMcp>();
     }
 }

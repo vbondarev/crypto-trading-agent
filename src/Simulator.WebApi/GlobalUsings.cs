@@ -1,6 +1,9 @@
 global using Serilog.Events;
 global using Simulator.Contracts.Diagnostics;
-global using Simulator.Application.Storage;
+global using Simulator.Application.Storage.CandleHistory;
+global using Simulator.Application.Storage.News;
+global using Simulator.Application.Storage.Repositories;
+global using Simulator.Application.Storage.ResearchInstructions;
 global using Simulator.Application.Studies;
 global using Simulator.Contracts.Studies;
 global using Simulator.WebApi.Background;

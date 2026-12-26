@@ -1,8 +1,9 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using Simulator.Application.Storage;
 using Simulator.Contracts.Studies;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
 
 namespace Simulator.Postgres.Tests;
 
@@ -82,27 +83,24 @@ internal static class LandingFixture
                 var time = new DateTimeOffset(2023, 12, 31, 21, 0, 1, TimeSpan.Zero).ToUnixTimeMilliseconds();
                 var item = new Simulator.Application.Studies.Publication("Fed", "https://www.federalreserve.gov/newsevents/pressreleases/test",
                     "Synthetic release", "test", "Fed", time);
-                var json = JsonSerializer.Serialize(item, ResearchStore.Json);
-                var key = ResearchStore.Hash(json);
-                if (!await db.Set<PublicationRow>().AnyAsync(x => x.Id == key, token))
+                var json = JsonSerializer.Serialize(item, ResearchProtocol.Json);
+                var key = ResearchProtocol.Hash(json);
+                var fed = db.NewsChannels.Where(c => c.Id == "Fed");
+                await fed.Where(c => c.Proof != "Synthetic release").ExecuteUpdateAsync(set => set
+                    .SetProperty(c => c.Enabled, true)
+                    .SetProperty(c => c.Automatic, true)
+                    .SetProperty(c => c.Verification, "verified")
+                    .SetProperty(c => c.Proof, "Synthetic release")
+                    .SetProperty(c => c.CheckedAt, c => DateTime.UtcNow), token);
+                var channel = await fed.AsNoTracking().SingleAsync(token);
+                var generation = await db.NewsDirectory.Select(d => d.Generation).SingleAsync(token);
+                var epoch = await new PublicNewsStore(db).RecordInTransactionAsync(channel.Revision, generation,
+                    new([new(key, item, time, time, "fixture")],
+                        [new(key, key, channel.Publisher, item.Title, channel.Topic, item.Phase, time, time, null, false)], []), token);
+                if (epoch == null)
                 {
-                    db.Add(new PublicationRow { Id = key, Body = json });
-                    db.Add(new PublicationObservationRow { PublicationId = key, Observed = time });
-                    await db.SaveChangesAsync(token);
+                    throw new InvalidDataException("Fixture channel is not eligible");
                 }
-                await db.Database.ExecuteSqlRawAsync("""
-                    UPDATE news_channels SET enabled=true,automatic=true,verification='verified',
-                        proof='Synthetic release',checked_at=now() WHERE id='Fed' AND proof IS DISTINCT FROM 'Synthetic release'
-                    """, token);
-                await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO news_evidence(revision,publication_id,observed,available,phase_at)
-                    SELECT revision,{key},{time},{time},{time} FROM news_channels WHERE id='Fed' ON CONFLICT DO NOTHING
-                    """, token);
-                await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase)
-                    SELECT revision,{key},{key},{time},{time},publisher,{item.Title},topic,{item.Phase}
-                    FROM news_channels WHERE id='Fed' ON CONFLICT DO NOTHING
-                    """, token);
                 break;
             case "incompatible":
             case "obsolete":
@@ -119,8 +117,8 @@ internal static class LandingFixture
     private static async Task HistoryAsync(ResearchDb db, CancellationToken token)
     {
         await db.LockJournal(-2, token);
-        var bad = await db.Resolve("BADUSDT", token);
-        var early = await db.Resolve("EARLYUSDT", token);
+        var bad = await InstrumentStore.GetOrCreateAsync(db, "BADUSDT", token);
+        var early = await InstrumentStore.GetOrCreateAsync(db, "EARLYUSDT", token);
         var candle = new CandleRow
         {
             InstrumentId = bad.Id, OpenedAt = 1704056400000, ClosedAt = 1704056460000,
@@ -146,13 +144,13 @@ internal static class LandingFixture
     }
 
     private static IQueryable<RunRow> Owned(ResearchDb db) =>
-        db.Set<RunRow>().Where(r => db.Set<AccountRow>().Any(a => a.Id == r.AccountId && a.CodexOwnerKey == Owner));
+        db.ResearchRuns.Where(r => db.Accounts.Any(a => a.Id == r.AccountId && a.CodexOwnerKey == Owner));
 
     private static async Task ChangeVersionAsync(ResearchDb db, string mode, CancellationToken token)
     {
         var run = await Owned(db).SingleAsync(r => r.Active, token);
-        var change = await db.Set<ChangeRow>().SingleAsync(c => c.RunId == run.Id && c.Version == run.Version, token);
-        var state = JsonSerializer.Deserialize<Research>(change.State, ResearchStore.Json)!;
+        var change = await db.ResearchChanges.SingleAsync(c => c.RunId == run.Id && c.Version == run.Version, token);
+        var state = JsonSerializer.Deserialize<Research>(change.State, ResearchProtocol.Json)!;
         if (mode == "incompatible")
         {
             run.ApiVersion = "unsupported";
@@ -165,25 +163,25 @@ internal static class LandingFixture
         change.State = JsonSerializer.Serialize(state with
         {
             ApiVersion = run.ApiVersion, InstructionVersion = run.InstructionVersion,
-        }, ResearchStore.Json);
+        }, ResearchProtocol.Json);
     }
 
     private static async Task ArchiveAsync(ResearchDb db, JsonElement rows, CancellationToken token)
     {
         var template = await Owned(db).OrderByDescending(r => r.RunNo).FirstAsync(token);
-        var version = await db.Set<ChangeRow>().MaxAsync(c => c.Version, token);
+        var version = await db.ResearchChanges.MaxAsync(c => c.Version, token);
         foreach (var item in rows.EnumerateArray())
         {
             var errors = new Dictionary<string, string[]>();
             var form = Conditions.Parse(item.GetProperty("conditions"), errors);
-            var status = item.GetProperty("state").Deserialize<ResearchStatus>(ResearchStore.Json);
+            var status = item.GetProperty("state").Deserialize<ResearchStatus>(ResearchProtocol.Json);
             if (errors.Count != 0 || status is not (ResearchStatus.Error or ResearchStatus.Completed))
             {
                 throw new InvalidDataException();
             }
 
             var id = Guid.ParseExact(item.GetProperty("id").GetString()!, "N");
-            var instrument = await db.Resolve(form.Symbol, token);
+            var instrument = await InstrumentStore.GetOrCreateAsync(db, form.Symbol, token);
             var run = new Research(id.ToString("N"), form, template.InstructionVersion, checked(++version))
             {
                 ApiVersion = template.ApiVersion, MethodologyVersion = template.MethodologyVersion,
@@ -195,7 +193,7 @@ internal static class LandingFixture
             db.Add(new RunRow
             {
                 Id = id, ProfileId = template.ProfileId, AccountId = template.AccountId, InstrumentId = instrument.Id,
-                Version = version, RequestKey = $"fixture-{version}", Fingerprint = ResearchStore.Hash(item.GetRawText()),
+                Version = version, RequestKey = $"fixture-{version}", Fingerprint = ResearchProtocol.Hash(item.GetRawText()),
                 Status = status.ToString(), InstructionVersion = run.InstructionVersion, ApiVersion = run.ApiVersion,
                 MethodologyVersion = run.MethodologyVersion, Results = JsonSerializer.Serialize(run.Results),
                 ContextRead = run.ContextRead, Generation = run.Generation, SequenceNo = run.Sequence, Stage = run.Stage,
@@ -210,7 +208,7 @@ internal static class LandingFixture
             db.Add(new ChangeRow
             {
                 Version = version, RunId = id, RecordedAt = DateTime.UtcNow,
-                State = JsonSerializer.Serialize(run, ResearchStore.Json),
+                State = JsonSerializer.Serialize(run, ResearchProtocol.Json),
             });
             // Порядок выдачи архива определяется номером запуска.
             await db.SaveChangesAsync(token);

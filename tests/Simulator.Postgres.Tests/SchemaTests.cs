@@ -1,11 +1,14 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
-using Simulator.Application.Storage;
 using Xunit;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -14,7 +17,7 @@ public sealed class SchemaTests : TestDatabase
     protected override bool WithoutEther => true;
     protected override bool InitializeDirectory => false;
 
-    // Проверяем результат миграций, включая произвольный SQL и новые таблицы вне модели EF.
+    // Проверяем результат миграций, включая таблицы, созданные вручную в SQL миграции.
     private static Task CheckEmptyAsync(ResearchDb db, CancellationToken token) =>
         db.Database.ExecuteSqlRawAsync("""
             DO $guard$
@@ -40,28 +43,81 @@ public sealed class SchemaTests : TestDatabase
         Assert.Empty(model.GetEntityTypes().SelectMany(entity => entity.GetSeedData()));
         await CheckEmptyAsync(db, token);
 
-        var store = new ResearchStore(Connection);
-        Assert.False(await store.DirectoryReadyAsync(token));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SelectNewsAsync("ETHUSDT", token));
         await using var app = new ResearchDb(Connection);
+        Assert.False(await DatabaseAccess.DirectoryReadyAsync(app, token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Stores().News.SelectNewsAsync("ETHUSDT", token));
         await using (var transaction = await app.Database.BeginTransactionAsync(token))
         {
             foreach (var symbol in new[] { "BTCUSDT", "ETHUSDT", "SOLUSDT" })
             {
-                await Assert.ThrowsAsync<InvalidOperationException>(() => app.Resolve(symbol, token));
+                await Assert.ThrowsAsync<InvalidOperationException>(() => InstrumentStore.GetOrCreateAsync(app, symbol, token));
             }
             await transaction.CommitAsync(token);
         }
         await CheckEmptyAsync(db, token);
 
         await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
-        Assert.True(await store.DirectoryReadyAsync(token));
+        Assert.True(await DatabaseAccess.DirectoryReadyAsync(app, token));
         await db.Database.ExecuteSqlRawAsync("DELETE FROM instruments WHERE (exchange,market,symbol)=('Bybit','linear','ETHUSDT')", token);
         await using var write = await app.Database.BeginTransactionAsync(token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => app.Resolve("ETHUSDT", token));
-        Assert.Empty(await app.Instruments("ETHUSDT").ToListAsync(token));
-        Assert.Equal("SOLUSDT", (await app.Resolve("SOLUSDT", token)).Symbol);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => InstrumentStore.GetOrCreateAsync(app, "ETHUSDT", token));
+        Assert.Empty(await InstrumentStore.Query(app, "ETHUSDT").ToListAsync(token));
+        Assert.Equal("SOLUSDT", (await InstrumentStore.GetOrCreateAsync(app, "SOLUSDT", token)).Symbol);
         await write.CommitAsync(token);
+    }
+
+    [Fact]
+    public async Task ConcurrentCreationAfterInitReturnsOneInstrument()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var owner = new ResearchDb(OwnerConnection);
+        await DirectoryInitializer.InitializeAsync(owner, Fixture.Files(), NullLogger.Instance, token);
+        const string symbol = "SOLUSDT";
+        Assert.False(await InstrumentStore.Query(owner, symbol).AnyAsync(token));
+
+        var attempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(Connection)
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted, data =>
+            {
+                if (data is CommandExecutedEventData command &&
+                    command.Command.CommandText.Contains("pg_try_advisory_xact_lock", StringComparison.Ordinal))
+                {
+                    attempted.TrySetResult();
+                }
+            }).Options;
+        await using var first = new ResearchDb(Connection);
+        await using var second = new ResearchDb(options);
+        await using var writer = await first.Database.BeginTransactionAsync(token);
+        await using var contender = await second.Database.BeginTransactionAsync(token);
+        var created = await InstrumentStore.GetOrCreateAsync(first, symbol, token);
+        var pending = InstrumentStore.GetOrCreateAsync(second, symbol, token);
+        await attempted.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+        Assert.False(pending.IsCompleted);
+        await writer.CommitAsync(token);
+        Assert.Equal(created.Id, (await pending).Id);
+        await contender.CommitAsync(token);
+        Assert.Equal(created.Id, (await InstrumentStore.Query(owner, symbol).SingleAsync(token)).Id);
+    }
+
+    [Fact]
+    public async Task JournalLockWorksBeforeSeedAndReleasesOnRollback()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var holder = new ResearchDb(Connection);
+        await using var contender = new ResearchDb(Connection);
+        await using var holding = await holder.Database.BeginTransactionAsync(token);
+        await using var waiting = await contender.Database.BeginTransactionAsync(token);
+        var key = ResearchDb.MarketJournalLock;
+        var tryLock = contender.Database.SqlQuery<bool>($"""
+            SELECT pg_try_advisory_xact_lock({key}) AS "Value"
+            """);
+
+        await holder.LockJournal(key, token);
+        Assert.False(await tryLock.SingleAsync(token));
+
+        await holding.RollbackAsync(token);
+        Assert.True(await tryLock.SingleAsync(token));
+        Assert.Empty(await contender.Instruments.ToListAsync(token));
     }
 
     [Fact]
@@ -69,17 +125,17 @@ public sealed class SchemaTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
-        var store = new ResearchStore(Connection);
+        await using var app = new ResearchDb(Connection);
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO coins(symbol,name)
             VALUES ('EXT1','Outside one'),
                    ('EXT2','Outside two')
             """, token);
-        Assert.False(await store.DirectoryReadyAsync(token));
+        Assert.False(await DatabaseAccess.DirectoryReadyAsync(app, token));
         for (var pass = 0; pass < 2; pass++)
         {
             await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
-            Assert.True(await store.DirectoryReadyAsync(token));
+            Assert.True(await DatabaseAccess.DirectoryReadyAsync(app, token));
             Assert.True(await db.Database.SqlQueryRaw<bool>("""
                 SELECT count(*)=102 AND count(*) FILTER (WHERE id BETWEEN 1 AND 100)=100
                     AND count(*) FILTER (WHERE (id,symbol,name) IN (
@@ -91,26 +147,19 @@ public sealed class SchemaTests : TestDatabase
     }
 
     [Fact]
-    public async Task ChannelHistoryKeepsExactVersionsBeforeReplacementAndRemoval()
+    public async Task ChannelHistoryKeepsExactVersionsBeforeReplacementAndDisable()
     {
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
-        await db.Database.ExecuteSqlRawAsync("""
-            INSERT INTO news_publishers(id,name,category,purpose) VALUES ('probe','Probe','project','primary');
-            INSERT INTO news_channels(id,publisher,format,url,topic,verification,checked_at,proof,automatic)
-            VALUES ('history-probe','probe','rss','https://example.org/old','test','verified',
-                '2026-01-01T00:00:00Z','original proof',true)
-            """, token);
-        const string current = """SELECT to_jsonb(c)::text AS "Value" FROM news_channels c WHERE id='history-probe'""";
+        await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
+        const string current = """SELECT to_jsonb(c)::text AS "Value" FROM news_channels c WHERE id='test-a'""";
         var original = await db.Database.SqlQueryRaw<string>(current).SingleAsync(token);
-        await db.Database.ExecuteSqlRawAsync("""
-            UPDATE news_channels SET url='https://example.org/new' WHERE id='history-probe'
-            """, token);
+        await SupplyChannelAsync(db, "test-a", row => row["url"] = "https://example.org/new", token);
         var replaced = await db.Database.SqlQueryRaw<string>(current).SingleAsync(token);
         Assert.NotEqual(original, replaced);
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM news_channels WHERE id='history-probe'", token);
+        await SupplyChannelAsync(db, "test-a", row => row["enabled"] = false, token);
         var versions = await db.Database.SqlQueryRaw<string>("""
-            SELECT (to_jsonb(h)-'archived_at')::text FROM news_channel_history h WHERE id='history-probe'
+            SELECT (to_jsonb(h)-'archived_at')::text FROM news_channel_history h WHERE id='test-a'
             """).ToListAsync(token);
         Assert.Equal(2, versions.Count);
         Assert.Contains(original, versions);

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Simulator.Postgres.Tests" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" Condition="'$(MigrationDesign)' == 'true'" />
+    <InternalsVisibleTo Include="Simulator.DatabaseHosting" />
+    <InternalsVisibleTo Include="Simulator.Migrator" />
+    <ProjectReference Include="../Simulator.Application/Simulator.Application.csproj" />
+  </ItemGroup>
+</Project>

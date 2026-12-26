@@ -1,3 +1,7 @@
+using Simulator.Application.Storage.CandleHistory;
+using Microsoft.Extensions.Hosting;
+using Simulator.Persistence.Database;
+using Simulator.Application.Storage.Repositories;
 using Simulator.Coordinator.Configuration;
 using Simulator.Coordinator.Extensions;
 using Simulator.Coordinator.Integrations;
@@ -91,23 +95,53 @@ public sealed class StartupSettingsTests : IAsyncLifetime
     [InlineData(false)]
     public async Task WebRegistersMarketSourceAndSessions(bool simulated)
     {
-        var services = new ServiceCollection();
-        services.AddLogging();
+        var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder();
+        builder.Host.UseDefaultServiceProvider(options =>
+        {
+            options.ValidateScopes = true;
+            options.ValidateOnBuild = true;
+        });
+        var services = builder.Services;
         services.AddSingleton(_ => new Simulator.Contracts.Diagnostics.ResearchJournal(new Serilog.LoggerConfiguration()));
         var environment = new ConfigurationBuilder().AddInMemoryCollection().Build();
         environment["CODEX_SIMULATION"] = simulated ? "1" : "0";
         services.AddWebSettings(SettingsExtensions.LoadSettings(environment, ".", fixture.Settings), environment);
         services.AddResearchPresentation();
         services.AddCoordinatorClient();
-        services.AddSingleton(new Simulator.Application.Storage.ResearchStore("Host=localhost"));
-        services.AddSingleton<Simulator.Application.Storage.History>();
+        services.AddResearchStorage();
         services.AddMarketData();
-        await using var provider = services.BuildServiceProvider();
+        services.AddCandleCache();
+        services.AddResearchProcessing();
+        await using var application = builder.Build();
+        var provider = application.Services;
+        var hosted = provider.GetServices<IHostedService>().ToArray();
+        Assert.Contains(hosted, x => x is Simulator.WebApi.Background.ResearchWorker);
+        Assert.Contains(hosted, x => x is Simulator.WebApi.Background.ResearchDelivery);
+        Assert.Contains(hosted, x => x is Simulator.WebApi.Background.CandleWarmup);
         var source = provider.GetRequiredService<IBybitMinutes>();
         Assert.IsType(simulated ? typeof(SimulatedMinutes) : typeof(BybitMinutes), source);
         Assert.Null(provider.GetRequiredService<HistoryLoader>().Space(1));
         Assert.NotNull(provider.GetRequiredService<BrowserSessions>());
         Assert.Null(provider.GetService<ProfileDirectory>());
+    }
+
+    [Fact]
+    public async Task CancelledOperationDisposesItsContext()
+    {
+        var services = new ServiceCollection();
+        services.AddStorage(_ => "Host=localhost");
+        await using var root = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        var operation = new ScopedOperation<ResearchDb>(root.GetRequiredService<IServiceScopeFactory>());
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        ResearchDb? captured = null;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation.Run(async db =>
+        {
+            captured = db;
+            await cancellation.CancelAsync();
+            cancellation.Token.ThrowIfCancellationRequested();
+        }));
+        Assert.NotNull(captured);
+        Assert.Throws<ObjectDisposedException>(() => captured.ChangeTracker);
     }
 
     [Fact]
@@ -386,20 +420,48 @@ public sealed class StartupSettingsTests : IAsyncLifetime
             {
                 services.AddHistory();
             }
-            await using var provider = services.BuildServiceProvider();
-            await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(token);
-            var options = provider.GetRequiredService<PostgresOptions>();
+            await using var root = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+            await root.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(token);
+            var options = root.GetRequiredService<PostgresOptions>();
             options.OpenProjection = () => File.OpenRead(path);
             var before = (options.Host, options.Port, options.Database, options.Role, options.Web, options.OpenProjection);
-            await provider.PrepareDatabaseAsync(token);
+            await root.PrepareDatabaseAsync(token);
+            await using var scope = root.CreateAsyncScope();
+            var provider = scope.ServiceProvider;
+            await using var other = root.CreateAsyncScope();
             File.Delete(path);
             if (historyFirst)
             {
-                Assert.NotNull(provider.GetRequiredService<Simulator.Application.Storage.History>());
+                Assert.NotNull(provider.GetRequiredService<IHistoryReader>());
             }
-            var store = provider.GetRequiredService<Simulator.Application.Storage.ResearchStore>();
-            Assert.NotNull(provider.GetRequiredService<Simulator.Application.Storage.History>());
-            Assert.Same(store, provider.GetRequiredService<Simulator.Application.Storage.ResearchStore>());
+            var store = provider.GetRequiredService<ResearchStore>();
+            Assert.NotNull(provider.GetRequiredService<IHistoryReader>());
+            var db = provider.GetRequiredService<ResearchDb>();
+            Assert.Same(db, provider.GetRequiredService<ResearchDb>());
+            Assert.NotSame(db, other.ServiceProvider.GetRequiredService<ResearchDb>());
+            Assert.NotSame(store, other.ServiceProvider.GetRequiredService<IResearchStore>());
+            void CheckScoped<TContract, TImplementation>() where TContract : class where TImplementation : class, TContract
+            {
+                var instance = Assert.IsType<TImplementation>(provider.GetRequiredService<TContract>());
+                Assert.Same(instance, provider.GetRequiredService<TContract>());
+                Assert.NotSame(instance, other.ServiceProvider.GetRequiredService<TContract>());
+            }
+
+            CheckScoped<IHistoryReader, PostgresHistoryReader>();
+            CheckScoped<ICandleWriter, PostgresCandleWriter>();
+            CheckScoped<IHistoryPages, PostgresHistoryPages>();
+            CheckScoped<IPageReservations, PostgresPageReservations>();
+            Assert.Same(provider.GetRequiredService<PostgresHistoryReader>(), provider.GetRequiredService<IHistoryReader>());
+            Assert.Same(store, provider.GetRequiredService<IResearchStore>());
+            Assert.Same(store, provider.GetRequiredService<IResearchJournal>());
+            Assert.Same(store, provider.GetRequiredService<IResearchFeed>());
+            Assert.Same(store, provider.GetRequiredService<IResearchReports>());
+            var inputs = Assert.IsType<MarketInputStore>(provider.GetRequiredService<IMarketInputs>());
+            Assert.Same(inputs, provider.GetRequiredService<IMarketInputs>());
+            var archive = Assert.IsType<PublicNewsStore>(provider.GetRequiredService<INewsStorage>());
+            Assert.Same(archive, provider.GetRequiredService<INewsStorage>());
+            var news = Assert.IsType<ResearchNewsStore>(provider.GetRequiredService<IResearchNews>());
+            Assert.Same(news, provider.GetRequiredService<IResearchNews>());
             Assert.Equal(before, (options.Host, options.Port, options.Database, options.Role, options.Web, options.OpenProjection));
         }
         finally

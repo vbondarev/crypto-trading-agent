@@ -1,12 +1,11 @@
 using System.Text.Json;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.ResearchInstructions;
 
 namespace Simulator.Core.Tests.Application;
-
-using History = Simulator.Application.Storage.History;
 
 public sealed class ResearchTests : IDisposable
 {
@@ -32,14 +31,14 @@ public sealed class ResearchTests : IDisposable
     {
         var hour = Enumerable.Range(0, 60).Select(i => new Minute("SOLUSDT", i * 60000, (i + 1) * 60000,
             (i + 1) * 60000 + 180000, 1, 2, 1, 2, 1, ResearchContract.Source)).ToArray();
-        Assert.Empty(History.Aggregate(hour, 3600000, 3660000));
-        Assert.Empty(History.Aggregate(hour, 3600000, 3780000));
-        Assert.Equal(60, Assert.Single(History.Aggregate(hour, 3600000, 3840000)).Volume);
-        Assert.Empty(History.Aggregate(hour.Skip(1), 3600000, null));
-        Assert.Empty(History.Aggregate(hour.Take(59), 3600000, null));
+        Assert.Empty(CandleAggregator.Aggregate(hour, 3600000, 3660000));
+        Assert.Empty(CandleAggregator.Aggregate(hour, 3600000, 3780000));
+        Assert.Equal(60, Assert.Single(CandleAggregator.Aggregate(hour, 3600000, 3840000)).Volume);
+        Assert.Empty(CandleAggregator.Aggregate(hour.Skip(1), 3600000, null));
+        Assert.Empty(CandleAggregator.Aggregate(hour.Take(59), 3600000, null));
         var last = hour[^1] with { Available = 3602000 };
-        Assert.Empty(History.Aggregate([last], 60000, 3600000));
-        Assert.Single(History.Aggregate([last], 60000, null));
+        Assert.Empty(CandleAggregator.Aggregate([last], 60000, 3600000));
+        Assert.Single(CandleAggregator.Aggregate([last], 60000, null));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
@@ -7,10 +8,12 @@ using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 using Simulator.Contracts.Diagnostics;
-using Simulator.Application.Storage;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Persistence.Database;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Postgres.Tests;
 
@@ -80,10 +83,10 @@ public sealed class SharedPageTests : TestDatabase
         var capture = new Capture();
         using var log = new ResearchJournal(new LoggerConfiguration()
             .MinimumLevel.Is(debug ? LogEventLevel.Debug : LogEventLevel.Information).WriteTo.Sink(capture));
-        var history = new History(new ResearchStore(Connection));
+        var history = Stores();
         var run = new Simulator.Contracts.Studies.Research(Guid.NewGuid().ToString("N"), Form(0, 1), "v", 1);
         var source = new Source();
-        var loader = new HistoryLoader(history, source, null, log);
+        var loader = history.Loader(source, null, log);
         await loader.ForRun().Step(run, token);
         var first = loader.CreatePages().Read(Symbol, 1, 0, Hour, Hour, token, run: run);
         await source.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
@@ -100,9 +103,9 @@ public sealed class SharedPageTests : TestDatabase
             source.Release.TrySetResult();
         }
         await Task.WhenAll(first, second);
-        var empty = new HistoryLoader(history, new Source { Empty = true }, null, log);
+        var empty = history.Loader(new Source { Empty = true }, null, log);
         await empty.CreatePages().Read(Symbol, 60, 0, Hour, Hour, token, run: run);
-        var failed = new SharedPage(history, (_, _, _, _, _, _) => throw new IOException("sensitive"), log: log);
+        var failed = new SharedPage(history.Reader, history.Reservations, (_, _, _, _, _, _) => throw new IOException("sensitive"), log: log);
         await Assert.ThrowsAsync<IOException>(() => failed.Read(Symbol, 60, 0, Hour, Hour, token, run: run));
         var entries = capture.Events.ToArray();
         Assert.Contains(entries, e => e.Level == LogEventLevel.Information && e.RenderMessage().StartsWith("CoverageChecked"));
@@ -124,15 +127,15 @@ public sealed class SharedPageTests : TestDatabase
     public async Task WebPreparationAndSupplementShareMinutes()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var store = Stores();
+        var history = Stores();
         var source = new Source();
-        var loader = new HistoryLoader(history, source, postgresSpacePath: null);
+        var loader = history.Loader(source, postgresSpacePath: null);
         var download = loader.ForRun();
         var body = System.Text.Json.JsonSerializer.SerializeToElement(new { });
-        var one = (await store.Create("one", body, Form(10, 12), _ => Task.FromResult("v"), owner: "a", token: token)).Run!;
-        var two = (await store.Create("two", body, Form(12, 13), _ => Task.FromResult("v"), owner: "b", token: token)).Run!;
-        two = (await store.Change(two, two with { DataVersion = "0-test", Sequence = 1,
+        var one = (await store.Research.Create("one", body, Form(10, 12), _ => Task.FromResult("v"), owner: "a", token: token)).Run!;
+        var two = (await store.Research.Create("two", body, Form(12, 13), _ => Task.FromResult("v"), owner: "b", token: token)).Run!;
+        two = (await store.Research.Change(two, two with { DataVersion = "0-test", Sequence = 1,
             Session = "session", ContextRead = true }, token))!;
         one = await download.Step(one, token);
         var first = download.Step(one, token);
@@ -141,7 +144,7 @@ public sealed class SharedPageTests : TestDatabase
         {
             from = "1970-01-01T10:00:00+00:00", to = "1970-01-01T12:00:00+00:00", scale = "M1",
         });
-        var access = new HistoryAccess(history, source, loader, store);
+        var access = new HistoryAccess(history.Reader, history.Pages, source, loader, store.Research);
         var second = access.Query(two, body, args, token);
         source.Release.SetResult();
         var response = Assert.IsAssignableFrom<IValueHttpResult>(await second);
@@ -159,11 +162,11 @@ public sealed class SharedPageTests : TestDatabase
     public async Task ProgressAcrossSeparatedGaps()
     {
         var token = TestContext.Current.CancellationToken;
-        var history = new History(new ResearchStore(Connection));
+        var history = Stores();
         var separator = Bars(Symbol, 1, 12 * Hour - 60000, 12 * Hour).Single();
-        await history.Import([System.Text.Json.JsonSerializer.Serialize(separator)], token);
+        await history.Importer.Import([System.Text.Json.JsonSerializer.Serialize(separator)], token);
         var source = new Source();
-        var loader = new HistoryLoader(history, source, postgresSpacePath: null);
+        var loader = history.Loader(source, postgresSpacePath: null);
         var a = loader.ForRun();
         var b = loader.ForRun();
         var left = await a.Step(new Research("a", Form(10, 12), "v", 1), token);
@@ -194,42 +197,42 @@ public sealed class SharedPageTests : TestDatabase
     public async Task CorrectionsRespectCutoffAndPinnedInputs()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var store = Stores();
+        var history = Stores();
         var source = new Source();
         source.Release.SetResult();
-        var loader = new HistoryLoader(history, source, postgresSpacePath: null);
-        var market = new MarketSource(source, store, history, loader);
+        var loader = history.Loader(source, postgresSpacePath: null);
+        var market = new MarketSource(source, store.Market, history.Reader, loader);
         async Task<Research> Load(string owner)
         {
-            var run = (await store.Create(owner, System.Text.Json.JsonSerializer.SerializeToElement(1),
+            var run = (await store.Research.Create(owner, System.Text.Json.JsonSerializer.SerializeToElement(1),
                 Form(1, 2), _ => Task.FromResult("v"), owner: owner, token: token)).Run!;
             return await market.Load(await market.Load(run, token), token);
         }
         var old = await Load("old");
         var minute = Bars(Symbol, 1, 0, 60000).Single();
-        await history.Import([System.Text.Json.JsonSerializer.Serialize(minute)], token);
-        var revision = await history.Revision(token);
+        await history.Importer.Import([System.Text.Json.JsonSerializer.Serialize(minute)], token);
+        var revision = await history.Reader.Revision(token);
         await using var db = new ResearchDb(OwnerConnection);
-        var original = await db.Set<CandleRow>().AsNoTracking().SingleAsync(x => x.Minutes == 60, token);
+        var original = await db.CandleVersions.AsNoTracking().SingleAsync(x => x.Minutes == 60, token);
         foreach (var volume in new[] { 5, 9 })
         {
             var available = volume == 5 ? Hour : 3 * Hour;
-            var correction = await db.Set<CandleRow>().AsNoTracking().SingleAsync(x => x.RevisionId == original.RevisionId, token);
+            var correction = await db.CandleVersions.AsNoTracking().SingleAsync(x => x.RevisionId == original.RevisionId, token);
             correction.RevisionId = 0;
             correction.Volume = volume;
             correction.AvailableAt = available;
             db.Add(correction);
             await db.SaveChangesAsync(token);
-            await history.Import([System.Text.Json.JsonSerializer.Serialize(minute with
+            await history.Importer.Import([System.Text.Json.JsonSerializer.Serialize(minute with
                 { Volume = volume, Available = volume == 5 ? minute.Available : available })], token);
         }
         var fresh = await Load("new");
-        var restarted = new ResearchStore(Connection);
-        Assert.Equal(3, Assert.Single(await restarted.Earlier(old.Id, Symbol, token)).Volume);
-        Assert.Equal(5, Assert.Single(await restarted.Earlier(fresh.Id, Symbol, token)).Volume);
-        Assert.Equal(3, (await history.Read(Symbol, 0, Hour, revision, token, 2 * Hour).SingleAsync(token)).Volume);
-        Assert.Equal(5, (await history.Read(Symbol, 0, Hour, long.MaxValue, token, 2 * Hour).SingleAsync(token)).Volume);
+        var restarted = Stores();
+        Assert.Equal(3, Assert.Single(await restarted.Market.Earlier(old.Id, Symbol, token)).Volume);
+        Assert.Equal(5, Assert.Single(await restarted.Market.Earlier(fresh.Id, Symbol, token)).Volume);
+        Assert.Equal(3, (await history.Reader.Read(Symbol, 0, Hour, revision, token, 2 * Hour).SingleAsync(token)).Volume);
+        Assert.Equal(5, (await history.Reader.Read(Symbol, 0, Hour, long.MaxValue, token, 2 * Hour).SingleAsync(token)).Volume);
         Assert.Single(source.Calls);
     }
 
@@ -237,12 +240,12 @@ public sealed class SharedPageTests : TestDatabase
     public async Task RequiredGapStopsAfterRetryAndEarlyGapIsMarked()
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
-        var history = new History(store);
+        var store = Stores();
+        var history = Stores();
         var source = new Source { Empty = true };
-        var loader = new HistoryLoader(history, source, postgresSpacePath: null);
+        var loader = history.Loader(source, postgresSpacePath: null);
         var download = loader.ForRun();
-        var run = (await store.Create("gap", System.Text.Json.JsonSerializer.SerializeToElement(1),
+        var run = (await store.Research.Create("gap", System.Text.Json.JsonSerializer.SerializeToElement(1),
             Form(1, 2), _ => Task.FromResult("v"), owner: "test", token: token)).Run!;
         var current = run;
         for (var i = 0; i < 10 && current.Active; i++)
@@ -251,7 +254,7 @@ public sealed class SharedPageTests : TestDatabase
         }
         Assert.Equal(ResearchStatus.MissingData, current.State);
         Assert.Equal(2, source.Calls.Count(x => x.Symbol == Symbol));
-        var market = new MarketSource(source, store, history, loader);
+        var market = new MarketSource(source, store.Market, history.Reader, loader);
         var early = await market.Load(await market.Load(run, token), token);
         Assert.Contains(Symbol, early.MarketCursor!.Gaps);
     }
@@ -266,7 +269,7 @@ public sealed class SharedPageTests : TestDatabase
         var tail = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var log = new ConcurrentQueue<(string Symbol, int Minutes, long From, long To)>();
-        SharedPage Create() => new(new History(new ResearchStore(Connection)), async (s, a, b, ct, _, m) =>
+        SharedPage Create() => new(Stores().Reader, Stores().Reservations, async (s, a, b, ct, _, m) =>
         {
             log.Enqueue((s, m, a, b));
             if (s == Symbol && m == minutes && a == 10 * Hour)
@@ -312,7 +315,7 @@ public sealed class SharedPageTests : TestDatabase
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
-        var page = new SharedPage(new History(new ResearchStore(Connection)), async (s, a, b, ct, _, m) =>
+        var page = new SharedPage(Stores().Reader, Stores().Reservations, async (s, a, b, ct, _, m) =>
         {
             Interlocked.Increment(ref calls);
             entered.TrySetResult();
@@ -344,12 +347,12 @@ public sealed class SharedPageTests : TestDatabase
             Assert.Single(await second);
         }
         await using var db = new ResearchDb(Connection);
-        for (var i = 0; i < 100 && await db.Set<CandleLease>().AnyAsync(token); i++)
+        for (var i = 0; i < 100 && await db.CandleLeases.AnyAsync(token); i++)
         {
             await Task.Delay(50, token);
         }
-        Assert.Empty(await db.Set<CandleLease>().ToListAsync(token));
-        Assert.Single(await db.Set<CandleRow>().ToListAsync(token));
+        Assert.Empty(await db.CandleLeases.ToListAsync(token));
+        Assert.Single(await db.CandleVersions.ToListAsync(token));
         Assert.Equal(1, calls);
     }
 
@@ -359,22 +362,22 @@ public sealed class SharedPageTests : TestDatabase
     public async Task DeferredFailureChecksActualCoverage(bool filled)
     {
         var token = TestContext.Current.CancellationToken;
-        var history = new History(new ResearchStore(Connection));
-        var held = (await history.Reserve(Symbol, 60, 0, Hour, [], token)).Lease!;
+        var history = Stores();
+        var held = (await history.Reservations.Reserve(Symbol, 60, 0, Hour, [], token)).Lease!;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var page = new SharedPage(history, (_, _, _, _, _, _) =>
+        var page = new SharedPage(history.Reader, history.Reservations, (_, _, _, _, _, _) =>
         {
             entered.TrySetResult();
             throw new HttpRequestException();
         });
         var first = page.Read(Symbol, 60, 0, Hour, 2 * Hour, token);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
-        Assert.NotNull(await history.Publish(Symbol, held, Bars(Symbol, 60, 0, Hour), token));
+        Assert.NotNull(await history.Reservations.Publish(Symbol, held, Bars(Symbol, 60, 0, Hour), token));
         Assert.Single(await first);
         if (filled)
         {
-            var other = (await history.Reserve(Symbol, 60, Hour, 2 * Hour, [], token)).Lease!;
-            Assert.NotNull(await history.Publish(Symbol, other, Bars(Symbol, 60, Hour, 2 * Hour), token));
+            var other = (await history.Reservations.Reserve(Symbol, 60, Hour, 2 * Hour, [], token)).Lease!;
+            Assert.NotNull(await history.Reservations.Publish(Symbol, other, Bars(Symbol, 60, Hour, 2 * Hour), token));
             Assert.Single(await page.Read(Symbol, 60, Hour, 2 * Hour, 2 * Hour, token));
         }
         else
@@ -383,15 +386,63 @@ public sealed class SharedPageTests : TestDatabase
         }
     }
 
+    private sealed class CacheProbe : ICandleCache
+    {
+        public bool Enabled => false;
+        internal List<(string Symbol, int Minutes, long Opened)> Invalidated { get; } = [];
+
+        public ValueTask<CandleBlock?> Read(BlockKey key, long weight, Func<CancellationToken, ValueTask<CandleBlock?>> load,
+            CancellationToken token) => throw new InvalidOperationException();
+
+        public void Invalidate(string symbol, int minutes, long opened) => Invalidated.Add((symbol, minutes, opened));
+    }
+
+    [Fact]
+    public async Task FailedCommitKeepsReservationAndCacheUntilRetry()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var cache = new CacheProbe();
+        await using var scope = Stores(cache: cache).CreateScope();
+        var services = scope.ServiceProvider;
+        var reservations = services.GetRequiredService<IPageReservations>();
+        var writer = services.GetRequiredService<ICandleWriter>();
+        var reader = services.GetRequiredService<IHistoryReader>();
+        var lease = (await reservations.Reserve(Symbol, 1, 0, 60000, [], token)).Lease!;
+        var bars = Bars(Symbol, 1, 0, 60000);
+        await using var db = new ResearchDb(OwnerConnection);
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION reject_candle() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE SQLSTATE '53100'; END; $$;
+            CREATE CONSTRAINT TRIGGER reject_at_commit AFTER INSERT ON candle_versions
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_candle();
+            """, token);
+        var failure = await Assert.ThrowsAsync<PostgresException>(() => reservations.Publish(Symbol, lease, bars, token));
+        Assert.Equal(PostgresErrorCodes.DiskFull, failure.SqlState);
+        await Assert.ThrowsAsync<PostgresException>(() => writer.SaveBars([.. bars], token));
+        Assert.Empty(cache.Invalidated);
+        Assert.True(await db.CandleLeases.AnyAsync(x => x.Id == lease.Id, token));
+        Assert.Empty(await reader.Stream(Symbol, 1, 0, 60000, long.MaxValue, token).ToArrayAsync(token));
+
+        await db.Database.ExecuteSqlRawAsync("DROP FUNCTION reject_candle() CASCADE", token);
+        Assert.Equal(0L, Assert.Single((await reservations.Publish(Symbol, lease, bars, token))!));
+        Assert.False(await db.CandleLeases.AnyAsync(x => x.Id == lease.Id, token));
+        Assert.Equal((Symbol, 1, 0L), Assert.Single(cache.Invalidated));
+        Assert.Null(await reservations.Publish(Symbol, lease, bars, token));
+        Assert.Single(cache.Invalidated);
+        await writer.SaveBars([.. Bars(Symbol, 1, 60000, 120000)], token);
+        Assert.Equal((Symbol, 1, 60000L), cache.Invalidated[1]);
+        Assert.Equal(2, await reader.Stream(Symbol, 1, 0, 120000, long.MaxValue, token).CountAsync(token));
+    }
+
     [Fact]
     public async Task PublishReturnsActualCoverageAndKeepsSourceFailure()
     {
         var token = TestContext.Current.CancellationToken;
-        var history = new History(new ResearchStore(Connection));
-        var lease = (await history.Reserve(Symbol, 1, 0, 120000, [], token)).Lease!;
+        var history = Stores();
+        var lease = (await history.Reservations.Reserve(Symbol, 1, 0, 120000, [], token)).Lease!;
         var minute = Bars(Symbol, 1, 0, 60000).Single();
-        await history.Import([System.Text.Json.JsonSerializer.Serialize(minute)], token);
-        var actual = await history.Publish(Symbol, lease,
+        await history.Importer.Import([System.Text.Json.JsonSerializer.Serialize(minute)], token);
+        var actual = await history.Reservations.Publish(Symbol, lease,
             [minute with { Opened = 60000, Closed = 120000, Available = long.MaxValue }], token);
         Assert.Equal(0L, Assert.Single(actual!));
 
@@ -402,7 +453,7 @@ public sealed class SharedPageTests : TestDatabase
             CREATE TRIGGER blocked BEFORE DELETE ON candle_leases FOR EACH ROW EXECUTE FUNCTION fail_cleanup();
             """, token);
         var source = new HttpRequestException("synthetic");
-        var page = new SharedPage(history, (_, _, _, _, _, _) => throw source);
+        var page = new SharedPage(history.Reader, history.Reservations, (_, _, _, _, _, _) => throw source);
         var error = await Assert.ThrowsAsync<HttpRequestException>(() => page.Read(Symbol, 1, 60000, 120000, 120000, token));
         Assert.Same(source, error);
         Assert.Equal(nameof(PostgresException), error.Data["LeaseCleanup"]);
@@ -410,7 +461,7 @@ public sealed class SharedPageTests : TestDatabase
             DROP FUNCTION fail_cleanup() CASCADE;
             UPDATE candle_leases SET expires_at=now()-interval '1 second'
             """, token);
-        var next = (await history.Reserve(Symbol, 1, 60000, 120000, [], token)).Lease;
+        var next = (await history.Reservations.Reserve(Symbol, 1, 60000, 120000, [], token)).Lease;
         Assert.NotNull(next);
     }
 
@@ -418,9 +469,9 @@ public sealed class SharedPageTests : TestDatabase
     public async Task PartialFailureAndExpiredResponse()
     {
         var token = TestContext.Current.CancellationToken;
-        var history = new History(new ResearchStore(Connection));
+        var history = Stores();
         var ranges = new List<(long, long)>();
-        var page = new SharedPage(history, (s, a, b, _, _, m) =>
+        var page = new SharedPage(history.Reader, history.Reservations, (s, a, b, _, _, m) =>
         {
             ranges.Add((a, b));
             var rows = Bars(s, m, a, b);
@@ -437,14 +488,14 @@ public sealed class SharedPageTests : TestDatabase
         });
         Assert.Equal(2, (await page.Read(Symbol, 60, 0, 4 * Hour, 4 * Hour, token)).Count);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => page.Read(Symbol, 60, 0, 4 * Hour, 4 * Hour, token));
-        var old = (await history.Reserve(Symbol, 60, Hour, 2 * Hour, [], token)).Lease!;
+        var old = (await history.Reservations.Reserve(Symbol, 60, Hour, 2 * Hour, [], token)).Lease!;
         await using var db = new ResearchDb(OwnerConnection);
         await db.Database.ExecuteSqlRawAsync("UPDATE candle_leases SET expires_at=now()-interval '1 second'", token);
-        var restarted = new History(new ResearchStore(Connection));
+        var restarted = Stores().Reservations;
         Assert.Equal(4, (await page.Read(Symbol, 60, 0, 4 * Hour, 4 * Hour, token)).Count);
         Assert.Null(await restarted.Publish(Symbol, old, Bars(Symbol, 60, Hour, 2 * Hour), token));
         Assert.Equal([(0L, 4 * Hour), (Hour, 2 * Hour), (Hour, 2 * Hour), (3 * Hour, 4 * Hour)], ranges);
-        Assert.Equal(4, await db.Set<CandleRow>().CountAsync(token));
+        Assert.Equal(4, await db.CandleVersions.CountAsync(token));
     }
 
     [Fact]
@@ -486,7 +537,8 @@ public sealed class SharedPageTests : TestDatabase
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var db = new ResearchDb(settings.ConnectionString);
-        var page = new SharedPage(new History(new ResearchStore(settings.ConnectionString)), async (s, a, b, ct, _, m) =>
+        using var stores = new TestStores(settings.ConnectionString);
+        var page = new SharedPage(stores.Reader, stores.Reservations, async (s, a, b, ct, _, m) =>
         {
             await db.Database.ExecuteSqlAsync($"INSERT INTO requests VALUES ({m},{a},{b})", ct);
             await Task.Delay(250, ct);

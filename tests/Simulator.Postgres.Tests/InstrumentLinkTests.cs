@@ -1,9 +1,11 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Simulator.Application.Storage;
 using Simulator.Contracts.Studies;
 using Xunit;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Entities;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -15,12 +17,23 @@ public sealed class InstrumentLinkTests : TestDatabase
     private Task<IReadOnlyDictionary<string, SeedCounts>> ApplyAsync(ResearchDb db) =>
         DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, Token);
 
-    private static Task ConfigureChannelsAsync(ResearchDb db) =>
-        db.Database.ExecuteSqlRawAsync("""
-            UPDATE project_sources SET last_success=42;
-            UPDATE news_channels SET automatic=true,verification='verified',checked_at=now(),proof='checked',
-                enabled=(id<>'project-2') WHERE id IN ('project-1','project-2','project-3','project-4')
-            """, Token);
+    private async Task ConfigureChannelsAsync(ResearchDb db)
+    {
+        await db.ProjectSources.ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSuccess, 42L), Token);
+        await SupplyAsync(db, "news_channels", rows =>
+        {
+            foreach (var channel in rows.OfType<System.Text.Json.Nodes.JsonObject>())
+            {
+                var id = channel["id"]!.GetValue<string>();
+                if (id is "project-1" or "project-2" or "project-3" or "project-4")
+                {
+                    channel["automatic"] = true;
+                    channel["verification"] = "verified";
+                    channel["enabled"] = id != "project-2";
+                }
+            }
+        }, Token);
+    }
 
     [Theory]
     [InlineData("ATOMUSDT", "project-1", "coin:3")]
@@ -29,17 +42,17 @@ public sealed class InstrumentLinkTests : TestDatabase
         string symbol, string channel, string asset)
     {
         await using var db = new ResearchDb(OwnerConnection);
-        var existing = ResearchDb.Instrument("ATOMUSDT");
+        var existing = new InstrumentRow { Symbol = "ATOMUSDT", Exchange = "Bybit", Market = "linear" };
         db.Add(existing);
         await db.SaveChangesAsync(Token);
         Assert.Equal(new SeedCounts(6, 0, 0), (await ApplyAsync(db))["project_sources"]);
-        var store = new ResearchStore(Connection);
+        var store = Stores();
         var start = new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero);
         var form = new Conditions(symbol, "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
-        var run = (await store.Create("link", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
+        var run = (await store.Research.Create("link", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
             owner: "owner", profile: Guid.NewGuid(), token: Token)).Run!;
         var id = Guid.Parse(run.Id);
-        var before = await store.SelectNewsAsync(symbol, Token, id);
+        var before = await store.News.SelectNewsAsync(symbol, Token, id);
         Assert.DoesNotContain(before.Channels, item => item.Category == "project");
         await ConfigureChannelsAsync(db);
         Assert.Equal(new SeedCounts(0, 0, 6), (await ApplyAsync(db))["project_sources"]);
@@ -55,7 +68,7 @@ public sealed class InstrumentLinkTests : TestDatabase
                     AND count(*) FILTER (WHERE last_success=42)=6 FROM project_sources)
                 AND (SELECT NOT enabled FROM news_channels WHERE id='project-2') AS "Value"
             """).SingleAsync(Token));
-        var after = await store.SelectNewsAsync(symbol, Token, id);
+        var after = await store.News.SelectNewsAsync(symbol, Token, id);
         Assert.True(after.Generation > before.Generation);
         Assert.Contains(after.Channels, item => item.Id == channel && item.Asset == asset);
         Assert.DoesNotContain(after.Channels, item => item.Id is "project-2" or "source-80" or "source-244");
@@ -63,7 +76,7 @@ public sealed class InstrumentLinkTests : TestDatabase
         await db.Database.ExecuteSqlAsync($"""
             UPDATE project_sources SET asset='coin:1' WHERE channel_id={channel}
             """, Token);
-        var mismatched = await store.SelectNewsAsync(symbol, Token, id);
+        var mismatched = await store.News.SelectNewsAsync(symbol, Token, id);
         Assert.DoesNotContain(mismatched.Channels, item => item.Id == channel);
     }
 

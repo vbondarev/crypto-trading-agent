@@ -5,7 +5,7 @@ namespace Simulator.WebApi.Integrations;
 
 internal static class NewsTransport
 {
-    internal static bool Trusted(ProjectSourceRow item) => item.Status == "verified" &&
+    internal static bool Trusted(ProjectSource item) => item.Status == "verified" &&
         !string.IsNullOrWhiteSpace(item.Asset) && !string.IsNullOrWhiteSpace(item.Proof) && item.Format is "html" or "rss" &&
         Uri.TryCreate(item.Url, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.Port == 443 &&
         uri.UserInfo.Length == 0 && uri.Fragment.Length == 0 && uri.HostNameType == UriHostNameType.Dns &&

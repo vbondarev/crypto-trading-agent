@@ -5,11 +5,13 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Serilog;
-using Simulator.Application.Storage;
 using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Persistence.Database;
+using Simulator.Application.Storage.News;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -102,23 +104,23 @@ public sealed class ImportedNewsTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
         await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false", token);
-        var store = new ResearchStore(Connection);
+        var store = Stores();
         using var feeds = new Feeds();
         using var log = new ResearchJournal(new LoggerConfiguration());
         var options = NewsFixture.Limits;
-        var archive = new NewsCache(store, new CandleBudget(), options, token);
+        var archive = new NewsCache(store.Archive, new CandleBudget(), options, token);
         var exchange = new SimulatedMinutes();
-        var history = new History(store);
+        var history = Stores();
         var mcp = new MarketMcp(new NewsSource(feeds, options, archive),
-            new MarketSource(exchange, store, history, new HistoryLoader(history, exchange, null)), store, log);
+            new MarketSource(exchange, store.Market, history.Reader, history.Loader(exchange, null)), store.Research, store.News, log);
         async Task<Research> Create(string symbol)
         {
             var start = DateTimeOffset.Parse("2024-06-01T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
             var form = new Conditions(symbol, "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
             var key = Guid.NewGuid().ToString();
-            var run = (await store.Create(key, JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
+            var run = (await store.Research.Create(key, JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
                 owner: key, profile: Guid.NewGuid(), token: token)).Run!;
-            return (await store.Change(run, run with
+            return (await store.Research.Change(run, run with
             {
                 ContextRead = true, Sequence = 2, Session = key, MarketDigest = "market", DataVersion = "1-pin",
             }, token))!;
@@ -139,13 +141,13 @@ public sealed class ImportedNewsTests : TestDatabase
         var selected = await mcp.SelectionAsync(run, token);
         Assert.Equal(new[] { "first", "second" }, selected.Channels.Select(x => x.Id));
         var model = await Events(run, selected);
-        var pinned = (await store.News(run.Id, token))!;
-        Assert.Contains(MarketMcp.ReadReport(pinned).Acquisition!, x => x.Source == "second" && x.Status.Contains("503"));
+        var pinned = (await store.News.News(run.Id, token))!;
+        Assert.Contains(pinned.ReadReport().Acquisition!, x => x.Source == "second" && x.Status.Contains("503"));
         Assert.Equal(new[] { "/first", "/second" }, feeds.Requests.Order());
         Assert.DoesNotContain("Late title", model);
         Assert.DoesNotContain("Undated", model);
         Assert.Empty(JsonSerializer.Deserialize<JsonElement>(model).GetProperty("observations").EnumerateArray());
-        var observed = await store.SelectNewsAsync("BTCUSDT", token);
+        var observed = await store.News.SelectNewsAsync("BTCUSDT", token);
         var article = observed.Channels.Single(c => c.Id == "first");
         var day = (await archive.RangeAsync(observed, article, 0, long.MaxValue, token))!;
         Assert.Contains(day.Versions, v => v.Item.Title == "Late title");
@@ -159,7 +161,7 @@ public sealed class ImportedNewsTests : TestDatabase
         var after = await Events(next, active);
         Assert.DoesNotContain(feeds.Title, after);
         Assert.Empty(JsonSerializer.Deserialize<JsonElement>(after).GetProperty("observations").EnumerateArray());
-        var corrected = await store.SelectNewsAsync("BTCUSDT", token);
+        var corrected = await store.News.SelectNewsAsync("BTCUSDT", token);
         var revisions = (await archive.RangeAsync(corrected, Assert.Single(corrected.Channels), 0, long.MaxValue, token))!;
         Assert.Contains(revisions.Versions, v => v.Item.Title == feeds.Title);
         Assert.Contains(revisions.Versions, v => v.Item.Title == "Late title");
@@ -169,18 +171,18 @@ public sealed class ImportedNewsTests : TestDatabase
         var missing = await mcp.SelectionAsync(wrapped, token);
         Assert.Empty(missing.Channels);
         await Events(wrapped, missing);
-        var report = MarketMcp.ReadReport((await store.News(wrapped.Id, token))!);
+        var report = MarketMcp.ReadReport((await store.News.News(wrapped.Id, token))!);
         Assert.Contains("Нет допущенных источников", Assert.Single(report.Acquisition!).Status);
 
         await ImportAsync(db, false, false, true, token);
         foreach (var symbol in new[] { "BTCUSDT", "WBTCUSDT" })
         {
-            var shared = Assert.Single((await store.SelectNewsAsync(symbol, token)).Channels);
+            var shared = Assert.Single((await store.News.SelectNewsAsync(symbol, token)).Channels);
             Assert.Equal("general", shared.Id);
             Assert.Null(shared.Asset);
         }
         Assert.Equal(model, await Events(run, selected));
-        var reopened = (await new ResearchStore(Connection).News(run.Id, token))!;
+        var reopened = (await Stores().News.News(run.Id, token))!;
         Assert.Equal(pinned.Digest, reopened.Digest);
         Assert.Equal(pinned.Evidence, reopened.Evidence);
         Assert.Equal(pinned.Report, reopened.Report);

@@ -1,6 +1,8 @@
-using Simulator.Application.Storage;
 using System.Text.RegularExpressions;
 using System.Text.Json.Serialization;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.News;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Application.Studies;
 

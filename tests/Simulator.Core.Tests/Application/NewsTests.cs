@@ -1,6 +1,7 @@
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Xunit;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Storage.Repositories;
 
 namespace Simulator.Core.Tests.Application;
 

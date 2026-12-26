@@ -17,7 +17,7 @@ if (!$SyntheticContext) {
 $buildProjects = @(
     'Simulator.WebApi', 'Simulator.Coordinator', 'Simulator.Hosting'
     'Simulator.Contracts', 'Simulator.DatabaseHosting', 'Simulator.Importer'
-    'Simulator.Migrator', 'Simulator.Application', 'Simulator.Core'
+    'Simulator.Migrator', 'Simulator.Application', 'Simulator.Persistence', 'Simulator.Core'
 )
 
 # On Linux pwsh expands wildcard arguments before Git sees them, dropping nested files.

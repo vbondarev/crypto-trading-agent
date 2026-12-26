@@ -66,7 +66,7 @@ if ($Role -in 'landing','coordinator') { $expected += "$app.staticwebassets.endp
 if ($Role -eq 'coordinator') {
     $expected += 'Incursa.OpenAI.Codex.dll'
 } else {
-    $expected += 'Simulator.Application.dll','Simulator.Core.dll','Simulator.DatabaseHosting.dll',
+    $expected += 'Simulator.Persistence.dll','Simulator.Application.dll','Simulator.Core.dll','Simulator.DatabaseHosting.dll',
         'Microsoft.EntityFrameworkCore.dll','Microsoft.EntityFrameworkCore.Abstractions.dll','Microsoft.EntityFrameworkCore.Relational.dll',
         'Npgsql.dll','Npgsql.EntityFrameworkCore.PostgreSQL.dll'
 }

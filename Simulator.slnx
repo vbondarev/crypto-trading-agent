@@ -10,4 +10,5 @@
   <Project Path="src/Simulator.Coordinator/Simulator.Coordinator.csproj" />
   <Project Path="src/Simulator.Importer/Simulator.Importer.csproj" />
   <Project Path="src/Simulator.Migrator/Simulator.Migrator.csproj" />
+  <Project Path="src/Simulator.Persistence/Simulator.Persistence.csproj" />
 </Solution>

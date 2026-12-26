@@ -1,6 +1,6 @@
 using System.Globalization;
-using Simulator.Application.Storage;
 using Simulator.WebApi.Configuration;
+using Simulator.Application.Storage.News;
 
 namespace Simulator.Postgres.Tests;
 

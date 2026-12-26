@@ -1,9 +1,11 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
-using Simulator.Application.Storage;
 using Xunit;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -35,6 +37,154 @@ public sealed class DirectoryInitializerTests : TestDatabase
                 (SELECT jsonb_agg(i ORDER BY i.id) FROM instruments i)
             )::text AS "Value"
             """).SingleAsync(Token);
+
+    [Fact]
+    public async Task ReadyFlagRollbackAndRetryLeaveUnrelatedChangesPending()
+    {
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(OwnerConnection)
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted, data =>
+            {
+                if (data is CommandExecutedEventData command &&
+                    command.Command.CommandText.StartsWith("SELECT EXISTS", StringComparison.Ordinal) &&
+                    command.Command.CommandText.Contains("FROM news_directory AS", StringComparison.Ordinal))
+                {
+                    cancel.Cancel();
+                }
+            }).Options;
+        await using var db = new ResearchDb(options);
+        var pending = db.Accounts.Add(new() { CodexOwnerKey = "pending", CreatedAt = DateTime.UtcNow });
+        var empty = await SnapshotAsync(db);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, cancel.Token));
+        Assert.Equal(empty, await SnapshotAsync(db));
+        Assert.Equal(EntityState.Added, pending.State);
+        await ApplyAsync(db);
+        Assert.True(await DatabaseAccess.DirectoryReadyAsync(db, Token));
+        Assert.False(await db.Accounts.AnyAsync(Token));
+        Assert.Equal(EntityState.Added, pending.State);
+        Assert.Single(db.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task CoinKeysUseExchangeMarketAndSymbolAndRejectDuplicateBindings()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        var empty = await SnapshotAsync(db);
+        var files = Fixture.Files();
+        var coins = await ReadAsync(files["coins"]);
+        foreach (var field in new[] { "market", "exchange", "symbol" })
+        {
+            var invalid = coins.DeepClone();
+            invalid["rows"]![0]!["instrument"]![field] = "unknown";
+            await File.WriteAllTextAsync(files["coins"], invalid.ToJsonString(), Token);
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db));
+            Assert.Equal("Unknown or duplicate coin instrument", error.Message);
+            Assert.Equal(empty, await SnapshotAsync(db));
+        }
+        var duplicate = coins.DeepClone();
+        duplicate["rows"]![3]!["instrument"] = coins["rows"]![0]!["instrument"]!.DeepClone();
+        await File.WriteAllTextAsync(files["coins"], duplicate.ToJsonString(), Token);
+        var failure = await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db));
+        Assert.Equal("Unknown or duplicate coin instrument", failure.Message);
+        Assert.Equal(empty, await SnapshotAsync(db));
+
+        await File.WriteAllTextAsync(files["coins"], coins.ToJsonString(), Token);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO instruments(exchange,market,symbol) VALUES ('Other','linear','BTCUSDT'),('Bybit','spot','BTCUSDT')
+            """, Token);
+        await ApplyAsync(db);
+        var instrument = await db.Coins.Where(c => c.Id == 1).Select(c => c.InstrumentId).SingleAsync(Token);
+        Assert.Equal(await db.Instruments.Where(i => i.Exchange == "Bybit" && i.Market == "linear" && i.Symbol == "BTCUSDT")
+            .Select(i => i.Id).SingleAsync(Token), instrument);
+        Assert.Null(await db.Coins.Where(c => c.Id == 4).Select(c => c.InstrumentId).SingleAsync(Token));
+        coins["rows"] = new JsonArray(coins["rows"]![0]!.DeepClone());
+        await File.WriteAllTextAsync(files["coins"], coins.ToJsonString(), Token);
+        Assert.Equal(new SeedCounts(0, 0, 1), (await ApplyAsync(db, new() { ["coins"] = files["coins"] }))["coins"]);
+    }
+
+    [Fact]
+    public async Task ChangedLinksValidateIncomingRowsIncludingManuallyProtectedFields()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        await ApplyAsync(db);
+        await db.Database.ExecuteSqlRawAsync("UPDATE project_sources SET host='local' WHERE channel_id='project-1'", Token);
+        var file = Fixture.Files()["project_sources"];
+        var links = await ReadAsync(file);
+        var saved = await SnapshotAsync(db);
+        links["rows"]![0]!["host"] = "wrong";
+        links["rows"]![1]!["proof"] = "changed";
+        await File.WriteAllTextAsync(file, links.ToJsonString(), Token);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db, new() { ["project_sources"] = file }));
+        Assert.Equal("Invalid channel or market link", error.Message);
+        Assert.Equal(saved, await SnapshotAsync(db));
+        links["rows"]![0]!["host"] = "PROJECT.EXAMPLE.ORG";
+        await File.WriteAllTextAsync(file, links.ToJsonString(), Token);
+        Assert.Equal(new SeedCounts(0, 1, 5), (await ApplyAsync(db, new() { ["project_sources"] = file }))["project_sources"]);
+        Assert.Equal("local", await db.ProjectSources.Where(p => p.ChannelId == "project-1").Select(p => p.Host).SingleAsync(Token));
+        var one = links["rows"]![1]!.DeepClone();
+        one["proof"] = "changed again";
+        links["rows"] = new JsonArray(one);
+        await File.WriteAllTextAsync(file, links.ToJsonString(), Token);
+        Assert.Equal(new SeedCounts(0, 1, 0), (await ApplyAsync(db, new() { ["project_sources"] = file }))["project_sources"]);
+    }
+
+    [Fact]
+    public async Task IncompleteCatalogRollsBackEvenWhenTotalRowCountsMatch()
+    {
+        var checks = new List<string>();
+        var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(OwnerConnection)
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted, data =>
+            {
+                if (data is CommandExecutedEventData command && command.Command.CommandText.StartsWith("SELECT", StringComparison.Ordinal))
+                {
+                    Assert.True(command.IsAsync);
+                    checks.Add(command.Command.CommandText);
+                }
+            }).Options;
+        await using var db = new ResearchDb(options);
+        var empty = await SnapshotAsync(db);
+        // Меняем уже записанные строки перед итоговой проверкой. Каждый случай нарушает одно условие.
+        await using var connection = new NpgsqlConnection(OwnerConnection);
+        await connection.OpenAsync(Token);
+        foreach (var change in new[]
+        {
+            "UPDATE coins SET id=101 WHERE id=100",
+            "UPDATE news_channels SET publisher='7' WHERE publisher='26'; UPDATE news_publishers SET selected=false WHERE id='26'",
+            "DELETE FROM news_channels WHERE id='test-a'",
+            "DELETE FROM project_sources WHERE channel_id='project-1'",
+            "DELETE FROM news_directory",
+        })
+        {
+            await using var inject = new NpgsqlCommand($"""
+                CREATE OR REPLACE FUNCTION incomplete_catalog() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    {change};
+                    RETURN NEW;
+                END $$;
+                CREATE OR REPLACE TRIGGER incomplete_catalog AFTER INSERT ON init_values
+                    FOR EACH ROW WHEN (NEW.table_name='news_directory') EXECUTE FUNCTION incomplete_catalog()
+                """, connection);
+            await inject.ExecuteNonQueryAsync(Token);
+            checks.Clear();
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db));
+            Assert.Equal("Incomplete initial catalog", error.Message);
+            var catalog = checks.Where(sql => sql.StartsWith("SELECT EXISTS", StringComparison.Ordinal) &&
+                sql.Contains("FROM news_directory", StringComparison.Ordinal));
+            if (change.StartsWith("UPDATE coins", StringComparison.Ordinal))
+            {
+                Assert.Empty(catalog);
+            }
+            else
+            {
+                var query = Assert.Single(catalog);
+                Assert.Contains("news_publishers", query);
+                Assert.Contains("news_channels", query);
+                Assert.Contains("project_sources", query);
+            }
+            Assert.Equal(empty, await SnapshotAsync(db));
+        }
+    }
 
     [Fact]
     public async Task InitialLoadRequiresAllFilesAndRollsBackAtEachStage()

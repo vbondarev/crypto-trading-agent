@@ -1,4 +1,4 @@
-using Simulator.Application.Storage;
+using Simulator.Application.Storage.News;
 
 namespace Simulator.Application.Studies;
 
@@ -7,7 +7,7 @@ internal static class NewsProof
     internal static string DocumentId(NewsChannel channel, string url) =>
         // A publisher can retract a specialist bulletin in its general feed. Topic and
         // feed revision identify the delivery route, not the authority over the document.
-        ResearchStore.Hash(System.Text.Json.JsonSerializer.Serialize(new
+        ResearchProtocol.Hash(System.Text.Json.JsonSerializer.Serialize(new
         {
             channel.Publisher, channel.Competence, channel.Category, channel.Asset,
             document = new Uri(url).GetLeftPart(UriPartial.Query),

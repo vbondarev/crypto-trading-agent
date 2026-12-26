@@ -1,3 +1,4 @@
+using Simulator.Application.Storage.News;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
@@ -6,7 +7,6 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Serilog;
-using Simulator.Application.Storage;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Diagnostics;
 using Simulator.Contracts.Studies;
@@ -14,10 +14,10 @@ using Simulator.DatabaseHosting.Configuration;
 using Simulator.DatabaseHosting.Integrations;
 using Simulator.WebApi.Integrations;
 using Xunit;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
-
-using History = Simulator.Application.Storage.History;
 
 public sealed class MacroSeriesTests : TestDatabase
 {
@@ -106,7 +106,7 @@ public sealed class MacroSeriesTests : TestDatabase
     public async Task FirstStudyLoadsAdmittedSeriesThroughContextAndEvents(string scenario)
     {
         var token = TestContext.Current.CancellationToken;
-        var store = new ResearchStore(Connection);
+        var store = Stores();
         await using var db = new ResearchDb(OwnerConnection);
         Assert.Equal(All, (await db.Database.SqlQueryRaw<string>("""
             SELECT id FROM news_channels WHERE enabled AND automatic AND verification='verified'
@@ -133,26 +133,26 @@ public sealed class MacroSeriesTests : TestDatabase
         options.CacheEnabled = true;
         var budget = new CandleBudget();
         budget.Update(256L * 1024 * 1024, 50);
-        var archive = new NewsCache(store, budget, options, token);
+        var archive = new NewsCache(store.Archive, budget, options, token);
         using var provider = new Provider(scenario);
         using var log = new ResearchJournal(new LoggerConfiguration());
         var exchange = new SimulatedMinutes();
-        var history = new History(store);
-        var loader = new HistoryLoader(history, exchange, null);
-        var access = new HistoryAccess(history, exchange, loader, store);
+        var history = Stores();
+        var loader = history.Loader(exchange, null);
+        var access = new HistoryAccess(history.Reader, history.Pages, exchange, loader, store.Research);
         var market = new MarketMcp(new NewsSource(provider, options, archive, database),
-            new MarketSource(exchange, store, history, loader), store, log);
+            new MarketSource(exchange, store.Market, history.Reader, loader), store.Research, store.News, log);
         var start = new DateTimeOffset(2024, 6, 1, 0, 0, 0, TimeSpan.Zero);
         var form = new Conditions("BTCUSDT", "LONG", start, start.AddDays(1), 50, 500, 5, 50, 10, 10, 20);
-        var run = (await store.Create("macro", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
+        var run = (await store.Research.Create("macro", JsonSerializer.SerializeToElement(form), form, _ => Task.FromResult("v"),
             owner: "owner", profile: Guid.NewGuid(), token: token)).Run!;
-        run = (await store.Change(run, run with { DataVersion = "1-pin", Session = "session" }, token))!;
+        run = (await store.Research.Change(run, run with { DataVersion = "1-pin", Session = "session" }, token))!;
         async Task<string> Call(string name, object arguments)
         {
             var result = await ResearchMcp.Invoke(run.Id, run.Generation, "session", JsonSerializer.SerializeToElement(new
             {
                 method = "tools/call", id = 1, @params = new { name, arguments },
-            }), store, log, access, market, token);
+            }), store.Research, store.News, log, access, market, token);
             var text = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(result).Value)
                 .GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
             Assert.DoesNotContain("fixture-only-", text);
@@ -165,8 +165,8 @@ public sealed class MacroSeriesTests : TestDatabase
             contextHash = initial.GetProperty("contextHash"), message = ResearchContract.Confirmed,
         }));
         // Синтетически фиксируем окончание этапа рынка. Выбор и загрузку выполняют штатные обработчики.
-        run = (await store.Read(run.Id, token))!;
-        run = (await store.Change(run, run with { Sequence = 2, MarketDigest = "test-market" }, token))!;
+        run = (await store.Research.Read(run.Id, token))!;
+        run = (await store.Research.Change(run, run with { Sequence = 2, MarketDigest = "test-market" }, token))!;
         var context = JsonSerializer.Deserialize<JsonElement>(await Call("context", new { }));
         var sources = context.GetProperty("sources").Deserialize<string[]>()!;
         var expected = All.Where(id => scenario != "disabled" || id != "bls2-CPI").ToArray();
@@ -187,11 +187,11 @@ public sealed class MacroSeriesTests : TestDatabase
         Assert.Equal(text, await Call("events", request));
         Assert.Equal(requested, provider.Calls.Order(StringComparer.Ordinal));
 
-        var report = Assert.IsType<NewsRow>(await store.News(run.Id, token));
+        var report = Assert.IsType<PinnedNews>(await store.News.News(run.Id, token));
         Assert.DoesNotContain("fixture-only-", report.Report);
         Assert.DoesNotContain("fixture-only-", report.Evidence);
         var results = MarketMcp.ReadReport(report).Acquisition!;
-        var active = await store.SelectNewsAsync(form.Symbol, token);
+        var active = await store.News.SelectNewsAsync(form.Symbol, token);
         foreach (var id in expected)
         {
             var status = Assert.Single(results, x => x.Source == id).Status;

@@ -1,8 +1,10 @@
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
-using Simulator.Application.Storage;
 using Xunit;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -41,7 +43,45 @@ public abstract class TestDatabase : IAsyncLifetime
         Connection = new NpgsqlConnectionStringBuilder(OwnerConnection) { Options = "-c role=research_app" }.ConnectionString;
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentBag<TestStores> providers = [];
+
+    private protected TestStores Stores(string? connection = null, Simulator.Application.Storage.CandleHistory.ICandleCache? cache = null)
+    {
+        var stores = new TestStores(connection ?? Connection, cache);
+        providers.Add(stores);
+        return stores;
+    }
+
     protected string Connection { get; private set; } = null!;
+
+    private protected async Task<SeedCounts> SupplyAsync(ResearchDb owner, string table, Action<JsonArray> change,
+        CancellationToken token)
+    {
+        var path = Fixture.Files()[table];
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(path, token))!;
+        change(document["rows"]!.AsArray());
+        await File.WriteAllTextAsync(path, document.ToJsonString(), token);
+        var files = new Dictionary<string, string> { [table] = path };
+        return (await DirectoryInitializer.InitializeAsync(owner, files, NullLogger.Instance, token))[table];
+    }
+
+    private protected Task<SeedCounts> SupplyChannelAsync(ResearchDb owner, string id, Action<JsonObject> change,
+        CancellationToken token) =>
+        SupplyAsync(owner, "news_channels", rows =>
+            change(rows.Single(row => row!["id"]!.GetValue<string>() == id)!.AsObject()), token);
+
+    private protected static async Task FailWritesAsync(ResearchDb db, CancellationToken token)
+    {
+        // Воспроизводим код исчерпания места только в тестовой БД, без заполнения диска хоста.
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE SQLSTATE '53100'; END; $$;
+            CREATE CONSTRAINT TRIGGER fail_commit AFTER INSERT ON research_changes
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_write();
+            CREATE TRIGGER fail_import BEFORE INSERT ON candle_versions
+                FOR EACH ROW EXECUTE FUNCTION fail_write();
+            """, token);
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -52,6 +92,10 @@ public abstract class TestDatabase : IAsyncLifetime
         }
         finally
         {
+            foreach (var stores in providers)
+            {
+                stores.Dispose();
+            }
             Fixture?.Dispose();
             GC.SuppressFinalize(this);
         }

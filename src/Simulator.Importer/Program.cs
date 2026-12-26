@@ -24,7 +24,7 @@ internal static class Program
             }
             await host.Services.PrepareDatabaseAsync(token);
             await host.Services.RequireDirectoryAsync(token);
-            await HistoryImport.ImportHistoryAsync(host.Services.GetRequiredService<History>(), Console.In, token);
+            await host.Services.GetRequiredService<HistoryImporter>().ImportAsync(Console.In, token);
         });
-    });
+    }, HistoryServices.DatabaseStartupDiagnostic);
 }

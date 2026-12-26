@@ -1,8 +1,9 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Simulator.Application.Storage;
 using Xunit;
+using Simulator.Persistence.Database;
+using Simulator.Persistence.Seeding;
 
 namespace Simulator.Postgres.Tests;
 
@@ -35,7 +36,7 @@ public sealed class SeedIdentityTests : TestDatabase
         var seed = new { id, exchange = "Bybit", market = "linear", symbol = "SOLUSDT" };
         await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db, "instruments", seed));
         await using var transaction = await db.Database.BeginTransactionAsync(Token);
-        var created = await db.Resolve("XRPUSDT", Token);
+        var created = await InstrumentStore.GetOrCreateAsync(db, "XRPUSDT", Token);
         Assert.True(created.Id > 0);
         await transaction.CommitAsync(Token);
         var match = SyntheticDirectory.Instrument(created.Symbol);

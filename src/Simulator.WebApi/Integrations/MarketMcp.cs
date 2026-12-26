@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed partial class MarketMcp(NewsSource news, MarketSource source, ResearchStore store, ResearchJournal log)
+internal sealed partial class MarketMcp(NewsSource news, MarketSource source, IResearchReports store, IResearchNews researchNews, ResearchJournal log)
 {
     internal async Task<IResult> Invoke(Research run, JsonElement call, string tool, JsonElement args, CancellationToken token)
     {
@@ -29,16 +29,17 @@ internal sealed partial class MarketMcp(NewsSource news, MarketSource source, Re
         if (tool == "market" && json == null)
         {
             var calculated = MarketAnalysis.Calculate(run, await source.Inputs(run, token), token);
-            json = JsonSerializer.Serialize(calculated, ResearchStore.Json);
-            await store.SaveCalculation(run.Id, json, token);
+            json = await store.SaveCalculationAsync(run, JsonSerializer.Serialize(calculated, ResearchProtocol.Json), token);
         }
-        if (json == null || await store.Read(run.Id, token) is not { Active: true, Cancelling: false } current ||
-            current.Generation != run.Generation || current.Session != run.Session || current.Sequence != run.Sequence)
+        if (json == null || await store.Read(run.Id, token) is not { Active: true, Cancelling: false, ContextRead: true } current ||
+            current.Generation != run.Generation || current.Session != run.Session || current.Sequence != run.Sequence ||
+            current.DataVersion != run.DataVersion || current.ApiVersion != run.ApiVersion ||
+            current.InstructionVersion != run.InstructionVersion || current.MethodologyVersion != run.MethodologyVersion)
         {
             return Error();
         }
-        var report = JsonSerializer.Deserialize<MarketAnalysis.Report>(json, ResearchStore.Json)!;
-        var digest = ResearchStore.Hash(json);
+        var report = JsonSerializer.Deserialize<MarketAnalysis.Report>(json, ResearchProtocol.Json)!;
+        var digest = ResearchProtocol.Hash(json);
         if (tool == "market")
         {
             log.Write(Operation.McpMarket, current);
@@ -50,7 +51,7 @@ internal sealed partial class MarketMcp(NewsSource news, MarketSource source, Re
                     c.Key, c.Btc, c.Eth, c.Count, c.Median, c.Q1, c.Q3,
                     c.Analogs.Limit, c.Analogs.Up, c.Analogs.Down, c.Analogs.Flat, c.Analogs.Unknown,
                 }),
-            }, ResearchStore.Json));
+            }, ResearchProtocol.Json));
         }
         if (args.EnumerateObject().Count() != 2 || !args.TryGetProperty("digest", out var hash) ||
             hash.ValueKind != JsonValueKind.String || hash.GetString() != digest ||

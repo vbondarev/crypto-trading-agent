@@ -7,9 +7,9 @@ namespace Simulator.WebApi.Integrations;
 
 internal sealed partial class NewsSource
 {
-    internal string Settings => JsonSerializer.Serialize(limits, ResearchStore.Json);
+    internal string Settings => JsonSerializer.Serialize(limits, ResearchProtocol.Json);
     internal NewsSource Restore(string settings) => Settings == settings ? this :
-        new(clients, JsonSerializer.Deserialize<NewsOptions>(settings, ResearchStore.Json) is { Valid: true } saved
+        new(clients, JsonSerializer.Deserialize<NewsOptions>(settings, ResearchProtocol.Json) is { Valid: true } saved
             ? saved : throw new InvalidDataException(), archive, database);
 
     internal int SourceLimit => limits?.Sources ?? 0;
@@ -199,13 +199,13 @@ internal sealed partial class NewsSource
         }
         var pages = 0;
         var count = 0;
-        async Task Save(Publication[] items, long received, ProjectSourceRow? unused)
+        async Task Save(Publication[] items, long received, ProjectSource? unused)
         {
             pages++;
             count += items.Length;
             var versions = items.Select(x => channel.Format is "bybit" or "okx" ? PublicationPhases.ClassifyPublic(x) : x)
                 .Select(x => new Publication.Revision(
-                ResearchStore.Hash(JsonSerializer.Serialize(x, ResearchStore.Json)), x, received, received,
+                ResearchProtocol.Hash(JsonSerializer.Serialize(x, ResearchProtocol.Json)), x, received, received,
                 "Первое наблюдение этой редакции в архиве")).ToArray();
             var claims = versions.Where(x => !channel.Trial && channel.Purpose == "primary" && x.Item.Published <= received &&
                 x.Item.Phase is "Анонс" or "Сообщение" or "Факт" or "Перенос" && x.Item.Title.Length > 0)
