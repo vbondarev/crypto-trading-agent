@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Simulator.Persistence.Seeding;
 
-// Имена таблиц и полей для SQL берутся только отсюда. Порядок задаёт зависимости.
+// Порядок обработки файлов учитывает зависимости таблиц.
 // Ревизия, поколение, storage_id и last_success принадлежат БД, не поставке.
 internal sealed record SeedTable(string Name, string[] Keys, Dictionary<string, Func<JsonElement, bool>> Fields, int Version = 1)
 {

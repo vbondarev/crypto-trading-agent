@@ -513,7 +513,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .HasColumnName("publisher");
 
                 b.Property<Guid>("Revision")
-                    .ValueGeneratedOnAddOrUpdate()
+                    .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("revision")
                     .HasDefaultValueSql("gen_random_uuid()");
@@ -566,13 +566,12 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Simulator.Persistence.Entities.NewsDirectoryRow", b =>
             {
                 b.Property<bool>("Singleton")
-                    .ValueGeneratedOnAdd()
                     .HasColumnType("boolean")
                     .HasColumnName("singleton")
                     .HasDefaultValueSql("true");
 
                 b.Property<long>("Generation")
-                    .ValueGeneratedOnAddOrUpdate()
+                    .ValueGeneratedOnAdd()
                     .HasColumnType("bigint")
                     .HasColumnName("generation")
                     .HasDefaultValueSql("1");

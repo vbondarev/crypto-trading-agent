@@ -7,6 +7,9 @@ namespace Simulator.Persistence.Database;
 
 internal sealed class ResearchDb(DbContextOptions<ResearchDb> options) : DbContext(options)
 {
+    // Отдельный трекер для пакетной записи внутри транзакции вызывающего контекста.
+    internal ResearchDb CreateWriteContext() => new(options);
+
     internal const long ResearchJournalLock = -1;
     internal const long MarketJournalLock = -2;
 

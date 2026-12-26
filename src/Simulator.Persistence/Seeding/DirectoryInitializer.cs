@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -60,6 +59,11 @@ internal static class DirectoryInitializer
             }
 
             logger.LogInformation("Init {OperationId} schema verified, first run {FirstRun}", id, !ready);
+            await using var writer = db.CreateWriteContext();
+            writer.Database.SetDbConnection(db.Database.GetDbConnection());
+            await using var enlisted = await writer.Database.UseTransactionAsync(transaction.GetDbTransaction(), token);
+            // Любая ошибка прерывает весь init, восстановление отдельных пакетов не требуется.
+            writer.Database.AutoSavepointsEnabled = false;
             var totals = new Dictionary<string, SeedCounts>();
             var channels = inputs.FirstOrDefault(pair => pair.Key.Name == "news_channels").Value;
             foreach (var (table, rows) in inputs)
@@ -74,7 +78,7 @@ internal static class DirectoryInitializer
                     throw new InvalidDataException("Initial coin IDs must be exactly 1 through 100");
                 }
                 var resolved = stage == "coins" ? await SeedCoins.ResolveAsync(db, rows, token) : rows;
-                totals.Add(stage, await new SeedWriter(db, table, channels, !ready).ApplyAsync(resolved, token));
+                totals.Add(stage, await new SeedWriter(writer, table, channels, !ready).ApplyAsync(resolved, token));
             }
 
             stage = "references";
@@ -112,7 +116,8 @@ internal static class DirectoryInitializer
                 {
                     throw new InvalidDataException("Incomplete initial catalog");
                 }
-                await MarkReadyAsync(transaction.GetDbTransaction(), token);
+                writer.InitState.Add(new() { Id = 1, Ready = true });
+                await SeedWriter.SaveAsync(writer, 1, token);
             }
             stage = "commit";
             await transaction.CommitAsync(token);
@@ -176,24 +181,6 @@ internal static class DirectoryInitializer
             {
                 throw new InvalidDataException("Invalid channel or market link");
             }
-        }
-    }
-
-    private static async Task MarkReadyAsync(System.Data.Common.DbTransaction transaction, CancellationToken token)
-    {
-        // Отдельное отслеживание не затрагивает изменения вызывающего кода. Соединение и транзакция остаются у мигратора.
-        await using var db = new ResearchDb();
-        db.Database.SetDbConnection(transaction.Connection!);
-        await using var enlisted = await db.Database.UseTransactionAsync(transaction, token);
-        db.InitState.Add(new() { Id = 1, Ready = true });
-        try
-        {
-            await db.SaveChangesAsync(token);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException error)
-        {
-            // Сохраняем исходную ошибку и SQLSTATE для мигратора и журнала.
-            ExceptionDispatchInfo.Throw(error);
         }
     }
 }

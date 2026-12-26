@@ -543,61 +543,12 @@ public partial class _20261225190000_Init : Migration
                 PRIMARY KEY (revision)
             );
             CREATE INDEX news_channel_history_by_id ON news_channel_history(id, archived_at);
-            CREATE FUNCTION archive_news_channel() RETURNS trigger LANGUAGE plpgsql AS $body$
-            BEGIN
-                INSERT INTO public.news_channel_history SELECT OLD.*, clock_timestamp();
-                IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
-                RETURN NEW;
-            END $body$;
-            CREATE TRIGGER archive_news_channel BEFORE UPDATE OR DELETE ON news_channels
-                FOR EACH ROW EXECUTE FUNCTION archive_news_channel();
-
             ALTER TABLE project_sources ADD COLUMN channel_id text REFERENCES news_channels;
             CREATE TABLE news_directory (
                 singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
                 storage_id uuid NOT NULL DEFAULT gen_random_uuid(),
                 generation bigint NOT NULL DEFAULT 1
             );
-            CREATE FUNCTION news_directory_changed() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $body$
-            BEGIN
-                PERFORM pg_advisory_xact_lock(231,1);
-                UPDATE news_directory SET generation=generation+1;
-                RETURN NULL;
-            END $body$;
-            CREATE TRIGGER coin_binding_changed AFTER INSERT OR DELETE OR UPDATE OF id,instrument_id ON coins
-                FOR EACH ROW EXECUTE FUNCTION news_directory_changed();
-            CREATE TRIGGER news_publisher_edit AFTER INSERT OR UPDATE OR DELETE ON news_publishers
-                FOR EACH STATEMENT EXECUTE FUNCTION news_directory_changed();
-            CREATE TRIGGER news_channel_edit AFTER INSERT OR UPDATE OR DELETE ON news_channels
-                FOR EACH STATEMENT EXECUTE FUNCTION news_directory_changed();
-            CREATE TRIGGER news_project_edit AFTER INSERT OR DELETE OR UPDATE OF symbol,asset,url,host,format,proof,status,channel_id ON project_sources
-                FOR EACH STATEMENT EXECUTE FUNCTION news_directory_changed();
-
-            CREATE FUNCTION news_channel_revision() RETURNS trigger LANGUAGE plpgsql AS $body$
-            BEGIN
-                IF NEW.id <> OLD.id THEN RAISE EXCEPTION 'Stable channel id required'; END IF;
-                IF (NEW.publisher,NEW.format,NEW.url,NEW.topic,NEW.parameters) IS DISTINCT FROM
-                   (OLD.publisher,OLD.format,OLD.url,OLD.topic,OLD.parameters) THEN
-                    NEW.verification='pending';
-                    NEW.checked_at=NULL;
-                    NEW.automatic=false;
-                    NEW.proof=NULL;
-                    NEW.limitations='Требуется повторная проверка';
-                END IF;
-                NEW.revision=gen_random_uuid();
-                RETURN NEW;
-            END $body$;
-            CREATE TRIGGER news_channel_revision BEFORE UPDATE ON news_channels
-                FOR EACH ROW EXECUTE FUNCTION news_channel_revision();
-
-            CREATE FUNCTION news_publisher_revision() RETURNS trigger LANGUAGE plpgsql AS $body$
-            BEGIN
-                UPDATE news_channels SET verification='pending',checked_at=NULL,proof=NULL,automatic=false
-                    WHERE publisher=NEW.id;
-                RETURN NEW;
-            END $body$;
-            CREATE TRIGGER news_publisher_revision AFTER UPDATE OF name,category,purpose,competence ON news_publishers
-                FOR EACH ROW EXECUTE FUNCTION news_publisher_revision();
             GRANT SELECT ON news_directory,news_publishers,news_channels TO research_app;
 
             CREATE UNIQUE INDEX news_channel_identity ON news_channels(revision);

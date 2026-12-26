@@ -42,21 +42,19 @@ public sealed class ModelReadingTests : TestDatabase
         Assert.Contains(sources, x => x.ChannelId == "project-1");
         Assert.Contains(sources, x => x.ChannelId == null && x.LastSuccess == null);
 
-        await owner.Database.ExecuteSqlRawAsync("""
-            UPDATE news_channels SET topic='another' WHERE id='test-a';
-            DELETE FROM news_channels WHERE id='test-a';
-            """, token);
+        await SupplyChannelAsync(owner, "test-a", row => row["topic"] = "another", token);
+        await SupplyChannelAsync(owner, "test-a", row => row["enabled"] = false, token);
         var versions = await owner.NewsChannelHistory.Where(x => x.Id == "test-a").ToArrayAsync(token);
         Assert.Equal(2, versions.Select(x => x.Revision).Distinct().Count());
         Assert.Contains(versions, x => x.Revision == revision);
         Assert.Contains(versions, x => x.Topic == "another" && x.Proof == null && x.CheckedAt == null);
         Assert.All(versions, x => Assert.Equal(DateTimeKind.Utc, x.ArchivedAt.Kind));
-        Assert.False(await app.NewsChannels.AnyAsync(x => x.Id == "test-a", token));
+        Assert.True(await app.NewsChannels.AnyAsync(x => x.Id == "test-a" && !x.Enabled, token));
         var updated = await app.NewsDirectory.SingleAsync(token);
         Assert.Equal(directory.StorageId, updated.StorageId);
         Assert.True(updated.Generation > directory.Generation);
 
-        // Доказательства относятся к удалённой версии канала и продолжают читаться.
+        // Доказательства относятся к прежней версии канала и продолжают читаться.
         await app.Database.ExecuteSqlAsync($"""
             INSERT INTO news_requests VALUES ({id},'request');
             INSERT INTO coverage_scans VALUES ('fixture',3,1,1,1);

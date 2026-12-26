@@ -21,13 +21,13 @@ public sealed class DirectoryTriggerTests : TestDatabase
     private static Task<long> GenerationAsync(ResearchDb db) =>
         db.NewsDirectory.Select(d => d.Generation).SingleAsync(Token);
 
-    // Имитируем расхождение внутри той же транзакции без подмены или отключения триггеров.
+    // Имитируем расхождение внутри той же транзакции без изменения схемы.
     private sealed class DistortResult(string target) : DbCommandInterceptor
     {
         public override async ValueTask<int> NonQueryExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
             int result, CancellationToken cancellationToken = default)
         {
-            if (!command.CommandText.StartsWith("UPDATE public.news_publishers ", StringComparison.Ordinal))
+            if (!command.CommandText.StartsWith("UPDATE news_channels AS ", StringComparison.Ordinal))
             {
                 return result;
             }
@@ -159,69 +159,113 @@ public sealed class DirectoryTriggerTests : TestDatabase
     }
 
     [Fact]
-    public async Task StableChannelIdViolationRollsBackArchiveAndGeneration()
+    public async Task SeedCannotSetRevisionOrDuplicateChannelIdentity()
     {
         await using var db = new ResearchDb(OwnerConnection);
         var before = await GenerationAsync(db);
         var fed = db.NewsChannels.Where(c => c.Id == "Fed");
         var revision = await fed.Select(c => c.Revision).SingleAsync(Token);
-        var error = await Assert.ThrowsAsync<PostgresException>(() =>
-            fed.ExecuteUpdateAsync(s => s.SetProperty(c => c.Id, "unused-id"), Token));
-        Assert.Equal(PostgresErrorCodes.RaiseException, error.SqlState);
-        Assert.Equal("Stable channel id required", error.MessageText);
+        var file = Fixture.Files()["news_channels"];
+        var original = await File.ReadAllTextAsync(file, Token);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            SupplyChannelAsync(db, "Fed", row => row["revision"] = Guid.NewGuid(), Token));
+        await File.WriteAllTextAsync(file, original, Token);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            SupplyChannelAsync(db, "Fed", row => row["id"] = "FedAll", Token));
         Assert.Equal(revision, await fed.Select(c => c.Revision).SingleAsync(Token));
         Assert.False(await db.NewsChannelHistory.AnyAsync(Token));
         Assert.Equal(before, await GenerationAsync(db));
     }
 
     [Fact]
-    public async Task StatementTriggersCountEmptyUpdatesButCoinBindingsCountRows()
+    public async Task GenerationCountsCoinBindingsButNotNamesOrLastSuccess()
     {
         await using var db = new ResearchDb(OwnerConnection);
-        db.NewsPublishers.Add(new() { Id = "unused", Name = "Unused", Category = "crypto", Purpose = "context" });
-        await db.SaveChangesAsync(Token);
         var before = await GenerationAsync(db);
-        Assert.Equal(0, await db.NewsPublishers.Where(p => p.Id == "absent")
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Name, "x"), Token));
-        Assert.Equal(before + 1, await GenerationAsync(db));
-        Assert.Equal(1, await db.NewsPublishers.Where(p => p.Id == "unused")
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Name, "Unused"), Token));
+        await using var app = new ResearchDb(Connection);
+        await app.ProjectSources.ExecuteUpdateAsync(s => s.SetProperty(p => p.LastSuccess, 1L), Token);
+        await SupplyAsync(db, "coins", rows => rows[3]!["name"] = "new", Token);
+        Assert.Equal(before, await GenerationAsync(db));
+        await SupplyAsync(db, "instruments", rows =>
+        {
+            rows.Add(JsonSerializer.SerializeToNode(SyntheticDirectory.Instrument("TEST4USDT")));
+            rows.Add(JsonSerializer.SerializeToNode(SyntheticDirectory.Instrument("TEST5USDT")));
+        }, Token);
+        await SupplyAsync(db, "coins", rows =>
+        {
+            rows[3]!["instrument"] = JsonSerializer.SerializeToNode(SyntheticDirectory.Instrument("TEST4USDT"));
+            rows[4]!["instrument"] = JsonSerializer.SerializeToNode(SyntheticDirectory.Instrument("TEST5USDT"));
+        }, Token);
+        Assert.Equal(before + 2, await GenerationAsync(db));
+        await SupplyAsync(db, "project_sources", rows =>
+        {
+            rows[0]!["proof"] = "first";
+            rows[1]!["proof"] = "second";
+        }, Token);
         Assert.Equal(before + 3, await GenerationAsync(db));
-        await db.ProjectSources.ExecuteUpdateAsync(s => s.SetProperty(p => p.LastSuccess, 1L), Token);
-        await db.Coins.ExecuteUpdateAsync(s => s.SetProperty(c => c.Name, c => c.Name), Token);
-        await db.Coins.Where(c => c.Id < 0).ExecuteDeleteAsync(Token);
-        Assert.Equal(before + 3, await GenerationAsync(db));
-        await db.ProjectSources.ExecuteUpdateAsync(s => s.SetProperty(p => p.Proof, p => p.Proof), Token);
-        Assert.Equal(before + 4, await GenerationAsync(db));
-        await db.Coins.Where(c => c.Id <= 2).ExecuteUpdateAsync(s => s.SetProperty(c => c.InstrumentId, c => c.InstrumentId), Token);
-        Assert.Equal(before + 6, await GenerationAsync(db));
     }
 
     [Fact]
-    public async Task EqualPublisherValuesResetApprovalButEqualChannelIdentityOnlyRenewsRevision()
+    public async Task EmptyPublisherCascadeCountsOncePerPublisherAndRepeatIsIdle()
     {
         await using var db = new ResearchDb(OwnerConnection);
+        var before = await GenerationAsync(db);
+        await SupplyAsync(db, "news_publishers", rows =>
+        {
+            foreach (var id in new[] { "empty-a", "empty-b" })
+            {
+                rows.Add(JsonSerializer.SerializeToNode(new
+                {
+                    id, name = id, category = "crypto", purpose = "context", competence = "", reserve = false, selected = false,
+                }));
+            }
+        }, Token);
+        Assert.Equal(before + 1, await GenerationAsync(db));
+        await SupplyAsync(db, "news_publishers", rows =>
+        {
+            rows[^1]!["name"] = "New B";
+            rows[^2]!["name"] = "New A";
+        }, Token);
+        Assert.Equal(before + 4, await GenerationAsync(db));
+        await SupplyAsync(db, "news_publishers", _ => { }, Token);
+        Assert.Equal(before + 4, await GenerationAsync(db));
+        Assert.False(await db.NewsChannelHistory.AnyAsync(Token));
+    }
+
+    [Fact]
+    public async Task PublisherThenChannelInOneSeedArchivesBothRevisions()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        var files = Fixture.Files();
         var before = await GenerationAsync(db);
         var fed = db.NewsChannels.AsNoTracking().Where(c => c.Id == "Fed");
         var first = await fed.SingleAsync(Token);
-        Assert.True(first.Automatic);
-        await fed.ExecuteUpdateAsync(s => s.SetProperty(c => c.Url, c => c.Url), Token);
-        var second = await fed.SingleAsync(Token);
-        Assert.NotEqual(first.Revision, second.Revision);
-        Assert.True(second.Automatic);
-        Assert.Equal(first.Proof, second.Proof);
-        await db.NewsPublishers.Where(p => p.Id == "195").ExecuteUpdateAsync(s => s.SetProperty(p => p.Name, p => p.Name), Token);
-        var third = await fed.SingleAsync(Token);
-        Assert.NotEqual(second.Revision, third.Revision);
-        Assert.False(third.Automatic);
-        Assert.Equal("pending", third.Verification);
+        var text = await File.ReadAllTextAsync(files["news_publishers"], Token);
+        await File.WriteAllTextAsync(files["news_publishers"], text.Replace("Synthetic Fed", "Revised Fed"), Token);
+        var input = JsonNode.Parse(await File.ReadAllTextAsync(files["news_channels"], Token))!;
+        var source = input["rows"]!.AsArray().Single(r => r!["id"]!.GetValue<string>() == "Fed")!;
+        source["topic"] = "new topic";
+        source["checked_at"] = "2024-02-01T00:00:00Z";
+        await File.WriteAllTextAsync(files["news_channels"], input.ToJsonString(), Token);
+        await DirectoryInitializer.InitializeAsync(db, files, NullLogger.Instance, Token);
+        var latest = await fed.SingleAsync(Token);
         Assert.Equal(before + 3, await GenerationAsync(db));
-        var history = await db.NewsChannelHistory.Where(c => c.Id == "Fed").Select(c => c.Revision).ToArrayAsync(Token);
-        Assert.Equal(new[] { first.Revision, second.Revision }.Order(), history.Order());
+        Assert.Equal("pending", latest.Verification);
+        Assert.False(latest.Automatic);
+        Assert.Equal("new topic", latest.Topic);
+        var versions = await db.NewsChannelHistory.Where(c => c.Id == "Fed").ToArrayAsync(Token);
+        Assert.Equal(2, versions.Length);
+        Assert.Contains(versions, c => c.Revision == first.Revision && c.Automatic);
+        Assert.Contains(versions, c => c.Revision != first.Revision && !c.Automatic && c.Topic == first.Topic);
+        Assert.DoesNotContain(versions, c => c.Revision == latest.Revision);
+        await DirectoryInitializer.InitializeAsync(db, files, NullLogger.Instance, Token);
+        Assert.Equal(before + 3, await GenerationAsync(db));
+        await SupplyChannelAsync(db, "Fed", row => row["checked_at"] = "2024-02-02T00:00:00Z", Token);
+        Assert.True((await fed.SingleAsync(Token)).Automatic);
     }
 
     [Fact]
-    public async Task BatchSizeDoesNotMultiplyCommandsOrGenerationAndRollbackRestoresHistory()
+    public async Task BatchSizeDoesNotMultiplyCommandsOrGenerationAndEveryRevisionIsArchived()
     {
         var commands = new List<string>();
         var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(OwnerConnection)
@@ -237,6 +281,7 @@ public sealed class DirectoryTriggerTests : TestDatabase
         var path = Fixture.Files()["news_channels"];
         var files = new Dictionary<string, string> { ["news_channels"] = path };
         int? count = null;
+        int? updateCount = null;
         foreach (var size in new[] { 1, 50 })
         {
             var rows = Enumerable.Range(1, size).Select(i => new
@@ -259,33 +304,28 @@ public sealed class DirectoryTriggerTests : TestDatabase
             Assert.Equal(size, original.Length);
             Assert.Equal(before + 1, await GenerationAsync(db));
             var history = db.NewsChannelHistory.Where(h => ids.Contains(h.Id));
-            await using (var transaction = await db.Database.BeginTransactionAsync(Token))
+            var update = rows.Select(r => r with { topic = "changed-" + r.id }).ToArray();
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, rows = update }), Token);
+            commands.Clear();
+            var changed = await DirectoryInitializer.InitializeAsync(db, files, NullLogger.Instance, Token);
+            Assert.Equal(size, changed["news_channels"].Updated);
+            updateCount ??= commands.Count;
+            Assert.Equal(updateCount.Value, commands.Count);
+            Assert.Equal(before + 2, await GenerationAsync(db));
+            var current = await selected.ToArrayAsync(Token);
+            Assert.Equal(size, current.Length);
+            Assert.All(current, c =>
             {
-                commands.Clear();
-                Assert.Equal(size, await selected.ExecuteUpdateAsync(s => s.SetProperty(c => c.Topic, "changed"), Token));
-                Assert.Single(commands);
-                Assert.Equal(before + 2, await GenerationAsync(db));
-                var changed = await selected.ToArrayAsync(Token);
-                Assert.All(changed, c =>
-                {
-                    Assert.DoesNotContain(c.Revision, original);
-                    Assert.Equal("pending", c.Verification);
-                    Assert.False(c.Automatic);
-                    Assert.Null(c.Proof);
-                    Assert.Null(c.CheckedAt);
-                    Assert.Equal("Требуется повторная проверка", c.Limitations);
-                });
-                commands.Clear();
-                Assert.Equal(size, await selected.ExecuteDeleteAsync(Token));
-                Assert.Single(commands);
-                Assert.Equal(before + 3, await GenerationAsync(db));
-                var archived = await history.Select(h => h.Revision).ToArrayAsync(Token);
-                Assert.Equal(original.Concat(changed.Select(c => c.Revision)).Order(), archived.Order());
-                await transaction.RollbackAsync(Token);
-            }
-            Assert.Equal(before + 1, await GenerationAsync(db));
-            Assert.False(await history.AnyAsync(Token));
-            Assert.Equal(original.Order(), (await selected.Select(c => c.Revision).ToArrayAsync(Token)).Order());
+                Assert.DoesNotContain(c.Revision, original);
+                Assert.Equal("changed-" + c.Id, c.Topic);
+                Assert.Equal("pending", c.Verification);
+                Assert.False(c.Automatic);
+                Assert.Null(c.Proof);
+                Assert.Null(c.CheckedAt);
+                Assert.Equal("Требуется повторная проверка", c.Limitations);
+            });
+            var archived = await history.Select(h => h.Revision).ToArrayAsync(Token);
+            Assert.Equal(original.Order(), archived.Order());
         }
     }
 
@@ -309,6 +349,32 @@ public sealed class DirectoryTriggerTests : TestDatabase
     }
 
     [Fact]
+    public async Task ConcurrentIntervalsAdvanceEpochAndRolledBackInsertIsInvisible()
+    {
+        var selection = await Stores().News.SelectNewsAsync("ETHUSDT", Token);
+        var revision = selection.Channels.Single(c => c.Id == "Fed").Revision;
+        var writers = new[] { Stores(), Stores() };
+        var versions = await Task.WhenAll(writers.Select((writer, i) =>
+            writer.Archive.RecordDayAsync(revision, selection.Generation,
+                new NewsDay([], [], [new(0, 10, 20 + i, 30, false, "gap", 1, 0)]), Token)));
+        Assert.Equal(new long?[] { 1, 2 }, versions.Order());
+
+        await using var db = new ResearchDb(Connection);
+        await using (var tx = await db.Database.BeginTransactionAsync(Token))
+        {
+            db.NewsIntervals.Add(new() { Revision = revision, ToMs = 10, Observed = 22, Expires = 30, Reason = "gap" });
+            await db.SaveChangesAsync(Token);
+            Assert.Equal(3, await db.NewsEpochs.Select(e => e.Generation).SingleAsync(Token));
+            await tx.RollbackAsync(Token);
+        }
+        Assert.Equal(2, await db.NewsEpochs.Select(e => e.Generation).SingleAsync(Token));
+        Assert.Equal(2, await db.NewsIntervals.CountAsync(Token));
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            db.NewsEpochs.ExecuteUpdateAsync(s => s.SetProperty(e => e.Generation, 0L), Token));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
+    }
+
+    [Fact]
     public async Task OnlySuccessfulNewsInsertsAdvanceRevisionEpoch()
     {
         var store = Stores();
@@ -325,7 +391,7 @@ public sealed class DirectoryTriggerTests : TestDatabase
         var epoch = await db.NewsEpochs.SingleAsync(Token);
         Assert.Equal(channel.Revision, epoch.Revision);
         Assert.Equal(3, epoch.Generation);
-        await db.NewsChannels.Where(c => c.Id == "Fed").ExecuteUpdateAsync(s => s.SetProperty(c => c.Enabled, false), Token);
+        await SupplyChannelAsync(db, "Fed", row => row["enabled"] = false, Token);
         Assert.Null(await store.Archive.RecordDayAsync(channel.Revision, selection.Generation, data, Token));
     }
 }

@@ -21,7 +21,7 @@ internal sealed class NewsChannelRowConfiguration : IEntityTypeConfiguration<New
         builder.HasKey(x => x.Id).HasName("news_channels_pkey");
         builder.Property(x => x.Enabled).HasDefaultValueSql("false");
         builder.Property(x => x.Parameters).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
-        builder.Property(x => x.Revision).HasDefaultValueSql("gen_random_uuid()").ValueGeneratedOnAddOrUpdate();
+        builder.Property(x => x.Revision).HasDefaultValueSql("gen_random_uuid()");
         builder.Property(x => x.Verification).HasDefaultValueSql("'pending'::text");
         builder.Property(x => x.Automatic).HasDefaultValueSql("false");
         builder.Property(x => x.Limitations).HasDefaultValueSql("'Охват истории не установлен'::text");

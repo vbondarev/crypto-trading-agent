@@ -21,8 +21,11 @@ internal static class SeedRules
         _ => 0,
     };
 
+    internal static string[] ChannelAssignments(string[] fields) =>
+        (ResetsChannel(fields) ? fields.Union(Approval) : fields).Append("revision").ToArray();
+
     // Отсутствие прямой правки канала означает каскад от издателя.
-    // Ревизию создаёт PostgreSQL, прогнозируем только содержимое новой версии.
+    // Ревизия назначается при записи, здесь рассчитываем содержимое новой версии.
     internal static JsonObject PredictChannel(JsonObject prior, SeedChange? change)
     {
         var next = prior.DeepClone().AsObject();

@@ -128,10 +128,8 @@ public sealed class NewsCacheTests : TestDatabase
         Assert.Empty(later.Versions);
         Assert.Empty(later.Facts);
         await using var db = new ResearchDb(OwnerConnection);
-        await db.Database.ExecuteSqlRawAsync("""
-            UPDATE news_channels SET topic='different' WHERE id='Fed';
-            UPDATE news_channels SET automatic=true,verification='verified',proof='test',checked_at=now() WHERE id='Fed'
-            """, ct);
+        await SupplyChannelAsync(db, "Fed", row => row["topic"] = "different", ct);
+        await SupplyChannelAsync(db, "Fed", row => row["checked_at"] = "2024-01-02T00:00:00Z", ct);
         await Record(repeat);
         var changed = await store.News.SelectNewsAsync("ETHUSDT", ct);
         var current = changed.Channels.Single(x => x.Id == "Fed");
@@ -768,7 +766,7 @@ public sealed class NewsCacheTests : TestDatabase
         budget.Update(0, 50);
         Assert.Equal(0, budget.Memory.Weight);
         Assert.Equal(JsonSerializer.Serialize(first), JsonSerializer.Serialize(await cache.ReadAsync(alice, channel, 0, ct)));
-        await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false WHERE id='Fed'", ct);
+        await SupplyChannelAsync(db, "Fed", row => row["enabled"] = false, ct);
         Assert.Null(await cache.ReadAsync(bob, channel, 0, ct));
         Assert.DoesNotContain((await archive.News.SelectNewsAsync("ETHUSDT", ct)).Channels, x => x.Id == "Fed");
     }

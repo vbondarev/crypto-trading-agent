@@ -40,14 +40,71 @@ public sealed class SeedBatchTests : TestDatabase
     };
 
     [Fact]
-    public async Task CancellationAfterPublisherUpdateRollsBackTriggerAndBaseline()
+    public async Task DuplicateAlternateKeyStillReturnsPostgresViolationAndRollsBack()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        var before = await SnapshotAsync(db);
+        var copy = JsonSerializer.SerializeToNode(Channel("duplicate-b", new { }))!.AsObject();
+        copy["url"] = "https://example.org/duplicate-a";
+        var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            ApplyAsync(db, "news_channels", Channel("duplicate-a", new { }), copy));
+        Assert.Equal(Npgsql.PostgresErrorCodes.UniqueViolation, error.SqlState);
+        Assert.Equal("news_channels_publisher_url_topic_key", error.ConstraintName);
+        Assert.Equal(before, await SnapshotAsync(db));
+    }
+
+    [Fact]
+    public async Task SeedDoesNotSaveOrDetachPendingChangesFromCaller()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        await ApplyAsync(db, "news_channels", Channel("owned", new { }));
+        var tracked = await db.NewsChannels.SingleAsync(c => c.Id == "owned", Token);
+        tracked.Limitations = "pending caller edit";
+        await ApplyAsync(db, "news_channels", Channel("owned", new { }, proof: "updated"));
+        Assert.Equal(EntityState.Modified, db.Entry(tracked).State);
+        Assert.Equal("pending caller edit", tracked.Limitations);
+        var actual = await db.NewsChannels.AsNoTracking().SingleAsync(c => c.Id == "owned", Token);
+        Assert.Equal("limits", actual.Limitations);
+        Assert.Equal("updated", actual.Proof);
+        Assert.NotEqual(tracked.Revision, actual.Revision);
+    }
+
+    [Fact]
+    public async Task AlternateKeysAndParametersChangeTogetherAndHistoryKeepsExactDatabaseValues()
+    {
+        await using var db = new ResearchDb(OwnerConnection);
+        var precise = JsonNode.Parse("""{"number":123456789012345678901234567890.000001,"text":"точно"}""")!;
+        await ApplyAsync(db, "news_channels",
+            Channel("exact-a", precise, "0001-01-01T00:00:00Z"),
+            Channel("exact-b", precise, "2024-01-01T01:00:00.123456+01:00"));
+        var before = await db.Database.SqlQueryRaw<string>("""
+            SELECT to_jsonb(c)::text AS "Value" FROM news_channels c WHERE id IN ('exact-a','exact-b') ORDER BY id
+            """).ToArrayAsync(Token);
+        Assert.Contains("0001-01-01", before[0]);
+        Assert.Contains(".123456", before[1]);
+        Assert.Contains("123456789012345678901234567890.000001", before[0]);
+        var rows = new[] { Channel("exact-a", new { x = 1 }, topic: "alpha"), Channel("exact-b", new { x = 2 }, topic: "beta") };
+        Assert.Equal(new SeedCounts(0, 2, 0), await ApplyAsync(db, "news_channels", rows));
+        var archived = await db.Database.SqlQueryRaw<string>("""
+            SELECT (to_jsonb(h) - 'archived_at')::text AS "Value"
+            FROM news_channel_history h WHERE id IN ('exact-a','exact-b') ORDER BY id
+            """).ToArrayAsync(Token);
+        Assert.Equal(before, archived);
+        var result = await db.NewsChannels.Where(c => c.Id.StartsWith("exact-")).OrderBy(c => c.Id).ToArrayAsync(Token);
+        Assert.Equal(["alpha", "beta"], result.Select(c => c.Topic));
+        Assert.Equal([1, 2], result.Select(c => JsonNode.Parse(c.Parameters)!["x"]!.GetValue<int>()));
+        Assert.Equal(new SeedCounts(0, 0, 2), await ApplyAsync(db, "news_channels", rows));
+    }
+
+    [Fact]
+    public async Task CancellationAfterPublisherUpdateRollsBackArchiveAndBaseline()
     {
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(OwnerConnection)
             .LogTo((id, _) => id == RelationalEventId.CommandExecuted, data =>
             {
                 if (data is CommandExecutedEventData command &&
-                    command.Command.CommandText.StartsWith("UPDATE public.news_publishers", StringComparison.Ordinal))
+                    command.Command.CommandText.StartsWith("UPDATE news_publishers", StringComparison.Ordinal))
                 {
                     cancel.Cancel();
                 }
@@ -91,9 +148,11 @@ public sealed class SeedBatchTests : TestDatabase
             Assert.Equal(new SeedCounts(0, size, 0), await ApplyAsync(db, "news_channels", changed));
             count ??= commands.Count;
             Assert.Equal(count.Value, commands.Count);
-            var update = Assert.Single(commands, sql => sql.StartsWith("UPDATE ", StringComparison.Ordinal));
-            Assert.StartsWith("UPDATE public.news_channels dst SET proof=src.proof FROM ", update);
-            Assert.Single(commands, sql => sql.StartsWith("INSERT INTO public.init_values", StringComparison.Ordinal));
+            var update = Assert.Single(commands, sql => sql.StartsWith("UPDATE news_channels", StringComparison.Ordinal));
+            Assert.Contains("proof =", update);
+            Assert.Contains("revision =", update);
+            Assert.DoesNotContain("verification =", update);
+            Assert.Single(commands, sql => sql.StartsWith("UPDATE init_values", StringComparison.Ordinal));
             commands.Clear();
             Assert.Equal(new SeedCounts(0, 0, size), await ApplyAsync(db, "news_channels", changed));
             Assert.DoesNotContain(commands, sql => sql.StartsWith("UPDATE ", StringComparison.Ordinal) ||

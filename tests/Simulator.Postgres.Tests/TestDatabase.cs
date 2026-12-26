@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -52,6 +53,22 @@ public abstract class TestDatabase : IAsyncLifetime
     }
 
     protected string Connection { get; private set; } = null!;
+
+    private protected async Task<SeedCounts> SupplyAsync(ResearchDb owner, string table, Action<JsonArray> change,
+        CancellationToken token)
+    {
+        var path = Fixture.Files()[table];
+        var document = JsonNode.Parse(await File.ReadAllTextAsync(path, token))!;
+        change(document["rows"]!.AsArray());
+        await File.WriteAllTextAsync(path, document.ToJsonString(), token);
+        var files = new Dictionary<string, string> { [table] = path };
+        return (await DirectoryInitializer.InitializeAsync(owner, files, NullLogger.Instance, token))[table];
+    }
+
+    private protected Task<SeedCounts> SupplyChannelAsync(ResearchDb owner, string id, Action<JsonObject> change,
+        CancellationToken token) =>
+        SupplyAsync(owner, "news_channels", rows =>
+            change(rows.Single(row => row!["id"]!.GetValue<string>() == id)!.AsObject()), token);
 
     private protected static async Task FailWritesAsync(ResearchDb db, CancellationToken token)
     {

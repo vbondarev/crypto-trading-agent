@@ -14,8 +14,8 @@ internal sealed class NewsDirectoryRowConfiguration : IEntityTypeConfiguration<N
             t.HasCheckConstraint("news_directory_singleton_check", "singleton");
         });
         builder.HasKey(x => x.Singleton).HasName("news_directory_pkey");
-        builder.Property(x => x.Singleton).HasDefaultValueSql("true");
+        builder.Property(x => x.Singleton).HasDefaultValueSql("true").ValueGeneratedNever();
         builder.Property(x => x.StorageId).HasDefaultValueSql("gen_random_uuid()");
-        builder.Property(x => x.Generation).HasDefaultValueSql("1").ValueGeneratedOnAddOrUpdate();
+        builder.Property(x => x.Generation).HasDefaultValueSql("1");
     }
 }

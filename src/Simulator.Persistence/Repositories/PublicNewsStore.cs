@@ -149,6 +149,8 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
         {
             return null;
         }
+        var before = await DatabaseAccess.ReadNewsEpochAsync(db, revision, token);
+        long inserted = 0;
         if (!data.Versions.IsEmpty)
         {
             // One page per transaction. Keep insertion order stable across concurrent writers.
@@ -172,7 +174,7 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
                 INSERT INTO publication_observations(publication_id,observed)
                 SELECT id,stamp FROM unnest({ids},{stamps}) AS v(id,stamp) ORDER BY id,stamp ON CONFLICT DO NOTHING
                 """, token);
-            await db.Database.ExecuteSqlAsync($"""
+            inserted += await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO news_evidence(revision,publication_id,observed,available,phase_at)
                 SELECT {revision},id,stamp,stamp,phase FROM unnest({ids},{stamps},{phases}) AS v(id,stamp,phase)
                 ORDER BY id,stamp ON CONFLICT DO NOTHING
@@ -185,7 +187,7 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
                 throw new InvalidDataException();
             }
             // Earlier observations may commit last. Keep evidence append-only.
-            await db.Database.ExecuteSqlAsync($"""
+            inserted += await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn)
                 SELECT {revision},{fact.Id},{fact.Evidence},{fact.At},{fact.Available},{fact.Author},{fact.Action},{fact.Scope},
                     {fact.Phase},{fact.Supersedes},{fact.Withdrawn}
@@ -195,13 +197,19 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
         }
         foreach (var scan in data.Coverage)
         {
-            await db.Database.ExecuteSqlAsync($"""
+            inserted += await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items)
                 VALUES({revision},{scan.From},{scan.Until},{scan.Observed},{scan.Expires},{scan.Complete},
                     {scan.Reason},{scan.Pages},{scan.Items}) ON CONFLICT DO NOTHING
                 """, token);
         }
         var epoch = await DatabaseAccess.ReadNewsEpochAsync(db, revision, token);
+        // Параллельная транзакция могла увеличить версию до нашей первой успешной вставки.
+        // Сами версию не пишем: все разрешённые вставки учитывает привилегированный триггер.
+        if (epoch < checked(before + inserted))
+        {
+            throw new InvalidDataException("News epoch did not include recorded rows");
+        }
         await tx.CommitAsync(token);
         return epoch;
     }

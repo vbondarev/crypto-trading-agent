@@ -113,26 +113,19 @@ public sealed class SchemaTests : TestDatabase
     }
 
     [Fact]
-    public async Task ChannelHistoryKeepsExactVersionsBeforeReplacementAndRemoval()
+    public async Task ChannelHistoryKeepsExactVersionsBeforeReplacementAndDisable()
     {
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
-        await db.Database.ExecuteSqlRawAsync("""
-            INSERT INTO news_publishers(id,name,category,purpose) VALUES ('probe','Probe','project','primary');
-            INSERT INTO news_channels(id,publisher,format,url,topic,verification,checked_at,proof,automatic)
-            VALUES ('history-probe','probe','rss','https://example.org/old','test','verified',
-                '2026-01-01T00:00:00Z','original proof',true)
-            """, token);
-        const string current = """SELECT to_jsonb(c)::text AS "Value" FROM news_channels c WHERE id='history-probe'""";
+        await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
+        const string current = """SELECT to_jsonb(c)::text AS "Value" FROM news_channels c WHERE id='test-a'""";
         var original = await db.Database.SqlQueryRaw<string>(current).SingleAsync(token);
-        await db.Database.ExecuteSqlRawAsync("""
-            UPDATE news_channels SET url='https://example.org/new' WHERE id='history-probe'
-            """, token);
+        await SupplyChannelAsync(db, "test-a", row => row["url"] = "https://example.org/new", token);
         var replaced = await db.Database.SqlQueryRaw<string>(current).SingleAsync(token);
         Assert.NotEqual(original, replaced);
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM news_channels WHERE id='history-probe'", token);
+        await SupplyChannelAsync(db, "test-a", row => row["enabled"] = false, token);
         var versions = await db.Database.SqlQueryRaw<string>("""
-            SELECT (to_jsonb(h)-'archived_at')::text FROM news_channel_history h WHERE id='history-probe'
+            SELECT (to_jsonb(h)-'archived_at')::text FROM news_channel_history h WHERE id='test-a'
             """).ToListAsync(token);
         Assert.Equal(2, versions.Count);
         Assert.Contains(original, versions);

@@ -105,21 +105,32 @@ public sealed class NewsDirectoryTests : TestDatabase
     {
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
-        await db.Database.ExecuteSqlRawAsync("""
-            INSERT INTO news_channels(id,publisher,format,url,topic,enabled,automatic,verification,proof,checked_at)
-            SELECT 'fixture-'||n,'120','rss','https://example.org/feed/'||n,'topic-'||n,true,true,'verified','test',now()
-            FROM generate_series(1,7) n;
-            UPDATE news_channels SET parameters=jsonb_build_object('pageSize',0) WHERE id='Bybit';
-            UPDATE news_channels SET automatic=true,verification='verified',checked_at=now(),proof='test' WHERE id='Bybit';
-            """, token);
+        await SupplyAsync(db, "news_channels", rows =>
+        {
+            for (var n = 1; n <= 7; n++)
+            {
+                rows.Add(System.Text.Json.JsonSerializer.SerializeToNode(new
+                {
+                    id = $"fixture-{n}", publisher = "120", format = "rss", topic = $"topic-{n}",
+                    url = $"https://example.org/feed/{n}", enabled = true, parameters = new { },
+                    automatic = true, verification = "verified", proof = "test", checked_at = "2024-01-01T00:00:00Z",
+                    limitations = "test",
+                }));
+            }
+            rows.Single(c => c!["id"]!.GetValue<string>() == "Bybit")!["parameters"]!["pageSize"] = 0;
+        }, token);
+        await SupplyChannelAsync(db, "Bybit", c =>
+        {
+            c["automatic"] = true;
+            c["verification"] = "verified";
+            c["checked_at"] = "2024-01-02T00:00:00Z";
+        }, token);
         var before = await Stores().News.SelectNewsAsync("ATOMUSDT", token);
         Assert.Equal(7, before.Channels.Count(x => x.Id.StartsWith("fixture-", StringComparison.Ordinal)));
         Assert.DoesNotContain(before.Channels, x => x.Id == "Bybit");
-        await db.Database.ExecuteSqlRawAsync("""
-            UPDATE news_channels SET parameters=jsonb_build_object('pageSize',10) WHERE id='Bybit';
-            UPDATE news_channels SET automatic=true,verification='verified',checked_at=now(),proof='test' WHERE id='Bybit';
-            UPDATE news_channels SET enabled=false WHERE id='fixture-2';
-            """, token);
+        await SupplyChannelAsync(db, "Bybit", c => c["parameters"]!["pageSize"] = 10, token);
+        await SupplyChannelAsync(db, "Bybit", c => c["checked_at"] = "2024-01-03T00:00:00Z", token);
+        await SupplyChannelAsync(db, "fixture-2", c => c["enabled"] = false, token);
         var after = await Stores().News.SelectNewsAsync("ATOMUSDT", token);
         Assert.Contains(after.Channels, x => x.Id == "Bybit");
         Assert.DoesNotContain(after.Channels, x => x.Id == "fixture-2");
@@ -132,10 +143,11 @@ public sealed class NewsDirectoryTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
         var store = Stores();
-        await db.Database.ExecuteSqlRawAsync("""
-            UPDATE news_channels SET automatic=true,verification='verified',proof='synthetic',checked_at=now()
-            WHERE id IN ('source-244','Fed','OKX')
-            """, token);
+        await SupplyChannelAsync(db, "source-244", c =>
+        {
+            c["automatic"] = true;
+            c["verification"] = "verified";
+        }, token);
         var eth = await store.News.SelectNewsAsync("ETHUSDT", token);
         Assert.DoesNotContain(eth.Channels, x => x.Publisher is "244" or "80");
         Assert.Contains("издателя", eth.Exclusions["source-244"]);
@@ -144,18 +156,15 @@ public sealed class NewsDirectoryTests : TestDatabase
         Assert.DoesNotContain(atom.Channels, x => x.Publisher == "244");
         Assert.Contains(atom.Channels, x => x.Id == "Fed" && x.Asset == null);
         Assert.Contains(atom.Channels, x => x.Id == "OKX" && x.Asset == null);
-        await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=false WHERE id='Fed'", token);
+        await SupplyChannelAsync(db, "Fed", c => c["enabled"] = false, token);
         await DatabaseAccess.MigrateAsync(OwnerConnection, token);
         var after = await Stores().News.SelectNewsAsync("ATOMUSDT", token);
         Assert.Equal(atom.Storage, after.Storage);
         Assert.True(after.Generation > atom.Generation);
         Assert.DoesNotContain(after.Channels, x => x.Id == "Fed");
-        await db.Database.ExecuteSqlRawAsync("UPDATE news_channels SET enabled=true WHERE id='Fed'", token);
+        await SupplyChannelAsync(db, "Fed", c => c["enabled"] = true, token);
         Assert.Contains((await store.News.SelectNewsAsync("ATOMUSDT", token)).Channels, x => x.Id == "Fed");
-        await db.Database.ExecuteSqlRawAsync("""
-            UPDATE news_channels SET url='https://example.invalid/other',enabled=true,verification='verified'
-            WHERE id='Fed'
-            """, token);
+        await SupplyChannelAsync(db, "Fed", c => c["url"] = "https://example.invalid/other", token);
         Assert.DoesNotContain((await store.News.SelectNewsAsync("ETHUSDT", token)).Channels, x => x.Id == "Fed");
     }
 }

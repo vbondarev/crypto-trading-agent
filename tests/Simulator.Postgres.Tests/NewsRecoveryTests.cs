@@ -90,8 +90,7 @@ public sealed class NewsRecoveryTests : TestDatabase
         var original = Text(await Call(1, "first", "events", selected));
         Assert.Equal(20, MarketMcp.ReadReport((await store.News.News(run.Id, token))!).ModelLimit);
         Assert.Equal(original, Text(await Call(1, "first", "events", selected)));
-        await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(owner.Database,
-            "UPDATE news_channels SET enabled=false WHERE id='Fed'", token);
+        await SupplyChannelAsync(owner, "Fed", row => row["enabled"] = false, token);
         Assert.Equal(original, Text(await Call(1, "first", "events", selected)));
         run = (await store.Research.Change(run, run with { Session = "second", Generation = 2, ContextRead = false }, token))!;
         var context = JsonSerializer.Deserialize<JsonElement>(Text(await Call(2, "second", "context", new { })));

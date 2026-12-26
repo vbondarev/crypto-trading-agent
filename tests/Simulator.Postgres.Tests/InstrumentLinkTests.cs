@@ -17,12 +17,23 @@ public sealed class InstrumentLinkTests : TestDatabase
     private Task<IReadOnlyDictionary<string, SeedCounts>> ApplyAsync(ResearchDb db) =>
         DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, Token);
 
-    private static Task ConfigureChannelsAsync(ResearchDb db) =>
-        db.Database.ExecuteSqlRawAsync("""
-            UPDATE project_sources SET last_success=42;
-            UPDATE news_channels SET automatic=true,verification='verified',checked_at=now(),proof='checked',
-                enabled=(id<>'project-2') WHERE id IN ('project-1','project-2','project-3','project-4')
-            """, Token);
+    private async Task ConfigureChannelsAsync(ResearchDb db)
+    {
+        await db.ProjectSources.ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSuccess, 42L), Token);
+        await SupplyAsync(db, "news_channels", rows =>
+        {
+            foreach (var channel in rows.OfType<System.Text.Json.Nodes.JsonObject>())
+            {
+                var id = channel["id"]!.GetValue<string>();
+                if (id is "project-1" or "project-2" or "project-3" or "project-4")
+                {
+                    channel["automatic"] = true;
+                    channel["verification"] = "verified";
+                    channel["enabled"] = id != "project-2";
+                }
+            }
+        }, Token);
+    }
 
     [Theory]
     [InlineData("ATOMUSDT", "project-1", "coin:3")]
