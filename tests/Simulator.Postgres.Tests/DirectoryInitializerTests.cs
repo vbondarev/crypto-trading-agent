@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
@@ -36,6 +37,62 @@ public sealed class DirectoryInitializerTests : TestDatabase
                 (SELECT jsonb_agg(i ORDER BY i.id) FROM instruments i)
             )::text AS "Value"
             """).SingleAsync(Token);
+
+    [Fact]
+    public async Task IncompleteCatalogRollsBackEvenWhenTotalRowCountsMatch()
+    {
+        var checks = new List<string>();
+        var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(OwnerConnection)
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted, data =>
+            {
+                if (data is CommandExecutedEventData command && command.Command.CommandText.StartsWith("SELECT", StringComparison.Ordinal))
+                {
+                    Assert.True(command.IsAsync);
+                    checks.Add(command.Command.CommandText);
+                }
+            }).Options;
+        await using var db = new ResearchDb(options);
+        var empty = await SnapshotAsync(db);
+        // Меняем уже записанные строки перед итоговой проверкой. Каждый случай нарушает одно условие.
+        await using var connection = new NpgsqlConnection(OwnerConnection);
+        await connection.OpenAsync(Token);
+        foreach (var change in new[]
+        {
+            "UPDATE coins SET id=101 WHERE id=100",
+            "UPDATE news_channels SET publisher='7' WHERE publisher='26'; UPDATE news_publishers SET selected=false WHERE id='26'",
+            "DELETE FROM news_channels WHERE id='test-a'",
+            "DELETE FROM project_sources WHERE channel_id='project-1'",
+            "DELETE FROM news_directory",
+        })
+        {
+            await using var inject = new NpgsqlCommand($"""
+                CREATE OR REPLACE FUNCTION incomplete_catalog() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    {change};
+                    RETURN NEW;
+                END $$;
+                CREATE OR REPLACE TRIGGER incomplete_catalog AFTER INSERT ON init_values
+                    FOR EACH ROW WHEN (NEW.table_name='news_directory') EXECUTE FUNCTION incomplete_catalog()
+                """, connection);
+            await inject.ExecuteNonQueryAsync(Token);
+            checks.Clear();
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db));
+            Assert.Equal("Incomplete initial catalog", error.Message);
+            var catalog = checks.Where(sql => sql.Contains("FROM news_directory", StringComparison.Ordinal));
+            if (change.StartsWith("UPDATE coins", StringComparison.Ordinal))
+            {
+                Assert.Empty(catalog);
+            }
+            else
+            {
+                var query = Assert.Single(catalog);
+                Assert.Contains("news_publishers", query);
+                Assert.Contains("news_channels", query);
+                Assert.Contains("project_sources", query);
+            }
+            Assert.Equal(empty, await SnapshotAsync(db));
+        }
+    }
 
     [Fact]
     public async Task InitialLoadRequiresAllFilesAndRollsBackAtEachStage()

@@ -14,16 +14,20 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
 
     public async Task<long[]> NewsDaysAsync(Guid revision, long start, long end, CancellationToken token)
     {
-        return await db.Database.SqlQuery<long>($"""
-            SELECT DISTINCT (stamp/86400000)*86400000 AS "Value" FROM (
-                SELECT phase_at AS stamp FROM news_evidence WHERE revision={revision}
-                UNION ALL SELECT available FROM news_evidence WHERE revision={revision}
-                UNION ALL SELECT phase_at FROM news_facts WHERE revision={revision}
-                UNION ALL SELECT available FROM news_facts WHERE revision={revision}
-                UNION ALL SELECT greatest(from_ms,{start}) FROM news_intervals
-                    WHERE revision={revision} AND to_ms>{start} AND from_ms<{end}
-            ) d WHERE stamp>={start} AND stamp<{end} ORDER BY 1
-            """).ToArrayAsync(token);
+        var evidence = db.NewsEvidence.Where(e => e.Revision == revision);
+        var facts = db.NewsFacts.Where(f => f.Revision == revision);
+        var intervals = db.NewsIntervals.Where(i => i.Revision == revision && i.ToMs > start && i.FromMs < end);
+
+        return await evidence.Select(e => e.PhaseAt)
+            .Concat(evidence.Select(e => e.Available))
+            .Concat(facts.Select(f => f.PhaseAt))
+            .Concat(facts.Select(f => f.Available))
+            .Concat(intervals.Select(i => Math.Max(i.FromMs, start)))
+            .Where(stamp => stamp >= start && stamp < end)
+            .Select(stamp => stamp / NewsDay.Width * NewsDay.Width)
+            .Distinct()
+            .OrderBy(day => day)
+            .ToArrayAsync(token);
     }
 
     private IQueryable<NewsChannelRow> EligibleChannels(Guid revision) =>

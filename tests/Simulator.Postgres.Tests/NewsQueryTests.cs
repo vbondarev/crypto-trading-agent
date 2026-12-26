@@ -15,6 +15,46 @@ namespace Simulator.Postgres.Tests;
 public sealed class NewsQueryTests : TestDatabase
 {
     [Fact]
+    public async Task NewsDaysClipBeforeRoundingAndMergeOnlyTheRequestedRevision()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(Connection);
+        var store = new PublicNewsStore(db);
+        var revision = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        const long day = NewsDay.Width, start = day + 1, end = 7 * day + 1;
+        Assert.Empty(await store.NewsDaysAsync(revision, start, end, token));
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO publication_versions VALUES ('item','body');
+            INSERT INTO news_evidence VALUES
+                ({revision},'item',1,{5 * day},{2 * day}),
+                ({revision},'item',2,{end},{day}),
+                ({other},'item',1,{4 * day},{4 * day});
+            INSERT INTO news_facts VALUES
+                ({revision},'a','item',{3 * day},{6 * day},'a','b','c','d',NULL,false),
+                ({revision},'b','item',{2 * day},{5 * day},'a','b','c','d',NULL,false),
+                ({other},'a','item',{4 * day},{4 * day},'a','b','c','d',NULL,false);
+            INSERT INTO news_intervals VALUES
+                ({revision},0,{start},1,2,true,'before',1,1),
+                ({revision},{end},{end + 1},1,2,true,'after',1,1),
+                ({other},{4 * day},{5 * day},1,2,true,'other',1,1);
+            """, token);
+        Assert.Equal(new long[] { 2 * day, 3 * day, 5 * day, 6 * day }, await store.NewsDaysAsync(revision, start, end, token));
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO news_intervals VALUES
+                ({revision},0,{5 * day},1,2,true,'crossing',1,1),
+                ({revision},{end - 1},{end + 1},1,2,true,'last',1,1)
+            """, token);
+        Assert.Equal(new long[] { day, 2 * day, 3 * day, 5 * day, 6 * day, 7 * day }, await store.NewsDaysAsync(revision, start, end, token));
+        Assert.Equal(new long[] { 4 * day }, await store.NewsDaysAsync(other, start, end, token));
+        Assert.Empty(await store.NewsDaysAsync(revision, start, start, token));
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            store.NewsDaysAsync(revision, start, end, cancelled.Token));
+    }
+
+    [Fact]
     public async Task AdmissionDistinguishesUnavailableFromUnobserved()
     {
         var token = TestContext.Current.CancellationToken;

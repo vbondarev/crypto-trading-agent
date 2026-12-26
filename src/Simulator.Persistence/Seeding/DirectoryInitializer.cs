@@ -45,7 +45,7 @@ internal static class DirectoryInitializer
                     news_directory, init_values, init_state IN SHARE ROW EXCLUSIVE MODE;
                 SELECT pg_advisory_xact_lock(231,1)
                 """, token);
-            var ready = await CheckAsync(connection, "SELECT EXISTS(SELECT FROM init_state WHERE id=1 AND ready)", token);
+            var ready = await DatabaseAccess.DirectoryReadyAsync(db, token);
             if (!ready)
             {
                 foreach (var required in SeedTable.Ordered)
@@ -115,18 +115,15 @@ internal static class DirectoryInitializer
             }
             if (!ready)
             {
-                await using var missing = new NpgsqlCommand("""
-                    SELECT EXISTS (SELECT (item->>'id')::bigint FROM jsonb_array_elements(@rows) item
-                                   EXCEPT SELECT id FROM public.coins)
-                    """, connection);
-                missing.Parameters.AddWithValue("rows", NpgsqlTypes.NpgsqlDbType.Jsonb,
-                    inputs.Single(pair => pair.Key.Name == "coins").Value.GetRawText());
-                if (await missing.ExecuteScalarAsync(token) is not false || !await CheckAsync(connection, """
-                    SELECT (SELECT count(*)>=29 FROM news_publishers WHERE selected)
-                       AND (SELECT count(*)>=35 FROM news_channels c JOIN news_publishers p ON c.publisher=p.id WHERE p.selected)
-                       AND (SELECT count(*)>=6 FROM project_sources)
-                       AND EXISTS(SELECT FROM news_directory WHERE singleton)
-                    """, token))
+                var coinIds = inputs.Single(pair => pair.Key.Name == "coins").Value.EnumerateArray()
+                    .Select(row => row.GetProperty("id").GetInt64()).Distinct().ToArray();
+                var selected = db.NewsPublishers.Where(p => p.Selected);
+                var channelsOfSelected = db.NewsChannels.Join(selected, c => c.Publisher, p => p.Id, (c, _) => c);
+                // Сохраняем Count внутри SQL-подзапроса при построении выражения EF.
+                var projects = db.ProjectSources.AsQueryable();
+                if (await db.Coins.CountAsync(c => coinIds.Contains(c.Id), token) != coinIds.Length ||
+                    !await db.NewsDirectory.AnyAsync(d => d.Singleton && selected.Count() >= 29 &&
+                        channelsOfSelected.Count() >= 35 && projects.Count() >= 6, token))
                 {
                     throw new InvalidDataException("Incomplete initial catalog");
                 }
@@ -178,11 +175,5 @@ internal static class DirectoryInitializer
         }
         using var document = JsonDocument.Parse(result);
         return document.RootElement.Clone();
-    }
-
-    private static async Task<bool> CheckAsync(NpgsqlConnection connection, string sql, CancellationToken token)
-    {
-        await using var command = new NpgsqlCommand(sql, connection);
-        return await command.ExecuteScalarAsync(token) is true;
     }
 }
