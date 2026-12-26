@@ -612,7 +612,6 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .HasColumnName("revision");
 
                 b.Property<long>("Generation")
-                    .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("bigint")
                     .HasColumnName("generation");
 

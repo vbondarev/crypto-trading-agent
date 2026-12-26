@@ -11,6 +11,6 @@ internal sealed class NewsEpochRowConfiguration : IEntityTypeConfiguration<NewsE
         builder.ToTable("news_epochs", t => t.ExcludeFromMigrations());
         builder.HasKey(x => x.Revision).HasName("news_epochs_pkey");
         builder.Property(x => x.Revision).ValueGeneratedNever();
-        builder.Property(x => x.Generation).ValueGeneratedOnAddOrUpdate();
+        builder.Property(x => x.Generation).ValueGeneratedNever();
     }
 }

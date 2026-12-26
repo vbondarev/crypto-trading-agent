@@ -610,7 +610,6 @@ partial class _20261225190000_Init
                     .HasColumnName("revision");
 
                 b.Property<long>("Generation")
-                    .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("bigint")
                     .HasColumnName("generation");
 

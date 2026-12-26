@@ -188,6 +188,7 @@ public sealed class NewsQueryTests : TestDatabase
             AS v(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items);
             """, token);
         var epoch = await DatabaseAccess.ReadNewsEpochAsync(db, revision, token);
+        Assert.Equal(0, epoch); // Прямые вставки проверяют отбор, без участия писателя версий.
         var data = await store.ReadDayAsync(revision, epoch, day, _ => true, _ => Task.CompletedTask, token);
         Assert.NotNull(data);
         Assert.Equal(id, Assert.Single(data.Versions).Id);

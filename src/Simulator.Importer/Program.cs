@@ -26,5 +26,5 @@ internal static class Program
             await host.Services.RequireDirectoryAsync(token);
             await host.Services.GetRequiredService<HistoryImporter>().ImportAsync(Console.In, token);
         });
-    });
+    }, HistoryServices.DatabaseStartupDiagnostic);
 }

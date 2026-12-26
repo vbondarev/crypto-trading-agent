@@ -59,10 +59,13 @@ internal static class HistoryServices
     internal static Task PrepareDatabaseAsync(this IServiceProvider services, CancellationToken token) =>
         services.GetRequiredService<PreparedDatabase>().PrepareAsync(token);
 
+    internal static string? DatabaseStartupDiagnostic(Exception error) => NewsWriterSchema.StartupDiagnostic(error);
+
     internal static async Task RequireDirectoryAsync(this IServiceProvider services, CancellationToken token)
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ResearchDb>();
+        await DatabaseAccess.RequireNewsWriterAsync(db, token);
         if (!await DatabaseAccess.DirectoryReadyAsync(db, token))
         {
             throw new InvalidSetting("Postgres", "не завершена инициализация справочников");

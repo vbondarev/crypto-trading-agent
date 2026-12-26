@@ -592,19 +592,7 @@ public partial class _20261225190000_Init : Migration
                 CHECK (from_ms < to_ms), PRIMARY KEY(revision,from_ms,to_ms,observed)
             );
             CREATE INDEX news_intervals_end ON news_intervals(revision,to_ms,expires);
-            CREATE FUNCTION news_recorded() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
-                SET search_path=pg_catalog,public AS $body$
-            BEGIN
-                PERFORM pg_advisory_xact_lock(232,hashtext(NEW.revision::text));
-                INSERT INTO public.news_epochs(revision,generation) VALUES(NEW.revision,1)
-                ON CONFLICT(revision) DO UPDATE SET generation=news_epochs.generation+1;
-                RETURN NEW;
-            END $body$;
-            REVOKE ALL ON FUNCTION news_recorded() FROM PUBLIC;
-            CREATE TRIGGER evidence_added AFTER INSERT ON news_evidence FOR EACH ROW EXECUTE FUNCTION news_recorded();
-            CREATE TRIGGER fact_added AFTER INSERT ON news_facts FOR EACH ROW EXECUTE FUNCTION news_recorded();
-            CREATE TRIGGER interval_added AFTER INSERT ON news_intervals FOR EACH ROW EXECUTE FUNCTION news_recorded();
-            GRANT SELECT ON news_epochs TO research_app;
+            GRANT SELECT, INSERT (revision, generation), UPDATE (generation) ON news_epochs TO research_app;
             GRANT SELECT, INSERT ON news_evidence,news_facts,news_intervals TO research_app;
             """);
     }

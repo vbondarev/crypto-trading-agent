@@ -36,29 +36,25 @@ public sealed partial class MigrationTests
         var item = new Publication("project-4", "https://project.example.org/4", "Fixture", "", "legacy2", 100);
         var body = System.Text.Json.JsonSerializer.Serialize(item, ResearchProtocol.Json);
         var evidence = ResearchProtocol.Hash(body);
-        await db.Database.ExecuteSqlAsync($"""
-            UPDATE news_channels SET automatic=true, verification='verified' WHERE id='project-4';
-            INSERT INTO publication_versions(id,body,body_bytes) VALUES ({evidence},{body},{System.Text.Encoding.UTF8.GetByteCount(body)});
-            INSERT INTO publication_observations VALUES ({evidence},100);
-            INSERT INTO news_evidence SELECT revision,{evidence},100,100,100
-                FROM news_channels WHERE id='project-4';
-            INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn,fact_bytes)
-                SELECT v.*,octet_length(v::text) FROM (
-                    SELECT revision,'project-evidence',{evidence},100,100,'legacy2','Fixture',{scope},'Сообщение',NULL,false
-                    FROM news_channels WHERE id='project-4') v;
-            """, token);
+        await db.NewsChannels.Where(c => c.Id == "project-4").ExecuteUpdateAsync(set => set
+            .SetProperty(c => c.Automatic, true).SetProperty(c => c.Verification, "verified"), token);
+        var store = Stores();
+        var initial = await store.News.SelectNewsAsync("ETHUSDT", token);
+        var revision = initial.Channels.Single(c => c.Id == "project-4").Revision;
+        var observed = new Publication.Revision(evidence, item, 100, 100, "test");
+        Assert.Equal(2L, await store.Archive.RecordDayAsync(revision, initial.Generation,
+            new([observed], [new("project-evidence", evidence, "legacy2", "Fixture", scope,
+                "Сообщение", 100, 100, null, false)], []), token));
 
         await DatabaseAccess.MigrateAsync(OwnerConnection, token);
         await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
-        var store = Stores();
         var selection = await store.News.SelectNewsAsync("ETHUSDT", token);
         var channel = Assert.Single(selection.Channels, x => x.Id == "project-4");
         Assert.Equal("coin:2", channel.Asset);
-        await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn,fact_bytes)
-                SELECT v.*,octet_length(v::text) FROM (VALUES ({channel.Revision},'new-retraction',{evidence},100,101,'legacy2','Fixture','coin:2',
-                    'Сообщение','project-evidence',true)) v
-            """, token);
+        Assert.Equal(2, channel.Epoch);
+        Assert.Equal(3L, await store.Archive.RecordDayAsync(channel.Revision, selection.Generation,
+            new([observed], [new("new-retraction", evidence, "legacy2", "Fixture", scope,
+                "Сообщение", 100, 101, "project-evidence", true)], []), token));
 
         var current = Assert.Single((await store.News.SelectNewsAsync("ETHUSDT", token)).Channels, x => x.Id == channel.Id);
         var day = await store.Archive.ReadDayAsync(current.Revision, current.Epoch, 0, _ => false, _ => Task.CompletedTask, token);

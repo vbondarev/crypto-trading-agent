@@ -2,7 +2,7 @@ namespace Simulator.Hosting.Configuration;
 
 internal static class Startup
 {
-    internal static async Task RunAsync(Func<Task> run)
+    internal static async Task RunAsync(Func<Task> run, Func<Exception, string?>? diagnostic = null)
     {
         try
         {
@@ -20,7 +20,7 @@ internal static class Startup
         }
         catch (Exception error)
         {
-            await Console.Error.WriteLineAsync($"Ошибка запуска приложения ({error.GetType().Name}).");
+            await Console.Error.WriteLineAsync(diagnostic?.Invoke(error) ?? $"Ошибка запуска приложения ({error.GetType().Name}).");
             Environment.ExitCode = 1;
         }
     }

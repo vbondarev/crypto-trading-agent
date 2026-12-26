@@ -79,6 +79,11 @@ public sealed class ModelReadingTests : TestDatabase
             INSERT INTO research_news VALUES ({id},'sources','evidence','report','digest');
             """, token);
         Assert.Equal("request", (await app.NewsRequests.SingleAsync(token)).Snapshot);
+        // Прямые вставки фикстуры больше не ведут счётчик.
+        Assert.False(await app.NewsEpochs.AnyAsync(x => x.Revision == revision, token));
+        app.NewsEpochs.Add(new() { Revision = revision, Generation = 3 });
+        await app.SaveChangesAsync(token);
+        app.ChangeTracker.Clear();
         Assert.Equal(3, (await app.NewsEpochs.SingleAsync(x => x.Revision == revision, token)).Generation);
         Assert.Equal(revision, (await app.NewsEvidence.SingleAsync(token)).Revision);
         Assert.Null((await app.NewsFacts.SingleAsync(token)).Supersedes);

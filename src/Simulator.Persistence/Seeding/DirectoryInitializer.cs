@@ -37,14 +37,9 @@ internal static class DirectoryInitializer
 
             stage = "schema";
             await using var transaction = await db.Database.BeginTransactionAsync(token);
-            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(219,1)", token);
+            await AdvisoryLocks.LockInitializationAsync(db, token);
             await DatabaseAccess.CheckHistoryAsync(db, token);
-            await db.Database.ExecuteSqlRawAsync("""
-                SET LOCAL TIME ZONE 'UTC';
-                LOCK TABLE coins, instruments, news_publishers, news_channels, project_sources,
-                    news_directory, init_values, init_state IN SHARE ROW EXCLUSIVE MODE;
-                SELECT pg_advisory_xact_lock(231,1)
-                """, token);
+            await AdvisoryLocks.LockDirectoryForSeedAsync(db, token);
             var ready = await DatabaseAccess.DirectoryReadyAsync(db, token);
             if (!ready)
             {

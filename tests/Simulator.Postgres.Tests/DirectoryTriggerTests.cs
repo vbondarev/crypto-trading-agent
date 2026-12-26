@@ -330,7 +330,7 @@ public sealed class DirectoryTriggerTests : TestDatabase
     }
 
     [Fact]
-    public async Task RestrictedRoleCannotWriteDirectoryHistoryOrEpochs()
+    public async Task RestrictedRoleCannotEditDirectoryHistoryOrDeleteEpochs()
     {
         await using var db = new ResearchDb(Connection);
         var denied = await Assert.ThrowsAsync<PostgresException>(() =>
@@ -341,11 +341,11 @@ public sealed class DirectoryTriggerTests : TestDatabase
         denied = await Assert.ThrowsAsync<PostgresException>(() => db.NewsEpochs.ExecuteDeleteAsync(Token));
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
         denied = await Assert.ThrowsAsync<PostgresException>(() =>
-            db.NewsEpochs.ExecuteUpdateAsync(s => s.SetProperty(e => e.Generation, 1L), Token));
+            db.NewsEpochs.ExecuteUpdateAsync(s => s.SetProperty(e => e.Revision, Guid.NewGuid()), Token));
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
-        db.NewsEpochs.Add(new() { Revision = Guid.NewGuid(), Generation = 1 });
-        var insert = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Token));
-        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, Assert.IsType<PostgresException>(insert.InnerException).SqlState);
+        denied = await Assert.ThrowsAsync<PostgresException>(() =>
+            db.Database.ExecuteSqlRawAsync("TRUNCATE news_epochs", Token));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
     }
 
     [Fact]
@@ -364,14 +364,11 @@ public sealed class DirectoryTriggerTests : TestDatabase
         {
             db.NewsIntervals.Add(new() { Revision = revision, ToMs = 10, Observed = 22, Expires = 30, Reason = "gap", ReasonBytes = 3 });
             await db.SaveChangesAsync(Token);
-            Assert.Equal(3, await db.NewsEpochs.Select(e => e.Generation).SingleAsync(Token));
+            Assert.Equal(2, await db.NewsEpochs.Select(e => e.Generation).SingleAsync(Token));
             await tx.RollbackAsync(Token);
         }
         Assert.Equal(2, await db.NewsEpochs.Select(e => e.Generation).SingleAsync(Token));
         Assert.Equal(2, await db.NewsIntervals.CountAsync(Token));
-        var error = await Assert.ThrowsAsync<PostgresException>(() =>
-            db.NewsEpochs.ExecuteUpdateAsync(s => s.SetProperty(e => e.Generation, 0L), Token));
-        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
     }
 
     [Fact]

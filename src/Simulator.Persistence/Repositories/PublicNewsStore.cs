@@ -161,16 +161,34 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
 
     public async Task<long?> RecordDayAsync(Guid revision, long selection, NewsDay data, CancellationToken token)
     {
-        using var write = db.BeginWrite();
         await using var tx = await db.Database.BeginTransactionAsync(token);
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(231,1)", token);
+        var epoch = await RecordInTransactionAsync(revision, selection, data, token);
+        if (epoch.HasValue)
+        {
+            token.ThrowIfCancellationRequested();
+            await tx.CommitAsync(token);
+        }
+        return epoch;
+    }
+
+    // Подготовка синтетического архива использует ту же запись в своей транзакции.
+    internal async Task<long?> RecordInTransactionAsync(Guid revision, long selection, NewsDay data, CancellationToken token)
+    {
+        if (db.Database.CurrentTransaction == null)
+        {
+            throw new InvalidOperationException("News recording requires a transaction");
+        }
+        using var write = db.BeginWrite();
+        await AdvisoryLocks.LockDirectorySharedAsync(db, token);
         if (await db.NewsDirectory.Where(d => d.Generation == selection)
             .Select(d => d.Generation).SingleOrDefaultAsync(token) != selection ||
             !await EligibleChannels(revision).AnyAsync(token))
         {
             return null;
         }
-        var before = await DatabaseAccess.ReadNewsEpochAsync(db, revision, token);
+        await DatabaseAccess.RequireNewsWriterAsync(db, token);
+        await AdvisoryLocks.LockNewsEpochAsync(db, revision, shared: false, token);
+        var before = await DatabaseAccess.FindNewsEpochAsync(db, revision, token);
         long inserted = 0;
         if (!data.Versions.IsEmpty)
         {
@@ -225,14 +243,29 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
                     {scan.Reason},{scan.Pages},{scan.Items},{Encoding.UTF8.GetByteCount(scan.Reason)}) ON CONFLICT DO NOTHING
                 """, token);
         }
-        var epoch = await DatabaseAccess.ReadNewsEpochAsync(db, revision, token);
-        // Параллельная транзакция могла увеличить версию до нашей первой успешной вставки.
-        // Сами версию не пишем: все разрешённые вставки учитывает привилегированный триггер.
-        if (epoch < checked(before + inserted))
+        var expected = checked((before ?? 0) + inserted);
+        if (inserted > 0)
         {
-            throw new InvalidDataException("News epoch did not include recorded rows");
+            if (before is null)
+            {
+                db.NewsEpochs.Add(new() { Revision = revision, Generation = expected });
+                if (await db.SaveChangesAsync(token) != 1)
+                {
+                    throw new InvalidDataException("Unexpected news epoch insert count");
+                }
+            }
+            else if (await db.NewsEpochs.Where(e => e.Revision == revision && e.Generation == before.Value)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.Generation, expected), token) != 1)
+            {
+                throw new InvalidDataException("Unexpected news epoch update count");
+            }
         }
-        await tx.CommitAsync(token);
-        return epoch;
+
+        var actual = await DatabaseAccess.FindNewsEpochAsync(db, revision, token);
+        if (actual != (inserted > 0 ? expected : before))
+        {
+            throw new InvalidDataException("Unexpected news epoch after write");
+        }
+        return expected;
     }
 }

@@ -554,7 +554,8 @@ public sealed class NewsCacheTests : TestDatabase
         await Assert.ThrowsAsync<InvalidDataException>(() => cache.RecordAsync(first, channel, invalid, ct));
         Assert.Equal(JsonSerializer.Serialize(saved), JsonSerializer.Serialize(await cache.RangeAsync(first, channel, 0, 30, ct)));
         Assert.Single(await store.Contexts.Revisions(30, ct));
-        await cache.RecordAsync(first, channel, correction, ct);
+        // Обновление от другого писателя не сбрасывает локальные записи кэша.
+        Assert.NotNull(await Stores().Archive.RecordDayAsync(channel.Revision, first.Generation, correction, ct));
         Assert.Null(await cache.RangeAsync(first, channel, 0, 30, ct));
         var latest = await store.News.SelectNewsAsync("ETHUSDT", ct);
         var updated = latest.Channels.Single(x => x.Id == "Fed");

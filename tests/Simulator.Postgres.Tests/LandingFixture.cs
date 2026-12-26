@@ -85,26 +85,22 @@ internal static class LandingFixture
                     "Synthetic release", "test", "Fed", time);
                 var json = JsonSerializer.Serialize(item, ResearchProtocol.Json);
                 var key = ResearchProtocol.Hash(json);
-                if (!await db.PublicationVersions.AnyAsync(x => x.Id == key, token))
+                var fed = db.NewsChannels.Where(c => c.Id == "Fed");
+                await fed.Where(c => c.Proof != "Synthetic release").ExecuteUpdateAsync(set => set
+                    .SetProperty(c => c.Enabled, true)
+                    .SetProperty(c => c.Automatic, true)
+                    .SetProperty(c => c.Verification, "verified")
+                    .SetProperty(c => c.Proof, "Synthetic release")
+                    .SetProperty(c => c.CheckedAt, c => DateTime.UtcNow), token);
+                var channel = await fed.AsNoTracking().SingleAsync(token);
+                var generation = await db.NewsDirectory.Select(d => d.Generation).SingleAsync(token);
+                var epoch = await new PublicNewsStore(db).RecordInTransactionAsync(channel.Revision, generation,
+                    new([new(key, item, time, time, "fixture")],
+                        [new(key, key, channel.Publisher, item.Title, channel.Topic, item.Phase, time, time, null, false)], []), token);
+                if (epoch == null)
                 {
-                    db.Add(new PublicationRow { Id = key, Body = json, BodyBytes = System.Text.Encoding.UTF8.GetByteCount(json) });
-                    db.Add(new PublicationObservationRow { PublicationId = key, Observed = time });
-                    await db.SaveChangesAsync(token);
+                    throw new InvalidDataException("Fixture channel is not eligible");
                 }
-                await db.Database.ExecuteSqlRawAsync("""
-                    UPDATE news_channels SET enabled=true,automatic=true,verification='verified',
-                        proof='Synthetic release',checked_at=now() WHERE id='Fed' AND proof IS DISTINCT FROM 'Synthetic release'
-                    """, token);
-                await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO news_evidence(revision,publication_id,observed,available,phase_at)
-                    SELECT revision,{key},{time},{time},{time} FROM news_channels WHERE id='Fed' ON CONFLICT DO NOTHING
-                    """, token);
-                await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,phase,supersedes,withdrawn,fact_bytes)
-                    SELECT v.*,octet_length(v::text) FROM (
-                        SELECT revision,{key},{key},{time},{time},publisher,{item.Title},topic,{item.Phase},NULL,false
-                        FROM news_channels WHERE id='Fed') v ON CONFLICT DO NOTHING
-                    """, token);
                 break;
             case "incompatible":
             case "obsolete":
