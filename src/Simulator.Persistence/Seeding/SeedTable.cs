@@ -43,6 +43,8 @@ internal sealed record SeedTable(string Name, string[] Keys, Dictionary<string, 
         new("news_directory", ["singleton"], new() { ["singleton"] = IsBoolean }),
     ];
 
+    internal IEnumerable<string> Columns => Fields.Keys.Select(name => name == "instrument" ? "instrument_id" : name);
+
     internal async Task<JsonElement> ReadAsync(string path, CancellationToken token)
     {
         await using var stream = File.OpenRead(path);

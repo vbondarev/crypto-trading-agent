@@ -45,7 +45,9 @@ public sealed class DirectoryInitializerTests : TestDatabase
         var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(OwnerConnection)
             .LogTo((id, _) => id == RelationalEventId.CommandExecuted, data =>
             {
-                if (data is CommandExecutedEventData command && command.Command.CommandText.Contains("FROM news_directory AS", StringComparison.Ordinal))
+                if (data is CommandExecutedEventData command &&
+                    command.Command.CommandText.StartsWith("SELECT EXISTS", StringComparison.Ordinal) &&
+                    command.Command.CommandText.Contains("FROM news_directory AS", StringComparison.Ordinal))
                 {
                     cancel.Cancel();
                 }
@@ -167,7 +169,8 @@ public sealed class DirectoryInitializerTests : TestDatabase
             checks.Clear();
             var error = await Assert.ThrowsAsync<InvalidDataException>(() => ApplyAsync(db));
             Assert.Equal("Incomplete initial catalog", error.Message);
-            var catalog = checks.Where(sql => sql.Contains("FROM news_directory", StringComparison.Ordinal));
+            var catalog = checks.Where(sql => sql.StartsWith("SELECT EXISTS", StringComparison.Ordinal) &&
+                sql.Contains("FROM news_directory", StringComparison.Ordinal));
             if (change.StartsWith("UPDATE coins", StringComparison.Ordinal))
             {
                 Assert.Empty(catalog);

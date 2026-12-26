@@ -40,7 +40,6 @@ internal static class DirectoryInitializer
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(219,1)", token);
             await DatabaseAccess.CheckHistoryAsync(db, token);
-            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
             await db.Database.ExecuteSqlRawAsync("""
                 SET LOCAL TIME ZONE 'UTC';
                 LOCK TABLE coins, instruments, news_publishers, news_channels, project_sources,
@@ -75,7 +74,7 @@ internal static class DirectoryInitializer
                     throw new InvalidDataException("Initial coin IDs must be exactly 1 through 100");
                 }
                 var resolved = stage == "coins" ? await SeedCoins.ResolveAsync(db, rows, token) : rows;
-                totals.Add(stage, await new SeedWriter(connection, table, channels, !ready).ApplyAsync(resolved, token));
+                totals.Add(stage, await new SeedWriter(db, table, channels, !ready).ApplyAsync(resolved, token));
             }
 
             stage = "references";
