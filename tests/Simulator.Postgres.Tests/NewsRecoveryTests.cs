@@ -49,7 +49,13 @@ public sealed class NewsRecoveryTests : TestDatabase
         var loading = new NewsSource(null, NewsFixture.Limits);
         var proposed = new NewsSelection.Request(await store.SelectNewsAsync(form.Symbol, token), loading.Settings,
             0, form.End.ToUnixTimeMilliseconds());
-        Assert.Null(await store.WithRequestAsync(run, proposed, async snapshot =>
+        // Only one connection for the lock and the saved request. Simulate a competing
+        // collector with its own pool while the first one is still inside collect.
+        var collector = new ResearchStore(new Npgsql.NpgsqlConnectionStringBuilder(Connection)
+        {
+            MaxPoolSize = 1, Timeout = 2, ApplicationName = "news-collector",
+        }.ConnectionString);
+        Assert.Null(await collector.WithRequestAsync(run, proposed, async snapshot =>
         {
             Assert.Contains("Fed", snapshot.Selection.Channels.Select(x => x.Id));
             Assert.NotEmpty(snapshot.Selection.Exclusions);

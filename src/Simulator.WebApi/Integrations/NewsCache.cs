@@ -188,7 +188,7 @@ internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget
         NewsDay? value = null;
         Exception? failure = null;
 
-        async Task ReserveAsync(long bytes, CancellationToken token)
+        bool TryReserve(long bytes)
         {
             lock (memory.Gate)
             {
@@ -196,9 +196,14 @@ internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget
                 {
                     reserve = bytes;
                     Reservations += bytes;
-                    return;
+                    return true;
                 }
+                return false;
             }
+        }
+
+        async Task EnterDirectAsync(CancellationToken token)
+        {
             // Large days and pressure fallback share a single lane even with caching disabled.
             await direct.WaitAsync(token);
             uncached = true;
@@ -214,7 +219,7 @@ internal sealed partial class NewsCache(ResearchStore store, CandleBudget budget
             await readers.WaitAsync(token);
             reading = true;
             Interlocked.Increment(ref BlockReads);
-            value = await store.ReadDayAsync(request.Revision, request.Epoch, request.Day, ReserveAsync, token);
+            value = await store.ReadDayAsync(request.Revision, request.Epoch, request.Day, TryReserve, EnterDirectAsync, token);
             var weight = value?.Weight ?? 0;
             lock (memory.Gate)
             {

@@ -20,8 +20,13 @@ internal sealed partial class ResearchStore
     internal async Task<NewsSelection.Request?> RequestAsync(string run, CancellationToken token)
     {
         await using var db = Open();
+        return await RequestAsync(db, Guid.Parse(run), token);
+    }
+
+    private static async Task<NewsSelection.Request?> RequestAsync(ResearchDb db, Guid id, CancellationToken token)
+    {
         var snapshot = await db.Database.SqlQuery<string>($"""
-            SELECT snapshot AS "Value" FROM news_requests WHERE run_id={Guid.Parse(run)}
+            SELECT snapshot AS "Value" FROM news_requests WHERE run_id={id}
             """).SingleOrDefaultAsync(token);
         return snapshot == null ? null : JsonSerializer.Deserialize<NewsSelection.Request>(snapshot, Json)
             ?? throw new InvalidDataException();
@@ -42,6 +47,7 @@ internal sealed partial class ResearchStore
         }
         try
         {
+            NewsSelection.Request? saved;
             await using (var tx = await db.Database.BeginTransactionAsync(token))
             {
                 await db.LockJournal(ResearchDb.ResearchJournalLock, token);
@@ -63,9 +69,9 @@ internal sealed partial class ResearchStore
                         AND storage_id={proposed.Selection.Storage}
                     ON CONFLICT DO NOTHING
                     """, token);
+                saved = await RequestAsync(db, id, token);
                 await tx.CommitAsync(token);
             }
-            var saved = await RequestAsync(run.Id, token);
             return saved == null || saved.Selection.Generation != proposed.Selection.Generation ||
                 saved.Selection.Storage != proposed.Selection.Storage ||
                 !saved.Selection.Channels.Select(x => x.Id).SequenceEqual(proposed.Selection.Channels.Select(x => x.Id))
@@ -104,9 +110,7 @@ internal sealed partial class ResearchStore
                 foreach (var item in selection.Channels.OrderBy(x => x.Revision))
                 {
                     await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(232,hashtext({item.Revision}::text))", token);
-                    var epoch = await db.Database.SqlQuery<long>($"""
-                        SELECT generation AS "Value" FROM news_epochs WHERE revision={item.Revision}
-                        """).SingleOrDefaultAsync(token);
+                    var epoch = await ReadEpochAsync(db, item.Revision, token);
                     if (epoch != item.Epoch)
                     {
                         return null;

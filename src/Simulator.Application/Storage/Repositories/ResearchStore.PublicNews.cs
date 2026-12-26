@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Simulator.Application.Storage.Database;
 using Simulator.Application.Studies;
 using System.Text.Json;
 using Simulator.Application.Storage.News;
@@ -37,15 +38,50 @@ internal sealed partial class ResearchStore
 
     private sealed record DaySize(long Epoch, long Bytes);
 
+    private static Task<long> ReadEpochAsync(ResearchDb db, Guid revision, CancellationToken token) =>
+        db.Database.SqlQuery<long>($"""
+            SELECT generation AS "Value" FROM news_epochs WHERE revision={revision}
+            """).SingleOrDefaultAsync(token);
+
     internal async Task<NewsDay?> ReadDayAsync(Guid revision, long epoch, long day,
-        Func<long, CancellationToken, Task> reserve, CancellationToken token)
+        Func<long, bool> tryReserve, Func<CancellationToken, Task> enterDirect, CancellationToken token)
     {
         var end = checked(day + NewsDay.Width);
-        await using var db = Open();
-        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
+        const System.Data.IsolationLevel isolation = System.Data.IsolationLevel.RepeatableRead;
+        await using (var db = Open())
+        await using (var tx = await db.Database.BeginTransactionAsync(isolation, token))
+        {
+            var size = await EstimateDayAsync(db, revision, day, end, token);
+            if (size.Epoch != epoch)
+            {
+                return null;
+            }
+            if (tryReserve(size.Bytes))
+            {
+                var result = await MaterializeDayAsync(db, revision, day, end, token);
+                await tx.CommitAsync(token);
+                return result;
+            }
+        }
+
+        // Never queue for the direct reader with a pooled connection or a snapshot held.
+        await enterDirect(token);
+        await using var direct = Open();
+        await using var snapshot = await direct.Database.BeginTransactionAsync(isolation, token);
+        if (await ReadEpochAsync(direct, revision, token) != epoch)
+        {
+            return null;
+        }
+        var data = await MaterializeDayAsync(direct, revision, day, end, token);
+        await snapshot.CommitAsync(token);
+        return data;
+    }
+
+    private static Task<DaySize> EstimateDayAsync(ResearchDb db, Guid revision, long day, long end, CancellationToken token)
+    {
         // Estimate on the same snapshot as the payload. Account for managed strings, JSON buffers,
         // per-row objects and indexes, including all pages and intervals crossing this day.
-        var size = await db.Database.SqlQuery<DaySize>($"""
+        return db.Database.SqlQuery<DaySize>($"""
             SELECT coalesce((SELECT generation FROM news_epochs WHERE revision={revision}),0) AS "Epoch",
                 (4096 + coalesce((
                     SELECT sum(2048::bigint + 6::bigint * octet_length(p.body))
@@ -62,11 +98,10 @@ internal sealed partial class ResearchStore
                     FROM news_intervals i WHERE revision={revision} AND from_ms<{end} AND to_ms>{day}
                 ),0))::bigint AS "Bytes"
             """).SingleAsync(token);
-        if (size.Epoch != epoch)
-        {
-            return null;
-        }
-        await reserve(size.Bytes, token);
+    }
+
+    private static async Task<NewsDay> MaterializeDayAsync(ResearchDb db, Guid revision, long day, long end, CancellationToken token)
+    {
         var versions = new List<Publication.Revision>();
         // Restrict the day to first observations. The earlier row can be outside the
         // entire research window, even when the same feed item was downloaded today.
@@ -103,7 +138,6 @@ internal sealed partial class ResearchStore
             FROM news_intervals WHERE revision={revision} AND from_ms<{end} AND to_ms>{day}
             ORDER BY from_ms,to_ms,observed
             """).ToArrayAsync(token);
-        await tx.CommitAsync(token);
         return new([.. versions], [.. claims], [.. scans]);
     }
 
@@ -173,9 +207,7 @@ internal sealed partial class ResearchStore
                     {scan.Reason},{scan.Pages},{scan.Items}) ON CONFLICT DO NOTHING
                 """, token);
         }
-        var epoch = await db.Database.SqlQuery<long>($"""
-            SELECT generation AS "Value" FROM news_epochs WHERE revision={revision}
-            """).SingleOrDefaultAsync(token);
+        var epoch = await ReadEpochAsync(db, revision, token);
         await tx.CommitAsync(token);
         return epoch;
     }

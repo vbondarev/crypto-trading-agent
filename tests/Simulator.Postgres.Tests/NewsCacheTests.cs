@@ -23,6 +23,74 @@ namespace Simulator.Postgres.Tests;
 
 public sealed class NewsCacheTests : TestDatabase
 {
+    private ResearchStore SingleConnectionStore() => new(new Npgsql.NpgsqlConnectionStringBuilder(Connection)
+    {
+        MaxPoolSize = 1, Timeout = 2,
+    }.ConnectionString);
+
+    [Fact]
+    public async Task CancellingFirstReaderLeavesOneSharedDirectRead()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = SingleConnectionStore();
+        var selection = await store.SelectNewsAsync("ETHUSDT", ct);
+        var channel = selection.Channels.Single(x => x.Id == "Fed");
+        var budget = new CandleBudget();
+        budget.Update(4, 50);
+        Assert.Equal(1, budget.Limit);
+        var cache = new NewsCache(store, budget, Options(true), ct);
+        using var first = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task<NewsDay?> remaining;
+        // Hold the only connection until both readers have joined the same load.
+        await using (var db = store.Open())
+        {
+            await db.Database.OpenConnectionAsync(ct);
+            var pending = cache.ReadAsync(selection, channel, 0, first.Token);
+            remaining = cache.ReadAsync(selection, channel, 0, ct);
+            Assert.Equal(1, cache.Waits);
+            await first.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        }
+        Assert.NotNull(await remaining);
+        Assert.Equal(1, cache.BlockReads);
+        Assert.Equal(1, cache.DirectReads);
+        Assert.Equal(0, cache.ActiveDirect);
+        Assert.Equal(0, budget.Memory.Weight);
+    }
+
+    [Fact]
+    public async Task DirectQueueReturnsConnectionAndRejectsChangedEpoch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = SingleConnectionStore();
+        var selection = await store.SelectNewsAsync("ETHUSDT", ct);
+        var channel = selection.Channels.Single(x => x.Id == "Fed");
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var lane = new SemaphoreSlim(0, 1);
+        async Task EnterDirectAsync(CancellationToken token)
+        {
+            waiting.SetResult();
+            await lane.WaitAsync(token);
+        }
+
+        var pending = store.ReadDayAsync(channel.Revision, channel.Epoch, 0,
+            bytes => bytes <= 1, EnterDirectAsync, ct);
+        try
+        {
+            await Task.WhenAny(waiting.Task, pending).WaitAsync(TimeSpan.FromSeconds(10), ct);
+            Assert.False(pending.IsCompleted);
+            await using var probe = store.Open();
+            Assert.Equal(1, await probe.Database.SqlQuery<int>($"SELECT 1 AS \"Value\"").SingleAsync(ct));
+            Assert.NotNull(await store.RecordDayAsync(channel.Revision, selection.Generation,
+                new([], [], [new(0, 10, 20, 30, false, "gap", 1, 0)]), ct));
+        }
+        finally
+        {
+            lane.Release();
+        }
+        Assert.Null(await pending);
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]

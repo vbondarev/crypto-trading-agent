@@ -60,7 +60,7 @@ public sealed partial class MigrationTests
             """, token);
 
         var current = Assert.Single((await store.SelectNewsAsync("ETHUSDT", token)).Channels, x => x.Id == channel.Id);
-        var day = await store.ReadDayAsync(current.Revision, current.Epoch, 0, (_, _) => Task.CompletedTask, token);
+        var day = await store.ReadDayAsync(current.Revision, current.Epoch, 0, _ => false, _ => Task.CompletedTask, token);
         Assert.NotNull(day);
         Assert.Equal(item, Assert.Single(day.Versions).Item);
         Assert.Collection(day.Facts,
