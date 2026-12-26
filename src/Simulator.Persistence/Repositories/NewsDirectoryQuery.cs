@@ -20,22 +20,37 @@ internal static class NewsDirectoryQuery
         var coinId = await instruments
             .Join(db.Coins, i => i.Id, c => c.InstrumentId, (_, c) => (long?)c.Id)
             .SingleOrDefaultAsync(token);
-        var asset = coinId.HasValue ? FormattableString.Invariant($"coin:{coinId.Value}") : null;
-        var entries = await db.Database.SqlQuery<NewsDirectoryEntry>($"""
-            SELECT c.id AS "Id", p.id AS "Publisher", p.name AS "Name", p.category AS "Category",
-                p.purpose AS "Purpose", p.competence AS "Competence", p.reserve AS "Reserve",
-                c.topic AS "Topic", c.format AS "Format", c.url AS "Url", c.parameters::text AS "Parameters",
-                c.revision AS "Revision", coalesce(e.generation,0) AS "Epoch", c.limitations AS "Limitations",
-                c.enabled AS "Enabled", c.automatic AS "Automatic", c.verification AS "Verification",
-                c.proof AS "Proof", l.asset AS "Asset", l.status AS "LinkStatus", l.proof AS "LinkProof"
-            FROM news_channels c JOIN news_publishers p ON p.id=c.publisher
-            LEFT JOIN news_epochs e ON e.revision=c.revision
-            LEFT JOIN project_sources l ON l.symbol={symbol} AND l.asset={asset}::text
-                AND l.channel_id=c.id AND l.url=c.url AND l.format=c.format
-                AND lower(l.host)=lower(split_part(c.url,'/',3))
-            ORDER BY c.id
-            """).ToArrayAsync(token);
+        var asset = coinId.HasValue ? ProjectLink.Asset(coinId.Value) : null;
+        var links = db.ProjectSources.Where(l => l.Symbol == symbol && l.Asset == asset);
+        var rows = db.NewsChannels
+            .Join(db.NewsPublishers, c => c.Publisher, p => p.Id, (c, p) => new { Channel = c, Publisher = p })
+            .LeftJoin(db.NewsEpochs, x => x.Channel.Revision, e => e.Revision,
+                (x, e) => new { x.Channel, x.Publisher, Epoch = e == null ? 0L : e.Generation })
+            .LeftJoin(links,
+                x => new { ChannelId = (string?)x.Channel.Id, x.Channel.Url, x.Channel.Format },
+                l => new { l.ChannelId, l.Url, l.Format },
+                (x, l) => new { x.Channel, x.Publisher, x.Epoch, Link = l })
+            .OrderBy(x => x.Channel.Id)
+            .Select(x => new
+            {
+                Host = x.Link == null ? null : x.Link.Host,
+                Entry = new NewsDirectoryEntry(x.Channel.Id, x.Publisher.Id, x.Publisher.Name, x.Publisher.Category,
+                    x.Publisher.Purpose, x.Publisher.Competence, x.Publisher.Reserve, x.Channel.Topic, x.Channel.Format,
+                    x.Channel.Url, x.Channel.Parameters, x.Channel.Revision, x.Epoch, x.Channel.Limitations,
+                    x.Channel.Enabled, x.Channel.Automatic, x.Channel.Verification, x.Channel.Proof,
+                    x.Link!.Asset, x.Link.Status, x.Link.Proof),
+            });
+        var entries = new List<NewsDirectoryEntry>();
+        await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(token))
+        {
+            var entry = row.Entry;
+            if (row.Host != null && !ProjectLink.MatchesHost(row.Host, entry.Url))
+            {
+                entry = entry with { Asset = null, LinkStatus = null, LinkProof = null };
+            }
+            entries.Add(entry);
+        }
         await read.CommitAsync(token);
-        return (version.StorageId, version.Generation, entries);
+        return (version.StorageId, version.Generation, entries.ToArray());
     }
 }

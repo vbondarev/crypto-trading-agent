@@ -1,5 +1,7 @@
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Simulator.Persistence.Database;
@@ -72,7 +74,7 @@ internal static class DirectoryInitializer
                 {
                     throw new InvalidDataException("Initial coin IDs must be exactly 1 through 100");
                 }
-                var resolved = stage == "coins" ? await ResolveCoinInstrumentsAsync(connection, rows, token) : rows;
+                var resolved = stage == "coins" ? await SeedCoins.ResolveAsync(db, rows, token) : rows;
                 totals.Add(stage, await new SeedWriter(connection, table, channels, !ready).ApplyAsync(resolved, token));
             }
 
@@ -86,23 +88,7 @@ internal static class DirectoryInitializer
             if (totals.TryGetValue("project_sources", out var links) && links.Inserted + links.Updated > 0)
             {
                 var (_, input) = inputs.Single(pair => pair.Key.Name == "project_sources");
-                await using var verify = new NpgsqlCommand("""
-                    SELECT NOT EXISTS (
-                        SELECT FROM jsonb_populate_recordset(NULL::public.project_sources, @rows) src
-                        JOIN public.news_channels c ON c.id=src.channel_id
-                        WHERE c.url<>src.url OR c.format<>src.format OR lower(src.host)<>lower(split_part(c.url,'/',3))
-                            OR NOT (
-                                EXISTS (SELECT FROM coins b JOIN instruments i ON i.id=b.instrument_id
-                                    WHERE src.asset='coin:' || b.id AND i.symbol=src.symbol
-                                        AND i.exchange='Bybit' AND i.market='linear')
-                            )
-                    )
-                    """, connection);
-                verify.Parameters.AddWithValue("rows", NpgsqlTypes.NpgsqlDbType.Jsonb, input.GetRawText());
-                if (await verify.ExecuteScalarAsync(token) is not true)
-                {
-                    throw new InvalidDataException("Invalid channel or market link");
-                }
+                await VerifySourcesAsync(db, input, token);
             }
             var bindings = db.Coins
                 .Join(db.Instruments.Where(i => i.Exchange == "Bybit" && i.Market == "linear"),
@@ -127,7 +113,7 @@ internal static class DirectoryInitializer
                 {
                     throw new InvalidDataException("Incomplete initial catalog");
                 }
-                await db.Database.ExecuteSqlRawAsync("INSERT INTO init_state(id,ready) VALUES (1,true)", token);
+                await MarkReadyAsync(transaction.GetDbTransaction(), token);
             }
             stage = "commit";
             await transaction.CommitAsync(token);
@@ -157,23 +143,58 @@ internal static class DirectoryInitializer
         }
     }
 
-    private static async Task<JsonElement> ResolveCoinInstrumentsAsync(
-        NpgsqlConnection connection, JsonElement rows, CancellationToken token)
+    private static async Task VerifySourcesAsync(ResearchDb db, JsonElement rows, CancellationToken token)
     {
-        await using var command = new NpgsqlCommand("""
-            SELECT CASE WHEN bool_or(item->'instrument'<>'null'::jsonb AND i.id IS NULL)
-                    OR count(i.id) <> count(DISTINCT i.id) THEN NULL
-                ELSE coalesce(jsonb_agg((item-'instrument') || jsonb_build_object('instrument_id',i.id)), '[]')::text END
-            FROM jsonb_array_elements(@rows) item
-            LEFT JOIN public.instruments i ON (i.exchange,i.market,i.symbol)=(
-                item->'instrument'->>'exchange',item->'instrument'->>'market',item->'instrument'->>'symbol')
-            """, connection);
-        command.Parameters.AddWithValue("rows", NpgsqlTypes.NpgsqlDbType.Jsonb, rows.GetRawText());
-        if (await command.ExecuteScalarAsync(token) is not string result)
+        var ids = new HashSet<string>();
+        var symbols = new HashSet<string>();
+        foreach (var row in rows.EnumerateArray())
         {
-            throw new InvalidDataException("Unknown or duplicate coin instrument");
+            token.ThrowIfCancellationRequested();
+            ids.Add(row.GetProperty("channel_id").GetString()!);
+            symbols.Add(row.GetProperty("symbol").GetString()!);
         }
-        using var document = JsonDocument.Parse(result);
-        return document.RootElement.Clone();
+        var channels = await db.NewsChannels.Where(c => ids.Contains(c.Id))
+            .Select(c => new { c.Id, c.Url, c.Format })
+            .ToDictionaryAsync(c => c.Id, token);
+        var assets = await db.Coins
+            .Join(db.Instruments.Where(i => i.Exchange == "Bybit" && i.Market == "linear" && symbols.Contains(i.Symbol)),
+                c => c.InstrumentId, i => i.Id, (c, i) => new { i.Symbol, c.Id })
+            .ToDictionaryAsync(x => x.Symbol, x => ProjectLink.Asset(x.Id), token);
+
+        foreach (var row in rows.EnumerateArray())
+        {
+            token.ThrowIfCancellationRequested();
+            // Как и прежнее внутреннее соединение, проверяем только строки с найденным каналом.
+            if (!channels.TryGetValue(row.GetProperty("channel_id").GetString()!, out var channel))
+            {
+                continue;
+            }
+            if (channel.Url != row.GetProperty("url").GetString() ||
+                channel.Format != row.GetProperty("format").GetString() ||
+                !ProjectLink.MatchesHost(row.GetProperty("host").GetString()!, channel.Url) ||
+                !assets.TryGetValue(row.GetProperty("symbol").GetString()!, out var asset) ||
+                asset != row.GetProperty("asset").GetString())
+            {
+                throw new InvalidDataException("Invalid channel or market link");
+            }
+        }
+    }
+
+    private static async Task MarkReadyAsync(System.Data.Common.DbTransaction transaction, CancellationToken token)
+    {
+        // Отдельное отслеживание не затрагивает изменения вызывающего кода. Соединение и транзакция остаются у мигратора.
+        await using var db = new ResearchDb();
+        db.Database.SetDbConnection(transaction.Connection!);
+        await using var enlisted = await db.Database.UseTransactionAsync(transaction, token);
+        db.InitState.Add(new() { Id = 1, Ready = true });
+        try
+        {
+            await db.SaveChangesAsync(token);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException error)
+        {
+            // Сохраняем исходную ошибку и SQLSTATE для мигратора и журнала.
+            ExceptionDispatchInfo.Throw(error);
+        }
     }
 }

@@ -15,6 +15,47 @@ namespace Simulator.Postgres.Tests;
 public sealed class NewsQueryTests : TestDatabase
 {
     [Fact]
+    public async Task DirectoryPreservesUnlinkedChannelsAndComparesOnlyThirdUrlSegment()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(Connection);
+        await using var owner = new ResearchDb(OwnerConnection);
+        var original = await NewsDirectoryQuery.ReadAsync(db, "ATOMUSDT", null, token);
+        var ids = original.Entries.Select(e => e.Id).ToArray();
+        Assert.Equal(40, ids.Length);
+        Assert.Equal(0, original.Entries.Single(e => e.Id == "project-1").Epoch);
+        foreach (var (url, host, linked) in new[]
+        {
+            ("https://EXAMPLE.org:8080/a", "example.ORG:8080", true),
+            ("https://example.org:8080/a", "example.org", false),
+            ("x//[ABCD::1]:42", "[abcd::1]:42", true),
+            ("https://ДОМЕН.РФ/a", "домен.рф", true),
+            ("https://İ.Σ/é", "i.σ", true),
+            ("https://Σ/", "ς", false),
+            ("https://É/", "é", false),
+            ("https://host?x=1", "host", false),
+            ("bad/url", "url", false),
+            ("///host", "host", false),
+            ("bad/url/HOST/a", "host", true),
+        })
+        {
+            await owner.Database.ExecuteSqlAsync($"""
+                UPDATE news_channels SET url={url} WHERE id='project-1';
+                UPDATE project_sources SET url={url},host={host} WHERE channel_id='project-1'
+                """, token);
+            var result = await NewsDirectoryQuery.ReadAsync(db, "ATOMUSDT", null, token);
+            Assert.Equal(ids, result.Entries.Select(e => e.Id));
+            var entry = result.Entries.Single(e => e.Id == "project-1");
+            Assert.Equal(url, entry.Url);
+            Assert.Equal(linked ? "coin:3" : null, entry.Asset);
+            Assert.Equal(linked ? "verified" : null, entry.LinkStatus);
+            Assert.Equal(linked ? "synthetic proof" : null, entry.LinkProof);
+            Assert.Equal("{}", entry.Parameters);
+        }
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [Fact]
     public async Task NewsDaysClipBeforeRoundingAndMergeOnlyTheRequestedRevision()
     {
         var token = TestContext.Current.CancellationToken;
