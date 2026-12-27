@@ -235,14 +235,7 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
                 ON CONFLICT DO NOTHING
                 """, token);
         }
-        foreach (var scan in data.Coverage)
-        {
-            inserted += await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items,reason_bytes)
-                VALUES({revision},{scan.From},{scan.Until},{scan.Observed},{scan.Expires},{scan.Complete},
-                    {scan.Reason},{scan.Pages},{scan.Items},{Encoding.UTF8.GetByteCount(scan.Reason)}) ON CONFLICT DO NOTHING
-                """, token);
-        }
+        inserted += await InsertIntervalsAsync(revision, data, token);
         var expected = checked((before ?? 0) + inserted);
         if (inserted > 0)
         {
@@ -267,5 +260,75 @@ internal sealed class PublicNewsStore(ResearchDb db) : INewsStorage
             throw new InvalidDataException("Unexpected news epoch after write");
         }
         return expected;
+    }
+
+    private async Task<long> InsertIntervalsAsync(Guid revision, NewsDay data, CancellationToken token)
+    {
+        const int rowLimit = 256;
+        const int reasonLimit = 1024 * 1024;
+        long inserted = 0;
+        var scans = data.Coverage;
+        for (var start = 0; start < scans.Length;)
+        {
+            token.ThrowIfCancellationRequested();
+            var count = 1;
+            var bytes = Encoding.UTF8.GetByteCount(scans[start].Reason);
+            while (count < rowLimit && start + count < scans.Length)
+            {
+                var next = Encoding.UTF8.GetByteCount(scans[start + count].Reason);
+                if (next > reasonLimit - bytes)
+                {
+                    break;
+                }
+                bytes += next;
+                count++;
+            }
+
+            // Проверка CHECK обязательна даже для дублей. Фильтрация перед AddRange
+            // пропускает её, а обычная вставка EF не игнорирует конфликт ключа.
+            if (count == 1)
+            {
+                var scan = scans[start];
+                inserted += await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items,reason_bytes)
+                    VALUES({revision},{scan.From},{scan.Until},{scan.Observed},{scan.Expires},{scan.Complete},
+                        {scan.Reason},{scan.Pages},{scan.Items},{bytes}) ON CONFLICT DO NOTHING
+                    """, token);
+            }
+            else
+            {
+                var starts = new long[count];
+                var ends = new long[count];
+                var observed = new long[count];
+                var expires = new long[count];
+                var complete = new bool[count];
+                var reasons = new string[count];
+                var pages = new int[count];
+                var items = new int[count];
+                var sizes = new int[count];
+                for (var i = 0; i < count; i++)
+                {
+                    var scan = scans[start + i];
+                    starts[i] = scan.From;
+                    ends[i] = scan.Until;
+                    observed[i] = scan.Observed;
+                    expires[i] = scan.Expires;
+                    complete[i] = scan.Complete;
+                    reasons[i] = scan.Reason;
+                    pages[i] = scan.Pages;
+                    items[i] = scan.Items;
+                    sizes[i] = Encoding.UTF8.GetByteCount(scan.Reason);
+                }
+                inserted += await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items,reason_bytes)
+                    SELECT {revision},lo,hi,stamp,expiry,done,why,p,i,size
+                    FROM unnest({starts},{ends},{observed},{expires},{complete},{reasons},{pages},{items},{sizes})
+                        WITH ORDINALITY AS v(lo,hi,stamp,expiry,done,why,p,i,size,ordinal)
+                    ORDER BY ordinal ON CONFLICT DO NOTHING
+                    """, token);
+            }
+            start += count;
+        }
+        return inserted;
     }
 }
