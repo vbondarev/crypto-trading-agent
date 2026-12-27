@@ -10,6 +10,7 @@ const render=code.match(/^  const escaped = .+$/m)[0]+'\n'+
   slice('  function drawStructure(','  async function loadEvents(')+
   'function show(run){const current=run;'+slice('    const p = run.conditions;\n    const preparing','    if (!run.sequence')+
   'progress.firstElementChild.firstElementChild.prepend(title)}';
+const archive=process.argv[2] && JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const end=Date.UTC(2025,5,30,20);
 const labels={window:5,period:14,multiplier:1,percentZones:[0.5,1],atrZones:[0.25,0.5],reversals:[0.5,1,2,3,5]};
 const scales=['D1','H4','H1','M15'].map((name,i)=>{
@@ -43,7 +44,7 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
       const run={conditions:{symbol:'SOLUSDT',side:'LONG',start:end-30*86400000,end},sequence:2,
         conclusion:running?null:'Сводка',stage:running?2:3,state:running?'Анализ':'Рынок завершён',active:running,done:running?2:null,total:4,
         action:running?'Разметка движений · H1':'Исследование завершено'};
-      const result={structure:{symbol:'SOLUSDT',end,scales},newsGap:mode==='gap',
+      const result={structure:{symbol:'SOLUSDT',end,scales,comparisons:[{basicAgreement:false}]},newsGap:mode==='gap',
         conclusion:'На фоне роста BTC дневная структура SOL сохраняет рост. Часовая структура снижается. '+
           (mode==='gap'?'Новостное покрытие неполное. ':'')+'Причинная связь с событиями не установлена.'};
       assert.deepEqual(errors,[]);
@@ -65,6 +66,31 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
         }
         await page.locator('summary').click();
         assert.match(await page.locator('.proof').innerText(),/Подтверждение/);
+        if(archive && mode==='gap'){
+          await page.evaluate(data=>{
+            document.querySelector('.technical').remove();
+            document.querySelector('#progress-output').hidden=true;
+            drawStructure(data,true);
+          },archive);
+          const s=archive.result.structure.scales.find(x=>x.name==='M15');
+          await page.locator('.scales button',{hasText:'M15'}).click();
+          await page.locator('select').first().selectOption('exact');
+          const price=s.samples.at(-1).bar.close;
+          assert.equal(await page.locator('.quote').innerText(),price+' USDT');
+          const support=s.zones.filter(z=>!z.top && z.rule==='exact' && z.until==null && z.lower<=price)
+            .sort((a,b)=>b.lower-a.lower)[0];
+          assert.equal(await page.locator('.bounds b').first().innerText(),String(support.lower));
+          await page.locator('summary').click();
+          const point=s.points.find(p=>p.time===support.members[0] && !p.top);
+          const known=new Date(point.known).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'});
+          assert.equal(await page.locator('.proof b').last().innerText(),known);
+          for(const c of s.coverage){
+            await page.locator('select').last().selectOption(c.rule);
+            assert.equal(await page.locator('.metrics b').first().innerText(),String(c.completed));
+          }
+          assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          await page.screenshot({path:'evidence/structure-archive-'+width+'.png',fullPage:true});
+        }
       }
       assert.deepEqual(errors,[]);
       await page.close();

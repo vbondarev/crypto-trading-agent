@@ -102,7 +102,8 @@ internal static partial class PriceStructure
         internal void Observe(Bar bar, decimal previous, decimal open, CancellationToken token)
         {
             // Начатый контакт сохраняет исходные границы даже при смене состава зоны.
-            foreach (var id in pending.Keys.ToArray())
+            var continuing = pending.Keys.ToHashSet();
+            foreach (var id in continuing)
             {
                 Resolve(id, bar);
             }
@@ -113,7 +114,7 @@ internal static partial class PriceStructure
                 {
                     var z = versions[id];
                     var above = previous > z.Upper;
-                    if ((!above && previous >= z.Lower) || pending.ContainsKey(id) || bar.Time < z.Known)
+                    if ((!above && previous >= z.Lower) || continuing.Contains(id) || bar.Time < z.Known)
                     {
                         continue;
                     }

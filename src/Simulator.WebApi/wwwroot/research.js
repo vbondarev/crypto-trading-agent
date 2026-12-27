@@ -1051,7 +1051,8 @@
     const row=(a,b)=>`<div class="pxrow"><span>${a}</span><b>${b}</b></div>`;
     const option=(id,text)=>`<option value="${escaped(id)}">${escaped(text)}</option>`;
     const trends=scales.map(s=>s.samples.at(-1));
-    const conflict=new Set(trends.flatMap(t=>[t?.basic.state,t?.filtered.state]).filter(t=>t && t!=='Недостаточно истории')).size>1;
+    const latest=result.structure.comparisons.at(-1);
+    const conflict=latest?.basicAgreement===false || latest?.filteredAgreement===false;
     const variants=(prefix,values,unit)=>values?.map((v,i)=>option(prefix+i,'Зоны · '+number(v)+unit)).join('') || '';
     const fallback=[...new Set(scales.flatMap(s=>s.zones.map(z=>z.rule)))].filter(k=>k!=='exact');
     root.innerHTML=`
@@ -1066,7 +1067,8 @@
         <section class="pxbox"><h3>Тренды по масштабам</h3>
           <div class="trend"><span>Период</span><span>Базовый</span><span>С ATR</span></div>
           ${scales.map((s,i)=>`<div class="trend"><b>${escaped(s.name)}</b>${[trends[i]?.basic,trends[i]?.filtered].map(t=>`<span class="${t?.state==='Рост'?'rise':t?.state==='Снижение'?'fall':''}">${escaped(t?.state||'Нет данных')}</span>`).join('')}</div>`).join('')}
-          ${conflict?'<p class="limitations">↕ Расхождение оценок тренда</p>':''}
+          ${conflict?'<p class="limitations">↕ Оценки масштабов различаются</p>':''}
+          ${trends.some(t=>t?.agree===false)?'<p class="limitations">Базовая оценка и фильтр ATR расходятся</p>':''}
           <p>${settings?'Окно '+settings.window+' свечей · ATR '+settings.period+' × '+number(settings.multiplier):'Сохранённые варианты · конфигурация изменилась'}</p>
           ${scales.filter(s=>s.warning).map(s=>'<div>'+escaped(s.name+' · '+s.warning)+'</div>').join('')}
         </section>

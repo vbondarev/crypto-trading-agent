@@ -175,6 +175,60 @@ public sealed class PriceStructureTests
     }
 
     [Fact]
+    public void ResolvingCandleCannotAlsoStartAnotherApproach()
+    {
+        var levels = new Levels(Settings());
+        levels.Add(new(0, 1, 100, false, 2), 2);
+        levels.Add(new(1, 2, 101, false, 2), 2);
+        var id = levels.History(0).Single(z => z.Rule == "p1" && z.Until == null).Version;
+        var token = TestContext.Current.CancellationToken;
+        levels.Observe(new(2, 3, 3, 102, 103, 99, 102, 2), 102, 102, token);
+        levels.Observe(new(3, 4, 4, 102, 103, 100, 102, 2), 102, 102, token);
+        var first = Assert.Single(levels.Contacts(0, []), t => t.Version == id);
+        Assert.Equal(0, first.Prior);
+        Assert.Equal(4, first.Returned);
+        levels.Observe(new(4, 5, 5, 102, 103, 100, 102, 2), 102, 102, token);
+        var pivot = new Pivot(1, 1, 100, false, null);
+        var contacts = levels.Contacts(0, [new(7, "basic", 1, pivot, pivot, 2, 5, true, null, false)]);
+        Assert.Equal([0, 1], contacts.Where(t => t.Version == id).Select(t => t.Prior));
+        Assert.True(contacts.Select(t => t.Version).Distinct().Count() >= 2);
+        Assert.All(contacts, t => Assert.Equal(7, Assert.Single(t.Impulses)));
+    }
+
+    [Fact]
+    public void ThreeMethodsShareOnePriceSeriesButDifferentTurningPoints()
+    {
+        var series = Run(Bars("H1", 12, 20, 10, 25, 12, 22));
+        foreach (var name in new[] { "basic", "atr", "r0" })
+        {
+            var leg = series.Legs.First(l => l.Rule == name && l.Direction == -1);
+            Assert.Equal(3600000, leg.Duration);
+            Assert.Equal(name == "r0" ? 10 : 9, leg.To.Price);
+            Assert.Equal(name == "r0" ? 20 : 21, leg.From.Price);
+            Assert.Equal(name == "r0" ? 10 : 12, leg.Amplitude);
+            Assert.True(leg.Complete);
+            Assert.False(series.Legs.Last(l => l.Rule == name).Complete);
+        }
+    }
+
+    [Fact]
+    public void CommonClockDoesNotConfuseMethodsAndScales()
+    {
+        var day = Run(Bars("D1", 12, 20, 10, 25, 12, 22), "D1");
+        var hour = Run(Bars("H1", 12, 25, 10, 20, 8, 15));
+        var last = hour.Samples[^1];
+        var shifted = last with { Bar = last.Bar with { Known = day.Samples[^1].Bar.Known + Interval("H1") },
+            Basic = day.Samples[^1].Basic, Agree = false };
+        hour = hour with { Samples = [.. hour.Samples, shifted] };
+        var times = Compare([day, hour]);
+        Assert.False(times[^2].BasicAgreement);
+        Assert.True(times[^1].BasicAgreement);
+        Assert.False(times[^1].FilteredAgreement);
+        Assert.Null(Compare([hour])[^1].BasicAgreement);
+        Assert.Equal([5, 5], times[^2].SampleIndexes);
+    }
+
+    [Fact]
     public void OnlyOverlappingIntervalsConnect()
     {
         var p = new Pivot(0, 0, 100, true, null);

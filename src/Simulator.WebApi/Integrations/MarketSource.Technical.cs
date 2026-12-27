@@ -15,25 +15,23 @@ internal sealed partial class MarketSource
         var earlier = await store.Earlier(run, symbol, history, token);
         var input = await MarketInput.Read(history, run, symbol, earlier, run.MarketCursor?.Gaps.Contains(symbol) != false, token);
         var minimum = start - 60L * Interval("D1");
-        var hours = input.Hours.Where(h => h.Opened >= minimum).OrderBy(h => h.Opened).ToArray();
+        var minutes = history.FirstPublished(symbol, start, end, revision, token);
+        var quarters = await CandleAggregator.Aggregate(minutes, Interval("M15"), end, token).ToArrayAsync(token);
+        var hours = earlier.Where(h => h.Opened >= minimum && h.Closed <= start &&
+                h.Closed - h.Opened == MarketInput.Hour && h.Available <= start)
+            .Concat(Aggregate(quarters, Interval("M15"), MarketInput.Hour)).OrderBy(h => h.Opened).ToArray();
         var scales = new List<Scale>();
         var offset = 0;
         foreach (var name in options.Scales)
         {
             token.ThrowIfCancellationRequested();
             var width = Interval(name);
-            IEnumerable<Minute> candles;
-            if (name == "M15")
-            {
-                var minutes = history.Read(symbol, start, end, revision, token, end, end);
-                candles = await CandleAggregator.Aggregate(minutes, width, end, token).ToArrayAsync(token);
-            }
-            else
-            {
-                candles = GroupHours(hours, width);
-            }
+            var candles = name == "M15" ? quarters : Aggregate(hours, MarketInput.Hour, width);
             var scale = Calculate(name, candles, start, end, options, offset, token);
-            scales.Add(scale);
+            scales.Add(input.Incomplete ? scale with
+            {
+                Warning = "Неполный ранний контекст" + (scale.Warning == null ? "" : ". " + scale.Warning),
+            } : scale);
             offset += scale.Legs.Length;
             await progress(scales.Count);
         }
@@ -45,16 +43,16 @@ internal sealed partial class MarketSource
                 Groups = s.Legs.Where(l => l.Rule == c.Rule).Select(l => groups[l.Id]).Distinct().Count(),
             }).ToArray(),
         }).ToArray();
-        return new(run.Id, symbol, run.DataVersion, input.Digest, options.Fingerprint, start, end, result, groups);
+        return new(run.Id, symbol, run.DataVersion, input.Digest, options.Fingerprint, start, end, result, groups) { Comparisons = Compare(result) };
     }
 
-    private static IEnumerable<Minute> GroupHours(Minute[] hours, long width)
+    private static IEnumerable<Minute> Aggregate(Minute[] hours, long unit, long width)
     {
         foreach (var bucket in hours.GroupBy(h => h.Opened / width))
         {
             var first = bucket.First();
             var last = bucket.Last();
-            if (first.Opened % width == 0 && last.Closed - first.Opened == width && bucket.Count() * MarketInput.Hour == width)
+            if (first.Opened % width == 0 && last.Closed - first.Opened == width && bucket.Count() * unit == width)
             {
                 yield return first with { Closed = last.Closed, Close = last.Close, Available = bucket.Max(h => h.Available),
                     High = bucket.Max(h => h.High), Low = bucket.Min(h => h.Low) };

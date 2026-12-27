@@ -23,7 +23,52 @@ internal static partial class PriceStructure
     internal sealed record Scale(string Name, long Interval, Observation[] Samples, Pivot[] Points,
         Leg[] Legs, Zone[] Zones, Touch[] Contacts, Coverage[] Coverage, string? Warning);
     internal sealed record Report(string Run, string Symbol, string Revision, string Input, string Configuration,
-        long Start, long End, Scale[] Scales, Dictionary<int, int> Groups, string Rules = "structure-1");
+        long Start, long End, Scale[] Scales, Dictionary<int, int> Groups, string Rules = "structure-1")
+    {
+        public Comparison[] Comparisons { get; init; } = [];
+    }
+
+    internal sealed record Comparison(long Known, int[] SampleIndexes, bool? BasicAgreement, bool? FilteredAgreement);
+
+    internal static Comparison[] Compare(Scale[] scales)
+    {
+        var positions = Enumerable.Repeat(-1, scales.Length).ToArray();
+        var result = new List<Comparison>();
+        // Индексы относятся к массивам Samples в том же порядке, что и Scales.
+        foreach (var time in scales.SelectMany(s => s.Samples.Select(p => p.Bar.Known)).Distinct().Order())
+        {
+            var basic = new HashSet<string>();
+            var filtered = new HashSet<string>();
+            var rawCount = 0;
+            var filteredCount = 0;
+            for (var i = 0; i < scales.Length; i++)
+            {
+                var samples = scales[i].Samples;
+                while (positions[i] + 1 < samples.Length && samples[positions[i] + 1].Bar.Known <= time)
+                {
+                    positions[i]++;
+                }
+                if (positions[i] < 0)
+                {
+                    continue;
+                }
+                var sample = samples[positions[i]];
+                if (sample.Basic is { High: not null, Low: not null })
+                {
+                    basic.Add(sample.Basic.State);
+                    rawCount++;
+                }
+                if (sample.Filtered is { High: not null, Low: not null })
+                {
+                    filtered.Add(sample.Filtered.State);
+                    filteredCount++;
+                }
+            }
+            result.Add(new(time, [.. positions], rawCount < 2 ? null : basic.Count == 1,
+                filteredCount < 2 ? null : filtered.Count == 1));
+        }
+        return [.. result];
+    }
 
     internal static long Interval(string name) => name switch
     {
