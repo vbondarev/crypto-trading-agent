@@ -134,14 +134,10 @@ internal sealed class ResearchNewsStore(ResearchDb db) : IResearchNews
                     }
                 }
             }
-            foreach (var body in events)
-            {
-                await db.Database.ExecuteSqlAsync(
-                    $"INSERT INTO event_versions (id, body) VALUES ({Hash(body)}, {body}) ON CONFLICT DO NOTHING", token);
-            }
+            var versions = await db.InsertEventVersionsAsync(events, token);
             row = new NewsRow
             {
-                RunId = id, Sources = sources, Evidence = JsonSerializer.Serialize(new { evidence, directory, selection, series, versions = events.Select(Hash) }, Json),
+                RunId = id, Sources = sources, Evidence = JsonSerializer.Serialize(new { evidence, directory, selection, series, versions }, Json),
                 Report = report, Digest = Hash(report),
             };
             db.Add(row);
