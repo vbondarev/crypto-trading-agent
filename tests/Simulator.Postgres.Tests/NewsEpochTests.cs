@@ -33,6 +33,153 @@ public sealed class NewsEpochTests : TestDatabase
         return (selection, selection.Channels.Single(c => c.Id == "Fed").Revision);
     }
 
+    private static NewsDay.Scan Interval(int i) => new(i, i + 10, i, i + 20, true, "новость 🌍", 2, 3);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IntervalOrderAndPartialConflictsSurviveBatchBoundaries(bool reverse)
+    {
+        var (selection, revision) = await SelectAsync();
+        await using var db = new ResearchDb(Connection);
+        var writer = new PublicNewsStore(db);
+        Task<long?> Write(params NewsDay.Scan[] rows) =>
+            writer.RecordDayAsync(revision, selection.Generation, new([], [], [.. rows]), Token);
+        var a = Interval(1);
+        var b = Interval(2);
+        var c = b with { Observed = 3 };
+        var other = b with { Reason = "other", Pages = 9, Items = 10, Complete = false, Expires = 50 };
+        var (first, last) = reverse ? (other, b) : (b, other);
+        Assert.Equal(1L, await Write(a));
+        Assert.Equal(3L, await Write(a with { Items = 5 }, first, last, c));
+        Assert.Equal(3L, await Write(a, last, first, c));
+        var range = Enumerable.Range(100, 256).Select(Interval).ToArray();
+        var original = range[0];
+        Assert.Equal(259L, await Write([.. range, original with { Reason = "late" }]));
+        Assert.Equal(259, await db.NewsIntervals.CountAsync(Token));
+        Assert.Equal(259L, await writer.NewsEpochAsync(revision, selection.Generation, Token));
+        var day = await writer.ReadDayAsync(revision, 259, 0, _ => true, _ => Task.CompletedTask, Token);
+        Assert.Equal(new[] { a, first, c }.Concat(range), day!.Coverage);
+        var stored = await db.NewsIntervals.SingleAsync(x => x.FromMs == 100, Token);
+        Assert.Equal(19, stored.ReasonBytes);
+    }
+
+    [Fact]
+    public async Task EvenConflictingIntervalsMustPassChecks()
+    {
+        var (selection, revision) = await SelectAsync();
+        var a = Interval(1);
+        await using var db = new ResearchDb(Connection);
+        var writer = new PublicNewsStore(db);
+        await using var reader = new ResearchDb(Connection);
+        async Task Reject(params NewsDay.Scan[] scans)
+        {
+            var day = Page(100, 1) with { Coverage = [.. scans] };
+            var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(
+                () => writer.RecordDayAsync(revision, selection.Generation, day, Token));
+            Assert.Equal("23514", error.SqlState);
+            Assert.False(await reader.NewsEvidence.AnyAsync(Token));
+            Assert.False(await reader.NewsFacts.AnyAsync(Token));
+            Assert.False(await reader.PublicationVersions.AnyAsync(Token));
+            Assert.False(await reader.PublicationObservations.AnyAsync(Token));
+        }
+        var invalid = new[] { a with { Pages = -1 }, a with { Items = -1 } };
+        foreach (var bad in invalid)
+        {
+            await Reject(a, Interval(2), bad);
+            await Reject([.. Enumerable.Range(1, 256).Select(Interval), bad]);
+        }
+        await Reject(a, a with { Until = a.From });
+        Assert.False(await reader.NewsIntervals.AnyAsync(Token));
+        Assert.False(await reader.NewsEpochs.AnyAsync(Token));
+        Assert.Equal(1L, await writer.RecordDayAsync(revision, selection.Generation, new([], [], [a]), Token));
+        foreach (var bad in invalid)
+        {
+            await Reject(Interval(2), bad);
+        }
+        var metadata = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO news_intervals(revision,from_ms,to_ms,observed,expires,complete,reason,pages,items,reason_bytes)
+            VALUES({revision},1,11,1,21,true,'я',1,1,1) ON CONFLICT DO NOTHING
+            """, Token));
+        Assert.Equal("23514", metadata.SqlState);
+        Assert.Equal("news_intervals_metadata", metadata.ConstraintName);
+        Assert.Equal(1, await reader.NewsIntervals.CountAsync(Token));
+        Assert.Equal(1L, await writer.NewsEpochAsync(revision, selection.Generation, Token));
+        Assert.Equal(259L, await writer.RecordDayAsync(revision, selection.Generation,
+            Page(100, 1) with { Coverage = [.. Enumerable.Range(1, 257).Select(Interval)] }, Token));
+    }
+
+    [Fact]
+    public async Task LimitsSplitCommandsWithoutSplittingTheTransaction()
+    {
+        var (selection, revision) = await SelectAsync();
+        var commands = 0;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(Connection)
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted, e =>
+            {
+                if (((CommandExecutedEventData)e).Command.CommandText.StartsWith("INSERT INTO news_intervals", StringComparison.Ordinal))
+                {
+                    if (++commands == 1 && !cancel.IsCancellationRequested)
+                    {
+                        cancel.Cancel();
+                    }
+                }
+            }).Options;
+        await using var db = new ResearchDb(options);
+        await using var reader = new ResearchDb(Connection);
+        var writer = new PublicNewsStore(db);
+        var day = Page(1, 1) with { Coverage = [.. Enumerable.Range(1, 513).Select(Interval)] };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            writer.RecordDayAsync(revision, selection.Generation, day, cancel.Token));
+        Assert.Equal(1, commands);
+        await using (var tx = await db.Database.BeginTransactionAsync(Token))
+        {
+            Assert.Equal(515L, await writer.RecordInTransactionAsync(revision, selection.Generation, day, Token));
+            Assert.False(await reader.NewsIntervals.AnyAsync(Token));
+            Assert.False(await reader.NewsEpochs.AnyAsync(Token));
+            await tx.RollbackAsync(Token);
+        }
+        Assert.False(await reader.NewsIntervals.AnyAsync(Token));
+        Assert.False(await reader.NewsEpochs.AnyAsync(Token));
+        Assert.False(await reader.NewsEvidence.AnyAsync(Token));
+        Assert.False(await reader.NewsFacts.AnyAsync(Token));
+        Assert.False(await reader.PublicationVersions.AnyAsync(Token));
+        Assert.False(await reader.PublicationObservations.AnyAsync(Token));
+        foreach (var n in new[] { 255, 256, 257, 513 })
+        {
+            commands = 0;
+            Assert.Equal(n + 2L, await writer.RecordDayAsync(revision, selection.Generation,
+                day with { Coverage = [.. day.Coverage.Take(n)] }, Token));
+            Assert.Equal((n + 255) / 256, commands);
+        }
+        long expected = 515;
+        foreach (var size in new[] { 1048575, 1048576, 1048577, 1048580 })
+        {
+            commands = 0;
+            var text = new string('a', size - 2);
+            var pair = new NewsDay([], [], [Interval(size) with { Reason = text }, Interval(size + 100) with { Reason = "я" }]);
+            Assert.Equal(expected += 2, await writer.RecordDayAsync(revision, selection.Generation, pair, Token));
+            Assert.Equal(size > 1048576 ? 2 : 1, commands);
+            Assert.Equal(text, await reader.NewsIntervals.Where(x => x.FromMs == size).Select(x => x.Reason).SingleAsync(Token));
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentIntervalWritersCountSharedKeysOnlyOnce()
+    {
+        var (selection, revision) = await SelectAsync();
+        var other = selection.Channels.Single(c => c.Id == "FedAll").Revision;
+        Task<long?> Write(Guid id, int start) => Stores().Archive.RecordDayAsync(id, selection.Generation,
+            new([], [], [Interval(start), Interval(start + 1)]), Token);
+        var results = await Task.WhenAll(Write(revision, 1), Write(revision, 2), Write(other, 1));
+        Assert.Equal(new long?[] { 2, 3 }, results.Take(2).Order());
+        Assert.Equal(2L, results[2]);
+        await using var db = new ResearchDb(Connection);
+        Assert.Equal(3, await db.NewsIntervals.CountAsync(x => x.Revision == revision, Token));
+        Assert.Equal(2, await db.NewsIntervals.CountAsync(x => x.Revision == other, Token));
+    }
+
     [Fact]
     public async Task EmptyDuplicateOverlappingAndEarlierRowsCountOnlyRealInserts()
     {

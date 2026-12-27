@@ -29,6 +29,37 @@ public sealed class NewsCacheTests : TestDatabase
     }.ConnectionString);
 
     [Fact]
+    public async Task CachedIntervalsMatchDirectReadAfterPartialConflictAndError()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = Stores();
+        var budget = new CandleBudget();
+        budget.Update(1000000, 50);
+        var cache = new NewsCache(store.Archive, budget, Options(true), ct);
+        var direct = new NewsCache(store.Archive, new CandleBudget(), Options(false), ct);
+        var selection = await store.News.SelectNewsAsync("ETHUSDT", ct);
+        var fed = selection.Channels.Single(x => x.Id == "Fed");
+        var a = new NewsDay.Scan(1, 10, 10, 11, true, "ok", 1, 1);
+        var b = a with { From = 2 };
+        var c = a with { From = 3 };
+        Assert.Equal(1L, await cache.RecordAsync(selection, fed, new([], [], [a]), ct));
+        selection = await store.News.SelectNewsAsync("ETHUSDT", ct);
+        fed = selection.Channels.Single(x => x.Id == "Fed");
+        Assert.Single((await cache.ReadAsync(selection, fed, 0, ct))!.Coverage);
+        Assert.Equal(3L, await cache.RecordAsync(selection, fed, new([], [], [a, b, b, c]), ct));
+        selection = await store.News.SelectNewsAsync("ETHUSDT", ct);
+        fed = selection.Channels.Single(x => x.Id == "Fed");
+        Assert.Equal(3L, fed.Epoch);
+        Assert.Equal(new[] { a, b, c }, (await cache.ReadAsync(selection, fed, 0, ct))!.Coverage);
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => cache.RecordAsync(selection, fed,
+            new([], [], [a with { From = 4 }, b with { Items = -1 }]), ct));
+        foreach (var source in new[] { cache, direct })
+        {
+            Assert.Equal(new[] { a, b, c }, (await source.ReadAsync(selection, fed, 0, ct))!.Coverage);
+        }
+    }
+
+    [Fact]
     public async Task CancellingFirstReaderLeavesOneSharedDirectRead()
     {
         var ct = TestContext.Current.CancellationToken;
