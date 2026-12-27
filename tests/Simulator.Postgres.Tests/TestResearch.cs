@@ -42,6 +42,12 @@ internal sealed class TestResearch(IServiceScopeFactory scopes) : IResearchStore
     public Task<List<Research>> Changes(long after, string owner, CancellationToken token = default) =>
         operations.Run(service => service.Changes(after, owner, token));
 
+    public Task<string?> Technical(string id, string digest, CancellationToken token) =>
+        operations.Run(service => service.Technical(id, digest, token));
+
+    public Task<bool> AcceptTechnical(Research expected, string json, CancellationToken token) =>
+        operations.Run(service => service.AcceptTechnical(expected, json, token));
+
     public Task<string?> Snapshot(string id, string owner, CancellationToken token = default) =>
         operations.Run(service => service.Snapshot(id, owner, token));
 

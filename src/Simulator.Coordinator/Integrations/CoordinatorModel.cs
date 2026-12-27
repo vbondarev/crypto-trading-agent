@@ -25,6 +25,8 @@ internal sealed class CoordinatorModel(CodexOptions settings) : IObserver<CodexT
                 ["mcp_servers.research.tools.context.approval_mode"] = new CodexConfigStringValue("approve"),
                 ["mcp_servers.research.tools.market.approval_mode"] = new CodexConfigStringValue("approve"),
                 ["mcp_servers.research.tools.events.approval_mode"] = new CodexConfigStringValue("approve"),
+                ["mcp_servers.research.tools.technical.approval_mode"] = new CodexConfigStringValue("approve"),
+                ["mcp_servers.research.tools.submitTechnical.approval_mode"] = new CodexConfigStringValue("approve"),
                 ["mcp_servers.research.tools.submitEvents.approval_mode"] = new CodexConfigStringValue("approve"),
                 ["mcp_servers.research.tools.submitMarket.approval_mode"] = new CodexConfigStringValue("approve"),
                 ["mcp_servers.research.tools.progress.approval_mode"] = new CodexConfigStringValue("approve"),

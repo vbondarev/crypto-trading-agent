@@ -63,6 +63,8 @@ internal sealed class SyntheticDirectory(DirectoryInfo root) : IDisposable
             Storage = new { Directory = "/data", Bundle = "/app/bundle.json", Archive = "/archive" },
             Coordinator = new { Address = "http://coordinator:8080", TimeoutSeconds = 5 },
             Codex = new { CoordinatorModel = "synthetic", CoordinatorReasoningEffort = "medium", McpAddress = "http://web:8081", InterruptSeconds = 10, CompletionSeconds = 15 },
+            Structure = new { Scales = new[] { "D1", "H4", "H1", "M15" }, Window = 5, Period = 14, Multiplier = 1,
+                Reversals = new[] { 0.5m, 1, 2, 3, 5 }, PercentZones = new[] { 0.5m, 1 }, AtrZones = new[] { 0.25m, 0.5m } },
             News = NewsFixture.Limits,
             CandleCache = new { WarmupSymbols = new[] { "BTCUSDT", "ETHUSDT" }, Percent = 25 },
             ResearchWorker = new { PollMilliseconds = 500 },

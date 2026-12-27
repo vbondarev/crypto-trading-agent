@@ -55,6 +55,34 @@ internal sealed class CandleReader(IHistoryReader source, CandleMetrics metrics,
         }
     }
 
+    // Для исторических признаков фиксируем первую валидную публикацию. Поздняя
+    // редакция той же минуты не может изменить уже размеченный префикс.
+    internal async IAsyncEnumerable<Minute> FirstPublished(string symbol, long from, long to, long revision,
+        [EnumeratorCancellation] CancellationToken token)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Minute? earliest = null;
+        await foreach (var item in source.Stream(symbol, 1, from, to, revision, token))
+        {
+            token.ThrowIfCancellationRequested();
+            if (earliest != null && item.Opened != earliest.Opened)
+            {
+                yield return earliest;
+                earliest = null;
+            }
+            // При равном времени доступности сохраняем меньшую ревизию.
+            if (item.Available < to && (earliest == null || item.Available < earliest.Available) &&
+                MarketInput.Check(item, symbol, now, 1) == null)
+            {
+                earliest = item;
+            }
+        }
+        if (earliest != null)
+        {
+            yield return earliest;
+        }
+    }
+
     // Исходный поток упорядочен по времени открытия и номеру ревизии.
     internal static async IAsyncEnumerable<Minute> Latest(IAsyncEnumerable<Minute> rows,
         [EnumeratorCancellation] CancellationToken token)

@@ -10,6 +10,9 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
     internal const string HourSource = "Bybit linear 60m";
     internal Minute[] Boundaries { get; init; } = [];
 
+    internal static IEnumerable<Minute> StartEdge(Minute[] edges, long start) =>
+        edges.Where(m => m.Opened >= start - start % Hour && m.Closed <= start);
+
     internal static (long From, long To)[] Edges(DateTimeOffset start)
     {
         var end = start.ToUnixTimeMilliseconds();
@@ -52,7 +55,7 @@ internal sealed record MarketInput(string Symbol, Minute[] Hours, Minute[] Graph
         var stride = Math.Max(1L, (end - start) / 60000 / 1200);
         async IAsyncEnumerable<Minute> Checked()
         {
-            foreach (var edge in edges.Where(m => m.Opened >= start - start % Hour && m.Closed <= start))
+            foreach (var edge in StartEdge(edges, start))
             {
                 yield return edge;
             }

@@ -31,6 +31,7 @@ internal sealed class ResearchDb(DbContextOptions<ResearchDb> options) : DbConte
     public DbSet<InitValueRow> InitValues { get; set; } = null!;
     public DbSet<InstrumentRow> Instruments { get; set; } = null!;
     public DbSet<InputRow> MarketInputs { get; set; } = null!;
+    public DbSet<TechnicalEntity> TechnicalResults { get; set; } = null!;
     public DbSet<ResultRow> MarketResults { get; set; } = null!;
     public DbSet<NewsChannelHistoryRow> NewsChannelHistory { get; set; } = null!;
     public DbSet<NewsChannelRow> NewsChannels { get; set; } = null!;

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Simulator.WebApi.Integrations;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -167,6 +168,8 @@ public sealed class MarketTests : TestDatabase
 
     [Theory]
     [InlineData(1)]
+    [InlineData(15)]
+    [InlineData(17)]
     [InlineData(30)]
     [InlineData(59)]
     public async Task MinuteEdgesPreserveWarmupAndExactContext(int offset)
@@ -223,6 +226,39 @@ public sealed class MarketTests : TestDatabase
         Assert.Equal(120m, boundary.Open);
         Assert.Equal(259m - offset, boundary.Close);
         Assert.Equal(floor + Hour, boundary.Available);
+        var exchange = new SimulatedMinutes();
+        var source = new MarketSource(exchange, store.Market, history.Reader, history.Loader(exchange, null));
+        var options = new StructureOptions
+        {
+            Scales = ["H1", "H4", "D1", "M15"], Window = 3, Period = 14, Multiplier = 1,
+            Reversals = [1], PercentZones = [1], AtrZones = [0.5m],
+        };
+        var structure = await source.Structure(run, options, _ => Task.CompletedTask, token);
+        var budget = new CandleBudget();
+        budget.Update(64000000, 100);
+        using var cache = new CandleCache(budget, token);
+        var cached = Stores(cache: cache);
+        var replay = new MarketSource(exchange, cached.Market, cached.Reader, cached.Loader(exchange, null));
+        var repeated = await replay.Structure(run, options, _ => Task.CompletedTask, token);
+        Assert.Equal(JsonSerializer.Serialize(structure), JsonSerializer.Serialize(repeated));
+        foreach (var scale in structure.Scales)
+        {
+            var bar = scale.Samples[0].Bar;
+            if (scale.Name == "M15")
+            {
+                Assert.Equal(floor + (offset + 14) / 15 * 900000L, bar.Time);
+                Assert.True(bar.Time >= t);
+                continue;
+            }
+            Assert.Equal(floor - floor % scale.Interval, bar.Time);
+            Assert.NotNull(bar.Atr);
+            if (scale.Name == "H1")
+            {
+                Assert.Equal(120m, bar.Open);
+                Assert.Equal(259m - offset, bar.Close);
+                Assert.Equal(floor + Hour, bar.Known);
+            }
+        }
         Assert.All((await Report(floor)).Horizons, h => Assert.Equal(0, h.Observations));
         var weekGap = (await Report(edges[1].From)).Chart[0];
         Assert.Null(weekGap.Week);
@@ -234,6 +270,56 @@ public sealed class MarketTests : TestDatabase
         var single = await Read(conditions.Symbol, shortRun, null);
         Assert.Single(single.Graph);
         Assert.True(single.Hours[^1].Closed <= t + 60000);
+    }
+
+    [Fact]
+    public async Task ArchivedTechnicalReportsAreScopedImmutableAndReadableWithFreshGrants()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = Stores().Research;
+        var reports = new Dictionary<string, string>();
+        foreach (var version in new[] { "1", "2" })
+        {
+            var market = Calculate(4) with { Version = version };
+            var run = (await store.Create("key" + version, JsonSerializer.SerializeToElement(new { }), market.Conditions,
+                _ => Task.FromResult("v"), owner: "owner", profile: Guid.NewGuid(), token: token)).Run!;
+            run = (await store.Change(run, run with { DataVersion = version, Sequence = 1, ContextRead = true, Session = "session" }, token))!;
+            market = market with { Run = run.Id };
+            var calculation = JsonSerializer.Serialize(market, ResearchProtocol.Json);
+            await store.SaveCalculationAsync(run, calculation, token);
+            Assert.True(await store.AcceptMarket(run, ResearchProtocol.Hash(calculation), market, token));
+            run = (await store.Read(run.Id, token))!;
+            Assert.False(await store.AcceptTechnical(run, "{}", token));
+            run = (await store.Change(run, run with { NewsDigest = "events", NewsConclusion = "coverage" }, token))!;
+            var report = new TechnicalReport(new(run.Id, market.Conditions.Symbol, version, "source",
+                ResearchProtocol.Hash(version), 0, Hour, [], new() { [1] = 2 }), true, "summary");
+            var body = JsonSerializer.Serialize(report, ResearchProtocol.Json);
+            Assert.False(await store.AcceptTechnical(run with { Generation = 99 }, body, token));
+            Assert.False(await store.AcceptTechnical(run with { Session = "stale" }, body, token));
+            Assert.True(await store.AcceptTechnical(run, body, token));
+            Assert.False(await store.AcceptTechnical(run, "{}", token));
+            run = (await store.Read(run.Id, token))!;
+            Assert.Null(await TechnicalArchive.Ready(run.Id, "owner", store, token));
+            var final = ResearchTransitions.Transition(run with { Conclusion = report.Conclusion }, new(CoordinatorStatus.Done));
+            Assert.Equal(ResearchStatus.MarketReady, final.State);
+            await store.Change(run, final, token);
+            reports.Add(run.Id, body);
+        }
+        var fresh = Stores().Research;
+        using var archive = new TechnicalArchive();
+        foreach (var (id, body) in reports)
+        {
+            Assert.Null(await TechnicalArchive.Ready(id, "other", fresh, token));
+            var digest = await TechnicalArchive.Ready(id, "owner", fresh, token);
+            Assert.Equal(ResearchProtocol.Hash(body), digest);
+            Assert.Equal(body, await fresh.Technical(id, digest!, token));
+            var grant = new TechnicalArchive.Grant(archive.Issue("owner", id, digest!));
+            var other = reports.Keys.Single(x => x != id);
+            Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.NotFound>(await TechnicalArchive.Read(other, grant, archive, fresh, token));
+            var reply = await TechnicalArchive.Read(id, grant, archive, fresh, token);
+            Assert.Equal(body, Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ContentHttpResult>(reply).ResponseContent);
+            Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.NotFound>(await TechnicalArchive.Read(id, grant, archive, fresh, token));
+        }
     }
 
     private static MarketAnalysis.Report Calculate(int positive, bool late = false, string symbol = "SOLUSDT")

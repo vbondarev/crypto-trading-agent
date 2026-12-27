@@ -224,6 +224,6 @@ public sealed partial class MigrationTests : TestDatabase
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
         }
 
-        Assert.Equal(29, db.Model.GetEntityTypes().Count());
+        Assert.Equal(30, db.Model.GetEntityTypes().Count());
     }
 }

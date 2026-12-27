@@ -14,6 +14,17 @@ public sealed class ModelCatalogTests : TestDatabase
     protected override bool InitializeDirectory => false;
 
     [Fact]
+    public async Task TechnicalReportRightsAreRequiredEvenWithMatchingMigrationHistory()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new ResearchDb(OwnerConnection);
+        // Проверяем права роли средствами PostgreSQL на изолированной тестовой схеме.
+        await db.Database.ExecuteSqlRawAsync("REVOKE INSERT ON technical_results FROM research_app", token);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseAccess.CheckHistoryAsync(db, token));
+        Assert.Contains("technical_results", failure.Message);
+    }
+
+    [Fact]
     public async Task NamedSetsCoverEveryTableForBothContextConstructors()
     {
         await using var direct = new ResearchDb(OwnerConnection);
@@ -22,7 +33,14 @@ public sealed class ModelCatalogTests : TestDatabase
         var sets = typeof(ResearchDb).GetProperties()
             .Where(p => p.PropertyType.IsGenericType && p.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>))
             .ToDictionary(p => p.PropertyType.GenericTypeArguments[0]);
-        Assert.Equal(29, sets.Count);
+        Assert.Equal(30, sets.Count);
+        var configurations = typeof(ResearchDb).Assembly.GetTypes()
+            .Where(t => !t.IsAbstract && !t.ContainsGenericParameters)
+            .SelectMany(t => t.GetInterfaces().Where(i => i.IsGenericType &&
+                i.GetGenericTypeDefinition() == typeof(IEntityTypeConfiguration<>))
+                .Select(i => i.GenericTypeArguments[0])).ToArray();
+        Assert.Single(configurations, type => type == typeof(Simulator.Persistence.Entities.TechnicalEntity));
+        Assert.Equal("technical_results", direct.Model.FindEntityType(typeof(Simulator.Persistence.Entities.TechnicalEntity))!.GetTableName());
 
         foreach (var db in new[] { direct, scoped })
         {
@@ -45,8 +63,8 @@ public sealed class ModelCatalogTests : TestDatabase
         await using var db = new ResearchDb(OwnerConnection);
         var model = db.GetService<IDesignTimeModel>().Model;
         var tables = model.GetRelationalModel().Tables.ToArray();
-        Assert.Equal(29, tables.Length);
-        Assert.Equal(203, tables.Sum(t => t.Columns.Count()));
+        Assert.Equal(30, tables.Length);
+        Assert.Equal(206, tables.Sum(t => t.Columns.Count()));
         Assert.Equal(12, tables.Count(t => t.IsExcludedFromMigrations));
         Assert.False(tables.Single(t => t.Name == "project_sources").IsExcludedFromMigrations);
         Assert.DoesNotContain(model.GetEntityTypes().SelectMany(e => e.GetProperties()), p => p.IsShadowProperty());

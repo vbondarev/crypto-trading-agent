@@ -941,3 +941,30 @@ body { --landing-width: 100cqw; }
 @media(max-width:800px){#market-result .news-columns {grid-template-columns:minmax(0,1fr)}}
 #market-result .news-pin {width:30px; padding:0; font-size:12px}
 #market-result .news-pin[aria-pressed=true] {color:#fcd34d; background:#352b13}
+
+#sol-progress .technical {margin-top:24px; font-variant-numeric:tabular-nums; container-type:inline-size}
+#sol-progress .technical h2 {margin:0; font-size:22px}
+#sol-progress .technical h3 {margin:0; color:var(--color-text); font-size:17px}
+#sol-progress .technical .structure-grid {display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:12px; margin:16px 0 12px}
+#sol-progress .technical .pxbox {display:flex; flex-direction:column; gap:14px}
+#sol-progress .technical .pxbox p {margin:0; line-height:1.55}
+#sol-progress .technical .quote {font-size:23px; margin:0}
+#sol-progress .technical .plot {font-size:12px; display:grid; gap:10px}
+#sol-progress .technical svg {width:100%; display:block}
+#sol-progress .technical .trend {display:grid; grid-template-columns:0.7fr 1fr 1fr; gap:8px; border-bottom:1px solid var(--color-border); padding:0 0 12px}
+#sol-progress .technical .trend > * {min-width:0}
+#sol-progress .technical .scales {display:flex; gap:4px; flex-wrap:wrap}
+#sol-progress .technical button {border-radius:8px; border:1px solid var(--color-border); background:var(--color-surface-raised); color:var(--color-text); cursor:pointer; padding:6px 9px; font-size:13px; min-height:32px}
+#sol-progress .technical button[aria-pressed=true] {background:var(--color-accent); color:white; border-color:var(--color-accent)}
+#sol-progress .technical select {width:auto; max-width:100%; font-size:14px; padding:7px 28px 7px 10px}
+#sol-progress .technical .rise {color:#72d9a8}
+#sol-progress .technical .fall {color:#ff98a7}
+#sol-progress .technical .limitations {color:#fcd34d}
+#sol-progress .technical summary {color:var(--color-accent-text); cursor:pointer}
+#sol-progress .technical :is(.metrics,.bounds,.proof) {display:grid; gap:12px}
+#sol-progress .technical .proof {margin-top:12px}
+#sol-progress .technical b {color:var(--color-text)}
+@container(max-width:770px) {
+  #sol-progress .technical .structure-grid {grid-template-columns:minmax(0,1fr)}
+  #sol-progress .technical .pxbox {padding:13px}
+}

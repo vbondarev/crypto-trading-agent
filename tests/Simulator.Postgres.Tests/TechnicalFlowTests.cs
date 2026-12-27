@@ -1,0 +1,190 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Simulator.Persistence.Database;
+using Microsoft.AspNetCore.Http;
+using Serilog;
+using Simulator.Application.Storage.CandleHistory;
+using Simulator.Application.Studies;
+using Simulator.Contracts.Diagnostics;
+using Simulator.Contracts.Studies;
+using Simulator.WebApi.Integrations;
+using Xunit;
+
+namespace Simulator.Postgres.Tests;
+
+public sealed partial class TechnicalFlowTests : TestDatabase
+{
+    [Fact]
+    public async Task SingleStudyRequiresAcceptedEventsStructureAndJointConclusion()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var first = await Study(3, token);
+        var second = await Study(5, token);
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.NotEqual(first.Report.Structure.Configuration, second.Report.Structure.Configuration);
+        var runs = new[] { first, second };
+        await using var db = new ResearchDb(OwnerConnection);
+        var before = await db.TechnicalResults.AsNoTracking().OrderBy(r => r.RunId).Select(r => r.Report).ToArrayAsync(token);
+        var entries = await db.ResearchChanges.AsNoTracking().Select(r => r.State).ToArrayAsync(token);
+        var snapshots = await db.ResearchParameters.AsNoTracking().ToArrayAsync(token);
+        foreach (var text in before.Concat(entries).Append(JsonSerializer.Serialize(snapshots)))
+        {
+            foreach (var key in new[] { "reversals", "percentZones", "atrZones", "multiplier", "window" })
+            {
+                Assert.DoesNotContain("\"" + key + "\"", text, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        Assert.Equal(2, before.Length);
+        var expired = await CheckArchive(runs, 3, null, token);
+        await CheckArchive(runs, 7, expired, token);
+        Assert.Equal(before, await db.TechnicalResults.AsNoTracking().OrderBy(r => r.RunId).Select(r => r.Report).ToArrayAsync(token));
+        Assert.Equal(entries.Length, await db.ResearchChanges.CountAsync(token));
+    }
+
+    private static StructureOptions Options(int window) => new()
+    {
+        Window = window, Period = 2, Multiplier = 1, Scales = ["D1", "H4", "H1", "M15"],
+        PercentZones = [0.5m, 1], AtrZones = [0.25m, 0.5m], Reversals = [0.5m, 1, 2, 3, 5],
+    };
+
+    private async Task<(string Id, TechnicalReport Report)> Study(int window, CancellationToken token)
+    {
+        var store = Stores();
+        var history = Stores();
+        using var log = new ResearchJournal(new LoggerConfiguration());
+        var exchange = new SimulatedMinutes();
+        var loader = history.Loader(exchange, null);
+        var access = new HistoryAccess(history.Reader, history.Pages, exchange, loader, store.Research);
+        var source = new MarketSource(exchange, store.Market, history.Reader, loader);
+        var options = Options(window);
+        var mcp = new MarketMcp(new NewsSource(null, NewsFixture.Limits), source, store.Research, store.News, log, options);
+        var start = DateTimeOffset.UnixEpoch.AddDays(60 + window);
+        var form = new Conditions("ATOMUSDT", "LONG", start, start.AddHours(6), 50, 500, 5, 50, 10, 10, 20);
+        var run = (await store.Research.Create("flow" + window, JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult("v"),
+            owner: "owner", profile: Guid.NewGuid(), token: token)).Run!;
+        if (window == 5)
+        {
+            // Исправление пришло в импорт раньше исходной публикации.
+            var correction = new Minute(form.Symbol, start.ToUnixTimeMilliseconds(), start.ToUnixTimeMilliseconds() + 60000,
+                start.AddHours(3).ToUnixTimeMilliseconds(), 100, 150, 99, 150, 1, ResearchContract.Source);
+            await history.Importer.Import([JsonSerializer.Serialize(correction)], token);
+        }
+        foreach (var symbol in run.Instruments())
+        {
+            await history.Importer.Import(Enumerable.Range(0, 360).Select(i =>
+            {
+                var t = start.ToUnixTimeMilliseconds() + i * 60000L;
+                var price = 100 + (i / 15 % 3) * 2;
+                return JsonSerializer.Serialize(new Minute(symbol, t, t + 60000, t + 60000,
+                    price, price + 1, price - 1, price, 1, ResearchContract.Source));
+            }), token);
+        }
+        run = (await store.Research.Change(run, run with
+        {
+            Session = "session", DataVersion = (await history.Reader.Revision(token)) + "-pin",
+        }, token))!;
+        async Task<string> Call(string name, object arguments)
+        {
+            var reply = await ResearchMcp.Invoke(run.Id, 1, "session", JsonSerializer.SerializeToElement(new
+            {
+                method = "tools/call", id = 1, @params = new { name, arguments },
+            }), store.Research, store.News, log, access, mcp, token);
+            var body = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(reply).Value);
+            return body.TryGetProperty("error", out _) ? "error" :
+                body.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+        }
+        var context = JsonDocument.Parse(await Call("context", new { })).RootElement;
+        await Call("progress", new { contextHash = context.GetProperty("contextHash"), message = ResearchContract.Confirmed });
+        var report = JsonDocument.Parse(await Call("market", new { })).RootElement;
+        var choices = report.GetProperty("cells").EnumerateArray().Select(c =>
+            c.GetProperty("key").GetString() + ":" + (c.GetProperty("count").GetInt32() == 0 ? "empty" : "limited")).ToArray();
+        Assert.Equal("accepted", await Call("submitMarket", new { digest = report.GetProperty("digest"), choices }));
+        var directory = JsonDocument.Parse(await Call("context", new { })).RootElement;
+        var events = JsonDocument.Parse(await Call("events", new
+        {
+            sources = directory.GetProperty("sources"), selection = directory.GetProperty("selection"),
+        })).RootElement;
+        Assert.Equal("error", await Call("submitEvents", new { digest = "wrong", conclusion = "insufficient" }));
+        Assert.Equal("error", await Call("technical", new { }));
+        Assert.Equal("accepted", await Call("submitEvents", new { digest = events.GetProperty("digest"), conclusion = "insufficient" }));
+        var summary = await Call("technical", new { });
+        Assert.Equal(summary, await Call("technical", new { }));
+        var data = JsonDocument.Parse(summary).RootElement;
+        Assert.Equal(run.Id, data.GetProperty("run").GetString());
+        Assert.True(data.GetProperty("newsGap").GetBoolean());
+        var detail = JsonDocument.Parse(await Call("technical", new { scale = "M15", offset = 0 })).RootElement;
+        Assert.Equal(100, detail.GetProperty("samples")[0].GetProperty("bar").GetProperty("close").GetDecimal());
+        var digest = data.GetProperty("digest").GetString()!;
+        var conclusion = data.GetProperty("conclusion").GetString()!;
+        Assert.Contains("неполное", conclusion);
+        Assert.Contains("BTCUSDT", conclusion);
+        Assert.Contains("M15", conclusion);
+        Assert.Equal("error", await Call("submitTechnical", new { digest, conclusion = "other" }));
+        Assert.Equal("accepted", await Call("submitTechnical", new { digest, conclusion }));
+        var latest = (await store.Research.Read(run.Id, token))!;
+        var final = ResearchTransitions.Transition(latest, new(CoordinatorStatus.Done));
+        Assert.Equal(ResearchStatus.MarketReady, final.State);
+        await store.Research.Change(latest, final, token);
+        var saved = await Stores().Research.Technical(run.Id, digest, token);
+        Assert.NotNull(saved);
+        Assert.DoesNotContain("percentZones", saved);
+        Assert.DoesNotContain("multiplier", saved);
+        var accepted = TechnicalReport.Decode(saved);
+        Assert.Equal(conclusion, accepted.Conclusion);
+        var budget = new CandleBudget();
+        budget.Update(64000000, 100);
+        using var cache = new CandleCache(budget, token);
+        var cached = Stores(cache: cache);
+        var cachedSource = new MarketSource(exchange, cached.Market, cached.Reader, cached.Loader(exchange, null));
+        var replay = await cachedSource.Structure(final, options, _ => Task.CompletedTask, token);
+        Assert.Equal(JsonSerializer.Serialize(accepted.Structure), JsonSerializer.Serialize(replay));
+        Assert.All(replay.Scales, s => Assert.Contains("ранний контекст", s.Warning));
+        foreach (var reader in new[] { source, cachedSource })
+        {
+            var shorter = final with { Conditions = form with { End = start.AddHours(2) } };
+            var prefix = await reader.Structure(shorter, options, _ => Task.CompletedTask, token);
+            var quarters = prefix.Scales.Single(s => s.Name == "M15").Samples;
+            Assert.NotEmpty(quarters);
+            Assert.Equal(101, quarters[0].Bar.High);
+            foreach (var scale in prefix.Scales)
+            {
+                var longer = replay.Scales.Single(s => s.Name == scale.Name);
+                Assert.Equal(scale.Samples, longer.Samples.Take(scale.Samples.Length));
+            }
+        }
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.Structure(final, options,
+            _ => cancel.CancelAsync(), cancel.Token));
+        var fullNews = new NewsAnalysis.Report(replay.Start, replay.End,
+            [new("example", "complete", replay.Start, replay.End)], [], "sample");
+        var marketData = JsonSerializer.Deserialize<MarketAnalysis.Report>((await store.Research.Calculation(run.Id, token))!,
+            ResearchProtocol.Json)!;
+        var fullReplay = await source.Structure(final with { NewsConclusion = "complete", NewsDigest = "other" },
+            options, _ => Task.CompletedTask, token);
+        var full = TechnicalReport.Compose(fullReplay, marketData, fullNews, "test");
+        Assert.False(full.NewsGap);
+        Assert.Equal(JsonSerializer.Serialize(accepted.Structure), JsonSerializer.Serialize(full.Structure));
+        var price = new Minute(form.Symbol, start.ToUnixTimeMilliseconds(), start.ToUnixTimeMilliseconds() + 60000,
+            start.AddHours(3).ToUnixTimeMilliseconds(), 100, 150, 99, 150, 1, ResearchContract.Source);
+        await history.Importer.Import([JsonSerializer.Serialize(price)], token);
+        var latestVersion = (await history.Reader.Revision(token)) + "-pin";
+        var revised = await source.Structure(final with { DataVersion = latestVersion }, options, _ => Task.CompletedTask, token);
+        Assert.NotEqual(replay.Revision, revised.Revision);
+        foreach (var series in replay.Scales)
+        {
+            var next = revised.Scales.Single(s => s.Name == series.Name);
+            Assert.Equal(series.Samples, next.Samples);
+        }
+        options.Reversals = [20];
+        var higher = await source.Structure(final, options, _ => Task.CompletedTask, token);
+        Assert.NotEqual(replay.Configuration, higher.Configuration);
+        Assert.DoesNotContain(higher.Scales.SelectMany(s => s.Legs), l => l.Rule.StartsWith('r'));
+        options.Window = 7;
+        var changed = await cachedSource.Structure(final, options, _ => Task.CompletedTask, token);
+        Assert.NotEqual(replay.Configuration, changed.Configuration);
+        Assert.NotEmpty(replay.Scales.Single(s => s.Name == "M15").Points);
+        Assert.Empty(changed.Scales.Single(s => s.Name == "M15").Points);
+        Assert.Equal(saved, await Stores().Research.Technical(run.Id, digest, token));
+        return (run.Id, accepted);
+    }
+}
