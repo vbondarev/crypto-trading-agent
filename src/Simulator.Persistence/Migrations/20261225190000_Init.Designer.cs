@@ -1115,7 +1115,7 @@ partial class _20261225190000_Init
                     });
             });
 
-        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalRow", b =>
+        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalEntity", b =>
             {
                 b.Property<Guid>("RunId")
                     .HasColumnType("uuid")
@@ -1497,7 +1497,7 @@ partial class _20261225190000_Init
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalRow", b =>
+        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalEntity", b =>
             {
                 b.HasOne("Simulator.Persistence.Entities.RunRow", null)
                     .WithMany()

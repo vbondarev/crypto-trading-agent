@@ -39,8 +39,8 @@ public sealed class ModelCatalogTests : TestDatabase
             .SelectMany(t => t.GetInterfaces().Where(i => i.IsGenericType &&
                 i.GetGenericTypeDefinition() == typeof(IEntityTypeConfiguration<>))
                 .Select(i => i.GenericTypeArguments[0])).ToArray();
-        Assert.Single(configurations, type => type == typeof(Simulator.Persistence.Entities.TechnicalRow));
-        Assert.Equal("technical_results", direct.Model.FindEntityType(typeof(Simulator.Persistence.Entities.TechnicalRow))!.GetTableName());
+        Assert.Single(configurations, type => type == typeof(Simulator.Persistence.Entities.TechnicalEntity));
+        Assert.Equal("technical_results", direct.Model.FindEntityType(typeof(Simulator.Persistence.Entities.TechnicalEntity))!.GetTableName());
 
         foreach (var db in new[] { direct, scoped })
         {

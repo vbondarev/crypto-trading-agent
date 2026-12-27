@@ -1117,7 +1117,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalRow", b =>
+        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalEntity", b =>
             {
                 b.Property<Guid>("RunId")
                     .HasColumnType("uuid")
@@ -1499,7 +1499,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalRow", b =>
+        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalEntity", b =>
             {
                 b.HasOne("Simulator.Persistence.Entities.RunRow", null)
                     .WithMany()

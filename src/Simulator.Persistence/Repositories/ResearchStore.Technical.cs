@@ -40,7 +40,7 @@ internal sealed partial class ResearchStore
         {
             return false;
         }
-        db.TechnicalResults.Add(new TechnicalRow { RunId = key, Report = json, Digest = digest });
+        db.TechnicalResults.Add(new TechnicalEntity { RunId = key, Report = json, Digest = digest });
         await Save(db, row, current with { TechnicalDigest = digest, Stage = 3, Done = null, Total = null,
             Action = "Формируем общий вывод" }, token);
         await tx.CommitAsync(token);

@@ -4,9 +4,9 @@ using Simulator.Persistence.Entities;
 
 namespace Simulator.Persistence.EntityConfigurations;
 
-internal sealed class TechnicalRowConfiguration : IEntityTypeConfiguration<TechnicalRow>
+internal sealed class TechnicalEntityConfiguration : IEntityTypeConfiguration<TechnicalEntity>
 {
-    public void Configure(EntityTypeBuilder<TechnicalRow> builder)
+    public void Configure(EntityTypeBuilder<TechnicalEntity> builder)
     {
         builder.ToTable("technical_results");
         builder.HasKey(x => x.RunId);
