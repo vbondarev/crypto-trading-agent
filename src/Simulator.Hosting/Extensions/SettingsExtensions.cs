@@ -43,6 +43,10 @@ internal static class SettingsExtensions
         {
             AddFile(path, "RESEARCH_SETTINGS");
         }
+        if (environment.GetSection("Structure").Exists())
+        {
+            throw new InvalidSetting("Structure", "допустим только appsettings.json");
+        }
         settings.AddConfiguration(environment);
         foreach (var forbidden in new[] { "Bls", "Fred", "Application:Username", "Application:Password",
             "Migrations:Username", "Migrations:Password", "Postgres:Password", "Postgres:Username",
@@ -73,6 +77,11 @@ internal static class SettingsExtensions
                     }
                 }
                 settings.AddJsonFile(fullPath, optional: false, reloadOnChange: false);
+                if (key == "RESEARCH_SETTINGS" && ((IConfigurationRoot)settings).Providers.Last()
+                    .GetChildKeys([], "Structure").Any())
+                {
+                    throw new InvalidSetting("Structure", "допустим только appsettings.json");
+                }
             }
             catch (Exception error) when (error is IOException or InvalidDataException or FormatException
                 or UnauthorizedAccessException or ArgumentException or NotSupportedException)

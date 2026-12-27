@@ -2,7 +2,7 @@ namespace Simulator.Contracts.Studies;
 
 internal static class ResearchContract
 {
-    public const string ApiVersion = "v4-news";
+    public const string ApiVersion = "v5-structure";
     public const string Context = "context";
     public const string Progress = "progress";
     public const string ContextHash = "contextHash";

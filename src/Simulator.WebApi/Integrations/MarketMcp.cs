@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace Simulator.WebApi.Integrations;
 
-internal sealed partial class MarketMcp(NewsSource news, MarketSource source, IResearchReports store, IResearchNews researchNews, ResearchJournal log)
+internal sealed partial class MarketMcp(NewsSource news, MarketSource source, IResearchReports store, IResearchNews researchNews, ResearchJournal log,
+    StructureOptions? structure = null)
 {
     internal async Task<IResult> Invoke(Research run, JsonElement call, string tool, JsonElement args, CancellationToken token)
     {
@@ -11,6 +12,11 @@ internal sealed partial class MarketMcp(NewsSource news, MarketSource source, IR
         IResult Reply(string text) => Results.Json(new { jsonrpc = ResearchContract.JsonRpc, id = call,
             result = new { content = new[] { new { type = "text", text } } } });
 
+        if (tool is "technical" or "submitTechnical")
+        {
+            var response = await Technical(run, tool, args, token);
+            return response == null ? Error() : Reply(response);
+        }
         if (tool is "events" or "submitEvents")
         {
             var answer = await Events(run, tool, args, token);

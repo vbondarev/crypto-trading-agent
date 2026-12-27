@@ -15,6 +15,10 @@ internal static class NewsWriterSchema
                    to_regrole('research_app') AS app
         )
         SELECT CASE
+            WHEN to_regclass('public.technical_results') IS NULL THEN 'technical_results'
+            WHEN NOT (has_table_privilege(app, to_regclass('public.technical_results'), 'SELECT')
+                  AND has_table_privilege(app, to_regclass('public.technical_results'), 'INSERT')) IS TRUE
+                THEN 'technical_access'
             WHEN epochs IS NULL THEN 'epochs'
             WHEN evidence IS NULL THEN 'evidence'
             WHEN facts IS NULL THEN 'facts'
@@ -66,6 +70,8 @@ internal static class NewsWriterSchema
         // Не выводим текст БД, имена найденных триггеров или параметры подключения.
         var reason = code switch
         {
+            "technical_results" => "отсутствует таблица technical_results",
+            "technical_access" => "нет прав чтения или вставки в technical_results",
             "epochs" => "отсутствует таблица news_epochs",
             "evidence" => "отсутствует таблица news_evidence",
             "facts" => "отсутствует таблица news_facts",
@@ -88,7 +94,8 @@ internal static class NewsWriterSchema
             "references" => "лишнее право REFERENCES на news_epochs",
             _ => "совместимость не подтверждена",
         };
-        var error = new InvalidOperationException($"Несовместимая схема версий новостей — {reason}. Требуется чистая установка.");
+        var section = code is "technical_results" or "technical_access" ? "технического анализа" : "версий новостей";
+        var error = new InvalidOperationException($"Несовместимая схема {section} — {reason}. Требуется чистая установка.");
         error.Data[Diagnostic] = error.Message;
         throw error;
     }

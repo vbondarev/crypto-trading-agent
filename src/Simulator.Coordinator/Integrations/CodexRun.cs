@@ -205,7 +205,7 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
                 return new(CoordinatorStatus.ModelUnavailable);
             }
             inFlight = true;
-            var turn = await thread.StartTurnAsync("Выполни context, progress, market, submitMarket, повторный context, events и submitEvents по инструкции. " + ResearchProtocol.ContextText(input.Run),
+            var turn = await thread.StartTurnAsync("Выполни context, progress, market, submitMarket, повторный context, events, submitEvents, technical и submitTechnical по инструкции. " + ResearchProtocol.ContextText(input.Run),
                 model.Turn, token);
             // После отмены дожидаемся подтверждения остановки в пределах заданных таймаутов.
             var completion = turn.RunToResultAsync(CancellationToken.None);
@@ -361,6 +361,9 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
         }));
         await Call("submitEvents", new { digest = events.GetProperty("digest").GetString(),
             conclusion = events.GetProperty("count").GetInt32() == 0 ? "insufficient" : "descriptive" });
+        var analysis = JsonSerializer.Deserialize<JsonElement>(await Call("technical", new { }));
+        await Call("submitTechnical", new { digest = analysis.GetProperty("digest").GetString(),
+            conclusion = analysis.GetProperty("conclusion").GetString() });
         return new(scenario == "failed-after-submit" ? CoordinatorStatus.Failed : CoordinatorStatus.Done);
     }
 

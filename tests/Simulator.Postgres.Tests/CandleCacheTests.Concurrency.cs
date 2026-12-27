@@ -116,6 +116,7 @@ public sealed partial class CandleCacheTests
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = Path.GetDirectoryName(Fixture.Settings) });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSingleton(journal);
+        builder.Services.AddSingleton<TechnicalArchive>();
         builder.Services.AddStorage(_ => Connection);
         builder.Services.AddSingleton<HistoryQueries>();
         builder.Services.AddScoped(sp => new HistoryAccess(history.Reader, sp.GetRequiredService<IHistoryPages>(),

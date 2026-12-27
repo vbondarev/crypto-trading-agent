@@ -13,8 +13,11 @@ internal static class ResearchTransitions
 
         return status.Status switch
         {
-            CoordinatorStatus.Done when run.Sequence == 2 && run.MarketDigest != null && (run.ApiVersion == "v2-market" || run.NewsDigest != null) =>
-                (run with { Probe = false, Stage = run.NewsDigest == null ? 0 : 1, Action = run.NewsDigest == null ? "Анализ рынка завершён" : "Рынок и события проверены" }).Finish(ResearchStatus.MarketReady),
+            CoordinatorStatus.Done when run.Sequence == 2 && run.MarketDigest != null && (run.ApiVersion == "v2-market" ||
+                run.NewsDigest != null && (run.ApiVersion == "v4-news" ||
+                    run.ApiVersion == ResearchContract.ApiVersion && run.TechnicalDigest != null && run.Conclusion != null)) =>
+                (run with { Probe = false, Stage = run.Conclusion != null ? 3 : run.NewsDigest == null ? 0 : 1,
+                    Action = run.Conclusion != null ? "Исследование завершено" : run.NewsDigest == null ? "Анализ рынка завершён" : "Рынок и события проверены" }).Finish(ResearchStatus.MarketReady),
             CoordinatorStatus.ModelUnavailable => run.Finish(ResearchStatus.Error, "Не подтверждены модель или уровень рассуждения координатора. Проверьте настройки и доступ профиля."),
             CoordinatorStatus.Lost => run with { Session = null, Generation = run.Generation + 1, ContextRead = false, State = ResearchStatus.Recovery },
             CoordinatorStatus.Limit => run with { State = ResearchStatus.Recovery, Reason = "Ожидание лимита ChatGPT", RetryAt = status.RetryAt },

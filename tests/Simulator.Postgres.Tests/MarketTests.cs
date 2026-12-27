@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Simulator.WebApi.Integrations;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -234,6 +235,56 @@ public sealed class MarketTests : TestDatabase
         var single = await Read(conditions.Symbol, shortRun, null);
         Assert.Single(single.Graph);
         Assert.True(single.Hours[^1].Closed <= t + 60000);
+    }
+
+    [Fact]
+    public async Task ArchivedTechnicalReportsAreScopedImmutableAndReadableWithFreshGrants()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = Stores().Research;
+        var reports = new Dictionary<string, string>();
+        foreach (var version in new[] { "1", "2" })
+        {
+            var market = Calculate(4) with { Version = version };
+            var run = (await store.Create("key" + version, JsonSerializer.SerializeToElement(new { }), market.Conditions,
+                _ => Task.FromResult("v"), owner: "owner", profile: Guid.NewGuid(), token: token)).Run!;
+            run = (await store.Change(run, run with { DataVersion = version, Sequence = 1, ContextRead = true, Session = "session" }, token))!;
+            market = market with { Run = run.Id };
+            var calculation = JsonSerializer.Serialize(market, ResearchProtocol.Json);
+            await store.SaveCalculationAsync(run, calculation, token);
+            Assert.True(await store.AcceptMarket(run, ResearchProtocol.Hash(calculation), market, token));
+            run = (await store.Read(run.Id, token))!;
+            Assert.False(await store.AcceptTechnical(run, "{}", token));
+            run = (await store.Change(run, run with { NewsDigest = "events", NewsConclusion = "coverage" }, token))!;
+            var report = new TechnicalReport(new(run.Id, market.Conditions.Symbol, version, "source",
+                ResearchProtocol.Hash(version), 0, Hour, [], new() { [1] = 2 }), true, "summary");
+            var body = JsonSerializer.Serialize(report, ResearchProtocol.Json);
+            Assert.False(await store.AcceptTechnical(run with { Generation = 99 }, body, token));
+            Assert.False(await store.AcceptTechnical(run with { Session = "stale" }, body, token));
+            Assert.True(await store.AcceptTechnical(run, body, token));
+            Assert.False(await store.AcceptTechnical(run, "{}", token));
+            run = (await store.Read(run.Id, token))!;
+            Assert.Null(await TechnicalArchive.Ready(run.Id, "owner", store, token));
+            var final = ResearchTransitions.Transition(run with { Conclusion = report.Conclusion }, new(CoordinatorStatus.Done));
+            Assert.Equal(ResearchStatus.MarketReady, final.State);
+            await store.Change(run, final, token);
+            reports.Add(run.Id, body);
+        }
+        var fresh = Stores().Research;
+        using var archive = new TechnicalArchive();
+        foreach (var (id, body) in reports)
+        {
+            Assert.Null(await TechnicalArchive.Ready(id, "other", fresh, token));
+            var digest = await TechnicalArchive.Ready(id, "owner", fresh, token);
+            Assert.Equal(ResearchProtocol.Hash(body), digest);
+            Assert.Equal(body, await fresh.Technical(id, digest!, token));
+            var grant = new TechnicalArchive.Grant(archive.Issue("owner", id, digest!));
+            var other = reports.Keys.Single(x => x != id);
+            Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.NotFound>(await TechnicalArchive.Read(other, grant, archive, fresh, token));
+            var reply = await TechnicalArchive.Read(id, grant, archive, fresh, token);
+            Assert.Equal(body, Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ContentHttpResult>(reply).ResponseContent);
+            Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.NotFound>(await TechnicalArchive.Read(id, grant, archive, fresh, token));
+        }
     }
 
     private static MarketAnalysis.Report Calculate(int positive, bool late = false, string symbol = "SOLUSDT")

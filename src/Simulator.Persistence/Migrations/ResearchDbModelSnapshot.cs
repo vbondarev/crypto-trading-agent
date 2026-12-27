@@ -1117,6 +1117,26 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalRow", b =>
+            {
+                b.Property<Guid>("RunId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("run_id");
+
+                b.Property<string>("Digest")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("digest");
+
+                b.Property<string>("Report")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("report");
+
+                b.HasKey("RunId");
+                b.ToTable("technical_results");
+            });
+
         modelBuilder.Entity("Simulator.Persistence.Entities.ResultRow", b =>
             {
                 b.Property<Guid>("RunId")
@@ -1472,6 +1492,15 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
+                b.HasOne("Simulator.Persistence.Entities.RunRow", null)
+                    .WithMany()
+                    .HasForeignKey("RunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalRow", b =>
+            {
                 b.HasOne("Simulator.Persistence.Entities.RunRow", null)
                     .WithMany()
                     .HasForeignKey("RunId")

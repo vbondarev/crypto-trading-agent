@@ -9,6 +9,8 @@ internal static class WebSettings
         services.AddJournalOptions(settings, environment, "web");
         services.AddPostgresOptions(settings, "Application", web: true);
         services.AddStorageOptions(settings, environment, web: true);
+        services.StartupOptions<StructureOptions>().Bind(settings.GetSection("Structure"), o => o.ErrorOnUnknownConfiguration = true)
+            .Validate(o => o.Valid, "Structure — проверьте масштабы, окно, период, множитель и списки допусков.");
         AddCoordinatorOptions(services, settings);
         AddWorkerOptions(services, settings);
         AddCacheOptions(services, settings, environment);

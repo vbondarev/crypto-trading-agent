@@ -995,6 +995,7 @@
   const market = find('#market-result');
   let marketRequest = 0;
   function clearMarket() {
+    progress.parentElement.querySelector('.technical')?.remove();
     market.stopNews?.();
     market.stopNews=null;
     marketRequest++;
@@ -1018,11 +1019,117 @@
       market.hidden = false;
       void loadEvents(report,valid);
       if(navigate) find('#market-title').focus();
+      void loadStructure(id,valid,navigate);
     } catch {
       if(!valid()) return;
       market.hidden = false;
       market.innerHTML = '<div class="panel" role="alert">Не удалось открыть сохранённый результат. <button type="button">Повторить</button></div>';
       market.querySelector('button').onclick = () => showMarket(id,navigate);
+    }
+  }
+
+  async function loadStructure(id,valid,navigate) {
+    try {
+      const response=await fetch(api+'/'+id+'/technical',{cache:'no-store',headers:boundHeaders()});
+      if(!valid() || response.status===404) return;
+      if(response.status===401) return reset();
+      if(!response.ok) throw Error();
+      const data=await response.json();
+      if(!valid() || data.result.structure.run!==id) return;
+      drawStructure(data,navigate);
+    } catch {
+      if(valid()) progress.insertAdjacentHTML('afterend','<p class="technical" role="alert">Технический отчёт недоступен. Повторите открытие исследования.</p>');
+    }
+  }
+
+  function drawStructure({result,labels:settings},navigate) {
+    const {scales,end,symbol}=result.structure;
+    const root=document.createElement('div');
+    root.className='technical';
+    progress.after(root);
+    const number=x=>x==null?'—':x.toLocaleString('ru-RU',{maximumSignificantDigits:7});
+    const row=(a,b)=>`<div class="pxrow"><span>${a}</span><b>${b}</b></div>`;
+    const option=(id,text)=>`<option value="${escaped(id)}">${escaped(text)}</option>`;
+    const trends=scales.map(s=>s.samples.at(-1));
+    const conflict=new Set(trends.flatMap(t=>[t?.basic.state,t?.filtered.state]).filter(t=>t && t!=='Недостаточно истории')).size>1;
+    const variants=(prefix,values,unit)=>values?.map((v,i)=>option(prefix+i,'Зоны · '+number(v)+unit)).join('') || '';
+    const fallback=[...new Set(scales.flatMap(s=>s.zones.map(z=>z.rule)))].filter(k=>k!=='exact');
+    root.innerHTML=`
+      <div class="pxrow"><h2 tabindex="-1">Технический анализ · ${escaped(symbol)}</h2><span>Срез на ${date(end)} МСК</span></div>
+      ${navigate?'<div class="pxgrid">'+stageNames.map((name,i)=>'<div class="pxbox"><strong>'+name+'</strong>'+(i===1 && result.newsGap?'Неполное покрытие':'✓ Завершён')+'</div>').join('')+'</div>':''}
+      ${result.newsGap?'<p class="limitations">Покрытие новостей неполное. '+(scales.some(s=>s.warning)?'Есть ограничения истории свечей.':'Свечи периода доступны.')+'</p>':''}
+      <div class="structure-grid">
+        <section class="pxbox"><div class="pxrow"><h3>Цена и уровни</h3><div class="scales">${scales.map(s=>`<button type="button">${escaped(s.name)}</button>`).join('')}</div></div>
+          <div class="pxrow"><strong class="quote"></strong><select aria-label="Представление уровней">${variants('a',settings?.atrZones,' ATR')}${variants('p',settings?.percentZones,'%')}${settings?'':fallback.map(k=>option(k,'Вариант '+k)).join('')}${option('exact','Точные уровни')}</select></div>
+          <div class="plot"></div><details><summary>Как подтверждена поддержка</summary><div class="proof"></div></details>
+        </section>
+        <section class="pxbox"><h3>Тренды по масштабам</h3>
+          <div class="trend"><span>Период</span><span>Базовый</span><span>С ATR</span></div>
+          ${scales.map((s,i)=>`<div class="trend"><b>${escaped(s.name)}</b>${[trends[i]?.basic,trends[i]?.filtered].map(t=>`<span class="${t?.state==='Рост'?'rise':t?.state==='Снижение'?'fall':''}">${escaped(t?.state||'Нет данных')}</span>`).join('')}</div>`).join('')}
+          ${conflict?'<p class="limitations">↕ Расхождение оценок тренда</p>':''}
+          <p>${settings?'Окно '+settings.window+' свечей · ATR '+settings.period+' × '+number(settings.multiplier):'Сохранённые варианты · конфигурация изменилась'}</p>
+          ${scales.filter(s=>s.warning).map(s=>'<div>'+escaped(s.name+' · '+s.warning)+'</div>').join('')}
+        </section>
+        <section class="pxbox"><div class="pxrow"><h3>Движения</h3><select aria-label="Способ разметки"></select></div><div class="metrics"></div></section>
+        <section class="pxbox"><h3>Ближайшие уровни</h3><div class="bounds"></div></section>
+      </div>
+      <section class="pxbox"><div class="pxrow"><h3>Вывод координатора</h3><span>${result.newsGap?'Неполное покрытие новостей':'Все этапы завершены'}</span></div>
+        <p>${escaped(result.conclusion)}</p></section>`;
+    const [zones,moves]=root.querySelectorAll('select');
+    if(settings?.atrZones.includes(0.5)) zones.value='a'+settings.atrZones.indexOf(0.5);
+    const buttons=root.querySelectorAll('button');
+    const set=(selector,html)=>{root.querySelector(selector).innerHTML=html};
+    let selected=0;
+    function select(i) {
+      selected=i;
+      buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+      const previous=moves.value;
+      moves.innerHTML=scales[i].coverage.map(({rule})=>option(rule,rule==='basic'?'Экстремумы':rule==='atr'?'Фильтр ATR':
+        settings?'Разворот '+number(settings.reversals[Number(rule.slice(1))])+'%':'Вариант '+rule)).join('');
+      if([...moves.options].some(o=>o.value===previous)) moves.value=previous;
+      moves.hidden=!moves.options.length;
+      paint();
+    }
+    function paint() {
+      const s=scales[selected], bars=s.samples.slice(-56).map(t=>t.bar), price=bars.at(-1)?.close;
+      const active=s.zones.filter(z=>z.until==null && z.rule===zones.value);
+      function nearest(top) {
+        return active.filter(z=>z.top===top && (top?z.upper>=price:z.lower<=price))
+          .sort((a,b)=>top?a.lower-b.lower:b.upper-a.upper)[0];
+      }
+      const support=nearest(false), resistance=nearest(true);
+      const range=z=>!z?'Нет данных':number(z.lower)+(z.lower===z.upper?'':' – '+number(z.upper));
+      const info=(title,z)=>row(title,range(z))+(z?`<p>Возраст ${number(Math.floor((end-z.since)/3600000))} ч · Отскоков ${z.bounces}</p>`:'');
+      set('.quote',number(price)+' USDT');
+      set('.bounds',info('Поддержка',support)+info('Сопротивление',resistance));
+      const point=support && s.points.find(p=>p.time===support.members[0]&&!p.top);
+      set('.proof',point?row('Минимум · '+s.name,number(point.price))+row('Закрытие опорной свечи',date(point.time+s.interval))+row('Подтверждение',date(point.known)):
+        support?row('Опора из прогрева',date(support.members[0]+s.interval))+row('Доступность зоны',date(support.known)):'Нет подтверждённой поддержки');
+      const c=s.coverage.find(x=>x.rule===moves.value);
+      const last=s.legs.findLast(l=>l.rule===moves.value);
+      set('.metrics',!c?'Разметка движений доступна на H1 и M15.':row('Завершено за период · '+s.name,c.completed)+
+        row('Текущее движение',last&&!last.complete&&!last.interrupted?(last.direction>0?'Открыто ↑':'Открыто ↓'):'Не определено')+
+        row('Без разметки',c.missingPercent==null?'Нет данных':number(Math.round(c.missingPercent*100)/100)+'%')+
+        row('Связанные группы',c.groups)+'<p>Пересекающиеся движения H1 и M15 учтены вместе.</p>');
+      if(!bars.length) {set('.plot','Нет полных свечей');return}
+      const lo=Math.min(...bars.map(b=>b.low),support?.lower??price);
+      const hi=Math.max(...bars.map(b=>b.high),resistance?.upper??price);
+      const y=x=>172-160*(x-lo)/(hi-lo||1);
+      const band=(z,color)=>!z?'':`<rect x="0" y="${y(z.upper)-1}" width="560" height="${y(z.lower)-y(z.upper)+2}" fill="${color}" opacity=".28"/><path d="M0 ${y(z.lower)}H560" stroke="${color}" stroke-dasharray="6 4"/>`;
+      const chart=bars.map((b,i)=>{
+        const x=(i+.5)*560/bars.length, open=b.open, color=b.close>=open?'#72d9a8':'#ff98a7';
+        return `<path d="M${x} ${y(b.high)}V${y(b.low)}" stroke="${color}"/><rect x="${x-3}" y="${y(Math.max(open,b.close))}" width="6" height="${Math.max(1,Math.abs(y(open)-y(b.close)))}" fill="${color}"/>`;
+      }).join('');
+      set('.plot',`<svg viewBox="0 0 560 184" role="img" aria-label="Цена и ближайшие уровни">${[32,72,112,152].map(y=>'<path d="M0 '+y+'H560" stroke="#293547"/>').join('')}${band(support,'#72d9a8')}${band(resistance,'#ff98a7')}${chart}</svg>`+
+        row(date(bars[0].time),date(bars.at(-1).closed))+`<div class="pxrow"><span class="rise">Поддержка · ${range(support)}</span><span class="fall">Сопротивление · ${range(resistance)}</span></div>`);
+    }
+    buttons.forEach((b,i)=>b.onclick=()=>select(i));
+    zones.onchange=moves.onchange=paint;
+    select(Math.max(0,scales.findIndex(s=>s.name==='H1')));
+    if(navigate) root.querySelector('h2').focus();
+    else if(result.newsGap) {
+      const flag=progress.querySelector('.pxgrid .pxbox:nth-child(2) span');
+      if(flag) {flag.textContent='△ Неполное покрытие';flag.style.color=colors[4]}
     }
   }
 
@@ -1421,9 +1528,9 @@
       status === states.Checked ? 'Тестовый запуск окончен. В архиве он не появится.' :
       status === states.Starting && !run.sequence ? 'Данные подготовлены. Ждём первое сообщение координатора.' : '';
     progress.innerHTML = `<div class="pxrow"><div><div class="pxsub">${escaped(p.symbol)} · ${escaped(p.side)} &nbsp; / &nbsp; ${period(p)} · МСК</div></div>
-      <span class="pxflag" style="color:${colors[color]}">${escaped(status)}</span></div>
+      <span class="pxflag" style="color:${colors[color]}">${escaped(run.conclusion && status===states.MarketReady?'Исследование завершено':status)}</span></div>
       ${stages}<div class="pxbox" style="margin-top:16px"><div class="pxrow"><strong>${preparing?'Подготовка истории':'Координатор'}</strong>
-      <span>${known ? run.done+' из '+run.total+' эпизодов · '+percent+'%' : ''}</span></div>
+      <span>${known ? run.done+' из '+run.total+(run.stage===2?' масштабов · ':' эпизодов · ')+percent+'%' : ''}</span></div>
       <div style="font-size:16px;color:${color===3?colors[3]:'#f1f5fc'}">${escaped(action)}</div>
       ${info ? '<div class="pxsub">'+info+'</div>' : ''}
       ${known ? '<div class="pxbar"><div style="width:'+percent+'%"></div></div>' : ''}

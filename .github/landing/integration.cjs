@@ -567,6 +567,15 @@ async function run() {
     const success=await wait(r=>!r.active);
     assert.equal(success.state,'Рынок завершён');
     assert.equal(success.sequence,2);
+    assert.match(success.technicalDigest,/^[A-F0-9]{64}$/);
+    const technicalUrl=url+'/'+success.id+'/technical';
+    const technical=await (await fetch(technicalUrl)).json();
+    assert.equal(technical.result.structure.run,success.id);
+    assert.equal(technical.result.structure.revision,success.dataVersion);
+    assert.equal(technical.result.conclusion,success.conclusion);
+    assert(technical.result.newsGap);
+    await recreatePair();
+    assert.deepEqual(await (await fetch(technicalUrl)).json(),technical);
     assert.match(success.newsDigest,/^[A-F0-9]{64}$/);
     assert.match(success.newsConclusion,/Нет подтверждённых редакций/);
     const news=await fetch(url+'/'+success.id+'/events');
@@ -584,6 +593,7 @@ async function run() {
     const final=await wait(r=>!r.active);
     assert.equal(final.sequence,2);
     assert.equal(final.state,'Ошибка');
+    assert.equal((await fetch(url+'/'+interrupted.id+'/technical')).status,404);
     assert.equal((await fetch(url+'/'+interrupted.id+'/market')).status,404);
     assert.equal((await fetch(url+'/'+interrupted.id+'/events')).status,404);
     assert(!(await overview()).archive.some(r=>r.id===interrupted.id));

@@ -1,0 +1,73 @@
+// Exercise the actual progress and report renderers with fixed synthetic observations.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {chromium}=require('playwright-core');
+const root='src/Simulator.WebApi/wwwroot/';
+const code=fs.readFileSync(root+'research.js','utf8').replaceAll('\r','');
+const slice=(from,to)=>code.slice(code.indexOf(from),code.indexOf(to,code.indexOf(from)));
+const render=code.match(/^  const escaped = .+$/m)[0]+'\n'+
+  'const find=s=>document.querySelector(s);'+slice('  const states =','  const message =')+
+  slice('  function drawStructure(','  async function loadEvents(')+
+  'function show(run){const current=run;'+slice('    const p = run.conditions;\n    const preparing','    if (!run.sequence')+
+  'progress.firstElementChild.firstElementChild.prepend(title)}';
+const end=Date.UTC(2025,5,30,20);
+const labels={window:5,period:14,multiplier:1,percentZones:[0.5,1],atrZones:[0.25,0.5],reversals:[0.5,1,2,3,5]};
+const scales=['D1','H4','H1','M15'].map((name,i)=>{
+  const interval=[24,4,1,0.25][i]*3600000;
+  const samples=Array.from({length:42},(_,j)=>{
+    const open=149+Math.sin(j/3+i),close=149+Math.sin((j+1)/3+i);
+    const state=i<2?'Рост':'Снижение';
+    return {bar:{time:end-(43-j)*interval,closed:end-(42-j)*interval,open,close,high:Math.max(open,close)+.2,low:Math.min(open,close)-.2},
+      basic:{state},filtered:{state:i===3?'Смешанное':state}};
+  });
+  const point={price:147.8,time:samples[12].bar.time,known:samples[14].bar.closed,top:false};
+  const zones=['exact','a0','a1','p0','p1'].flatMap((rule,j)=>[false,true].map(top=>{
+    const lower=top?150.2:point.price;
+    return {rule,top,lower,upper:lower+j*.04,since:point.known,members:[point.time],bounces:2};
+  }));
+  const coverage=i<2?[]:['basic','atr','r0','r1','r2','r3','r4'].map((rule,j)=>({rule,groups:6+j,completed:17+j,missingPercent:2.5}));
+  return {name,interval,samples,zones,coverage,points:[point],legs:coverage.map(c=>({rule:c.rule,direction:-1}))};
+});
+(async()=>{
+  fs.mkdirSync('evidence',{recursive:true});
+  const browser=await chromium.launch({channel:'chrome',headless:true});
+  try {
+    for(const width of [1280,390]) for(const mode of ['ready','running','gap']){
+      const page=await browser.newPage({viewport:{width,height:900}});
+      const errors=[];
+      page.on('pageerror',e=>errors.push(e.message));
+      await page.setContent('<style>html{background:#0d1118}body{margin:0;padding:2vw}</style><div id="sol-research-ui" class="app-shell"><main class="app-main"><section class="page" id="sol-progress"><h2 id="sol-progress-title">Ход работы</h2><div id="progress-output"></div></section></main></div>');
+      await page.addStyleTag({path:root+'site.css'});
+      await page.addScriptTag({content:render.replaceAll('\\r','')});
+      const running=mode==='running';
+      const run={conditions:{symbol:'SOLUSDT',side:'LONG',start:end-30*86400000,end},sequence:2,
+        conclusion:running?null:'Сводка',stage:running?2:3,state:running?'Анализ':'Рынок завершён',active:running,done:running?2:null,total:4,
+        action:running?'Разметка движений · H1':'Исследование завершено'};
+      const result={structure:{symbol:'SOLUSDT',end,scales},newsGap:mode==='gap',
+        conclusion:'На фоне роста BTC дневная структура SOL сохраняет рост. Часовая структура снижается. '+
+          (mode==='gap'?'Новостное покрытие неполное. ':'')+'Причинная связь с событиями не установлена.'};
+      assert.deepEqual(errors,[]);
+      await page.evaluate(({run,result,labels})=>{show(run);if(!run.active)drawStructure({result,labels},false)},{run,result,labels});
+      assert.equal(await page.locator('.technical').count(),running?0:1);
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(running) assert.match(await page.locator('#progress-output').innerText(),/50%/);
+      if(mode==='gap') assert.match(await page.locator('#progress-output').innerText(),/Неполное/);
+      await page.screenshot({path:'evidence/structure-'+mode+'-'+width+'.png',fullPage:true});
+      if(!running){
+        for(const button of await page.locator('.scales button').all()){
+          await button.click();
+          const name=await button.innerText();
+          for(const value of ['a0','a1','exact','p0','p1']) await page.locator('select').first().selectOption(value);
+          if(['H1','M15'].includes(name)){
+            for(const value of ['basic','atr','r0','r1','r2','r3','r4']) await page.locator('select').last().selectOption(value);
+          } else assert.match(await page.locator('.metrics').innerText(),/H1 и M15/);
+          assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        }
+        await page.locator('summary').click();
+        assert.match(await page.locator('.proof').innerText(),/Подтверждение/);
+      }
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+  } finally {await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});

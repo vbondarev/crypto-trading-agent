@@ -9,6 +9,7 @@ internal static class HttpExtensions
             sp.GetRequiredService<StorageOptions>().Simulated));
         services.AddSignalR();
         services.AddSingleton<DeliveryReceipts>();
+        services.AddSingleton<TechnicalArchive>();
     }
 
     public static void UseResearchNetworkBoundary(this WebApplication app) =>
@@ -68,6 +69,9 @@ internal static class HttpExtensions
 
     public static void MapResearchProgress(this WebApplication app) => app.MapHub<ResearchHub>("/updates");
 
-    public static void MapResearchMcp(this WebApplication app) =>
+    public static void MapResearchMcp(this WebApplication app)
+    {
         app.MapPost("/mcp/{id}/{generation:int}/{session}", ResearchMcp.Invoke);
+        app.MapPost("/mcp/archive/{id}", TechnicalArchive.Read);
+    }
 }

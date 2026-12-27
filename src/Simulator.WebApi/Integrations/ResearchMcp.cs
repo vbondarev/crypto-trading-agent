@@ -11,7 +11,7 @@ internal static class ResearchMcp
     {
         if (body.TryGetProperty("method", out var method) && method.GetString() == "tools/call" &&
             body.TryGetProperty("params", out var parameters) && parameters.TryGetProperty("name", out var name) &&
-            name.GetString() is "history" or "market" or "submitMarket" or "events" or "submitEvents" && body.TryGetProperty("id", out var call) &&
+            name.GetString() is "history" or "market" or "submitMarket" or "events" or "submitEvents" or "technical" or "submitTechnical" && body.TryGetProperty("id", out var call) &&
             parameters.TryGetProperty("arguments", out var args))
         {
             if (await store.Read(id, token) is not { Active: true, Cancelling: false, DataVersion: not null, ContextRead: true } run ||
@@ -66,6 +66,12 @@ internal static class ResearchMcp
             {
                 tools = new object[]
                 {
+                    new { name = "technical", description = "After submitEvents read summary, or page of technical evidence by scale and offset",
+                        inputSchema = new { type = "object", properties = new { scale = new { type = "string" },
+                            offset = new { type = "integer", minimum = 0 } }, additionalProperties = false } },
+                    new { name = "submitTechnical", description = "Confirm the supported joint conclusion",
+                        inputSchema = new { type = "object", properties = new { digest = new { type = "string" },
+                            conclusion = new { type = "string" } }, required = new[] { "digest", "conclusion" }, additionalProperties = false } },
                     new { name = "events", description = "Use the exact source IDs and selection from context after market acceptance",
                         inputSchema = new { type = "object", properties = new { selection = new { type = "string" },
                             sources = new { type = "array", uniqueItems = true, items = new { type = "string" } } },

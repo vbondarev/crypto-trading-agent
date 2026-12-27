@@ -310,6 +310,25 @@ public partial class _20261225190000_Init : Migration
             });
 
         migrationBuilder.CreateTable(
+            name: "technical_results",
+            columns: table => new
+            {
+                run_id = table.Column<Guid>(type: "uuid", nullable: false),
+                report = table.Column<string>(type: "text", nullable: false),
+                digest = table.Column<string>(type: "text", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_technical_results", x => x.run_id);
+                table.ForeignKey(
+                    name: "FK_technical_results_research_runs_run_id",
+                    column: x => x.run_id,
+                    principalTable: "research_runs",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
             name: "market_results",
             columns: table => new
             {
@@ -510,6 +529,7 @@ public partial class _20261225190000_Init : Migration
             GRANT SELECT, INSERT ON accounts, research_parameters, research_changes, instruments,
                 candle_versions, history_ranges, history_pages, market_inputs TO research_app;
             GRANT SELECT, INSERT, UPDATE ON research_runs TO research_app;
+            GRANT SELECT, INSERT ON technical_results TO research_app;
             GRANT SELECT, INSERT, UPDATE (accepted_at, snapshot) ON market_results TO research_app;
             GRANT USAGE ON SEQUENCE accounts_id_seq, instruments_id_seq,
                 research_runs_run_no_seq, candle_versions_revision_id_seq TO research_app;
