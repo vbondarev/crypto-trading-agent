@@ -15,8 +15,20 @@ internal sealed partial class MarketSource
         var earlier = await store.Earlier(run, symbol, history, token);
         var input = await MarketInput.Read(history, run, symbol, earlier, run.MarketCursor?.Gaps.Contains(symbol) != false, token);
         var minimum = start - 60L * Interval("D1");
-        var minutes = history.FirstPublished(symbol, start, end, revision, token);
-        var quarters = await CandleAggregator.Aggregate(minutes, Interval("M15"), end, token).ToArrayAsync(token);
+        // Восстанавливаем начало пограничного часа только из закреплённого контекста.
+        // Внутри периода сохраняем первую публикацию, даже если позже пришла поправка.
+        async IAsyncEnumerable<Minute> Minutes()
+        {
+            foreach (var edge in MarketInput.StartEdge(input.Boundaries, start))
+            {
+                yield return edge;
+            }
+            await foreach (var minute in history.FirstPublished(symbol, start, end, revision, token))
+            {
+                yield return minute;
+            }
+        }
+        var quarters = await CandleAggregator.Aggregate(Minutes(), Interval("M15"), end, token).ToArrayAsync(token);
         var hours = earlier.Where(h => h.Opened >= minimum && h.Closed <= start &&
                 h.Closed - h.Opened == MarketInput.Hour && h.Available <= start)
             .Concat(Aggregate(quarters, Interval("M15"), MarketInput.Hour)).OrderBy(h => h.Opened).ToArray();
@@ -26,7 +38,7 @@ internal sealed partial class MarketSource
         {
             token.ThrowIfCancellationRequested();
             var width = Interval(name);
-            var candles = name == "M15" ? quarters : Aggregate(hours, MarketInput.Hour, width);
+            var candles = name == "M15" ? quarters.Where(q => q.Opened >= start) : Aggregate(hours, MarketInput.Hour, width);
             var scale = Calculate(name, candles, start, end, options, offset, token);
             scales.Add(input.Incomplete ? scale with
             {

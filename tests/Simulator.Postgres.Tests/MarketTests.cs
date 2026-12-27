@@ -168,6 +168,8 @@ public sealed class MarketTests : TestDatabase
 
     [Theory]
     [InlineData(1)]
+    [InlineData(15)]
+    [InlineData(17)]
     [InlineData(30)]
     [InlineData(59)]
     public async Task MinuteEdgesPreserveWarmupAndExactContext(int offset)
@@ -224,6 +226,39 @@ public sealed class MarketTests : TestDatabase
         Assert.Equal(120m, boundary.Open);
         Assert.Equal(259m - offset, boundary.Close);
         Assert.Equal(floor + Hour, boundary.Available);
+        var exchange = new SimulatedMinutes();
+        var source = new MarketSource(exchange, store.Market, history.Reader, history.Loader(exchange, null));
+        var options = new StructureOptions
+        {
+            Scales = ["H1", "H4", "D1", "M15"], Window = 3, Period = 14, Multiplier = 1,
+            Reversals = [1], PercentZones = [1], AtrZones = [0.5m],
+        };
+        var structure = await source.Structure(run, options, _ => Task.CompletedTask, token);
+        var budget = new CandleBudget();
+        budget.Update(64000000, 100);
+        using var cache = new CandleCache(budget, token);
+        var cached = Stores(cache: cache);
+        var replay = new MarketSource(exchange, cached.Market, cached.Reader, cached.Loader(exchange, null));
+        var repeated = await replay.Structure(run, options, _ => Task.CompletedTask, token);
+        Assert.Equal(JsonSerializer.Serialize(structure), JsonSerializer.Serialize(repeated));
+        foreach (var scale in structure.Scales)
+        {
+            var bar = scale.Samples[0].Bar;
+            if (scale.Name == "M15")
+            {
+                Assert.Equal(floor + (offset + 14) / 15 * 900000L, bar.Time);
+                Assert.True(bar.Time >= t);
+                continue;
+            }
+            Assert.Equal(floor - floor % scale.Interval, bar.Time);
+            Assert.NotNull(bar.Atr);
+            if (scale.Name == "H1")
+            {
+                Assert.Equal(120m, bar.Open);
+                Assert.Equal(259m - offset, bar.Close);
+                Assert.Equal(floor + Hour, bar.Known);
+            }
+        }
         Assert.All((await Report(floor)).Horizons, h => Assert.Equal(0, h.Observations));
         var weekGap = (await Report(edges[1].From)).Chart[0];
         Assert.Null(weekGap.Week);
