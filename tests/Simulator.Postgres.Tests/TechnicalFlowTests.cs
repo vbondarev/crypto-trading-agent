@@ -62,6 +62,13 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         var form = new Conditions("ATOMUSDT", "LONG", start, start.AddHours(6), 50, 500, 5, 50, 10, 10, 20);
         var run = (await store.Research.Create("flow" + window, JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult("v"),
             owner: "owner", profile: Guid.NewGuid(), token: token)).Run!;
+        if (window == 5)
+        {
+            // Исправление пришло в импорт раньше исходной публикации.
+            var correction = new Minute(form.Symbol, start.ToUnixTimeMilliseconds(), start.ToUnixTimeMilliseconds() + 60000,
+                start.AddHours(3).ToUnixTimeMilliseconds(), 100, 150, 99, 150, 1, ResearchContract.Source);
+            await history.Importer.Import([JsonSerializer.Serialize(correction)], token);
+        }
         foreach (var symbol in run.Instruments())
         {
             await history.Importer.Import(Enumerable.Range(0, 360).Select(i =>
@@ -132,6 +139,19 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         var replay = await cachedSource.Structure(final, options, _ => Task.CompletedTask, token);
         Assert.Equal(JsonSerializer.Serialize(accepted.Structure), JsonSerializer.Serialize(replay));
         Assert.All(replay.Scales, s => Assert.Contains("ранний контекст", s.Warning));
+        foreach (var reader in new[] { source, cachedSource })
+        {
+            var shorter = final with { Conditions = form with { End = start.AddHours(2) } };
+            var prefix = await reader.Structure(shorter, options, _ => Task.CompletedTask, token);
+            var quarters = prefix.Scales.Single(s => s.Name == "M15").Samples;
+            Assert.NotEmpty(quarters);
+            Assert.Equal(101, quarters[0].Bar.High);
+            foreach (var scale in prefix.Scales)
+            {
+                var longer = replay.Scales.Single(s => s.Name == scale.Name);
+                Assert.Equal(scale.Samples, longer.Samples.Take(scale.Samples.Length));
+            }
+        }
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.Structure(final, options,
             _ => cancel.CancelAsync(), cancel.Token));

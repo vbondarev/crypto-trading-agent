@@ -61,15 +61,25 @@ internal sealed class CandleReader(IHistoryReader source, CandleMetrics metrics,
         [EnumeratorCancellation] CancellationToken token)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        long? previous = null;
+        Minute? earliest = null;
         await foreach (var item in source.Stream(symbol, 1, from, to, revision, token))
         {
             token.ThrowIfCancellationRequested();
-            if (item.Opened != previous && item.Available < to && MarketInput.Check(item, symbol, now, 1) == null)
+            if (earliest != null && item.Opened != earliest.Opened)
             {
-                previous = item.Opened;
-                yield return item;
+                yield return earliest;
+                earliest = null;
             }
+            // При равном времени доступности сохраняем меньшую ревизию.
+            if (item.Available < to && (earliest == null || item.Available < earliest.Available) &&
+                MarketInput.Check(item, symbol, now, 1) == null)
+            {
+                earliest = item;
+            }
+        }
+        if (earliest != null)
+        {
+            yield return earliest;
         }
     }
 
