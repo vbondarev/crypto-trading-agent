@@ -2,7 +2,7 @@ namespace Simulator.Contracts.Studies;
 
 internal static class ResearchContract
 {
-    public const string ApiVersion = "v6-outcomes";
+    public const string ApiVersion = "v7-comparisons";
     public const string Context = "context";
     public const string Progress = "progress";
     public const string ContextHash = "contextHash";

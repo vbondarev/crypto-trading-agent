@@ -4,6 +4,7 @@ namespace Simulator.Application.Studies;
 
 internal sealed class StructureOptions
 {
+    public ComparisonPolicy Comparison { get; set; } = new();
     public string[] Scales { get; set; } = [];
     public int Window { get; set; }
     public int Period { get; set; }
@@ -20,7 +21,16 @@ internal sealed class StructureOptions
 
     internal sealed record Cost(decimal Miss, decimal FalseSignal);
 
-    internal bool Valid => Window is 3 or 5 or 7 && Period > 0 && Multiplier > 0 &&
+    internal static readonly decimal[] TurnGrid = [0.5m, 1, 2, 3, 5];
+
+    internal StructureOptions WithWidth(int width)
+    {
+        var copy = (StructureOptions)MemberwiseClone();
+        copy.Window = width;
+        return copy;
+    }
+
+    internal bool Valid => Comparison is { RegimeBars: >= 3, MarketBars: >= 3 } && Window is 3 or 5 or 7 && Period > 0 && Multiplier > 0 &&
         Scales.Length > 0 && Scales.Distinct().Count() == Scales.Length &&
         Scales.All(s => s is "D1" or "H4" or "H1" or "M15") &&
         Positive(Reversals) && Positive(PercentZones) && Positive(AtrZones) &&

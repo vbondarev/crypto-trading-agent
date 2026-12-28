@@ -117,3 +117,7 @@ PublicNewsStore сохраняет размеры публикации, прич
 ### Исходы исторического исследования
 
 В [#253](https://github.com/vbondarev/crypto-trading-agent/issues/253) Outcomes в Simulator.Application получает рассчитанную структуру и закреплённые подтверждения новостей. Наблюдения каждого масштаба адресуются индексами. Группы связности вычисляются после исходов. WebApi принимает весь TechnicalReport вместе с исходами под одним digest через прежний ResearchStore. Схема PostgreSQL, права и SQL не меняются. [Контракт и ограничения](../historical-research/coordinator-api-contract.md#исходы-v6-outcomes).
+
+## Полезность признаков S03
+
+ResearchWorker закрепляет ComparisonCard в состоянии Research до сессии. Существующий журнал PostgreSQL сохраняет снимок состояния, технический архив хранит версии отчётов без миграции. MarketSource передаёт объёмы и синхронные ориентиры из той же версии свечей. В Simulator.Application класс ComparisonFeatures считает признаки, Comparisons сопоставляет исходы Outcomes и формирует оценки с отсечками, ComparisonPolicy определяет допуск. MarketMcp передаёт сводку и страницы в рамках technical. Общая контрольная сумма TechnicalReport включает сравнения. Для воспроизведения нужны исходная версия правил, свечи и настройки. [Контракт](../historical-research/coordinator-api-contract.md#сравнения-v7-comparisons).

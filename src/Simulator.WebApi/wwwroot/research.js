@@ -1075,6 +1075,7 @@
         <section class="pxbox"><div class="pxrow"><h3>Движения</h3><select aria-label="Способ разметки"></select></div><div class="metrics"></div></section>
         <section class="pxbox"><h3>Ближайшие уровни</h3><div class="bounds"></div></section>
       </div>
+      ${result.utility?'<section class="pxbox utility"></section>':''}
       ${result.episodes?'<section class="pxbox episodes"></section>':''}
       <section class="pxbox"><div class="pxrow"><h3>Вывод координатора</h3><span>${result.newsGap?'Неполное покрытие новостей':'Все этапы завершены'}</span></div>
         <p>${escaped(result.conclusion)}</p></section>`;
@@ -1083,6 +1084,117 @@
     const buttons=root.querySelectorAll('button');
     const set=(selector,html)=>{root.querySelector(selector).innerHTML=html};
     let selected=0;
+    let part=0;
+    function showUtility(scale) {
+      const u=result.utility;
+      if(!u) return;
+      const panel=root.querySelector('.utility'), inventory=u.inventory[scale.name];
+      const parts=['Пороги','Окна','Фильтр ATR','Зоны','Индикаторы'];
+      const titles=['Разворот цены','Окно подтверждения','Фильтр движения','Уровни и зоны','Польза индикаторов'];
+      const group=f=>f==='Разворот'?0:f==='Окно'?1:f.startsWith('Фильтр ')?2:f==='Зона'?3:4;
+      const rows=u.rows.filter(r=>r.slice.scale===scale.name&&group(r.family)===part);
+      const kind={bounce:'Отскок',exit:'Пробой',depth:'Откат'};
+      const subset=u.anchors.filter(a=>a.slice.scale===scale.name);
+      const mapping=new Map(subset.map((a,i)=>[a.id,inventory.features[i]]));
+      const fields=data=>Object.entries(data).map(([k,v])=>row(escaped(k),number(v))).join('');
+      const tabs=(list,index)=>list.map((n,i)=>'<button type="button" aria-pressed="'+(i===index)+'">'+escaped(n)+'</button>').join('');
+      panel.innerHTML='<div class="pxrow"><h3>Полезность признаков</h3><span>✓ Расчёт завершён</span></div>'+
+        '<nav aria-label="Сравнения">'+tabs(parts,part)+'</nav>'+
+        '<div class="pxrow"><h3>'+titles[part]+'</h3><div class="timeframes">'+tabs(scales.map(x=>x.name),scales.indexOf(scale))+'</div></div>'+
+        '<div class="pxrow"><span>'+escaped(symbol)+' · '+subset.length+' наблюдений</span><select aria-label="Срез"></select></div>'+
+        '<div class="utility-data" aria-live="polite"></div>'+
+        (u.restriction?'<p class="limitations">Только описание · '+escaped(u.restriction)+'</p>':'')+
+        '<details><summary>Покрытие окон и зон</summary>'+inventory.windows.map(w=>row(w.width+' свечей · задержка '+w.delay,
+          'Экстремумы '+w.peaks+' · старты '+w.ownStarts+' · несовпадения стартов '+w.differentStarts+' · смены '+w.changes+' · конфликты '+w.conflicts+' · доступно '+w.available)).join('')+
+        '<p>Подходы только к зоне</p>'+fields(inventory.zoneOnly)+
+        Object.entries(inventory.durations).map(([rule,values])=>row(escaped(rule)+' · отрезки '+values.length,
+          'Средняя длительность, ч · '+number(values.length?values.reduce((a,b)=>a+b,0)/values.length/3600000:null))).join('')+'</details>';
+      panel.querySelectorAll('nav button').forEach((button,i)=>button.onclick=()=>{
+        part=i;showUtility(scale);panel.querySelector('nav [aria-pressed=true]').focus({preventScroll:true});
+      });
+      panel.querySelectorAll('.timeframes button').forEach((button,i)=>button.onclick=()=>{
+        buttons[i].click();panel.querySelector('.timeframes [aria-pressed=true]').focus({preventScroll:true});
+      });
+      const slice=panel.querySelector('select');
+      const target=panel.querySelector('.utility-data');
+      if(!rows.length){
+        slice.remove();
+        target.textContent=part===0&&!['M15','H1'].includes(scale.name)?'Развороты доступны на M15 и H1.':'Нет исходных наблюдений.';
+        return;
+      }
+      const grouped=new Map();
+      for(const r of rows){
+        const key=JSON.stringify(r.slice)+(part===2?r.family:'');
+        if(!grouped.has(key)) grouped.set(key,[]);
+        grouped.get(key).push(r);
+      }
+      const choices=[...grouped.values()];
+      slice.innerHTML=choices.map(([{slice:s,family}],i)=>option(i,(part===2?'Окно '+family.split(' ')[1]+' · ':'')+
+        kind[s.kind]+(s.up?' ↑':' ↓')+' · H '+s.h+' · '+number(s.parameter)+(s.kind==='depth'?'%':' ATR')+
+        ' · '+(s.market==='?'?'Режим неизвестен':s.market))).join('');
+      const card=u.card?JSON.parse(u.card.request):{};
+      function label(r){
+        const id=r.variant, n=Number(id.slice(1));
+        if(part===3){
+          const value=id[0]==='p'?card.widthsPercent?.[n]:card.widthsAtr?.[n];
+          return value==null?escaped(id):number(value)+(id[0]==='p'?'% цены':' ATR');
+        }
+        return part===4?escaped(id):number(Number(id))+['%',' свечи',' ATR'][part];
+      }
+      const signed=v=>v==null?'—':(v>0?'+':'')+number(v);
+      function display(){
+        const batch=choices[Number(slice.value)];
+        const ranges=[...new Set(batch.filter(r=>r.range).map(r=>r.range.map(x=>number(x)+'%').join(' и ')))];
+        const max=Math.max(...batch.map(r=>Math.abs(r.blocks[3].gain||0)))||1;
+        const table=batch.map(r=>{
+          const early=r.blocks.slice(0,3).map(b=>b.gain);
+          const late=r.blocks[3].gain;
+          const bar=late==null?'':'<span class="meter"><i class="'+(late<0?'negative':'')+'" style="width:'+Math.abs(late)/max*100+'%"></i></span>';
+          return '<tr class="'+(r.range||r.candidate?'keep':'')+'"><td>'+label(r)+(r.range?'<small>Устойчиво</small>':r.candidate?'<small>Кандидат</small>':'')+
+            '</td>'+(part===0?'<td>'+number(r.rank)+'</td>':'')+'<td>'+signed(early.includes(null)?null:Math.min(...early))+'</td><td>'+bar+signed(late)+'</td></tr>';
+        });
+        if(part>=1&&part<=3){
+          const ref=['','5 свечей','Без фильтра','Точная цена'][part];
+          table.splice(part===1?1:0,0,'<tr><td>'+ref+'</td><td>База</td><td>База</td></tr>');
+        }
+        const note=ranges.length?'Устойчивые точки — '+ranges.join(', ')+'. Промежуточные значения не проверялись.':
+          batch.every(r=>r.blocks.every(b=>b.gain==null))?'Недостаточно данных для сравнения. Все варианты сохранены.':
+          part===0?'Устойчивых соседних порогов нет.':'Для подтверждения эффекта нужна статистическая проверка.';
+        target.innerHTML='<table><thead><tr><th>Вариант</th>'+(part===0?'<th>Место</th>':'')+
+          '<th>Подбор</th><th>Проверка</th></tr></thead><tbody>'+table.join('')+'</tbody></table>'+
+          '<p>'+note+'</p><p>Положительное число означает снижение ошибки прогноза. Прочерк — нет оценки.</p>'+
+          '<details class="calculation"><summary>Как получены оценки</summary><p>Подбор — минимум за три ранних блока. Проверка — отложенная часть с '+date(u.cuts[4])+
+          '. Для каждого блока указано общее покрытие из полного числа наблюдений. Индикаторы сравниваются каждый со своей базой.</p>'+
+          batch.map(r=>'<details><summary>'+label(r)+'</summary>'+
+            (r.reason?'<p>'+escaped(r.reason)+'</p>':'')+r.blocks.map(b=>
+              '<details><summary>'+(b.block===4?'Отложенная часть':'Блок '+b.block)+' · выигрыш '+number(b.gain)+' · '+b.common+' из '+b.total+'</summary>'+
+              row('Ошибка базы / варианта',number(b.baseLoss)+' / '+number(b.loss))+
+              row('Выигрыш на парном покрытии',signed(b.pairGain))+
+              row('Собственное / парное / общее покрытие',[b.available,b.matched,b.common].join(' / '))+
+              row('Группы / без полной разметки',b.groups+' / '+b.unmarked)+
+              (b.reason?'<p>'+escaped(b.reason)+'</p>':'')+fields(b.excluded)+fields(b.sensitivity)+
+              b.pairs.map(p=>{
+                const a=u.anchors[p.id],f=mapping.get(p.id);
+                const candle=scale.samples[a.sample].bar;
+                const price=bar=>[bar.open,bar.high,bar.low,bar.close].map(number).join(' / ');
+                return '<details><summary>'+date(a.time)+' · группа '+p.group+(p.common?'':' · только пара')+'</summary>'+
+                  row('Правила',escaped(card.rules||result.structure.rules))+
+                  row('Признак · база / вариант',number(p.reference)+' / '+number(p.observed))+
+                  row('Контекст',escaped(p.context||'—'))+
+                  row('Свеча / запись',a.sample+' / '+a.source)+row('Прогноз доступен',date(a.decision))+
+                  row('Старт · O / H / L / C',price(candle))+
+                  row('Событие известно',date(a.eventKnown))+
+                  (f.sample!==a.sample&&f.sample>=0?row('Свеча признаков · '+f.sample,price(scale.samples[f.sample].bar)):'')+
+                  '<details><summary>Свечи исхода</summary>'+scale.samples.slice(a.sample+1,a.sample+1+a.slice.h)
+                    .map(x=>row(date(x.bar.time),price(x.bar))).join('')+'</details>'+
+                  row('Вероятность базы / варианта',number(p.forecast.base)+' / '+number(p.forecast.value))+
+                  row('Исход',a.answer?'Да':'Нет')+row('Известен к',date(a.known))+
+                  row('RSI / ATR, %',number(f.indicators.rsi)+' / '+number(f.indicators.relative))+'</details>';
+              }).join('')+'</details>').join('')+'</details>').join('')+'</details>';
+      }
+      slice.onchange=display;
+      display();
+    }
     function showEpisodes(scale) {
       const study=result.episodes, data=study?.scales[scale.name];
       if(!data) return;
@@ -1186,6 +1298,7 @@
     function paint() {
       const s=scales[selected], bars=s.samples.slice(-56).map(t=>t.bar), price=bars.at(-1)?.close;
       showEpisodes(s);
+      showUtility(s);
       const active=s.zones.filter(z=>z.until==null && z.rule===zones.value);
       function nearest(top) {
         return active.filter(z=>z.top===top && (top?z.upper>=price:z.lower<=price))
@@ -1624,7 +1737,7 @@
     progress.innerHTML = `<div class="pxrow"><div><div class="pxsub">${escaped(p.symbol)} · ${escaped(p.side)} &nbsp; / &nbsp; ${period(p)} · МСК</div></div>
       <span class="pxflag" style="color:${colors[color]}">${escaped(run.conclusion && status===states.MarketReady?'Исследование завершено':status)}</span></div>
       ${stages}<div class="pxbox" style="margin-top:16px"><div class="pxrow"><strong>${preparing?'Подготовка истории':'Координатор'}</strong>
-      <span>${known ? run.done+' из '+run.total+(run.stage===2?' масштабов · ':' эпизодов · ')+percent+'%' : ''}</span></div>
+      <span>${known ? run.done+' из '+run.total+(run.stage===2?' шагов · ':' эпизодов · ')+percent+'%' : ''}</span></div>
       <div style="font-size:16px;color:${color===3?colors[3]:'#f1f5fc'}">${escaped(action)}</div>
       ${info ? '<div class="pxsub">'+info+'</div>' : ''}
       ${known ? '<div class="pxbar"><div style="width:'+percent+'%"></div></div>' : ''}

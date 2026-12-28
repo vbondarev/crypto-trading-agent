@@ -81,10 +81,10 @@ public sealed partial class TechnicalFlowTests : TestDatabase
                     price, price + 1, price - 1, price, 1, ResearchContract.Source));
             }), token);
         }
-        run = (await store.Research.Change(run, run with
-        {
-            Session = "session", DataVersion = (await history.Reader.Revision(token)) + "-pin",
-        }, token))!;
+        var pinned = ComparisonPolicy.Pin(run with { DataVersion = (await history.Reader.Revision(token)) + "-pin" },
+            options, DateTimeOffset.UtcNow);
+        run = (await store.Research.Change(run, pinned with { Session = "session" }, token))!;
+        Assert.False(run.Comparison!.Exposed);
         async Task<string> Call(string name, object arguments)
         {
             var reply = await ResearchMcp.Invoke(run.Id, 1, "session", JsonSerializer.SerializeToElement(new
@@ -123,12 +123,21 @@ public sealed partial class TechnicalFlowTests : TestDatabase
             Assert.NotNull(await store.Research.Change(stored, done.Finish(ResearchStatus.MarketReady), token));
             return (run.Id, prior);
         }
+        var savedWidths = options.PercentZones;
+        options.PercentZones = [2];
+        Assert.Equal("error", await Call("technical", new { }));
+        Assert.Null((await store.Research.Read(run.Id, token))!.TechnicalDigest);
+        options.PercentZones = savedWidths;
         var summary = await Call("technical", new { });
         Assert.Equal(summary, await Call("technical", new { }));
         var data = JsonDocument.Parse(summary).RootElement;
         Assert.Equal(run.Id, data.GetProperty("run").GetString());
         Assert.True(data.GetProperty("newsGap").GetBoolean());
         var detail = JsonDocument.Parse(await Call("technical", new { scale = "M15", offset = 0 })).RootElement;
+        var utility = data.GetProperty("utility");
+        Assert.Equal(run.Comparison!.Request, utility.GetProperty("card").GetProperty("request").GetString());
+        Assert.Equal(0, utility.GetProperty("candidates").GetInt32());
+        Assert.NotEmpty(detail.GetProperty("utility").GetProperty("rows").EnumerateArray());
         Assert.Equal(100, detail.GetProperty("samples")[0].GetProperty("bar").GetProperty("close").GetDecimal());
         var outcomes = data.GetProperty("outcomes").EnumerateArray().Single(x => x.GetProperty("scale").GetString() == "M15");
         Assert.True(outcomes.GetProperty("depths").GetInt32() > 0);
@@ -156,7 +165,11 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         var accepted = TechnicalReport.Decode(saved);
         Assert.NotNull(accepted.Episodes);
         Assert.Equal(conclusion, accepted.Conclusion);
-        var legacy = accepted with { Episodes = null, Structure = accepted.Structure with { Rules = "structure-1" } };
+        Assert.NotNull(accepted.Utility);
+        Assert.Equal(accepted.Utility.Anchors.Length, accepted.Utility.Inventory.Values.Sum(v => v.Features.Length));
+        var v6 = accepted with { Utility = null };
+        Assert.Null(TechnicalReport.Decode(JsonSerializer.Serialize(v6, ResearchProtocol.Json)).Utility);
+        var legacy = accepted with { Episodes = null, Utility = null, Structure = accepted.Structure with { Rules = "structure-1" } };
         var legacyJson = JsonSerializer.Serialize(legacy, ResearchProtocol.Json);
         Assert.DoesNotContain("episodes", legacyJson);
         Assert.Null(TechnicalReport.Decode(legacyJson).Episodes);
