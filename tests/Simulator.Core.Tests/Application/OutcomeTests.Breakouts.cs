@@ -11,7 +11,7 @@ public sealed partial class OutcomeTests
     {
         var scale = Example(Enumerable.Range(0, 10).Select(i => Candle(i, 100)).ToArray());
         var depths = new[] { (0, 2), (2, 4), (4, 6), (7, 9) }.Select(pair =>
-            new Depth(0, 1, 1, 1, 1, new(pair.Item1, pair.Item2, null, "cutoff", 10), false, 0, pair.Item1)).ToArray();
+            new Depth(pair.Item1, 1, 1, 1, 1, new(pair.Item1, pair.Item2, null, "cutoff", 10), false, 0, pair.Item1)).ToArray();
         var rows = Connect([(scale, new Result(depths, [], [], [], [], []))], Token);
         Assert.Single(rows.Take(3).Select(x => x.Group).Distinct());
         Assert.NotEqual(rows[0].Group, rows[3].Group);
@@ -26,6 +26,50 @@ public sealed partial class OutcomeTests
         Assert.Single(facts.Depths);
         Assert.Empty(facts.Exits);
         Assert.Equal(2047, facts.Depths[0].Recovery.Length);
+    }
+
+    [Fact]
+    public void SeniorScaleSharesOneAnchorAcrossDisjointClocks()
+    {
+        var scale = Example(Candle(0, 99), Candle(1, 100), Candle(2, 98), Candle(3, 100)) with { Name = "D1" };
+        var options = Options();
+        options.Depths = [1, 2];
+        var result = Evaluate(scale, options, null, Token);
+        Assert.Equal(2, result.Depths.Length);
+        Assert.Single(Connect([(scale, result)], Token).Select(x => x.Group).Distinct());
+        var stale = scale with { Points = [new(-1, 3, 99, true, 1)] };
+        Assert.Empty(Evaluate(stale, options, null, Token).Depths);
+    }
+
+    [Fact]
+    public void DelayedPreviousBarCanStillProveCorridorAtTheClose()
+    {
+        var scale = Example(Candle(0, 95) with { Closed = 10, Known = 11 },
+            Candle(10, 102) with { Closed = 20, Known = 21 }) with
+        {
+            Interval = 10, Zones = [Level(0, false, 90), Level(1, true, 100)],
+        };
+        Assert.NotNull(Assert.Single(new Series(scale, null, Token).Breakouts(Options())).Return);
+    }
+
+    [Fact]
+    public void AccumulatedIncidenceReachesHalfBeforeAnyCensoring()
+    {
+        var scale = Example(Candle(0, 90), Candle(1, 90, 110), Candle(2, 90, 120),
+            Candle(3, 90), Candle(4, 90)) with
+        {
+            Points = [new(-4, 1, 110, true, 2), new(-3, 1, 120, true, 2),
+                new(-2, 2, 140, true, 2), new(-1, 4, 130, true, 2)],
+        };
+        var result = Evaluate(scale, Options(), new Delisting(5, 6, "official"), Token);
+        var curve = Assert.Single(result.Rates).Distribution;
+        Assert.Equal(1, curve.AtRisk[0].Delisted);
+        Assert.Equal(1, curve.AtRisk[0].Hits);
+        Assert.Equal(0.5m, curve.AtRisk[1].Probability);
+        Assert.Equal(2, curve.Q50);
+        Assert.Null(curve.Q75);
+        var missing = Evaluate(scale, Options(), null, Token);
+        Assert.NotNull(Assert.Single(missing.Rates).Distribution.Limitation);
     }
 
     [Theory]

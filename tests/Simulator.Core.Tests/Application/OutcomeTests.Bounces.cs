@@ -21,6 +21,23 @@ public sealed partial class OutcomeTests
         new(id, start, start + 1, 3, 0, above, false, false, null, []);
 
     [Fact]
+    public void DelayedPublicationSkipsOnlyPartialBarAndUsesLastKnownAtr()
+    {
+        var scale = Example(Candle(0, 102), Candle(1, 102) with { Known = 3, Atr = 30 },
+            Candle(2, 101.5m, 101.5m, 101, 101) with { Known = 4 }, Candle(3, 110), Candle(4, 102),
+            Candle(5, 102), Candle(6, 102), Candle(7, 103)) with
+        {
+            Zones = [Level(0, false, 100)], Contacts = [Contact(0, 2)],
+        };
+        var first = new Series(scale, null, Token).Bounces(Options()).First();
+        Assert.Equal(2, first.Atr);
+        var signal = first.Methods[1].Signal!;
+        Assert.Equal(7, signal.Through);
+        Assert.Equal(1.5m, signal.Favorable);
+        Assert.True(signal.Continued);
+    }
+
+    [Fact]
     public void SameTouchAndSecondaryClock()
     {
         var scale = Example(Candle(0, 102), Candle(1, 101.5m, 101.5m, 101, 101),

@@ -105,6 +105,14 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
             await methods.locator('summary').first().click();
             await methods.locator('details summary').first().click();
             await methods.getByText('Precision / Recall',{exact:true}).first().waitFor();
+            assert.match(await methods.innerText(),/неизвестен порядок/);
+            await methods.locator('details summary').nth(2).click();
+            assert.match(await methods.innerText(),/не определено \/ 0%/);
+            const bounce=panel.locator(':scope > details').filter({hasText:'Отскоки ·'}).first();
+            await bounce.locator('summary').first().click();
+            await bounce.locator('details summary').first().click();
+            assert.match(await bounce.innerText(),/После подтверждения/);
+            assert.match(await bounce.innerText(),/Цель [0-9]/);
             assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
           }
           await page.screenshot({path:'evidence/structure-archive-'+width+'.png',fullPage:true});

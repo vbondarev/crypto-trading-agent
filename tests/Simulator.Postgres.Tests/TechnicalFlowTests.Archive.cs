@@ -83,10 +83,14 @@ public sealed partial class TechnicalFlowTests
             {
                 await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, "technical-example.json"), view.GetRawText(), token);
             }
+            if (report.Episodes == null)
+            {
+                Assert.False(view.GetProperty("result").TryGetProperty("episodes", out _));
+            }
             var expected = JsonSerializer.Serialize(report);
             Assert.Equal(expected, JsonSerializer.Serialize(view.GetProperty("result").Deserialize<TechnicalReport>(JsonSerializerOptions.Web)));
             var grant = await Issue(id);
-            var other = runs.Single(r => r.Id != id);
+            var other = runs.First(r => r.Id != id);
             Assert.Equal(HttpStatusCode.NotFound,
                 (await coordinator.PostAsJsonAsync("/mcp/archive/" + other.Id, grant, token)).StatusCode);
             var response = await coordinator.PostAsJsonAsync("/mcp/archive/" + id, grant, token);

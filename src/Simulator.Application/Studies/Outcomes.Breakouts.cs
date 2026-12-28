@@ -30,7 +30,7 @@ internal static partial class Outcomes
                     wicks.Clear();
                     var bar = Bars[i];
                     var previous = Bars[i - 1];
-                    if (!Next(i) || previous.Known > bar.Time)
+                    if (!Next(i) || previous.Known >= bar.Closed)
                     {
                         pending.Clear();
                         blocked.Clear();

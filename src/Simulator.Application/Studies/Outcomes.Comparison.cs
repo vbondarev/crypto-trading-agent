@@ -9,7 +9,7 @@ internal static partial class Outcomes
         int Followed, int Achieved, decimal? Favorable, decimal? Adverse);
     internal sealed record Boundary(int Left, int Right, int Numerator, int Denominator, string State);
     internal sealed record Ranking(decimal? From, decimal? To, decimal At, int[][] Order);
-    internal sealed record Contrast(string Rule, int H, decimal B, int Total, int N, int[] Excluded,
+    internal sealed record Contrast(string Rule, int H, decimal B, int Total, int N, int[] Excluded, Dictionary<string, int>[] Reasons,
         Score[] Scores, Boundary[] Pairs, Ranking[] Order, decimal[][] Differences);
 
     internal static IEnumerable<Contrast> CompareBounces(Bounce[] rows, Scale scale, StructureOptions options)
@@ -29,6 +29,8 @@ internal static partial class Outcomes
     {
         var shared = rows.Where(x => set.All(k => x.Methods[k].Classification != null)).ToArray();
         var excluded = set.Select(k => rows.Count(r => r.Methods[k].Classification == null)).ToArray();
+        var reasons = set.Select(k => rows.Where(r => r.Methods[k].Classification == null)
+            .GroupBy(r => r.Methods[k].Reason ?? "order").ToDictionary(g => g.Key, g => g.Count())).ToArray();
         var n = shared.Length;
         var scores = new List<Score>();
         foreach (var k in set)
@@ -77,6 +79,6 @@ internal static partial class Outcomes
             }
             Rank(previous, null, previous + 1, 1);
         }
-        return new(rule, h, b, rows.Length, n, excluded, [.. scores], [.. pairs], [.. order], [.. differences]);
+        return new(rule, h, b, rows.Length, n, excluded, reasons, [.. scores], [.. pairs], [.. order], [.. differences]);
     }
 }

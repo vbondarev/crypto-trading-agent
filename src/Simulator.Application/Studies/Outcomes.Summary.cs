@@ -31,6 +31,7 @@ internal static partial class Outcomes
     internal static Link[] Connect(IEnumerable<(Scale Scale, Result Result)> inputs, CancellationToken token)
     {
         var rows = new List<Link>();
+        var anchors = new List<(int Row, int Root)>();
         foreach (var (scale, result) in inputs)
         {
             void Add(string kind, int index, int i, int last)
@@ -40,8 +41,14 @@ internal static partial class Outcomes
                 var legs = scale.Legs.Where(l => l.Start <= start && start < l.End).Select(l => l.Id).ToArray();
                 rows.Add(new(scale.Name, kind, index, start, end, legs, rows.Count));
             }
+            var pivots = new Dictionary<int, int>();
             for (var i = 0; i < result.Depths.Length; i++)
             {
+                var pivot = result.Depths[i].Pivot;
+                if (!pivots.TryAdd(pivot, rows.Count))
+                {
+                    anchors.Add((rows.Count, pivots[pivot]));
+                }
                 var watch = result.Depths[i].Recovery;
                 Add("depth", i, watch.Start, watch.Last);
             }
@@ -86,6 +93,10 @@ internal static partial class Outcomes
                     parent[Root(row.Group)] = Root(impulses[leg]);
                 }
             }
+        }
+        foreach (var (row, root) in anchors)
+        {
+            parent[Root(row)] = Root(root);
         }
         return rows.Select(r => r with { Group = Root(r.Group) }).ToArray();
     }

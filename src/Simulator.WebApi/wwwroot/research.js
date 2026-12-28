@@ -1135,8 +1135,10 @@
         g.distribution.rates.map(r=>row(r.h+' св. · да / нет / неизвестно',r.yes+' / '+r.no+' / '+r.unknown)+
           row('Известные · '+r.full+' наблюд.',pct(r.completeRate))+row('Полные окна · '+r.completeWindows,pct(r.fullRate))+row('Границы доли',pct(r.lower)+' – '+pct(r.upper))+
           row('С середины выборки',pct(r.laterHalf))).join('')+
+        (g.distribution.limitation?'<p>'+escaped(g.distribution.limitation)+'</p>':
+          row('Срок 25 / 50 / 75%',[g.distribution.q25,g.distribution.q50,g.distribution.q75].map(fmt).join(' / ')))+
         details('Под наблюдением',g.distribution.atRisk.map(r=>row('Свеча '+r.step+' · осталось '+r.remaining,
-          'исходов '+r.hits+' · делистингов '+r.delisted+' · обрывов '+r.lost)).join('')));
+          'исходов '+r.hits+' · делистингов '+r.delisted+' · обрывов '+r.lost+(r.probability==null?'':' · '+pct(r.probability)))).join('')));
       list('Откаты',data.depths,d=>details(when(d.recovery.start)+' · '+fmt(d.threshold)+'%',row('Опора',fmt(scale.points[d.pivot].price))+
         row('Глубина',fmt(d.percent)+'% · '+fmt(d.units)+' ATR')+row('До отметки',d.declineBars+' св.')+
         row('Восстановление',d.recovery.hit==null?'нет к концу наблюдения':when(d.recovery.hit)+' · '+d.recovery.delay+' св.')+
@@ -1150,15 +1152,21 @@
       list('Отскоки',matches,b=>details(when(b.start)+' · '+b.h+' св. · '+fmt(b.b)+' ATR',
         row('Цель',fmt(b.target))+row('Реакция',yes(b.reaction))+b.methods.map((m,i)=>row(names[i],
           (m.classification||'неизвестно')+' · '+when(m.signal?.index))+
-          (m.signal?row('После подтверждения',fmt(m.signal.favorable)+' · '+fmt(m.signal.percent)+'%'):'')).join('')));
+          (m.signal?row('После подтверждения',fmt(m.signal.favorable)+' · '+fmt(m.signal.percent)+'%')+row('Цель '+fmt(m.signal.goal),yes(m.signal.continued)):'')).join('')));
       const comparisons=data.comparisons.filter(c=>c.rule===rule);
       list('Сравнение подтверждений',comparisons,c=>details(c.h+' св. · '+fmt(c.b)+' ATR · '+c.scores.map(s=>names[s.method]).join(' / '),
         row('Общие касания',c.n+' из '+c.total)+row('Исключено по методам',c.excluded.join(' / '))+
+        (c.n===0?'<p>Нет общих известных касаний</p>':'')+
+        c.reasons.map((reasons,i)=>Object.entries(reasons).map(([k,n])=>row(names[c.scores[i].method]+' · '+
+          ({ATR:'нет ATR',order:'неизвестен порядок',incomplete:'неполное окно'})[k],n)).join('')).join('')+
         c.scores.map(s=>'<h4>'+names[s.method]+'</h4>'+row('TP / FP / FN / TN',[s.tp,s.fp,s.fn,s.tn].join(' / '))+
           row('Precision / Recall',pct(s.precision)+' / '+pct(s.recall))+
+          (c.n && s.tp+s.fp===0?'<p>Precision не определена · нет своевременных или ложных сигналов</p>':'')+
+          (c.n && s.tp+s.fn===0?'<p>Recall не определён · нет реакций</p>':'')+
           s.loss.map((v,i)=>{const w=settings?.costs?.[i];return row('Ошибка · '+(w?w.miss+':'+w.falseSignal:'вариант '+(i+1)),fmt(v))}).join('')+
           row('Задержка · свечи',fmt(s.delay))+row('Без сигнала / поздно',s.missing+' / '+s.late)+
           row('Продолжение',s.achieved+' из '+s.followed)+row('Ход по / против',fmt(s.favorable)+' / '+fmt(s.adverse))).join('')+
+        c.pairs.map((p,i)=>row('Δ '+names[p.left]+' − '+names[p.right],c.differences[i].map(fmt).join(' / '))).join('')+
         c.pairs.map(p=>row(names[p.left]+' / '+names[p.right],p.state==='equal'?'равны всегда':p.state==='none'?'нет положительной точки':'r = '+fmt(p.numerator/p.denominator))).join('')+
         c.order.map(o=>row(o.from===o.to?'r = '+fmt(o.at):fmt(o.from)+' < r < '+(o.to==null?'∞':fmt(o.to)),
           o.order.map(set=>set.map(k=>names[k]).join(' = ')).join(' &lt; '))).join('')));

@@ -72,9 +72,9 @@ internal static partial class Outcomes
                     first++;
                 }
                 // A delayed pivot cannot survive a gap or a strict overshoot before availability.
-                if (first >= Bars.Length || Index.TryGetValue(point.Time, out var anchor) &&
-                    (first <= anchor || ends[anchor] < first || Enumerable.Range(anchor + 1, first - anchor - 1)
-                        .Any(j => point.Top ? Bars[j].High > point.Price : Bars[j].Low < point.Price)))
+                var begin = Index.TryGetValue(point.Time, out var anchor) ? anchor + 1 : 0;
+                if (first >= Bars.Length || begin > first || ends[begin] < first ||
+                    Enumerable.Range(begin, first - begin).Any(j => point.Top ? Bars[j].High > point.Price : Bars[j].Low < point.Price))
                 {
                     continue;
                 }
@@ -130,7 +130,7 @@ internal static partial class Outcomes
     internal sealed record Risk(int Step, int Remaining, int Hits, int Delisted, int Lost, decimal? Probability);
     internal sealed record Frequency(int H, int Yes, int No, int Unknown, int Full, decimal? CompleteRate,
         decimal Lower, decimal Upper, decimal? LaterHalf, int CompleteWindows, decimal? FullRate);
-    internal sealed record Distribution(Frequency[] Rates, Risk[] AtRisk, int? Q25, int? Q50, int? Q75);
+    internal sealed record Distribution(Frequency[] Rates, Risk[] AtRisk, int? Q25, int? Q50, int? Q75, string? Limitation);
 
     internal static Distribution Describe(IEnumerable<Watch> observations, int[] horizons, bool independent = false)
     {
@@ -139,7 +139,14 @@ internal static partial class Outcomes
         var survival = 1m;
         var incidence = 0m;
         var risk = new List<Risk>();
-        var reliable = independent && items.All(x => x.Stop != "uncertain-order");
+        // No censoring through the last outcome needs no independence assumption.
+        var lastOutcome = items.Where(x => x.Hit != null || x.Stop == "delisted")
+            .Select(x => x.Length).DefaultIfEmpty(-1).Max();
+        var limitation = items.Any(x => x.Stop == "uncertain-order") ? "Порядок делистинга неизвестен" :
+            !independent && items.Any(x => x.Hit == null && x.Stop != "delisted" && x.Length < lastOutcome)
+                ? "Независимость прекращения наблюдения не подтверждена" :
+            lastOutcome < 0 ? "Нет подтверждённых исходов" : null;
+        var reliable = limitation == null;
         foreach (var row in items.GroupBy(x => x.Length).OrderBy(g => g.Key))
         {
             var hits = row.Count(x => x.Hit.HasValue);
@@ -168,6 +175,6 @@ internal static partial class Outcomes
                 (decimal)yes / items.Length, 1m - (decimal)no / items.Length,
                 Rate(full.Where(x => x.Start >= medianStart).ToArray(), h), windows.Length, Rate(windows, h)));
         }
-        return new([.. rates], [.. risk], Quantile(0.25m), Quantile(0.5m), Quantile(0.75m));
+        return new([.. rates], [.. risk], Quantile(0.25m), Quantile(0.5m), Quantile(0.75m), limitation);
     }
 }
