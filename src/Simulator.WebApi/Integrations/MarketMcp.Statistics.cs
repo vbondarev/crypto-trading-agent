@@ -110,6 +110,37 @@ internal sealed partial class MarketMcp
             return (null, "offset");
         }
         var saved = run.Statistics;
+        if (!submit && (args.TryGetProperty("key", out _) || args.TryGetProperty("attempt", out _) || args.TryGetProperty("id", out _)))
+        {
+            if (saved == null || !Fields(args, "key", "attempt", "id") || Field(args, "key") is not { } key ||
+                Field(args, "id") != saved.Id || !args.TryGetProperty("attempt", out var previous) ||
+                previous.ValueKind != JsonValueKind.Number || !previous.TryGetInt32(out var attempt) || attempt is < 1 or > 2)
+            {
+                return (null, "attempt");
+            }
+            var accepted = Array.IndexOf(saved.Keys, key);
+            if (accepted >= 0)
+            {
+                if (accepted != attempt)
+                {
+                    return (null, "attempt");
+                }
+                if (accepted + 1 < saved.Attempt)
+                {
+                    // Возвращаем именно номер, закреплённый за этим ключом.
+                    return (JsonSerializer.Serialize(new { saved.Id, attempt = accepted + 1, currentAttempt = saved.Attempt,
+                        replayed = true }, ResearchProtocol.Json), null);
+                }
+                if (saved.State == "retry")
+                {
+                    return (RetryMessage(saved), null);
+                }
+            }
+            else if (saved.State != "retry" || attempt != saved.Attempt)
+            {
+                return (null, "attempt");
+            }
+        }
         if (!submit && args.TryGetProperty("proposal", out _))
         {
             if (saved?.Verdict != null || args.EnumerateObject().Count() != 1 || Field(args, "proposal") is not { } proposal)
@@ -134,7 +165,9 @@ internal sealed partial class MarketMcp
             {
                 return (null, "configuration");
             }
-            var next = Begin(run, args);
+            // После обрыва HTTP или остановки процесса запись running остаётся на месте.
+            // Здесь у запроса уже исключительный доступ к расчёту этого поколения.
+            var next = saved?.State == "running" && saved.Generation == run.Generation ? saved : Begin(run, args);
             if (next == null)
             {
                 return saved?.State == "retry" && !args.TryGetProperty("key", out _)
@@ -170,9 +203,16 @@ internal sealed partial class MarketMcp
                 run = calculated;
                 log.Write(Operation.StatisticsCalculated, run);
             }
+            catch (OperationCanceledException)
+            {
+                // Отмена транспорта не подтверждает временный отказ. Принятая в журнале
+                // отмена самого исследования отдельно исключает запись и возобновление.
+                log.Write(Operation.StatisticsCancelled, active);
+                throw;
+            }
             catch (Exception ex)
             {
-                var temporary = ex is TimeoutException or OperationCanceledException or System.Data.Common.DbException { IsTransient: true };
+                var temporary = ex is TimeoutException or System.Data.Common.DbException { IsTransient: true };
                 var retry = temporary && next.Attempt < 3;
                 var failure = next with { State = retry ? "retry" : "failed", Failure = temporary ? "Временный отказ" : "Ошибка статистики" };
                 var pending = active with { Statistics = failure, Action = failure.Failure };
@@ -221,12 +261,6 @@ internal sealed partial class MarketMcp
             }
             log.Write(Operation.StatisticsAccepted, run);
             return ("accepted", null);
-        }
-        if ((args.TryGetProperty("key", out _) || args.TryGetProperty("id", out _) || args.TryGetProperty("attempt", out _)) && (Field(args, "key") != saved.Key ||
-            Field(args, "id") != saved.Id || !args.TryGetProperty("attempt", out var prior) ||
-            prior.ValueKind != JsonValueKind.Number || !prior.TryGetInt32(out var n) || n != saved.Attempt - 1))
-        {
-            return (null, "attempt");
         }
         var tests = HypothesisCatalog.Enumerate(run.Conditions.Symbol, result.Settings).ToArray();
         var ordered = Enumerable.Range(0, tests.Length).OrderBy(i => result.Cards.GetValueOrDefault(i)?.Outcome ?? 3)

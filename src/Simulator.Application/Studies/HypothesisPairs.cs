@@ -13,7 +13,10 @@ internal static partial class HypothesisPairs
     }
 
     internal sealed record Series(int Total, Observation[] Pairs, Dictionary<string, int> Excluded,
-        string[] Warnings, string[]? Evidence = null);
+        string[] Warnings, string[]? Evidence = null)
+    {
+        public string[] Instability { get; init; } = [];
+    }
 
     internal static decimal?[] RsiValues(InferenceOptions p, Scale scale, List<Bar> bars, ComparisonFeatures.Values[] values,
         int i, long decision)
@@ -66,6 +69,7 @@ internal static partial class HypothesisPairs
         private readonly CancellationToken token;
         public Dictionary<int, int> Groups { get; }
         public Outcomes.Link[] Links { get; }
+        public LevelLog[] Decisions { get; }
         public Anchor[] Anchors => utility.Anchors;
         public long[] Cuts => utility.Cuts;
         public int AllGroups(Comparisons.Slice slice) => slices[slice].Where(a => a.Time >= Cuts[1])
@@ -115,6 +119,7 @@ internal static partial class HypothesisPairs
             }
             var ends = report.Scales.SelectMany(s => s.Legs).ToDictionary(l => l.Id, l => l.End);
             frames = Enumerable.Range(1, 4).Select(b => new Frame([.. Anchors], Cuts[b], Cuts[b + 1], token, ends)).ToArray();
+            Decisions = report.Scales.SelectMany(PrepareLevels).ToArray();
             polluted = frames.Select(frame => Anchors.Where(a => frame.Training(a.Id)).Select(a => Groups[a.Id]).ToHashSet()).ToArray();
         }
 
@@ -191,11 +196,12 @@ internal static partial class HypothesisPairs
                     }
                 }
             }
+            var instability = new HashSet<string>();
             if (test.Variant == Products[1])
             {
-                NewsChecks(observations, warnings, evidence);
+                NewsChecks(news, observations, Groups, policy.MinGroups, warnings, evidence, instability);
             }
-            return new(total, [.. observations], exclusions, [.. warnings], [.. evidence]);
+            return new(total, [.. observations], exclusions, [.. warnings], [.. evidence]) { Instability = [.. instability] };
         }
     }
 

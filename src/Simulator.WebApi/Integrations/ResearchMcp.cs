@@ -1,9 +1,14 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 
 namespace Simulator.WebApi.Integrations;
 
 internal static class ResearchMcp
 {
+    // Состояние попытки устойчиво в PostgreSQL. В пределах процесса повторная доставка
+    // ждёт освобождения вычислителя и заново читает журнал без повторного запуска.
+    private static readonly ConcurrentDictionary<(string Run, int Generation), TaskCompletionSource> Calculating = new();
+
     internal static string ContextText(Research run) => ResearchProtocol.ContextText(run);
 
     internal static async Task<IResult> Invoke(string id, int generation, string session, JsonElement body,
@@ -15,28 +20,51 @@ internal static class ResearchMcp
                 or "statistics" or "submitStatistics" && body.TryGetProperty("id", out var call) &&
             parameters.TryGetProperty("arguments", out var args))
         {
-            if (await store.Read(id, token) is not { Active: true, Cancelling: false, DataVersion: not null, ContextRead: true } run ||
-                run.Session != session || run.Generation != generation || await store.Access(id, token) == null)
+            if (name.GetString() is "statistics" or "submitStatistics")
             {
-                return Results.NotFound();
+                var key = (id, generation);
+                var owner = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                while (Calculating.GetOrAdd(key, owner) is { } pending && pending != owner)
+                {
+                    await pending.Task.WaitAsync(token);
+                }
+                try
+                {
+                    return await Dispatch();
+                }
+                finally
+                {
+                    Calculating.TryRemove(key, out _);
+                    owner.SetResult();
+                }
             }
+            return await Dispatch();
 
-            if (run.Statistics is { State: "running" } inflight && inflight.Generation == generation)
+            async Task<IResult> Dispatch()
             {
-                return Results.Conflict();
-            }
-            if (name.GetString() is "history" or "market" or "events" or "technical" or "statistics")
-            {
-                var receipt = new Research.Disclosure(run.Version, DateTimeOffset.UtcNow, generation,
-                    name.GetString()!, ResearchProtocol.Hash(args.GetRawText()), run.DataVersion);
-                if (await store.Change(run, run with { Issued = receipt }, token) is not { } recorded)
+                if (await store.Read(id, token) is not { Active: true, Cancelling: false, DataVersion: not null, ContextRead: true } run ||
+                    run.Session != session || run.Generation != generation || await store.Access(id, token) == null)
+                {
+                    return Results.NotFound();
+                }
+
+                if (name.GetString() is not ("statistics" or "submitStatistics") && Calculating.ContainsKey((id, generation)))
                 {
                     return Results.Conflict();
                 }
-                run = recorded;
+                if (name.GetString() is "history" or "market" or "events" or "technical" or "statistics")
+                {
+                    var receipt = new Research.Disclosure(run.Version, DateTimeOffset.UtcNow, generation,
+                        name.GetString()!, ResearchProtocol.Hash(args.GetRawText()), run.DataVersion);
+                    if (await store.Change(run, run with { Issued = receipt }, token) is not { } recorded)
+                    {
+                        return Results.Conflict();
+                    }
+                    run = recorded;
+                }
+                return name.GetString() == "history" ? await access.Query(run, call, args, token)
+                    : await market.Invoke(run, call, name.GetString()!, args, token);
             }
-            return name.GetString() == "history" ? await access.Query(run, call, args, token)
-                : await market.Invoke(run, call, name.GetString()!, args, token);
         }
 
         return await Process(id, generation, session, body, store, researchNews, log, market, 3, token);

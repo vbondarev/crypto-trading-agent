@@ -1,4 +1,8 @@
+using System.Text.Json;
+
 namespace Simulator.Application.Studies;
+
+using Research = Simulator.Contracts.Studies.Research;
 
 internal sealed class InferenceOptions
 {
@@ -24,6 +28,19 @@ internal sealed class InferenceOptions
     public int CoveredReports { get; set; } = -1;
     public bool StructuralBreak { get; set; }
     public bool DependenceVerified { get; set; }
+
+    // Исключаем только сам ключ. Не меняем общие настройки во время проверки.
+    internal static string ProfileKey(Research run, StructureOptions options, int m)
+    {
+        var settings = options.WithWidth(options.Window);
+        settings.Inference = (InferenceOptions)options.Inference.MemberwiseClone();
+        settings.Inference.Profile = "";
+        return ResearchProtocol.Hash(JsonSerializer.Serialize(new
+        {
+            HypothesisCatalog.Version, ResearchContract.Source, run.ApiVersion, run.MethodologyVersion,
+            run.InstructionVersion, run.DataVersion, run.Conditions, m, HypothesisReport.Result.Alpha, settings,
+        }, ResearchProtocol.Json));
+    }
 
     internal bool Valid => AgeBars > 0 && Misses > 0 && ControlDistance is > 0 and < 1 &&
         ControlMargin is >= 0 and <= 1 && RsiLow >= 0 && RsiLow < RsiHigh && RsiHigh <= 100;

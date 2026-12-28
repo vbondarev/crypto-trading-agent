@@ -978,7 +978,7 @@
   const api = '/api/v1/research';
   const cancel = find('#cancel');
   const progress = find('#progress-output');
-  const stageNames = ['Анализ рынка','Анализ событий','Технический анализ','Гипотезы и выводы'];
+  const stageNames = statistical => ['Анализ рынка','Анализ событий','Технический анализ',statistical?'Гипотезы и выводы':'Итоговые выводы'];
   const colors = ['#a2aec3','#72d9a8','#92adff','#ff98a7','#fcd34d'];
   const labels = ['○　Ожидает','✓　Завершён','●　Выполняется','!　Ошибка','Ⅱ　Выполняется · пауза'];
   const date = value => new Date(value).toLocaleString('ru-RU', {
@@ -1057,7 +1057,7 @@
     const fallback=[...new Set(scales.flatMap(s=>s.zones.map(z=>z.rule)))].filter(k=>k!=='exact');
     root.innerHTML=`
       <div class="pxrow"><h2 tabindex="-1">Технический анализ · ${escaped(symbol)}</h2><span>Срез на ${date(end)} МСК</span></div>
-      ${navigate?'<div class="pxgrid">'+stageNames.map((name,i)=>'<div class="pxbox"><strong>'+name+'</strong>'+(i===1 && result.newsGap?'Неполное покрытие':'✓ Завершён')+'</div>').join('')+'</div>':''}
+      ${navigate?'<div class="pxgrid">'+stageNames(statistics).map((name,i)=>'<div class="pxbox"><strong>'+name+'</strong>'+(i===1 && result.newsGap?'Неполное покрытие':'✓ Завершён')+'</div>').join('')+'</div>':''}
       ${result.newsGap?'<p class="limitations">Покрытие новостей неполное. '+(scales.some(s=>s.warning)?'Есть ограничения истории свечей.':'Свечи периода доступны.')+'</p>':''}
       <div class="structure-grid">
         <section class="pxbox"><div class="pxrow"><h3>Цена и уровни</h3><div class="scales">${scales.map(s=>`<button type="button">${escaped(s.name)}</button>`).join('')}</div></div>
@@ -1832,7 +1832,7 @@
       status === states.Recovery ? 4 : status === states.Cancelled ? 0 : run.active ? 2 : 1;
     const known = run.total > 0 && run.done != null && run.done >= 0 && run.done <= run.total;
     const percent = known ? Math.round(run.done * 100 / run.total) : null;
-    const stages = run.stage >= 0 ? '<div class="pxgrid">' + stageNames.map((name,i) => {
+    const stages = run.stage >= 0 ? '<div class="pxgrid">' + stageNames(run.apiVersion==='v8-hypotheses').map((name,i) => {
       const k = i < run.stage || status === states.Completed ? 1 : i === run.stage ? color : 0;
       return `<div class="pxbox" style="border-color:${k>1?colors[k]:'#293547'}"><strong>${name}</strong><span style="color:${colors[k]}">${labels[k]}</span></div>`;
     }).join('') + '</div>' : '';
@@ -1887,7 +1887,7 @@
     find('#history').innerHTML = '<thead><tr>'+columns.map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>{
       const p=r.conditions, fail=r.state===states.Error, open=opened===r.id;
       const partial = r.results.map(escaped).join(', ');
-      const details = fail ? '<b>Этап — '+(stageNames[r.stage] || 'запуск координатора')+'</b><br><span style="color:#ffb1bd">'+escaped(r.reason)+'</span>' + (partial ? '<br>'+partial : '') :
+      const details = fail ? '<b>Этап — '+(stageNames(r.apiVersion==='v8-hypotheses')[r.stage] || 'запуск координатора')+'</b><br><span style="color:#ffb1bd">'+escaped(r.reason)+'</span>' + (partial ? '<br>'+partial : '') :
         partial || 'Ни одна стратегия не прошла отбор.';
       return `<tr data-row="${i}"><td><button aria-expanded="${open}"><span class="arrow">${open?'⌄':'›'}</span>${escaped(p.symbol)}</button></td>
         <td>${escaped(p.side)}</td><td>${period(p)}</td><td>${date(r.finished)}</td><td>${fail||r.state===states.MarketReady?'—':r.results.length}</td>

@@ -9,7 +9,7 @@ internal static partial class HypothesisPairs
 
     internal sealed partial class Population
     {
-        private Dictionary<int, Factors> Variables(List<Anchor> rows, Test test)
+        internal Dictionary<int, Factors> Variables(List<Anchor> rows, Test test)
         {
             var result = new Dictionary<int, Factors>();
             foreach (var a in rows)
@@ -33,7 +33,7 @@ internal static partial class HypothesisPairs
                         continue;
                     }
                     x = v.Rsi;
-                    z = f.ExtraRsi[Array.IndexOf(RsiRules, test.Variant)];
+                    z = f.ExtraRsi?[Array.IndexOf(RsiRules, test.Variant)];
                     stratum += $"/{trend}/{timing}/{v.PriceSign}/{v.RsiSign}";
                 }
                 else
@@ -153,25 +153,37 @@ internal static partial class HypothesisPairs
             return new(a.Id, left, right, (left - y) * (left - y), (right - y) * (right - y),
                 FormattableString.Invariant($"{current.Stratum} · x={current.X}, z={current.Z}, n={past.Length}"), Cluster: current.Cluster);
         }
+    }
 
-        private void NewsChecks(List<Observation> rows, HashSet<string> warnings, List<string> evidence)
+    internal static void NewsChecks(NewsAnalysis.Report news, List<Observation> rows, Dictionary<int, int> groups,
+        int minGroups, HashSet<string> warnings, List<string> evidence, HashSet<string> instability)
+    {
+        if (news.Coverage.Length == 0 || news.Coverage.Any(c => !c.Contains(news.Start, news.End)))
         {
-            if (news.Coverage.Length == 0 || news.Coverage.Any(c => !c.Contains(news.Start, news.End)))
+            warnings.Add("Неполное покрытие новостей");
+        }
+        var full = rows.GroupBy(r => groups[r.Id]).Select(g => g.Average(r => r.Gain)).ToArray();
+        if (full.Length == 0)
+        {
+            warnings.Add("Нет сопоставимых событий");
+            return;
+        }
+        var sign = Math.Sign(full.Average());
+        foreach (var group in rows.GroupBy(r => r.Cluster))
+        {
+            var entry = news.Events.First(e => e.Fact.Key == group.Key);
+            var remaining = rows.Where(r => r.Cluster != group.Key).GroupBy(r => groups[r.Id])
+                .Select(g => g.Average(r => r.Gain)).ToArray();
+            if (entry.Mixed || entry.Reaction.Controls < 2 || entry.Reaction.Placebo == null ||
+                remaining.Length < Math.Max(2, minGroups))
             {
-                warnings.Add("Неполное покрытие новостей");
+                warnings.Add("Нет чистого события, контроля, плацебо или достаточного числа групп без кластера");
             }
-            foreach (var group in rows.GroupBy(r => r.Cluster))
+            else if (Math.Sign(remaining.Average()) != sign)
             {
-                var entry = news.Events.First(e => e.Fact.Key == group.Key);
-                var remaining = rows.Where(r => r.Cluster != group.Key).GroupBy(r => Groups[r.Id])
-                    .Select(g => g.Average(r => r.Gain)).ToArray();
-                if (entry.Mixed || entry.Reaction.Controls < 2 || entry.Reaction.Placebo == null || remaining.Length < policy.MinGroups ||
-                    remaining.Length == 0 || Math.Sign(remaining.Average()) != Math.Sign(rows.GroupBy(r => Groups[r.Id]).Average(g => g.Average(r => r.Gain))))
-                {
-                    warnings.Add("Нет контроля, плацебо или устойчивости без кластера");
-                }
-                evidence.Add(FormattableString.Invariant($"{entry.Fact.Time} · контроль {entry.Reaction.Controls}, плацебо {entry.Reaction.Placebo?.Price}, без кластера {remaining.Cast<decimal?>().Average()}"));
+                instability.Add("Знак не сохраняется после исключения кластера событий");
             }
+            evidence.Add(FormattableString.Invariant($"{entry.Fact.Time} · контроль {entry.Reaction.Controls}, плацебо {entry.Reaction.Placebo?.Price}, без кластера {remaining.Cast<decimal?>().Average()}"));
         }
     }
 

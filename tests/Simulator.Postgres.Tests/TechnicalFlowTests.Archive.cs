@@ -79,9 +79,20 @@ public sealed partial class TechnicalFlowTests
             var view = await browser.GetFromJsonAsync<JsonElement>(path, token);
             Assert.Equal(report.Structure.Configuration == Options(window).Fingerprint,
                 view.GetProperty("labels").ValueKind == JsonValueKind.Object);
+            var legacy = report.Structure.Configuration == "v7-fingerprint";
+            if (legacy)
+            {
+                Assert.False(view.TryGetProperty("statistics", out _));
+                Assert.DoesNotContain("extraRsi", view.GetProperty("result").GetRawText());
+            }
             if (window == 3 && id == runs[0].Id && Environment.GetEnvironmentVariable("EXPORT_SYNTHETIC_STRUCTURE") == "1")
             {
                 await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, "technical-example.json"), view.GetRawText(), token);
+                foreach (var section in new[] { "market", "events" })
+                {
+                    var data = await browser.GetStringAsync($"/api/v1/research/{id}/{section}", token);
+                    await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, section + "-example.json"), data, token);
+                }
             }
             if (report.Episodes == null)
             {
@@ -94,7 +105,13 @@ public sealed partial class TechnicalFlowTests
             Assert.Equal(HttpStatusCode.NotFound,
                 (await coordinator.PostAsJsonAsync("/mcp/archive/" + other.Id, grant, token)).StatusCode);
             var response = await coordinator.PostAsJsonAsync("/mcp/archive/" + id, grant, token);
-            Assert.Equal(expected, JsonSerializer.Serialize(TechnicalReport.Decode(await response.Content.ReadAsStringAsync(token))));
+            var body = await response.Content.ReadAsStringAsync(token);
+            Assert.Equal(expected, JsonSerializer.Serialize(TechnicalReport.Decode(body)));
+            if (legacy)
+            {
+                Assert.DoesNotContain("extraRsi", body);
+                Assert.False(JsonSerializer.Deserialize<JsonElement>(body).TryGetProperty("statistics", out _));
+            }
             Assert.Equal(HttpStatusCode.NotFound,
                 (await coordinator.PostAsJsonAsync("/mcp/archive/" + id, grant, token)).StatusCode);
         }

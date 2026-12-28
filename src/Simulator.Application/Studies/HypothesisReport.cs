@@ -25,6 +25,7 @@ internal static class HypothesisReport
     {
         public const decimal Alpha = 0.05m;
         public int Sufficient => Count - Counts[3];
+        public LevelLog[] Decisions { get; init; } = [];
     }
 
     internal static Result Evaluate(Research run, Comparisons.Study study, PriceStructure.Report structure, Outcomes.Study events,
@@ -51,7 +52,7 @@ internal static class HypothesisReport
             limits.Add("Зависимость не обоснована или выявлен структурный разрыв");
         }
         if (!Qualified(110, settings.CompleteReports, settings.FalseReports, settings.CoveredReports) ||
-            settings.Profile != FormattableString.Invariant($"{HypothesisCatalog.Version}/{run.Conditions.Symbol}/{m}/{settings.BlockMilliseconds}/{settings.Repeats}"))
+            settings.Profile != InferenceOptions.ProfileKey(run, options, m))
         {
             limits.Add("Нет подтверждённой калибровки для этого профиля");
         }
@@ -155,11 +156,12 @@ internal static class HypothesisReport
             var permitted = !filter || useful > 0 && (decimal)lost / useful <= settings.LossLimit &&
                 estimates.All(e => e.Loss?.High <= settings.LossLimit);
             var outcome = Decide(estimates, parts.Concat(checks.Values).OfType<decimal>().ToArray(),
-                policy.Effect, limits.Count != 0 || reasons.Count != 0, permitted);
+                policy.Effect, limits.Count != 0 || reasons.Count != 0, permitted, series.Instability.Length > 0);
             if (!permitted && useful > 0 && settings.LossLimit != null)
             {
                 reasons.Add("Потери полезных уровней не прошли ограничение");
             }
+            reasons.AddRange(series.Instability);
             if (outcome != 3)
             {
                 reasons.Add(outcome switch
@@ -175,15 +177,19 @@ internal static class HypothesisReport
                 parts, checks, lost, useful, estimates, series.Excluded, observations, series.Evidence ?? []) { Marked = markedCount });
         }
         return new(run.Id, run.DataVersion!, HypothesisCatalog.Version, run.TechnicalDigest!, mode, [.. limits], options,
-            m, catalog.Length, counts, cards, grids, population.Groups);
+            m, catalog.Length, counts, cards, grids, population.Groups) { Decisions = population.Decisions };
     }
 
-    internal static int Decide(Estimate[] intervals, decimal[] signs, decimal delta, bool insufficient, bool permitted)
+    internal static int Decide(Estimate[] intervals, decimal[] signs, decimal delta, bool insufficient, bool permitted, bool unstable = false)
     {
         if (insufficient || delta <= 0 || signs.Length < 4 || intervals.Length != 3 ||
             intervals.Any(i => i.Reason != null || i.Effect == null))
         {
             return 3;
+        }
+        if (unstable)
+        {
+            return 1;
         }
         if (permitted && signs.All(x => x > 0) && intervals.All(i => i.Effect!.Low > delta))
         {

@@ -66,7 +66,7 @@ internal static class BlockInference
         var data = blocks.Select(block =>
         {
             var list = block.Groups.Where(values.ContainsKey).Select(g => values[g]).ToArray();
-            return (Sum: (double)list.Sum(v => v.Effect), N: list.Length, Lost: list.Sum(v => v.Lost), Useful: list.Sum(v => v.Useful));
+            return (Sum: list.Sum(v => v.Effect), N: list.Length, Lost: list.Sum(v => v.Lost), Useful: list.Sum(v => v.Useful));
         }).ToArray();
         var count = data.Count(b => b.N > 0);
         Estimate Reject(string reason) => new(length, count, null, null, reason);
@@ -79,15 +79,15 @@ internal static class BlockInference
         {
             return Reject($"Недостаточен бюджет · нужно от {4000L * m} повторов, задано {b}");
         }
-        var effects = new double[b];
-        var losses = checkLoss ? new double[b] : [];
+        var effects = new decimal[b];
+        var losses = checkLoss ? new decimal[b] : [];
         Interval? first = null;
         Interval? limit = null;
         bool Stable(Interval a, Interval v) => Math.Max(Math.Abs(a.Low - v.Low), Math.Abs(a.High - v.High)) <= options.Tolerance;
-        Interval? Bounds(double[] sorted)
+        Interval? Bounds(decimal[] sorted)
         {
             Array.Sort(sorted);
-            return sorted[^1] - sorted[0] < 1e-14 ? null : new((decimal)sorted[ranks.Low - 1], (decimal)sorted[ranks.High - 1]);
+            return sorted[^1] == sorted[0] ? null : new(sorted[ranks.Low - 1], sorted[ranks.High - 1]);
         }
         for (var pass = 0; pass < 2; pass++)
         {
@@ -98,7 +98,7 @@ internal static class BlockInference
                 {
                     token.ThrowIfCancellationRequested();
                 }
-                var sum = 0d;
+                var sum = 0m;
                 var n = 0;
                 var lost = 0;
                 var useful = 0;
@@ -117,7 +117,7 @@ internal static class BlockInference
                 effects[i] = sum / n;
                 if (checkLoss)
                 {
-                    losses[i] = (double)lost / useful;
+                    losses[i] = (decimal)lost / useful;
                 }
             }
             var effect = Bounds(effects);
