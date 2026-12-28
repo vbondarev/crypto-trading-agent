@@ -103,16 +103,19 @@ internal static partial class Outcomes
                     {
                         token.ThrowIfCancellationRequested();
                         var next = Bars[++last];
-                        if (point.Top ? next.High >= point.Price : next.Low <= point.Price)
-                        {
-                            hit = last;
-                            break;
-                        }
-                        var extra = sign * (b.Close - (point.Top ? next.Low : next.High));
+                        var recovered = point.Top ? next.High >= point.Price : next.Low <= point.Price;
+                        // On the recovery bar only the open is known to precede an intrabar hit.
+                        var price = recovered ? next.Open : point.Top ? next.Low : next.High;
+                        var extra = sign * (b.Close - price);
                         if (extra > adverse)
                         {
                             adverse = extra;
                             bottom = last;
+                        }
+                        if (recovered)
+                        {
+                            hit = last;
+                            break;
                         }
                     }
                     foreach (var depth in reached)

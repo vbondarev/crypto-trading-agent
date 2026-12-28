@@ -29,6 +29,30 @@ public sealed partial class OutcomeTests
         Assert.Equal(2, facts[1].Percent);
     }
 
+    [Theory]
+    [InlineData(true, 90, 8, 1)]
+    [InlineData(false, 110, 8, 1)]
+    [InlineData(true, 100, 0, 0)]
+    [InlineData(false, 99, 0, 0)]
+    public void RecoveryUsesOnlyProvenOpeningMove(bool top, int open, int adverse, int bottom)
+    {
+        var scale = Example(Candle(0, top ? 98 : 102), Candle(1, 100, 115, 85, open))
+            with { Points = [new(-2, 1, 100, top, 2)] };
+        var fact = Assert.Single(new Series(scale, null, Token).Pullbacks([2]));
+        Assert.Equal(1, fact.Recovery.Delay);
+        Assert.Equal((decimal)adverse, fact.Adverse);
+        Assert.Equal(bottom, fact.Bottom);
+    }
+
+    [Fact]
+    public void EarlierBottomSurvivesRecovery()
+    {
+        var scale = Example(Candle(0, 98), Candle(1, 92, 94, 88), Candle(2, 100, 100, 85, 90));
+        var fact = Assert.Single(new Series(scale, null, Token).Pullbacks([2]));
+        Assert.Equal(10m, fact.Adverse);
+        Assert.Equal(1, fact.Bottom);
+    }
+
     [Fact]
     public void FreshnessAndLateRecovery()
     {
