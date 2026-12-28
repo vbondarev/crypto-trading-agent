@@ -4,7 +4,10 @@ namespace Simulator.Application.Studies;
 
 internal static partial class PriceStructure
 {
-    internal sealed record Bar(long Time, long Closed, long Known, decimal Open, decimal High, decimal Low, decimal Close, decimal? Atr);
+    internal sealed record Bar(long Time, long Closed, long Known, decimal Open, decimal High, decimal Low, decimal Close, decimal? Atr)
+    {
+        public decimal? Volume { get; init; }
+    }
     internal sealed record Pivot(long Time, long Known, decimal Price, bool Top, decimal? Atr);
     internal sealed record Trend(int? High, int? Low, string State);
     internal sealed record Observation(Bar Bar, Trend Basic, Trend Filtered, decimal? FilterDistance,
@@ -77,7 +80,7 @@ internal static partial class PriceStructure
     };
 
     internal static Scale Calculate(string name, IEnumerable<Minute> candles, long start, long end,
-        StructureOptions options, int offset, CancellationToken token)
+        StructureOptions options, int offset, CancellationToken token, Action<Bar>? capture = null)
     {
         if (!options.Valid || start >= end)
         {
@@ -131,7 +134,8 @@ internal static partial class PriceStructure
             }
             var atr = count < options.Period ? (decimal?)null : count == options.Period ? sum / options.Period :
                 previous!.Atr + (range - previous.Atr) / options.Period;
-            var bar = new Bar(m.Opened, m.Closed, known, m.Open!.Value, high, low, m.Close.Value, atr);
+            var bar = new Bar(m.Opened, m.Closed, known, m.Open!.Value, high, low, m.Close.Value, atr) { Volume = m.Volume };
+            capture?.Invoke(bar);
             if (previous != null)
             {
                 zones.Observe(bar, previous.Close, m.Open!.Value, token);

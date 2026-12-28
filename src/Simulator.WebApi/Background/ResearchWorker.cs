@@ -3,7 +3,7 @@ using Simulator.DatabaseHosting.Integrations;
 namespace Simulator.WebApi.Background;
 
 internal sealed class ResearchWorker(ScopedOperation<IResearchJournal> operations, HistoryLoader history, MarketSource market,
-    CoordinatorClient coordinator, ResearchJournal log, ResearchWorkerOptions options) : BackgroundService
+    CoordinatorClient coordinator, ResearchJournal log, ResearchWorkerOptions options, StructureOptions structure) : BackgroundService
 {
     private sealed class Job(HistoryDownload loader) : IDisposable
     {
@@ -162,7 +162,7 @@ internal sealed class ResearchWorker(ScopedOperation<IResearchJournal> operation
                 {
                     return run.Finish(ResearchStatus.Error, "Несовместимая версия API. Начните новый запуск.");
                 }
-                return await market.Load(run, token, loader.Pages);
+                return await market.Load(ComparisonPolicy.Pin(run, structure, DateTimeOffset.UtcNow), token, loader.Pages);
             }
 
             return await loader.Step(run, token);

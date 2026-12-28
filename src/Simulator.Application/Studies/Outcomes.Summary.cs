@@ -63,6 +63,11 @@ internal static partial class Outcomes
                 Add("exit", i, x.Start, Math.Max(x.Return?.Last ?? x.Start, x.Paths.Select(p => p.Last).DefaultIfEmpty(x.Start).Max()));
             }
         }
+        return Components(rows, anchors, token);
+    }
+
+    internal static Link[] Components(List<Link> rows, List<(int Row, int Root)> anchors, CancellationToken token)
+    {
         var parent = Enumerable.Range(0, rows.Count).ToArray();
         int Root(int id)
         {

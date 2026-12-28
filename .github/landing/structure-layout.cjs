@@ -60,7 +60,7 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
           const name=await button.innerText();
           for(const value of ['a0','a1','exact','p0','p1']) await page.locator('select').first().selectOption(value);
           if(['H1','M15'].includes(name)){
-            for(const value of ['basic','atr','r0','r1','r2','r3','r4']) await page.locator('select').last().selectOption(value);
+            for(const value of ['basic','atr','r0','r1','r2','r3','r4']) await page.locator('.structure-grid select').last().selectOption(value);
           } else assert.match(await page.locator('.metrics').innerText(),/H1 и M15/);
           assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         }
@@ -93,7 +93,7 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
           const known=new Date(point.known).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'});
           assert.equal(await page.locator('.proof b').last().innerText(),known);
           for(const c of s.coverage){
-            await page.locator('select').last().selectOption(c.rule);
+            await page.locator('.structure-grid select').last().selectOption(c.rule);
             assert.equal(await page.locator('.metrics b').first().innerText(),String(c.completed));
           }
           assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -116,6 +116,22 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
             assert.match(await bounce.innerText(),/Цель [0-9]/);
             assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
           }
+          if(archive.result.utility){
+            const utility=page.locator('.utility');
+            assert.match(await utility.innerText(),/Полезность признаков/);
+            for(const name of ['Окна','Фильтр ATR','Зоны','Индикаторы','Пороги']){
+              await utility.getByRole('button',{name,exact:true}).click();
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+            }
+            assert.equal(await utility.locator('tbody tr').count(),5);
+            await utility.screenshot({path:'evidence/utility-'+width+'.png'});
+            await utility.locator('.calculation > summary').click();
+            await utility.locator('.calculation > details > summary').first().click();
+            await utility.locator('.calculation > details > details > summary').first().click();
+            assert.match(await utility.innerText(),/Ошибка базы/);
+            assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+            await utility.locator('.calculation > summary').click();
+          }
           await page.screenshot({path:'evidence/structure-archive-'+width+'.png',fullPage:true});
           if(archive.result.episodes){
             // A separate synthetic exclusion leaves the exported observations intact.
@@ -134,6 +150,28 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
             await list.locator('details summary').first().click();
             assert.match(await list.innerText(),/неизвестен порядок\s+1/);
             assert.match(await list.innerText(),/24 из 25/);
+            if(archive.result.utility){
+              // AC13. Separate presentation fixture, no synthetic scores in the real report.
+              await page.evaluate(data=>{
+                const u=data.result.utility;
+                u.restriction=null;
+                u.rows=u.rows.filter(r=>r.slice.scale==='M15'&&r.family==='Разворот').slice(0,5);
+                u.rows.forEach((r,i)=>{
+                  r.slice.market='BTCUSDT=0/ETHUSDT=1';
+                  r.rank=[1,2,2,3,4][i];
+                  r.range=i===1||i===2?[1,2]:null;
+                  r.blocks.forEach((b,j)=>b.gain=(j===3?[-1,2,3,0,4]:[3,2,2,1,-1])[i]/100);
+                });
+                document.querySelector('.technical').remove();
+                drawStructure(data,true);
+              },archive);
+              await page.locator('.utility .timeframes button',{hasText:'M15'}).click();
+              const utility=page.locator('.utility');
+              assert.equal(await utility.locator('tr.keep').count(),2);
+              assert.deepEqual(await utility.locator('tbody td:nth-child(2)').allTextContents(),['1','2','2','3','4']);
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+              await utility.screenshot({path:'evidence/rank-example-'+width+'.png'});
+            }
           }
         }
       }

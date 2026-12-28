@@ -8,6 +8,9 @@ internal sealed record TechnicalReport(Report Structure, bool NewsGap, string Co
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Outcomes.Study? Episodes { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Comparisons.Study? Utility { get; init; }
+
     internal static TechnicalReport Compose(Report report, MarketAnalysis.Report market, NewsAnalysis.Report events, string assessment, Outcomes.Study? episodes = null)
     {
         var gap = events.Coverage.Length == 0 || events.Coverage.Any(c => !c.Contains(report.Start, report.End));
@@ -41,6 +44,15 @@ internal sealed record TechnicalReport(Report Structure, bool NewsGap, string Co
     internal object Summary(string digest) => new
     {
         digest, Structure.Run, Structure.Revision, Structure.Rules, Structure.Start, Structure.End,
+        utility = Utility == null ? null : new
+        {
+            Utility.Card, Utility.Restriction, Utility.Cuts, Utility.Candidates, Utility.Summary,
+            sizes = Utility.Inventory.Keys.Select(name => new
+            {
+                name, rows = Utility.Rows.Count(r => r.Slice.Scale == name),
+                observations = Utility.Anchors.Count(a => a.Slice.Scale == name),
+            }),
+        },
         NewsGap, Conclusion, episodeGroups = Episodes?.Groups, delisting = Episodes?.Delisting,
         outcomes = Episodes?.Scales.Select(pair => new
         {

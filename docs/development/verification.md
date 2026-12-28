@@ -67,3 +67,7 @@ FiveNewProfilePairs сначала заполняет общий набор и �
 ## Исходы #253
 
 В Release проверьте OutcomeTests и PriceStructureTests, затем профиль PostgreSQL с TechnicalFlowTests. Для экспорта только синтетического примера задайте EXPORT_SYNTHETIC_STRUCTURE=1 при запуске теста и передайте путь technical-example.json из каталога сборки сценарию .github/landing/structure-layout.cjs. Сверьте число строк на страницах MCP с архивом, изменение отпечатка и отсутствие повторной записи после перезапуска. [Условия](../historical-research/coordinator-api-contract.md#исходы-v6-outcomes).
+
+## Сравнения #255
+
+Выполните C1 с ComparisonTests, PriceStructureTests и OutcomeTests, затем PostgreSQL с TechnicalFlowTests. Проверьте прежний архив, приёмку и запрет преждевременного вывода. Экспорт синтетического technical-example.json описан выше. Запустите node .github/landing/structure-layout.cjs с этим файлом при наличии Chrome и playwright-core. На ширинах 390 и 1280 проверьте пять разделов, покрытие, отсутствие вымышленных мест, отдельный пример AC13 с местами 1/2/2/3/4 и точками 1% и 2%. Отдельная подстановка оценок проверяет только представление. Арифметику проверяет ComparisonTests. Сверьте результат C2 отдельно от ручной проверки со штатной сессией.
