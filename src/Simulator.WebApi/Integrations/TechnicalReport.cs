@@ -5,7 +5,10 @@ namespace Simulator.WebApi.Integrations;
 
 internal sealed record TechnicalReport(Report Structure, bool NewsGap, string Conclusion)
 {
-    internal static TechnicalReport Compose(Report report, MarketAnalysis.Report market, NewsAnalysis.Report events, string assessment)
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Outcomes.Study? Episodes { get; init; }
+
+    internal static TechnicalReport Compose(Report report, MarketAnalysis.Report market, NewsAnalysis.Report events, string assessment, Outcomes.Study? episodes = null)
     {
         var gap = events.Coverage.Length == 0 || events.Coverage.Any(c => !c.Contains(report.Start, report.End));
         var changes = market.Chart.Select(s => s.Symbol + " " +
@@ -21,13 +24,31 @@ internal sealed record TechnicalReport(Report Structure, bool NewsGap, string Co
             (methodsDiffer ? "Базовая оценка и фильтр ATR расходятся. " : "") +
             (report.Scales.Any(s => s.Warning != null) ? "Есть ограничения истории свечей. " : "") +
             "Причинная связь с событиями не установлена.";
-        return new(report, gap, conclusion);
+        if (episodes != null)
+        {
+            var rows = episodes.Scales.Values;
+            conclusion += $" Откаты от {rows.Sum(s => s.Depths.Select(d => d.Pivot).Distinct().Count())} опор, " +
+                $"подходов {rows.Sum(s => s.Bounces.Select(b => b.Contact).Distinct().Count())}, " +
+                $"пробоев с коридором {rows.Sum(s => s.Exits.Count(x => x.Return != null))}. " +
+                $"Групп зависимости {episodes.Groups}. " +
+                (episodes.Groups <= 1 ? "Недостаточно независимых групп. " : "") +
+                (episodes.Delisting == null ? "Окончательный делистинг не подтверждён. " : "Учтён делистинг. ") +
+                "Сравнение описательное. Неизвестные исходы показаны отдельно.";
+        }
+        return new(report, gap, conclusion) { Episodes = episodes };
     }
 
     internal object Summary(string digest) => new
     {
         digest, Structure.Run, Structure.Revision, Structure.Rules, Structure.Start, Structure.End,
-        NewsGap, Conclusion, comparison = Structure.Comparisons.LastOrDefault(), groups = Structure.Groups.Values.Distinct().Count(),
+        NewsGap, Conclusion, episodeGroups = Episodes?.Groups, delisting = Episodes?.Delisting,
+        outcomes = Episodes?.Scales.Select(pair => new
+        {
+            scale = pair.Key, depths = pair.Value.Depths.Length, bounces = pair.Value.Bounces.Length,
+            exits = pair.Value.Exits.Length, rates = pair.Value.Rates.Length, matrix = pair.Value.Matrix.Length,
+            comparisons = pair.Value.Comparisons.Length, links = Episodes.Links.Count(l => l.Scale == pair.Key),
+        }),
+        comparison = Structure.Comparisons.LastOrDefault(), groups = Structure.Groups.Values.Distinct().Count(),
         scales = Structure.Scales.Select(s => new
         {
             s.Name, s.Warning, latest = s.Samples.LastOrDefault(), bars = s.Samples.Length,

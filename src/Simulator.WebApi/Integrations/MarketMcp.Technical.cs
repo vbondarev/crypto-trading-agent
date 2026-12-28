@@ -33,14 +33,18 @@ internal sealed partial class MarketMcp
                 }
                 async Task Progress(int done)
                 {
-                    run = await store.Change(run, run with { Stage = 2, Done = done, Total = structure.Scales.Length,
-                        Action = done == structure.Scales.Length ? "Связываем движения" : "Разметка движений · " + structure.Scales[done] },
+                    run = await store.Change(run, run with { Stage = 2, Done = done, Total = 2 * structure.Scales.Length,
+                        Action = done == 2 * structure.Scales.Length ? "Связываем наблюдения" :
+                            done >= structure.Scales.Length ? "Откаты, пробои и отскоки · " + structure.Scales[done - structure.Scales.Length] :
+                            "Разметка движений · " + structure.Scales[done] },
                         token) ?? throw new OperationCanceledException();
                 }
                 await Progress(0);
                 var result = await source.Structure(run, structure, Progress, token);
+                var news = pinned.ReadReport();
+                var episodes = await Outcomes.Analyze(result, news, structure, Progress, token);
                 report = TechnicalReport.Compose(result, JsonSerializer.Deserialize<MarketAnalysis.Report>(market, ResearchProtocol.Json)!,
-                    pinned.ReadReport(), run.NewsConclusion!);
+                    news, run.NewsConclusion!, episodes);
                 var body = JsonSerializer.Serialize(report, ResearchProtocol.Json);
                 if (!await store.AcceptTechnical(run, body, token))
                 {
@@ -63,6 +67,10 @@ internal sealed partial class MarketMcp
         else if (await store.Technical(run.Id, run.TechnicalDigest, token) is { } saved)
         {
             report = TechnicalReport.Decode(saved);
+            if (report.Episodes == null)
+            {
+                return null;
+            }
         }
         else
         {
@@ -101,8 +109,13 @@ internal sealed partial class MarketMcp
         {
             return null;
         }
+        var outcomes = report.Episodes!.Scales[scale.Name];
         return JsonSerializer.Serialize(new
         {
+            depths = outcomes.Depths.Skip(offset).Take(20), bounces = outcomes.Bounces.Skip(offset).Take(20),
+            exits = outcomes.Exits.Skip(offset).Take(20), matrix = outcomes.Matrix.Skip(offset).Take(20),
+            comparisons = outcomes.Comparisons.Skip(offset).Take(20), rates = outcomes.Rates.Skip(offset).Take(20),
+            links = report.Episodes.Links.Where(l => l.Scale == scale.Name).Skip(offset).Take(20),
             scale.Name, offset, samples = scale.Samples.Skip(offset).Take(20), levels = scale.Zones.Skip(offset).Take(20),
             movements = scale.Legs.Skip(offset).Take(20).Select(l => new { leg = l, group = report.Structure.Groups[l.Id] }),
             contacts = scale.Contacts.Skip(offset).Take(20), points = scale.Points.Skip(offset).Take(20),
