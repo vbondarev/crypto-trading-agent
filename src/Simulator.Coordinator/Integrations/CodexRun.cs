@@ -205,7 +205,7 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
                 return new(CoordinatorStatus.ModelUnavailable);
             }
             inFlight = true;
-            var turn = await thread.StartTurnAsync("Выполни context, progress, market, submitMarket, повторный context, events, submitEvents, technical и submitTechnical по инструкции. " + ResearchProtocol.ContextText(input.Run),
+            var turn = await thread.StartTurnAsync("Выполни context, progress, market, submitMarket, повторный context, events, submitEvents, technical, submitTechnical, statistics и submitStatistics по инструкции. " + ResearchProtocol.ContextText(input.Run),
                 model.Turn, token);
             // После отмены дожидаемся подтверждения остановки в пределах заданных таймаутов.
             var completion = turn.RunToResultAsync(CancellationToken.None);
@@ -364,6 +364,16 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
         var analysis = JsonSerializer.Deserialize<JsonElement>(await Call("technical", new { }));
         await Call("submitTechnical", new { digest = analysis.GetProperty("digest").GetString(),
             conclusion = analysis.GetProperty("conclusion").GetString() });
+        var stats = JsonSerializer.Deserialize<JsonElement>(await Call("statistics", new { }));
+        if (await Call("submitStatistics", new
+        {
+            manifest = stats.GetProperty("manifest").GetString(),
+            explanation = "Синтетическая проверка. Статистическое преимущество на рынке не установлено.",
+            directions = Array.Empty<object>(),
+        }) != "accepted")
+        {
+            return new(CoordinatorStatus.Failed);
+        }
         return new(scenario == "failed-after-submit" ? CoordinatorStatus.Failed : CoordinatorStatus.Done);
     }
 

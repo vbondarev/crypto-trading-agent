@@ -11,6 +11,45 @@ const render=code.match(/^  const escaped = .+$/m)[0]+'\n'+
   'function show(run){const current=run;'+slice('    const p = run.conditions;\n    const preparing','    if (!run.sequence')+
   'progress.firstElementChild.firstElementChild.prepend(title)}';
 const archive=process.argv[2] && JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+async function hypotheses(page,archive,width,zoom,errors){
+    const h=page.locator('.hypotheses');
+    // Первая проверка использует архив короткой серии, вторая изолирует четыре состояния представления.
+    await h.evaluate(e=>e.scrollIntoView());
+    assert.equal(await h.locator('.filters button').count(),4);
+    await h.locator('[data-filter="0"]').tap();
+    assert.equal(await h.locator('.hyp').count(),0);
+    await h.locator('[data-filter="3"]').tap();
+    const ids=()=>h.locator('.hyp').evaluateAll(es=>es.map(e=>e.dataset.id));
+    const first=await ids(); await h.locator('.pages button').last().click();
+    assert.equal(new Set(first.concat(await ids())).size,40);
+    await page.evaluate(a=>{
+    const s=a.statistics,r=s.report,base=Object.values(r.cards)[0];
+    s.index=s.index.slice(0,4); r.count=4;r.sufficient=3;r.counts=[1,1,1,1];
+    s.verdict.directions=[]; r.limits=[];r.mode="Сравнительный";r.settings.comparison.effect=0.01;
+    s.verdict.explanation='Проверить сначала объём при пробое. Для отскоков мало независимых групп. Остальные направления остаются открытыми.';
+    r.cards=r.counts.map((_,i)=>({...base,outcome:i,matched:4,groups:3,allGroups:6,gain:i===3?null:0.02,
+    intervals:[{count:70,effect:{low:0.011,high:0.03}}],reasons:['Пример проверки представления'],pairs:[{id:0,baseline:0.4,variant:0.5,left:0.36,right:0.25,control:'База'}]}));
+    document.querySelector('.technical').remove();drawStructure(a,true);
+    },archive);
+    assert.equal(await h.locator('.hyp').count(),4);
+    await h.evaluate(e=>e.scrollIntoView());await page.screenshot({path:'evidence/hypotheses-'+width+'-'+zoom+'.png'});
+    for(const i of [0,1,2,3,-1]){
+    const btn=h.locator('[data-filter="'+i+'"]');await btn.tap();
+    assert.equal(await btn.getAttribute('aria-pressed'),'true');
+    assert.equal(await h.locator('.hyp').count(),i<0?4:1);
+    assert.equal(await h.locator('.hyp[open]').getAttribute('data-id'),String(Math.max(i,0)));
+    }
+    const item=h.locator('.hyp').nth(1),sum=item.locator('summary').first();
+    await sum.focus();await page.keyboard.press('Enter');assert.equal(await h.locator('.hyp[open]').count(),1);
+    assert(await item.evaluate(e=>e.open));assert(await sum.evaluate(e=>getComputedStyle(e).outlineStyle!=='none'));
+    await sum.tap();assert.equal(await h.locator('.hyp[open]').count(),0);
+    await sum.tap();await item.locator('summary').nth(1).tap();await item.locator('summary').nth(2).tap();
+    assert.match(await item.innerText(),/O0/);
+    await item.evaluate(e=>{e.querySelector('h3').textContent+=' '+('W'.repeat(120));e.querySelector('.pair').append('1'.repeat(180));e.scrollIntoView()});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    assert.deepEqual(errors,[]);
+}
+
 const end=Date.UTC(2025,5,30,20);
 const labels={window:5,period:14,multiplier:1,percentZones:[0.5,1],atrZones:[0.25,0.5],reversals:[0.5,1,2,3,5]};
 const scales=['D1','H4','H1','M15'].map((name,i)=>{
@@ -187,6 +226,17 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
         }
       }
       assert.deepEqual(errors,[]);
+      await page.close();
+    }
+    if(archive?.statistics) for(const width of [390,1280]) for(const zoom of [1,2]){
+      const page=await browser.newPage({viewport:{width:width/zoom,height:900/zoom},deviceScaleFactor:zoom,hasTouch:true});
+      const errors=[];
+      page.on('pageerror',e=>errors.push(e.message));
+      await page.setContent('<style>html{background:#0d1118}body{margin:0;padding:2vw}</style><div id="sol-research-ui" class="app-shell"><main class="app-main"><section class="page" id="sol-progress"><h2 id="sol-progress-title">Ход работы</h2><div id="progress-output"></div></section></main></div>');
+      await page.addStyleTag({path:root+'site.css'});
+      await page.addScriptTag({content:render});
+      await page.evaluate(a=>drawStructure(a,true),archive);
+      await hypotheses(page,archive,width,zoom,errors);
       await page.close();
     }
   } finally {await browser.close()}

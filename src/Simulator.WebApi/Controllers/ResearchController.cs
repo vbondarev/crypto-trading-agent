@@ -15,14 +15,14 @@ internal sealed partial class ResearchController(ResearchService research, IRese
         var current = await store.Latest(owner, HttpContext.RequestAborted);
         if (current != null)
         {
-            current = current with { Session = null };
+            current = current.Snapshot();
             HttpContext.Items[typeof(Research)] = current;
             Response.Headers[JournalExtensions.Header] = current.OriginalTraceId ?? current.Id;
             Response.Headers["X-Delivery"] = receipts.Issue(current, false);
             journal.Write(Operation.HttpSnapshot, current);
         }
 
-        return Ok(new { current, archive = (await store.Archive(owner, HttpContext.RequestAborted)).Select(item => item with { Session = null }) });
+        return Ok(new { current, archive = (await store.Archive(owner, HttpContext.RequestAborted)).Select(item => item.Snapshot()) });
     }
 
     [HttpGet("{id}/market")]
@@ -56,7 +56,7 @@ internal sealed partial class ResearchController(ResearchService research, IRese
             ? NoContent() : NotFound();
 
     [HttpGet("{id}")]
-    public async Task<IActionResult> Read(string id) => await research.Read(id, HttpContext.RequestAborted) is { } run ? Ok(run with { Session = null }) : NotFound();
+    public async Task<IActionResult> Read(string id) => await research.Read(id, HttpContext.RequestAborted) is { } run ? Ok(run.Snapshot()) : NotFound();
 
     [HttpPost]
     public async Task<IActionResult> Start([FromBody] JsonElement body)
@@ -80,7 +80,7 @@ internal sealed partial class ResearchController(ResearchService research, IRese
         {
             422 => UnprocessableEntity(new ValidationProblemDetails(errors) { Status = 422 }),
             409 => Conflict(),
-            _ => Accepted($"/api/v1/research/{result.Run!.Id}", result.Run with { Session = null }),
+            _ => Accepted($"/api/v1/research/{result.Run!.Id}", result.Run.Snapshot()),
         };
     }
 
@@ -101,7 +101,7 @@ internal sealed partial class ResearchController(ResearchService research, IRese
     public async Task<IActionResult> Cancel(string id) => (await research.Cancel(id, HttpContext.RequestAborted)) switch
     {
         null => NotFound(),
-        { Active: true } pending => Accepted(pending with { Session = null }),
-        var stopped => Ok(stopped with { Session = null }),
+        { Active: true } pending => Accepted(pending.Snapshot()),
+        var stopped => Ok(stopped.Snapshot()),
     };
 }

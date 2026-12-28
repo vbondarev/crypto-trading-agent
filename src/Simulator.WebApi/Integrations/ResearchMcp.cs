@@ -11,7 +11,8 @@ internal static class ResearchMcp
     {
         if (body.TryGetProperty("method", out var method) && method.GetString() == "tools/call" &&
             body.TryGetProperty("params", out var parameters) && parameters.TryGetProperty("name", out var name) &&
-            name.GetString() is "history" or "market" or "submitMarket" or "events" or "submitEvents" or "technical" or "submitTechnical" && body.TryGetProperty("id", out var call) &&
+            name.GetString() is "history" or "market" or "submitMarket" or "events" or "submitEvents" or "technical" or "submitTechnical"
+                or "statistics" or "submitStatistics" && body.TryGetProperty("id", out var call) &&
             parameters.TryGetProperty("arguments", out var args))
         {
             if (await store.Read(id, token) is not { Active: true, Cancelling: false, DataVersion: not null, ContextRead: true } run ||
@@ -20,6 +21,20 @@ internal static class ResearchMcp
                 return Results.NotFound();
             }
 
+            if (run.Statistics is { State: "running" } inflight && inflight.Generation == generation)
+            {
+                return Results.Conflict();
+            }
+            if (name.GetString() is "history" or "market" or "events" or "technical" or "statistics")
+            {
+                var receipt = new Research.Disclosure(run.Version, DateTimeOffset.UtcNow, generation,
+                    name.GetString()!, ResearchProtocol.Hash(args.GetRawText()), run.DataVersion);
+                if (await store.Change(run, run with { Issued = receipt }, token) is not { } recorded)
+                {
+                    return Results.Conflict();
+                }
+                run = recorded;
+            }
             return name.GetString() == "history" ? await access.Query(run, call, args, token)
                 : await market.Invoke(run, call, name.GetString()!, args, token);
         }
@@ -66,6 +81,18 @@ internal static class ResearchMcp
             {
                 tools = new object[]
                 {
+                    new { name = "statistics", description = "After submitTechnical request summary or page by offset. Retry only a stored transient failure.",
+                        inputSchema = new { type = "object", properties = new { offset = new { type = "integer", minimum = 0 },
+                            attempt = new { type = "integer" }, key = new { type = "string" }, id = new { type = "string" },
+                            proposal = new { type = "string" } }, additionalProperties = false } },
+                    new { name = "submitStatistics", description = "Return exact manifest and an explanation with supported or exploratory directions",
+                        inputSchema = new { type = "object", properties = new { manifest = new { type = "string" },
+                            explanation = new { type = "string" }, directions = new { type = "array", items = new { type = "object",
+                                properties = new { card = new { type = "integer" }, question = new { type = "string" },
+                                    reason = new { type = "string" }, conflicts = new { type = "string" },
+                                      limits = new { type = "string" }, revisit = new { type = "string" }, fresh = new { type = "string" } },
+                                required = new[] { "card", "question", "reason", "conflicts", "limits", "revisit" }, additionalProperties = false } } },
+                            required = new[] { "manifest", "explanation", "directions" }, additionalProperties = false } },
                     new { name = "technical", description = "After submitEvents read summary, or page of technical evidence by scale and offset",
                         inputSchema = new { type = "object", properties = new { scale = new { type = "string" },
                             offset = new { type = "integer", minimum = 0 } }, additionalProperties = false } },

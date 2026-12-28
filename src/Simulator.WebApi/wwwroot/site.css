@@ -949,6 +949,38 @@ body { --landing-width: 100cqw; }
 #sol-progress .technical .pxbox {display:flex; flex-direction:column; gap:14px}
 #sol-progress .technical .pxbox p {margin:0; line-height:1.55}
 #sol-progress .technical .quote {font-size:23px; margin:0}
+
+#sol-progress .hypotheses {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:24px;overflow-wrap:anywhere}
+#sol-progress .hypotheses .lead {border-left:3px solid var(--color-accent-text)}
+#sol-progress .hypotheses .lead strong {color:var(--color-accent-text);display:block}
+#sol-progress .hypotheses :is(.filters,.nums) {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#sol-progress .hypotheses button {min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#sol-progress .hypotheses .filters button {padding:10px 12px;text-align:left}
+#sol-progress .hypotheses .filters button[aria-pressed=true] {background:var(--color-surface-raised);box-shadow:inset 0 -3px var(--color-accent)}
+#sol-progress .hypotheses :is(button,summary):hover {border-color:var(--color-accent-text);background:var(--color-surface-raised)}
+#sol-progress .hypotheses :is(button,summary):focus-visible {outline:2px solid var(--color-accent-text);outline-offset:2px}
+#sol-progress .hypotheses .filters b {display:block;font-size:23px}
+#sol-progress .hypotheses .neutral {color:var(--color-accent-text)}
+#sol-progress .hypotheses .hyp {background:var(--color-surface);border:1px solid var(--color-border);border-radius:12px;margin:10px 0}
+#sol-progress .hypotheses .hyp>summary {list-style:none;padding:16px;border-radius:12px}
+#sol-progress .hypotheses .toggle:after {content:"Раскрыть"}
+#sol-progress .hypotheses .hyp[open] .toggle:after {content:"Свернуть"}
+#sol-progress .hypotheses h3 {margin:6px 0}
+#sol-progress .hypotheses .inside {padding:0 16px 16px;line-height:1.55}
+#sol-progress .hypotheses .nums {margin-bottom:12px}
+#sol-progress .hypotheses .nums div {background:var(--color-surface-raised);padding:10px;border-radius:8px;font-size:13px}
+#sol-progress .hypotheses .nums b {display:block;font-size:16px}
+#sol-progress .hypotheses .more {border-top:1px solid var(--color-border);margin-top:12px}
+#sol-progress .hypotheses .more summary {padding:10px 0;min-height:44px}
+#sol-progress .hypotheses .foot {border-top:1px solid var(--color-border);padding-top:12px}
+#sol-progress .hypotheses .pages[hidden] {display:none}
+@container(max-width:680px){
+  #sol-progress .hypotheses :is(.filters,.nums) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #sol-progress .hypotheses .hyp>summary {padding:12px}
+  #sol-progress .hypotheses .inside {padding:0 12px 12px}
+  #sol-progress .hypotheses .nums b {font-size:14px}
+}
+
 #sol-progress .technical .plot {font-size:12px; display:grid; gap:10px}
 #sol-progress .technical svg {width:100%; display:block}
 #sol-progress .technical .trend {display:grid; grid-template-columns:0.7fr 1fr 1fr; gap:8px; border-bottom:1px solid var(--color-border); padding:0 0 12px}

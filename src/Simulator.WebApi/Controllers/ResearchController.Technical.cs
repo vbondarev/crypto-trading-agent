@@ -14,6 +14,11 @@ internal sealed partial class ResearchController
             return NotFound();
         }
         var result = TechnicalReport.Decode(json);
+        if (await database.Read(id, token) is { ApiVersion: ResearchContract.ApiVersion } run)
+        {
+            var statistics = TechnicalArchive.Statistics(run);
+            return statistics == null ? NotFound() : Ok(new { result, labels = result.Structure.Configuration == options.Fingerprint ? options : null, statistics });
+        }
         return Ok(new { result, labels = result.Structure.Configuration == options.Fingerprint ? options : null });
     }
 

@@ -3,8 +3,14 @@ namespace Simulator.Contracts.Studies;
 internal sealed record Research(string Id, Conditions Conditions, string InstructionVersion, long Version)
 {
     public ComparisonCard? Comparison { get; init; }
+    public string? PreviousExposure { get; init; }
+    public Disclosure? Issued { get; init; }
+    public ComparisonCard[] Explorations { get; init; } = [];
+
+    public sealed record Disclosure(long Order, DateTimeOffset Time, int Generation, string Tool, string Request, string? Revision);
     public string? TechnicalDigest { get; init; }
     public string? Conclusion { get; init; }
+    public StatisticalReview? Statistics { get; init; }
     public string? NewsDigest { get; init; }
     public string? NewsConclusion { get; init; }
     public string? MarketDigest { get; init; }
@@ -32,6 +38,8 @@ internal sealed record Research(string Id, Conditions Conditions, string Instruc
     public int? Total { get; init; }
     public string[] Results { get; init; } = [];
 
+    internal Research Snapshot() => this with { Session = null, Statistics = null, Issued = null, Explorations = [] };
+
     public Research Finish(ResearchStatus state, string? reason = null) =>
         this with { Active = false, Cancelling = false, State = state, Reason = reason, Finished = DateTimeOffset.UtcNow, RetryAt = null };
 
@@ -39,7 +47,8 @@ internal sealed record Research(string Id, Conditions Conditions, string Instruc
     {
         researchId = Id, Conditions, InstructionVersion, MethodologyVersion, ApiVersion, DataVersion,
         coverage = new { selectionComplete = DataVersion != null, instruments = Instruments(), earlierGaps = Warning },
-        availableOperations = new[] { ResearchContract.Context, ResearchContract.Progress, "history", "market", "submitMarket", "events", "submitEvents", "technical", "submitTechnical" },
+        availableOperations = new[] { ResearchContract.Context, ResearchContract.Progress, "history", "market", "submitMarket",
+            "events", "submitEvents", "technical", "submitTechnical", "statistics", "submitStatistics" },
     };
 
     public string[] Instruments() => new[] { Conditions.Symbol, "BTCUSDT", "ETHUSDT" }.Distinct().ToArray();

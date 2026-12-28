@@ -85,9 +85,11 @@ public sealed partial class TechnicalFlowTests : TestDatabase
             options, DateTimeOffset.UtcNow);
         run = (await store.Research.Change(run, pinned with { Session = "session" }, token))!;
         Assert.False(run.Comparison!.Exposed);
+        var generation = 1;
+        var session = "session";
         async Task<string> Call(string name, object arguments)
         {
-            var reply = await ResearchMcp.Invoke(run.Id, 1, "session", JsonSerializer.SerializeToElement(new
+            var reply = await ResearchMcp.Invoke(run.Id, generation, session, JsonSerializer.SerializeToElement(new
             {
                 method = "tools/call", id = 1, @params = new { name, arguments },
             }), store.Research, store.News, log, access, mcp, token);
@@ -154,10 +156,47 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         Assert.Equal("error", await Call("submitTechnical", new { digest = "wrong", conclusion }));
         Assert.Equal("error", await Call("submitTechnical", new { digest, conclusion = "other" }));
         Assert.Equal("accepted", await Call("submitTechnical", new { digest, conclusion }));
+        var preliminary = (await store.Research.Read(run.Id, token))!;
+        Assert.Equal(ResearchStatus.Error, ResearchTransitions.Transition(preliminary, new(CoordinatorStatus.Done)).State);
+        var stats = JsonSerializer.Deserialize<JsonElement>(await Call("statistics", new { }));
+        if (window == 5)
+        {
+            var calculated = (await Stores().Research.Read(run.Id, token))!;
+            Assert.Null(calculated.Snapshot().Statistics);
+            var lost = ResearchTransitions.Transition(calculated, new(CoordinatorStatus.Lost));
+            var resumed = (await store.Research.Change(calculated, lost with { Session = "new", ContextRead = true }, token))!;
+            Assert.Null(await store.Research.Change(calculated, calculated with { Action = "late" }, token));
+            generation = resumed.Generation;
+            session = resumed.Session!;
+            Assert.Equal(stats.GetRawText(), await Call("statistics", new { }));
+            var proposal = new { proposal = "Другой порог после просмотра" };
+            stats = JsonSerializer.Deserialize<JsonElement>(await Call("statistics", proposal));
+            Assert.Equal(stats.GetRawText(), await Call("statistics", proposal));
+            Assert.Single((await Stores().Research.Read(run.Id, token))!.Explorations);
+        }
+        var manifest = stats.GetProperty("manifest").GetString();
+        Assert.Equal(run.Id, stats.GetProperty("run").GetString());
+        Assert.Equal(stats.GetProperty("count").GetInt32(), stats.GetProperty("counts")[3].GetInt32());
+        Assert.Equal(20, stats.GetProperty("rows").GetArrayLength());
+        Assert.Equal(manifest, JsonSerializer.Deserialize<JsonElement>(await Call("statistics", new { offset = 20 })).GetProperty("manifest").GetString());
+        var directions = new[] { new { card = -1, question = "Сравнить режимы", reason = "Мало групп ATOMUSDT",
+            conflicts = "Неполное покрытие событий", limits = "Только период подбора", revisit = "После накопления данных" } };
+        Assert.Equal("error", await Call("submitStatistics", new { manifest = "wrong", explanation = "Тест", directions }));
+        Assert.Equal("error", await Call("submitStatistics", new { manifest, explanation = "Тест", directions, count = 0 }));
+        var answer = new { manifest, explanation = "Мало данных для сравнения", directions };
+        Assert.Equal("accepted", await Call("submitStatistics", answer));
+        Assert.Equal("accepted", await Call("submitStatistics", answer));
         var latest = (await store.Research.Read(run.Id, token))!;
+        Assert.Equal(1, latest.Statistics!.Attempt);
+        Assert.NotNull(MarketMcp.Stored(latest));
+        Assert.Null(MarketMcp.Stored(latest with { Id = "foreign" }));
+        Assert.Null(MarketMcp.Stored(latest with { DataVersion = "later" }));
+        Assert.Null(MarketMcp.Stored(latest with { Statistics = latest.Statistics with { Digest = "tampered" } }));
+        Assert.Null(await TechnicalArchive.Ready(run.Id, "other", store.Research, token));
         var final = ResearchTransitions.Transition(latest, new(CoordinatorStatus.Done));
         Assert.Equal(ResearchStatus.MarketReady, final.State);
         await store.Research.Change(latest, final, token);
+        Assert.Null(await TechnicalArchive.Ready(run.Id, "other", store.Research, token));
         var saved = await Stores().Research.Technical(run.Id, digest, token);
         Assert.NotNull(saved);
         Assert.DoesNotContain("percentZones", saved);

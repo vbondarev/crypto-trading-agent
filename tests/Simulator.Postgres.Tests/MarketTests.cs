@@ -301,7 +301,10 @@ public sealed class MarketTests : TestDatabase
             Assert.False(await store.AcceptTechnical(run, "{}", token));
             run = (await store.Read(run.Id, token))!;
             Assert.Null(await TechnicalArchive.Ready(run.Id, "owner", store, token));
-            var final = ResearchTransitions.Transition(run with { Conclusion = report.Conclusion }, new(CoordinatorStatus.Done));
+            var early = ResearchTransitions.Transition(run with { Conclusion = report.Conclusion }, new(CoordinatorStatus.Done));
+            Assert.Equal(ResearchStatus.Error, early.State);
+            var prior = run with { Conclusion = report.Conclusion, ApiVersion = version == "1" ? "v6-outcomes" : "v7-comparisons" };
+            var final = prior.Finish(ResearchStatus.MarketReady);
             Assert.Equal(ResearchStatus.MarketReady, final.State);
             await store.Change(run, final, token);
             reports.Add(run.Id, body);

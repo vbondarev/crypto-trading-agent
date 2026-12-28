@@ -978,7 +978,7 @@
   const api = '/api/v1/research';
   const cancel = find('#cancel');
   const progress = find('#progress-output');
-  const stageNames = ['Анализ рынка','Анализ событий','Технический анализ','Итоговые выводы'];
+  const stageNames = ['Анализ рынка','Анализ событий','Технический анализ','Гипотезы и выводы'];
   const colors = ['#a2aec3','#72d9a8','#92adff','#ff98a7','#fcd34d'];
   const labels = ['○　Ожидает','✓　Завершён','●　Выполняется','!　Ошибка','Ⅱ　Выполняется · пауза'];
   const date = value => new Date(value).toLocaleString('ru-RU', {
@@ -1042,7 +1042,7 @@
     }
   }
 
-  function drawStructure({result,labels:settings},navigate) {
+  function drawStructure({result,labels:settings,statistics},navigate) {
     const {scales,end,symbol}=result.structure;
     const root=document.createElement('div');
     root.className='technical';
@@ -1338,6 +1338,113 @@
       const flag=progress.querySelector('.pxgrid .pxbox:nth-child(2) span');
       if(flag) {flag.textContent='△ Неполное покрытие';flag.style.color=colors[4]}
     }
+    if(statistics) drawHypotheses(root,statistics,result,number);
+  }
+
+  function drawHypotheses(root,{report,side,verdict,index,rules,slices,explorations},result,num) {
+    const {settings,counts,count,cards,limits}=report;
+    const {comparison,inference}=settings;
+    const {start,end,symbol,scales}=result.structure;
+    const names=['Преимущество подтверждено','Преимущество не подтверждено','Гипотеза опровергнута','Недостаточно данных'];
+    const tones=['rise','neutral','fall','limitations'];
+    const text=escaped;
+    const box=document.createElement('section');
+    box.className='hypotheses';
+    root.append(box);
+    const q=s=>box.querySelector(s);
+    const choices=verdict.directions.map((d,i)=>`<p><b>${i+1}. ${text(d.question)}</b> · ${d.card<0?'Предложение без расчёта':
+      '<button type="button" data-card="'+d.card+'">Гипотеза №'+(d.card+1)+'</button>'}
+      <br>${text(d.reason)}<br>Противоречия · ${text(d.conflicts)}<br>Пределы переноса · ${text(d.limits)}${d.fresh?'<br>Новое основание · '+text(d.fresh):''}<br>Пересмотр · ${text(d.revisit)}</p>`).join('');
+    box.innerHTML=`
+      <h2>Проверка рыночных гипотез</h2>
+      <div class="pxrow"><span>${text(symbol)} · ${text(side)} · ${text(scales.map(s=>s.name).join(' / '))}</span>
+      <span class="pxsub">${date(start)} – ${date(end)} МСК · Период подбора</span></div>
+      <div class="pxbox lead"><div><strong>Вывод координатора</strong>${text(verdict.explanation)}</div>${choices}
+        <div class="pxsub">${text([report.mode, ...limits].join(' · '))}</div></div>
+      <div class="pxrow"><h3>Гипотезы · ${num(count)}</h3><button type="button" data-filter="-1">Все исходы</button></div>
+      <div role="group" aria-label="Фильтр по результату" class="filters">${names.map((name,i)=>
+        '<button type="button" data-filter="'+i+'"><b class="'+tones[i]+'">'+num(counts[i])+'</b>'+name+'</button>').join('')}</div>
+      <div class="pxrow pxsub" aria-live="polite"><span class="shown"></span><span>Охват достаточен для ${num(report.sufficient)} из ${num(count)} сравнений</span></div>
+      <div class="hyp-list"></div>
+      <div class="pxrow pages"><button type="button">Назад</button><span></span><button type="button">Далее</button></div>
+      <div class="pxsub foot">Ограничения · Проверена точность прогноза на данных подбора. Доходность стратегий не оценивалась.
+        Период независимой проверки закрыт. ${text(limits.join('. '))}
+        ${explorations.map(c=>'<p>Разведочная версия · '+text(JSON.parse(c.request).proposal)+'</p>').join('')}</div>`;
+    const outcome=id=>cards[id]?.outcome??3;
+    const ordered=index.map((_,id)=>id).sort((a,b)=>outcome(a)-outcome(b)||(cards[b]?.matched||0)-(cards[a]?.matched||0)||
+      (cards[b]?.total||0)-(cards[a]?.total||0));
+    const interval=x=>x?num(x.low)+' … '+num(x.high):'—';
+    const values=map=>Object.entries(map).map(([k,v])=>text(k)+' · '+num(v)).join(', ')||'—';
+    function card(id,opened) {
+      const [s,r]=index[id], slice=slices[s], [family,variant]=rules[r], k=outcome(id);
+      const c=cards[id], decision=['Актуальность','Подтверждение'].includes(family);
+      const target=({depth:'восстановление после отката',bounce:'отскок от уровня',exit:'продолжение пробоя'})[slice.kind];
+      const groups=num(c?.groups??0)+' из '+num(c?.allGroups??0);
+      const reason=c?[...c.reasons,...(k===3?limits:[])].join('. '):'Нет стартов в этом срезе. Оценка недоступна.';
+      const main=c?.intervals[0], matches=c?.pairs??[];
+      const question=decision?'Снижает ли правило потери при проверке уровня?':'Уточняет ли признак прогноз на '+target+'?';
+      const factor=text(family+' · '+variant);
+      const metric=decision?'потерь, ед.':'ошибки Брайера, ед.';
+      return `<details class="hyp" data-id="${id}" name="hypothesis" ${opened?'open':''}>
+        <summary><div class="pxrow"><span class="${tones[k]}">${names[k]}</span><span class="toggle"></span></div>
+        <h3>№${id+1} · ${factor}. ${question}</h3>
+        <div class="pxsub">${text(report.mode)} · ${text(slice.scale)} · ${slice.up?'рост':'снижение'} · ${text(slice.market==='?'?'Режим неизвестен':slice.market)} · ${slice.h} свечей · ${groups} групп</div></summary>
+        <div class="inside"><div class="nums">
+          <div>Снижение ${metric}<b>${num(c?.gain)}</b></div><div>Скорректированный интервал<b>${interval(main?.effect)}</b></div>
+          <div>Порог δ<b>${num(comparison.effect||null)}</b></div><div>Охват групп<b>${groups}</b></div></div>
+          <p>${text(reason)}${k===3?' Формальный вывод недоступен.':''}</p>
+          <details class="more"><summary>Условия и расчёт</summary>
+          База · ${text(matches[0]?.control||'см. условия карточки')}<br>Изменение · ${factor}<br>
+          Цель · ${target}, параметр ${num(slice.parameter)}, ${slice.h} свечей, ${decision?'решение':'вероятность'}. Меньшая ошибка лучше.<br>
+          Ошибка базы → варианта · ${num(c?.baseLoss)} → ${num(c?.variantLoss)}<br>
+          Выигрыш по четырём участкам · ${c?c.parts.map(num).join(' / '):'—'}<br>
+          ${text(c?.execution||"Не запускалась")} · Пар · ${num(c?.matched??0)} из ${num(c?.total??0)} (${num(c?.coverage==null?null:100*c.coverage)}%) · С общей разметкой · ${num(c?.marked)} · Групп · ${groups}<br>
+          Блоков · ${num(main?.count)} · m · ${num(report.m)} · α · 0,05 · B · ${num(inference.repeats||null)}<br>
+          Потери наблюдений · ${values(c?.excluded||{})}<br>
+          ${family==='Актуальность'?'Потеря полезных · '+num(c?.lost)+' из '+num(c?.useful)+' · '+interval(main?.loss)+'<br>':''}
+          Чувствительность · ${values(c?.checks||{})}<br>
+          Длина блока, мс · ${c?.intervals.map(i=>num(i.length)+' → '+interval(i.effect)).join(' / ')||'не оценена'}<br>
+          ${text(c?.evidence.join(' · ')||'')}
+          <details class="more"><summary>Пример исходной пары</summary>
+            ${matches.length?'<div class="pair"></div>':'Нет сопоставимой пары. '+text(reason)}</details>
+          </details></div></details>`;
+    }
+    function pair(node,id,n) {
+      const pairs=cards[id].pairs, p=pairs[n], a=result.utility.anchors[p.id];
+      node.innerHTML=`O${p.id} · ${text(a.slice.scale)} · ${date(a.decision)} МСК · группа ${num(report.groups[p.id])}<br>
+        Контроль · ${text(p.control)}<br>Прогноз или решение базы → варианта · ${num(p.baseline)} → ${num(p.variant)}<br>
+        Исход · ${a.answer==null?'неизвестен':a.answer?'да':'нет'} · ${date(a.known)} МСК<br>
+        Ошибки · ${num(p.left)} → ${num(p.right)}
+        <div class="pxrow"><button type="button" ${n?'':'disabled'}>Предыдущая</button>
+        ${num(n+1)} из ${num(pairs.length)}<button type="button" ${n+1<pairs.length?'':'disabled'}>Следующая</button></div>`;
+      node.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>pair(node,id,n+(i?1:-1)));
+    }
+    const list=q('.hyp-list'), pages=q('.pages'), size=20;
+    function draw(filter=-1,page=0,focus=null) {
+      const ids=filter<0?ordered:ordered.filter(id=>outcome(id)===filter);
+      const visible=ids.slice(page*size,(page+1)*size);
+      box.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.filter===filter)));
+      q('.shown').textContent='Показано '+num(visible.length)+' из '+num(count)+' · подходит '+num(ids.length);
+      list.innerHTML=visible.map(id=>card(id,id===(focus??visible[0]))).join('')||
+        (count?'Нет гипотез с таким исходом. Выберите «Все исходы».':'Нет применимых срезов. '+text(limits.join('. ')));
+      list.querySelectorAll('.hyp').forEach(el=>{
+        const node=el.querySelector('.pair');
+        if(node) pair(node,+el.dataset.id,0);
+      });
+      pages.hidden=ids.length<=size;
+      pages.querySelector('span').textContent=num(page+1)+' / '+num(Math.ceil(ids.length/size));
+      pages.querySelectorAll('button').forEach((b,i)=>{
+        b.disabled=i?(page+1)*size>=ids.length:page===0;
+        b.onclick=()=>draw(filter,page+(i?1:-1),ids[(page+(i?1:-1))*size]);
+      });
+      if(focus!=null) list.querySelector('[data-id="'+focus+'"] summary')?.focus();
+    }
+    box.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>draw(+b.dataset.filter));
+    box.querySelectorAll('[data-card]').forEach(b=>b.onclick=()=>{
+      const id=+b.dataset.card;
+      draw(-1,Math.floor(ordered.indexOf(id)/size),id);
+    });
+    draw();
   }
 
   async function loadEvents(report,valid) {
@@ -1737,7 +1844,7 @@
     progress.innerHTML = `<div class="pxrow"><div><div class="pxsub">${escaped(p.symbol)} · ${escaped(p.side)} &nbsp; / &nbsp; ${period(p)} · МСК</div></div>
       <span class="pxflag" style="color:${colors[color]}">${escaped(run.conclusion && status===states.MarketReady?'Исследование завершено':status)}</span></div>
       ${stages}<div class="pxbox" style="margin-top:16px"><div class="pxrow"><strong>${preparing?'Подготовка истории':'Координатор'}</strong>
-      <span>${known ? run.done+' из '+run.total+(run.stage===2?' шагов · ':' эпизодов · ')+percent+'%' : ''}</span></div>
+      <span>${known ? run.done+' из '+run.total+(run.stage>=2?' шагов · ':' эпизодов · ')+percent+'%' : ''}</span></div>
       <div style="font-size:16px;color:${color===3?colors[3]:'#f1f5fc'}">${escaped(action)}</div>
       ${info ? '<div class="pxsub">'+info+'</div>' : ''}
       ${known ? '<div class="pxbar"><div style="width:'+percent+'%"></div></div>' : ''}

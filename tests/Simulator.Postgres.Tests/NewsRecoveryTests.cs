@@ -96,6 +96,8 @@ public sealed class NewsRecoveryTests : TestDatabase
         Assert.Equal(original, Text(await Call(1, "first", "events", selected)));
         await SupplyChannelAsync(owner, "Fed", row => row["enabled"] = false, token);
         Assert.Equal(original, Text(await Call(1, "first", "events", selected)));
+        run = (await store.Research.Read(run.Id, token))!;
+        Assert.Equal("events", run.Issued!.Tool);
         run = (await store.Research.Change(run, run with { Session = "second", Generation = 2, ContextRead = false }, token))!;
         var context = JsonSerializer.Deserialize<JsonElement>(Text(await Call(2, "second", "context", new { })));
         Assert.Equal(selected.sources, context.GetProperty("pinnedSources").Deserialize<string[]>());

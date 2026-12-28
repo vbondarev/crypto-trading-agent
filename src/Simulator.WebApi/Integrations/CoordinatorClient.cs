@@ -41,7 +41,7 @@ internal sealed class CoordinatorClient(BrowserSessions sessions, ScopedOperatio
                 }
 
                 log.Write(Operation.CoordinatorRequested, run);
-                using var start = await client.PostAsJsonAsync(path, new Launch(run, bundle, access.Value.Owner, profile), token);
+                using var start = await client.PostAsJsonAsync(path, new Launch(run with { Statistics = null }, bundle, access.Value.Owner, profile), token);
                 start.EnsureSuccessStatusCode();
                 status = await start.Content.ReadFromJsonAsync<CoordinatorState>(token);
             }

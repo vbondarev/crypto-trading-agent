@@ -71,7 +71,17 @@ internal sealed partial class ResearchStore(ResearchDb db) : IResearchStore, IRe
         }
 
         var id = Guid.NewGuid();
-        var run = new Research(id.ToString("N"), conditions, instructions, 0) { OriginalTraceId = trace };
+        var prior = await (from previousRun in db.ResearchRuns.AsNoTracking()
+            join parameters in db.ResearchParameters on previousRun.Id equals parameters.RunId
+            where previousRun.AccountId == account.Id && previousRun.InstrumentId == instrument.Id &&
+                (previousRun.ContextRead || previousRun.SequenceNo > 0 || previousRun.MarketDigest != null) &&
+                parameters.StartAt < conditions.End.UtcDateTime && parameters.EndAt > conditions.Start.UtcDateTime
+            orderby previousRun.RunNo descending
+            select (Guid?)previousRun.Id).FirstOrDefaultAsync(token);
+        var run = new Research(id.ToString("N"), conditions, instructions, 0)
+        {
+            OriginalTraceId = trace, PreviousExposure = prior?.ToString("N"),
+        };
         var row = new RunRow
         {
             Id = id, AccountId = account.Id, InstrumentId = instrument.Id, ProfileId = profile,

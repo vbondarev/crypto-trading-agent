@@ -162,7 +162,11 @@ internal sealed class ResearchWorker(ScopedOperation<IResearchJournal> operation
                 {
                     return run.Finish(ResearchStatus.Error, "Несовместимая версия API. Начните новый запуск.");
                 }
-                return await market.Load(ComparisonPolicy.Pin(run, structure, DateTimeOffset.UtcNow), token, loader.Pages);
+                if (run.Comparison == null)
+                {
+                    return ComparisonPolicy.Pin(run, structure, DateTimeOffset.UtcNow);
+                }
+                return await market.Load(run, token, loader.Pages);
             }
 
             return await loader.Step(run, token);

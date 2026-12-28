@@ -103,7 +103,8 @@ internal sealed partial class MarketMcp
             {
                 return current.Conclusion == report.Conclusion ? "accepted" : null;
             }
-            if (await store.Change(current, current with { Conclusion = report.Conclusion, Action = "Общий вывод принят" }, token) == null)
+            if (await store.Change(current, current with { Conclusion = report.Conclusion, Stage = 3, Done = null, Total = null,
+                Action = "Проверка рыночных гипотез" }, token) == null)
             {
                 return null;
             }

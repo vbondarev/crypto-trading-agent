@@ -33,7 +33,7 @@ internal sealed class DeliveryReceipts(ResearchJournal journal) : IDisposable
 
         using var span = journal.Defer(Operation.SignalRSent);
         var ticket = Issue(run, true);
-        await clients.SendAsync(ResearchContract.Snapshot, run with { Session = null }, ticket, token);
+        await clients.SendAsync(ResearchContract.Snapshot, run.Snapshot(), ticket, token);
         span.Record(run);
     }
 

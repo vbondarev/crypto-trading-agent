@@ -11,4 +11,5 @@ internal enum Operation
     CacheFill, CacheFilled, CacheTimeout, CacheMonitorStopped, CacheGap,
     CacheStarted, CacheBudget, CacheUnavailable, CacheSeries, CacheSeriesIncomplete, CacheIncomplete, CacheFinished, CacheCancelled, CacheFailure,
     ReservationExpired, PageTimeout, PageFailed, ReservationCleanupFailed,
+    StatisticsStarted, StatisticsCalculated, StatisticsAccepted, StatisticsFailed, StatisticsCancelled,
 }
