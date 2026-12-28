@@ -23,6 +23,40 @@ namespace Simulator.Postgres.Tests;
 
 public sealed class NewsCacheTests : TestDatabase
 {
+    [Fact]
+    public async Task EarlierFactReplacesWarmDayAndLaterDuplicateLeavesItIntact()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = Stores();
+        var budget = new CandleBudget();
+        budget.Update(1000000, 50);
+        var cache = new NewsCache(store.Archive, budget, Options(true), ct);
+        var direct = new NewsCache(store.Archive, new CandleBudget(), Options(false), ct);
+        var item = new Publication("Fed", "https://example.org/news", "Title", "Release", "Fed", 1);
+        var id = ResearchProtocol.Hash(JsonSerializer.Serialize(item, ResearchProtocol.Json));
+        var later = new NewsDay.Claim(id, id, "Fed", "later", "topic", "event", 1, 3, null, false);
+        var early = later with { Available = 2, Action = "earlier" };
+        async Task RecordAndReadAsync(NewsDay.Claim fact, long epoch, NewsDay.Claim expected)
+        {
+            var selection = await store.News.SelectNewsAsync("ETHUSDT", ct);
+            var channel = selection.Channels.Single(x => x.Id == "Fed");
+            Assert.Equal(epoch, await cache.RecordAsync(selection, channel,
+                new([new(id, item, 1, 1, "test")], [fact, later], []), ct));
+            selection = await store.News.SelectNewsAsync("ETHUSDT", ct);
+            channel = selection.Channels.Single(x => x.Id == "Fed");
+            Assert.Equal(epoch, channel.Epoch);
+            foreach (var reader in new[] { direct, cache, cache })
+            {
+                var day = await reader.ReadAsync(selection, channel, 0, ct);
+                Assert.Equal(expected, Assert.Single(day!.Facts));
+            }
+        }
+
+        await RecordAndReadAsync(later, 2, later);
+        await RecordAndReadAsync(early, 3, early);
+        await RecordAndReadAsync(later, 3, early);
+    }
+
     private TestStores SingleConnectionStore() => new(new Npgsql.NpgsqlConnectionStringBuilder(Connection)
     {
         MaxPoolSize = 1, Timeout = 2,

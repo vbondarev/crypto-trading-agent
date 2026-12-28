@@ -33,6 +33,135 @@ public sealed class NewsEpochTests : TestDatabase
         return (selection, selection.Channels.Single(c => c.Id == "Fed").Revision);
     }
 
+    [Theory]
+    [InlineData(10, 11, 3)]
+    [InlineData(11, 10, 4)]
+    [InlineData(10, 10, 3)]
+    public async Task OnlyStrictlyEarlierFactsAdvanceEpochInInputOrder(long first, long second, long epoch)
+    {
+        var (selection, revision) = await SelectAsync();
+        var page = Page(1, 1);
+        var a = page.Facts.Single() with { Available = first, Action = "первая", Supersedes = "prior" };
+        var b = a with { Available = second, Action = "other", Withdrawn = true };
+        await using var db = new ResearchDb(Connection);
+        var writer = new PublicNewsStore(db);
+        Task<long?> Write(params NewsDay.Claim[] facts) =>
+            writer.RecordDayAsync(revision, selection.Generation, page with { Facts = [.. facts] }, Token);
+
+        Assert.Equal(epoch, await Write(a, b));
+        Assert.Equal(epoch, await writer.NewsEpochAsync(revision, selection.Generation, Token));
+        Assert.Equal(epoch, await Write(b, a));
+        var earlier = a with { Available = 9 };
+        Assert.Equal(epoch + 1, await Write(earlier, earlier));
+        var expected = second < first ? new[] { earlier, b, a } : [earlier, a];
+        var rows = await db.NewsFacts.OrderBy(x => x.Available).ToArrayAsync(Token);
+        Assert.Equal(expected, rows.Select(x => new NewsDay.Claim(x.Id, x.PublicationId, x.Author, x.Action,
+            x.Scope, x.Phase, x.PhaseAt, x.Available, x.Supersedes, x.Withdrawn)).ToArray());
+        Assert.All(rows, x => Assert.Equal(revision, x.Revision));
+        Assert.Equal(rows.Select(x => x.FactBytes).ToArray(), await db.Database.SqlQuery<int>($"""
+            SELECT octet_length(ROW(revision,id,publication_id,phase_at,available,author,action,scope,
+                phase,supersedes,withdrawn)::text) AS "Value" FROM news_facts ORDER BY available
+            """).ToArrayAsync(Token));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EveryFactRequiresTimelyEvidenceInThisPage(bool reverse)
+    {
+        var (selection, revision) = await SelectAsync();
+        var page = Page(1, 2);
+        var v = page.Versions[0];
+        var late = v with { Available = 2, Observed = 2 };
+        var fact = page.Facts[0];
+        await using var db = new ResearchDb(Connection);
+        var writer = new PublicNewsStore(db);
+        Task<long?> Write(params Publication.Revision[] versions) =>
+            writer.RecordDayAsync(revision, selection.Generation, new([.. versions], [fact, fact], []), Token);
+
+        Assert.Equal(3L, await Write(reverse ? [late, v] : [v, late]));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Write());
+        await Assert.ThrowsAsync<InvalidDataException>(() => Write(late));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Write(page.Versions[1] with { Observed = 1, Available = 1 }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Write(v with { Available = 2 }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Write(v with { Id = page.Versions[1].Id }));
+        var invalid = fact with { Evidence = page.Versions[1].Id, Available = 3 };
+        await Assert.ThrowsAsync<InvalidDataException>(() => writer.RecordDayAsync(revision, selection.Generation,
+            new([v], [fact, invalid], []), Token));
+        Assert.Equal(3L, await writer.NewsEpochAsync(revision, selection.Generation, Token));
+        Assert.Single(await db.NewsFacts.ToArrayAsync(Token));
+        Assert.Single(await db.PublicationVersions.ToArrayAsync(Token));
+    }
+
+    [Fact]
+    public async Task FactHistorySurvivesLargePagesAndRepeatedKeys()
+    {
+        var (selection, revision) = await SelectAsync();
+        var page = Page(1, 1);
+        var first = page.Facts.Single() with { Available = 4 };
+        var duplicate = first with { Action = "ignored" };
+        var earlier = first with { Available = 3, Action = new string('я', 524288) };
+        var input = page with
+        {
+            Facts = [.. Enumerable.Repeat(first, 256), duplicate, earlier, duplicate, first with { Id = "another" }],
+        };
+        var store = Stores().Archive;
+        Assert.Equal(5L, await store.RecordDayAsync(revision, selection.Generation, input, Token));
+        Assert.Equal(5L, await store.RecordDayAsync(revision, selection.Generation, input, Token));
+        await using var db = new ResearchDb(Connection);
+        Assert.Equal(3, await db.NewsFacts.CountAsync(Token));
+        var actions = await db.NewsFacts.Where(x => x.Id == first.Id).OrderBy(x => x.Available)
+            .Select(x => x.Action).ToArrayAsync(Token);
+        Assert.Equal(new[] { earlier.Action, first.Action }, actions);
+    }
+
+    [Fact]
+    public async Task CancellationAfterFactInsertRollsBackAndAllowsRetry()
+    {
+        var (selection, revision) = await SelectAsync();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var options = new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(Connection)
+            .LogTo((id, _) => id == RelationalEventId.CommandExecuted, e =>
+            {
+                var command = ((CommandExecutedEventData)e).Command;
+                if (command.CommandText.Contains("INSERT INTO news_facts", StringComparison.Ordinal))
+                {
+                    cancel.Cancel();
+                }
+            }).Options;
+        await using var db = new ResearchDb(options);
+        var writer = new PublicNewsStore(db);
+        var page = Page(1, 2);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            writer.RecordDayAsync(revision, selection.Generation, page, cancel.Token));
+        await using var reader = new ResearchDb(Connection);
+        Assert.False(await reader.NewsFacts.AnyAsync(Token));
+        Assert.False(await reader.NewsEvidence.AnyAsync(Token));
+        Assert.False(await reader.NewsEpochs.AnyAsync(Token));
+        Assert.Equal(5L, await new PublicNewsStore(reader).RecordDayAsync(revision, selection.Generation, page, Token));
+    }
+
+    [Fact]
+    public async Task InvalidSizeIsRejectedOnlyForRowsReachingTheTable()
+    {
+        var (selection, revision) = await SelectAsync();
+        var page = Page(1, 1);
+        Assert.Equal(3L, await Stores().Archive.RecordDayAsync(revision, selection.Generation, page, Token));
+        await using var db = new ResearchDb(Connection);
+        Task<int> Attempt(long available) => db.Database.ExecuteSqlAsync($"""
+            INSERT INTO news_facts(revision,id,publication_id,phase_at,available,author,action,scope,
+                phase,supersedes,withdrawn,fact_bytes)
+            SELECT revision,id,publication_id,phase_at,{available},author,action,scope,phase,supersedes,withdrawn,0
+            FROM news_facts f WHERE f.revision={revision} AND NOT EXISTS
+                (SELECT FROM news_facts p WHERE p.revision=f.revision AND p.id=f.id AND p.available<={available})
+            """, Token);
+        Assert.Equal(0, await Attempt(2));
+        var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => Attempt(0));
+        Assert.Equal("news_facts_metadata", error.ConstraintName);
+        Assert.Single(await db.NewsFacts.ToArrayAsync(Token));
+        Assert.Equal(3L, await DatabaseAccess.ReadNewsEpochAsync(db, revision, Token));
+    }
+
     private static NewsDay.Scan Interval(int i) => new(i, i + 10, i, i + 20, true, "новость 🌍", 2, 3);
 
     [Theory]
