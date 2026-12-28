@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Simulator.Application.Studies;
 
 internal static class BlockInference
@@ -78,6 +80,18 @@ internal static class BlockInference
         if (Ranks(m, b) is not { } ranks || b > 10000000 || 2L * b * blocks.Length > options.Budget)
         {
             return Reject($"Недостаточен бюджет · нужно от {4000L * m} повторов, задано {b}");
+        }
+        // Разность потерь в [-1, 1]. Переводим каждый вклад в целое без потери
+        // знаков до сложения. При разных размерах блоков округление суммы decimal
+        // иначе создаёт фиктивный разброс даже у постоянного эффекта 1/3.
+        BigInteger Units(Block block) => block.Groups.Where(values.ContainsKey)
+            .Aggregate(BigInteger.Zero, (sum, id) => sum + new BigInteger(values[id].Effect * 1e28m));
+        var reference = Array.FindIndex(data, x => x.N != 0);
+        var units = Units(blocks[reference]);
+        if (!Enumerable.Range(reference + 1, data.Length - reference - 1).Any(i =>
+            data[i].N > 0 && Units(blocks[i]) * data[reference].N != units * data[i].N))
+        {
+            return Reject("Вырожденное распределение");
         }
         var effects = new decimal[b];
         var losses = checkLoss ? new decimal[b] : [];

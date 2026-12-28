@@ -71,7 +71,7 @@ internal sealed class TechnicalArchive : IDisposable
         var rules = tests.Select(x => (x.Family, x.Variant)).Distinct().Select((r, i) => (r, i)).ToDictionary(x => x.r, x => x.i);
         return new
         {
-            report, run.Conditions.Side, run.Explorations, verdict = System.Text.Json.Nodes.JsonNode.Parse(verdict),
+            report, run.Conditions.Side, explorations = run.Explorations ?? [], verdict = System.Text.Json.Nodes.JsonNode.Parse(verdict),
             slices = slices.Keys, rules = rules.Keys.Select(r => new[] { r.Family, r.Variant }),
             index = tests.Select(t => new[] { slices[t.Slice], rules[(t.Family, t.Variant)] }),
         };

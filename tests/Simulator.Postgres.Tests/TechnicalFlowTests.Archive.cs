@@ -79,9 +79,20 @@ public sealed partial class TechnicalFlowTests
             var view = await browser.GetFromJsonAsync<JsonElement>(path, token);
             Assert.Equal(report.Structure.Configuration == Options(window).Fingerprint,
                 view.GetProperty("labels").ValueKind == JsonValueKind.Object);
-            var legacy = report.Structure.Configuration == "v7-fingerprint";
+            var legacy = report.Structure.Configuration is "old-fingerprint" or "v6-fingerprint" or "v7-fingerprint";
             if (legacy)
             {
+                var overview = await browser.GetFromJsonAsync<JsonElement>("/api/v1/research", token);
+                var archived = Assert.Single(overview.GetProperty("archive").EnumerateArray(), r => r.GetProperty("id").GetString() == id);
+                var detail = await browser.GetFromJsonAsync<JsonElement>($"/api/v1/research/{id}", token);
+                foreach (var snapshot in new[] { archived, detail })
+                {
+                    Assert.Equal(report.Conclusion, snapshot.GetProperty("conclusion").GetString());
+                    foreach (var field in new[] { "previousExposure", "issued", "statistics", "explorations" })
+                    {
+                        Assert.False(snapshot.TryGetProperty(field, out _), field);
+                    }
+                }
                 Assert.False(view.TryGetProperty("statistics", out _));
                 Assert.DoesNotContain("extraRsi", view.GetProperty("result").GetRawText());
             }

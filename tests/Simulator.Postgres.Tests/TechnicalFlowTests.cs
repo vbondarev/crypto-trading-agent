@@ -24,7 +24,8 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         Assert.NotEqual(first.Report.Structure.Configuration, second.Report.Structure.Configuration);
         var previous = await Study(7, token, legacyOnly: true);
         var comparisons = await Study(9, token, legacyOnly: true, v7: first.Report);
-        var runs = new[] { first, second, previous, comparisons };
+        var outcomes = await Study(11, token, legacyOnly: true, v7: first.Report with { Utility = null });
+        var runs = new[] { first, second, previous, outcomes, comparisons };
         await using var db = new ResearchDb(OwnerConnection);
         var before = await db.TechnicalResults.AsNoTracking().OrderBy(r => r.RunId).Select(r => r.Report).ToArrayAsync(token);
         var entries = await db.ResearchChanges.AsNoTracking().Select(r => r.State).ToArrayAsync(token);
@@ -36,7 +37,7 @@ public sealed partial class TechnicalFlowTests : TestDatabase
                 Assert.DoesNotContain("\"" + key + "\"", text, StringComparison.OrdinalIgnoreCase);
             }
         }
-        Assert.Equal(4, before.Length);
+        Assert.Equal(5, before.Length);
         var expired = await CheckArchive(runs, 3, null, token);
         await CheckArchive(runs, 7, expired, token);
         Assert.Equal(before, await db.TechnicalResults.AsNoTracking().OrderBy(r => r.RunId).Select(r => r.Report).ToArrayAsync(token));
@@ -120,7 +121,13 @@ public sealed partial class TechnicalFlowTests : TestDatabase
                 true, "Сохранённое исследование v5");
             var json = JsonSerializer.Serialize(prior, ResearchProtocol.Json);
             Assert.DoesNotContain("episodes", json);
-            if (v7 != null)
+            if (v7 is { Utility: null })
+            {
+                prior = v7 with { Structure = v7.Structure with { Run = run.Id, Configuration = "v6-fingerprint" },
+                    Conclusion = "Сохранённое исследование v6" };
+                json = JsonSerializer.Serialize(prior, ResearchProtocol.Json);
+            }
+            else if (v7 != null)
             {
                 prior = v7 with { Structure = v7.Structure with { Run = run.Id, Configuration = "v7-fingerprint" },
                     Conclusion = "Сохранённое исследование v7" };
@@ -138,7 +145,8 @@ public sealed partial class TechnicalFlowTests : TestDatabase
             }
             Assert.True(await store.Research.AcceptTechnical(pending, json, token));
             var stored = (await store.Research.Read(run.Id, token))!;
-            var done = stored with { ApiVersion = v7 == null ? "v5-structure" : "v7-comparisons", Conclusion = prior.Conclusion };
+            var version = v7 == null ? "v5-structure" : v7.Utility == null ? "v6-outcomes" : "v7-comparisons";
+            var done = stored with { ApiVersion = version, Probe = false, Conclusion = prior.Conclusion };
             Assert.NotNull(await store.Research.Change(stored, done.Finish(ResearchStatus.MarketReady), token));
             return (run.Id, prior);
         }
@@ -202,7 +210,7 @@ public sealed partial class TechnicalFlowTests : TestDatabase
             var proposal = new { proposal = "Другой порог после просмотра" };
             stats = JsonSerializer.Deserialize<JsonElement>(await Call("statistics", proposal));
             Assert.Equal(stats.GetRawText(), await Call("statistics", proposal));
-            Assert.Single((await Stores().Research.Read(run.Id, token))!.Explorations);
+            Assert.Single((await Stores().Research.Read(run.Id, token))!.Explorations!);
         }
         var manifest = stats.GetProperty("manifest").GetString();
         Assert.Equal(run.Id, stats.GetProperty("run").GetString());

@@ -26,6 +26,26 @@ public sealed partial class HypothesisTests
     }
 
     [Fact]
+    public void BlockMeansIgnoreRoundingFromUnequalGroupCounts()
+    {
+        Block[] blocks = [new(0, 1, [0]), new(1, 2, [.. Enumerable.Range(1, 30)])];
+        var settings = new InferenceOptions { MinBlocks = 2, Repeats = 20000, Seed = 257,
+            Budget = 80000, Tolerance = 0, MaxWidth = 1 };
+        var values = Enumerable.Range(0, 31).ToDictionary(i => i, _ => new Contribution(1m / 3m, 0, 0));
+        Estimate Check() => Calculate(1, blocks, values, settings, 5, false, TestContext.Current.CancellationToken);
+        Assert.Equal("Вырожденное распределение", Check().Reason);
+        // Разные вклады с тем же точным средним во втором блоке.
+        values[1] = new(0, 0, 0);
+        values[2] = new(2 * (1m / 3m), 0, 0);
+        Assert.Equal("Вырожденное распределение", Check().Reason);
+        values[1] = new(0.03m, 0, 0);
+        var different = Check();
+        Assert.Null(different.Reason);
+        Assert.Equal(1m / 3m, different.Effect!.Low);
+        Assert.InRange(different.Effect.High, 0.33433m, 0.33434m);
+    }
+
+    [Fact]
     public void StrictEndpointsAndUnavailableDiagnostics()
     {
         static int Classify(decimal low, decimal high, bool missing = false, decimal last = 1) =>

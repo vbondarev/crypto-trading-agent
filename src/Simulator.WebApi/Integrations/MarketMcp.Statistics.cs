@@ -149,10 +149,11 @@ internal sealed partial class MarketMcp
             }
             var request = JsonSerializer.Serialize(new { parent = ResearchProtocol.Hash(card.Request), proposal,
                 mode = "Разведочный", reason = "После раскрытия, повторная проверка не выполнялась" }, ResearchProtocol.Json);
-            if (!run.Explorations.Any(c => c.Request == request))
+            var proposals = run.Explorations ?? [];
+            if (!proposals.Any(c => c.Request == request))
             {
                 var late = new ComparisonCard(DateTimeOffset.UtcNow, request, card.Configuration, card.Revision, true);
-                if (await store.Change(run, run with { Explorations = [.. run.Explorations, late] }, token) is not { } updated)
+                if (await store.Change(run, run with { Explorations = [.. proposals, late] }, token) is not { } updated)
                 {
                     return (null, "version");
                 }
