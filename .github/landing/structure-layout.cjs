@@ -105,7 +105,8 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
             await methods.locator('summary').first().click();
             await methods.locator('details summary').first().click();
             await methods.getByText('Precision / Recall',{exact:true}).first().waitFor();
-            assert.match(await methods.innerText(),/неизвестен порядок/);
+            assert.match(await methods.innerText(),/0 \/ 0 \/ 24 \/ 0/);
+            assert.match(await methods.innerText(),/Без сигнала \/ поздно\s+0 \/ 24/);
             await methods.locator('details summary').nth(2).click();
             assert.match(await methods.innerText(),/не определено \/ 0%/);
             const bounce=panel.locator(':scope > details').filter({hasText:'Отскоки ·'}).first();
@@ -116,6 +117,24 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
             assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
           }
           await page.screenshot({path:'evidence/structure-archive-'+width+'.png',fullPage:true});
+          if(archive.result.episodes){
+            // A separate synthetic exclusion leaves the exported observations intact.
+            await page.evaluate(data=>{
+              const first=data.result.episodes.scales.M15.comparisons.find(c=>c.rule==='exact');
+              first.total++;
+              first.excluded[0]++;
+              first.reasons[0].order=1;
+              document.querySelector('.technical').remove();
+              drawStructure(data,true);
+            },archive);
+            await page.locator('.scales button',{hasText:'M15'}).click();
+            await page.locator('select').first().selectOption('exact');
+            const list=page.locator('.episodes > details').filter({hasText:'Сравнение подтверждений'}).first();
+            await list.locator('summary').first().click();
+            await list.locator('details summary').first().click();
+            assert.match(await list.innerText(),/неизвестен порядок\s+1/);
+            assert.match(await list.innerText(),/24 из 25/);
+          }
         }
       }
       assert.deepEqual(errors,[]);
