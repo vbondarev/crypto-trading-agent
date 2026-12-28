@@ -64,7 +64,7 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
           } else assert.match(await page.locator('.metrics').innerText(),/H1 и M15/);
           assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         }
-        await page.locator('summary').click();
+        await page.locator('.plot + details summary').click();
         assert.match(await page.locator('.proof').innerText(),/Подтверждение/);
         if(archive && mode==='gap'){
           await page.evaluate(data=>{
@@ -75,12 +75,20 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
           const s=archive.result.structure.scales.find(x=>x.name==='M15');
           await page.locator('.scales button',{hasText:'M15'}).click();
           await page.locator('select').first().selectOption('exact');
+          if(archive.result.episodes){
+            const box=page.locator('.episodes');
+            const episodes=archive.result.episodes.scales.M15;
+            assert.match(await box.innerText(),new RegExp(' / '+episodes.depths.length+'\\b'));
+            await box.locator(':scope > details > summary').first().click();
+            await box.getByText('Границы доли',{exact:true}).first().waitFor();
+            assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          }
           const price=s.samples.at(-1).bar.close;
           assert.equal(await page.locator('.quote').innerText(),price+' USDT');
           const support=s.zones.filter(z=>!z.top && z.rule==='exact' && z.until==null && z.lower<=price)
             .sort((a,b)=>b.lower-a.lower)[0];
           assert.equal(await page.locator('.bounds b').first().innerText(),String(support.lower));
-          await page.locator('summary').click();
+          await page.locator('.plot + details summary').click();
           const point=s.points.find(p=>p.time===support.members[0] && !p.top);
           const known=new Date(point.known).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'});
           assert.equal(await page.locator('.proof b').last().innerText(),known);
@@ -89,7 +97,44 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
             assert.equal(await page.locator('.metrics b').first().innerText(),String(c.completed));
           }
           assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          if(archive.result.episodes){
+            const panel=page.locator('.episodes');
+            await panel.locator(':scope > details > summary').first().click();
+            await panel.getByText('Границы доли',{exact:true}).first().waitFor();
+            const methods=panel.locator(':scope > details').filter({hasText:'Сравнение подтверждений'}).first();
+            await methods.locator('summary').first().click();
+            await methods.locator('details summary').first().click();
+            await methods.getByText('Precision / Recall',{exact:true}).first().waitFor();
+            assert.match(await methods.innerText(),/0 \/ 0 \/ 24 \/ 0/);
+            assert.match(await methods.innerText(),/Без сигнала \/ поздно\s+0 \/ 24/);
+            await methods.locator('details summary').nth(2).click();
+            assert.match(await methods.innerText(),/не определено \/ 0%/);
+            const bounce=panel.locator(':scope > details').filter({hasText:'Отскоки ·'}).first();
+            await bounce.locator('summary').first().click();
+            await bounce.locator('details summary').first().click();
+            assert.match(await bounce.innerText(),/После подтверждения/);
+            assert.match(await bounce.innerText(),/Цель [0-9]/);
+            assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          }
           await page.screenshot({path:'evidence/structure-archive-'+width+'.png',fullPage:true});
+          if(archive.result.episodes){
+            // A separate synthetic exclusion leaves the exported observations intact.
+            await page.evaluate(data=>{
+              const first=data.result.episodes.scales.M15.comparisons.find(c=>c.rule==='exact');
+              first.total++;
+              first.excluded[0]++;
+              first.reasons[0].order=1;
+              document.querySelector('.technical').remove();
+              drawStructure(data,true);
+            },archive);
+            await page.locator('.scales button',{hasText:'M15'}).click();
+            await page.locator('select').first().selectOption('exact');
+            const list=page.locator('.episodes > details').filter({hasText:'Сравнение подтверждений'}).first();
+            await list.locator('summary').first().click();
+            await list.locator('details summary').first().click();
+            assert.match(await list.innerText(),/неизвестен порядок\s+1/);
+            assert.match(await list.innerText(),/24 из 25/);
+          }
         }
       }
       assert.deepEqual(errors,[]);

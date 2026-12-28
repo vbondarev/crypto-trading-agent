@@ -63,3 +63,7 @@ FiveNewProfilePairs сначала заполняет общий набор и �
 ## Особый доступ
 
 Для строгой сверки нужны независимые эталоны. До доступа сверить [допуск](delivery.md#допуск-и-слияние) и [правила паритета](../../.agents/skills/simulator-parity/SKILL.md). Публиковать только разрешённые итоги и идентификаторы проверок, без выписок, личных снимков и содержимого приватного архива.
+
+## Исходы #253
+
+В Release проверьте OutcomeTests и PriceStructureTests, затем профиль PostgreSQL с TechnicalFlowTests. Для экспорта только синтетического примера задайте EXPORT_SYNTHETIC_STRUCTURE=1 при запуске теста и передайте путь technical-example.json из каталога сборки сценарию .github/landing/structure-layout.cjs. Сверьте число строк на страницах MCP с архивом, изменение отпечатка и отсутствие повторной записи после перезапуска. [Условия](../historical-research/coordinator-api-contract.md#исходы-v6-outcomes).

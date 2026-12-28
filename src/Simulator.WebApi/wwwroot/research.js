@@ -1075,6 +1075,7 @@
         <section class="pxbox"><div class="pxrow"><h3>Движения</h3><select aria-label="Способ разметки"></select></div><div class="metrics"></div></section>
         <section class="pxbox"><h3>Ближайшие уровни</h3><div class="bounds"></div></section>
       </div>
+      ${result.episodes?'<section class="pxbox episodes"></section>':''}
       <section class="pxbox"><div class="pxrow"><h3>Вывод координатора</h3><span>${result.newsGap?'Неполное покрытие новостей':'Все этапы завершены'}</span></div>
         <p>${escaped(result.conclusion)}</p></section>`;
     const [zones,moves]=root.querySelectorAll('select');
@@ -1082,6 +1083,96 @@
     const buttons=root.querySelectorAll('button');
     const set=(selector,html)=>{root.querySelector(selector).innerHTML=html};
     let selected=0;
+    function showEpisodes(scale) {
+      const study=result.episodes, data=study?.scales[scale.name];
+      if(!data) return;
+      const panel=root.querySelector('.episodes');
+      const pct=x=>x==null?'не определено':number(100*x)+'%';
+      const when=i=>i==null?'—':date(scale.samples[i].bar.known);
+      const zoneById=new Map(scale.zones.map(z=>[z.version,z]));
+      const kind=id=>zoneById.get(id)?.rule;
+      const yes=x=>x==null?'неизвестно':x?'да':'нет';
+      const names=['Выход','Закрытие','Два закрытия'];
+      const fmt=x=>x==null?'—':number(x);
+      const rule=zones.value;
+      const matches=data.bounces.filter(b=>kind(scale.contacts[b.contact].version)===rule);
+      const events=data.exits.filter(x=>kind(x.edge)===rule);
+      const count=new Set(data.depths.map(d=>d.pivot)).size;
+      const details=(title,body)=>'<details><summary>'+title+'</summary>'+body+'</details>';
+      const links=study.links.filter(l=>l.scale===scale.name);
+      panel.innerHTML='<div class="pxrow"><h3>Исходы · '+escaped(scale.name)+'</h3><span>Групп во всём исследовании · '+study.groups+'</span></div>'+
+        (scale.samples.length?'':'<p>Нет доступных свечей.</p>')+
+        '<p>Зоны по выбору на графике. Пороги одного движения связаны. Время указано по Москве.</p>'+
+        row('Откаты · опоры / отметки',count+' / '+data.depths.length)+
+        row('Подходы / записи реакций',new Set(matches.map(x=>x.contact)).size+' / '+matches.length)+
+        row('Пробои / проколы',events.filter(e=>!e.wick).length+' / '+events.filter(e=>e.wick).length)+
+        '<p>Доли описательные. Неизвестные исходы показаны отдельно. Прочерк означает отсутствие оценки.</p>';
+      function list(title,items,render) {
+        const part=document.createElement('details');
+        part.innerHTML='<summary>'+title+' · '+items.length+'</summary><div></div>';
+        panel.append(part);
+        const box=part.querySelector('div');
+        let offset=0;
+        function page(){
+          box.innerHTML=items.slice(offset,offset+8).map(render).join('') || 'Нет наблюдений';
+          if(items.length<=8) return;
+          const nav=document.createElement('div');
+          nav.className='pxrow';
+          for(const [text,delta] of [['Назад',-8],['Далее',8]]){
+            const button=document.createElement('button');
+            button.type='button';
+            button.textContent=text;
+            button.disabled=offset+delta<0 || offset+delta>=items.length;
+            button.onclick=()=>{offset+=delta;page()};
+            nav.append(button);
+          }
+          box.append(nav);
+        }
+        part.ontoggle=()=>{if(part.open && !box.childElementCount)page()};
+      }
+      list('Восстановление и возврат',data.rates.filter(g=>g.rule==='depth'||g.rule===rule),g=>
+        '<h4>'+(g.threshold==null?'Пробой '+(g.up?'вверх':'вниз'):'Откат от '+(g.up?'вершины':'впадины')+' · '+fmt(g.threshold)+'%')+'</h4>'+
+        g.distribution.rates.map(r=>row(r.h+' св. · да / нет / неизвестно',r.yes+' / '+r.no+' / '+r.unknown)+
+          row('Известные · '+r.full+' наблюд.',pct(r.completeRate))+row('Полные окна · '+r.completeWindows,pct(r.fullRate))+row('Границы доли',pct(r.lower)+' – '+pct(r.upper))+
+          row('С середины выборки',pct(r.laterHalf))).join('')+
+        (g.distribution.limitation?'<p>'+escaped(g.distribution.limitation)+'</p>':
+          row('Срок 25 / 50 / 75%',[g.distribution.q25,g.distribution.q50,g.distribution.q75].map(fmt).join(' / ')))+
+        details('Под наблюдением',g.distribution.atRisk.map(r=>row('Свеча '+r.step+' · осталось '+r.remaining,
+          'исходов '+r.hits+' · делистингов '+r.delisted+' · обрывов '+r.lost+(r.probability==null?'':' · '+pct(r.probability)))).join('')));
+      list('Откаты',data.depths,d=>details(when(d.recovery.start)+' · '+fmt(d.threshold)+'%',row('Опора',fmt(scale.points[d.pivot].price))+
+        row('Глубина',fmt(d.percent)+'% · '+fmt(d.units)+' ATR')+row('До отметки',d.declineBars+' св.')+
+        row('Восстановление',d.recovery.hit==null?'нет к концу наблюдения':when(d.recovery.hit)+' · '+d.recovery.delay+' св.')+
+        row('Неблагоприятный ход',fmt(d.adverse)) + row('Последняя свеча',when(d.recovery.last))));
+      list('Пробои · возврат и ход',data.matrix.filter(m=>m.rule===rule),m=>row((m.up?'↑':'↓')+' '+m.h+' св. · '+fmt(m.a)+' ATR',
+        'возврат '+yes(m.returned)+' · ход '+yes(m.reached)+' · '+m.count));
+      list('Выходы и проколы',events,e=>details(when(e.start)+' · '+(e.wick?'прокол':e.opposite==null?'без коридора':'пробой')+(e.up?' ↑':' ↓'),
+        row('Превышение',fmt(e.percent)+'% · '+fmt(e.units)+' ATR')+row('Возврат',when(e.return?.hit))+
+        row('Внутри подряд',e.inside)+row('Повторный тест',when(e.retest))+
+        e.paths.map(p=>row(p.h+' св. · до возврата / весь срок',fmt(p.extra)+' / '+fmt(p.fullExtra))).join('')));
+      list('Отскоки',matches,b=>details(when(b.start)+' · '+b.h+' св. · '+fmt(b.b)+' ATR',
+        row('Цель',fmt(b.target))+row('Реакция',yes(b.reaction))+b.methods.map((m,i)=>row(names[i],
+          (m.classification||'неизвестно')+' · '+when(m.signal?.index))+
+          (m.signal?row('После подтверждения',fmt(m.signal.favorable)+' · '+fmt(m.signal.percent)+'%')+row('Цель '+fmt(m.signal.goal),yes(m.signal.continued)):'')).join('')));
+      const comparisons=data.comparisons.filter(c=>c.rule===rule);
+      list('Сравнение подтверждений',comparisons,c=>details(c.h+' св. · '+fmt(c.b)+' ATR · '+c.scores.map(s=>names[s.method]).join(' / '),
+        row('Общие касания',c.n+' из '+c.total)+row('Исключено по методам',c.excluded.join(' / '))+
+        (c.n===0?'<p>Нет общих известных касаний</p>':'')+
+        c.reasons.map((reasons,i)=>Object.entries(reasons).map(([k,n])=>row(names[c.scores[i].method]+' · '+
+          ({ATR:'нет ATR',order:'неизвестен порядок',incomplete:'неполное окно'})[k],n)).join('')).join('')+
+        c.scores.map(s=>'<h4>'+names[s.method]+'</h4>'+row('TP / FP / FN / TN',[s.tp,s.fp,s.fn,s.tn].join(' / '))+
+          row('Precision / Recall',pct(s.precision)+' / '+pct(s.recall))+
+          (c.n && s.tp+s.fp===0?'<p>Precision не определена · нет своевременных или ложных сигналов</p>':'')+
+          (c.n && s.tp+s.fn===0?'<p>Recall не определён · нет реакций</p>':'')+
+          s.loss.map((v,i)=>{const w=settings?.costs?.[i];return row('Ошибка · '+(w?w.miss+':'+w.falseSignal:'вариант '+(i+1)),fmt(v))}).join('')+
+          row('Задержка · свечи',fmt(s.delay))+row('Без сигнала / поздно',s.missing+' / '+s.late)+
+          row('Продолжение',s.achieved+' из '+s.followed)+row('Ход по / против',fmt(s.favorable)+' / '+fmt(s.adverse))).join('')+
+        c.pairs.map((p,i)=>row('Δ '+names[p.left]+' − '+names[p.right],c.differences[i].map(fmt).join(' / '))).join('')+
+        c.pairs.map(p=>row(names[p.left]+' / '+names[p.right],p.state==='equal'?'равны всегда':p.state==='none'?'нет положительной точки':'r = '+fmt(p.numerator/p.denominator))).join('')+
+        c.order.map(o=>row(o.from===o.to?'r = '+fmt(o.at):fmt(o.from)+' < r < '+(o.to==null?'∞':fmt(o.to)),
+          o.order.map(set=>set.map(k=>names[k]).join(' = ')).join(' &lt; '))).join('')));
+      list('Связи с исходными свечами',links,l=>row(({depth:'Откат',bounce:'Отскок',exit:'Выход'})[l.kind]+' №'+(l.index+1),
+        date(l.start)+' – '+date(l.end)+' · группа '+l.group));
+    }
     function select(i) {
       selected=i;
       buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
@@ -1094,6 +1185,7 @@
     }
     function paint() {
       const s=scales[selected], bars=s.samples.slice(-56).map(t=>t.bar), price=bars.at(-1)?.close;
+      showEpisodes(s);
       const active=s.zones.filter(z=>z.until==null && z.rule===zones.value);
       function nearest(top) {
         return active.filter(z=>z.top===top && (top?z.upper>=price:z.lower<=price))

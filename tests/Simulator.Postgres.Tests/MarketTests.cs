@@ -231,7 +231,8 @@ public sealed class MarketTests : TestDatabase
         var options = new StructureOptions
         {
             Scales = ["H1", "H4", "D1", "M15"], Window = 3, Period = 14, Multiplier = 1,
-            Reversals = [1], PercentZones = [1], AtrZones = [0.5m],
+            Depths = [0.5m, 1, 2, 3, 5], Horizons = [4, 12, 24], BounceDistances = [0.5m, 1],
+            Continuations = [0.5m, 1], Costs = [new(1, 1), new(2, 1), new(1, 2)], Reversals = [1], PercentZones = [1], AtrZones = [0.5m],
         };
         var structure = await source.Structure(run, options, _ => Task.CompletedTask, token);
         var budget = new CandleBudget();

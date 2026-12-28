@@ -10,7 +10,8 @@ public sealed class PriceStructureTests
     private static StructureOptions Settings(int window = 3) => new()
     {
         Window = window, Period = 2, Multiplier = 1, Scales = ["D1", "H4", "H1", "M15"],
-        Reversals = [0.5m, 1, 2, 3, 5], PercentZones = [0.5m, 1], AtrZones = [0.25m, 0.5m],
+        Depths = [0.5m, 1, 2, 3, 5], Horizons = [4, 12, 24], BounceDistances = [0.5m, 1],
+        Continuations = [0.5m, 1], Costs = [new(1, 1), new(2, 1), new(1, 2)], Reversals = [0.5m, 1, 2, 3, 5], PercentZones = [0.5m, 1], AtrZones = [0.25m, 0.5m],
     };
 
     private static Minute[] Bars(string name, params decimal[] prices) =>

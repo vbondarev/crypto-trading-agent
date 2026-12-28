@@ -12,10 +12,21 @@ internal sealed class StructureOptions
     public decimal[] PercentZones { get; set; } = [];
     public decimal[] AtrZones { get; set; } = [];
 
+    public decimal[] Depths { get; set; } = [];
+    public int[] Horizons { get; set; } = [];
+    public decimal[] BounceDistances { get; set; } = [];
+    public decimal[] Continuations { get; set; } = [];
+    public Cost[] Costs { get; set; } = [];
+
+    internal sealed record Cost(decimal Miss, decimal FalseSignal);
+
     internal bool Valid => Window is 3 or 5 or 7 && Period > 0 && Multiplier > 0 &&
         Scales.Length > 0 && Scales.Distinct().Count() == Scales.Length &&
         Scales.All(s => s is "D1" or "H4" or "H1" or "M15") &&
-        Positive(Reversals) && Positive(PercentZones) && Positive(AtrZones);
+        Positive(Reversals) && Positive(PercentZones) && Positive(AtrZones) &&
+        Positive(Depths) && Positive(BounceDistances) && Positive(Continuations) &&
+        Horizons.Length > 0 && Horizons.All(h => h > 0) && Horizons.Distinct().Count() == Horizons.Length &&
+        Costs.Length > 0 && Costs.All(c => c is { Miss: > 0, FalseSignal: > 0 }) && Costs.Distinct().Count() == Costs.Length;
 
     internal string Fingerprint => ResearchProtocol.Hash(JsonSerializer.Serialize(this, ResearchProtocol.Json));
 

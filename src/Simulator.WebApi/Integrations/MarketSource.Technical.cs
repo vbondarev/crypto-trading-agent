@@ -55,7 +55,7 @@ internal sealed partial class MarketSource
                 Groups = s.Legs.Where(l => l.Rule == c.Rule).Select(l => groups[l.Id]).Distinct().Count(),
             }).ToArray(),
         }).ToArray();
-        return new(run.Id, symbol, run.DataVersion, input.Digest, options.Fingerprint, start, end, result, groups) { Comparisons = Compare(result) };
+        return new(run.Id, symbol, run.DataVersion, input.Digest, options.Fingerprint, start, end, result, groups, "structure-2") { Comparisons = Compare(result) };
     }
 
     private static IEnumerable<Minute> Aggregate(Minute[] hours, long unit, long width)

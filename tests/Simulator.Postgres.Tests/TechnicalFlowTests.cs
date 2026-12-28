@@ -22,7 +22,8 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         var second = await Study(5, token);
         Assert.NotEqual(first.Id, second.Id);
         Assert.NotEqual(first.Report.Structure.Configuration, second.Report.Structure.Configuration);
-        var runs = new[] { first, second };
+        var previous = await Study(7, token, legacyOnly: true);
+        var runs = new[] { first, second, previous };
         await using var db = new ResearchDb(OwnerConnection);
         var before = await db.TechnicalResults.AsNoTracking().OrderBy(r => r.RunId).Select(r => r.Report).ToArrayAsync(token);
         var entries = await db.ResearchChanges.AsNoTracking().Select(r => r.State).ToArrayAsync(token);
@@ -34,7 +35,7 @@ public sealed partial class TechnicalFlowTests : TestDatabase
                 Assert.DoesNotContain("\"" + key + "\"", text, StringComparison.OrdinalIgnoreCase);
             }
         }
-        Assert.Equal(2, before.Length);
+        Assert.Equal(3, before.Length);
         var expired = await CheckArchive(runs, 3, null, token);
         await CheckArchive(runs, 7, expired, token);
         Assert.Equal(before, await db.TechnicalResults.AsNoTracking().OrderBy(r => r.RunId).Select(r => r.Report).ToArrayAsync(token));
@@ -44,10 +45,11 @@ public sealed partial class TechnicalFlowTests : TestDatabase
     private static StructureOptions Options(int window) => new()
     {
         Window = window, Period = 2, Multiplier = 1, Scales = ["D1", "H4", "H1", "M15"],
-        PercentZones = [0.5m, 1], AtrZones = [0.25m, 0.5m], Reversals = [0.5m, 1, 2, 3, 5],
+        PercentZones = [0.5m, 1], AtrZones = [0.25m, 0.5m], Depths = [0.5m, 1, 2, 3, 5], Horizons = [4, 12, 24], BounceDistances = [0.5m, 1],
+        Continuations = [0.5m, 1], Costs = [new(1, 1), new(2, 1), new(1, 2)], Reversals = [0.5m, 1, 2, 3, 5],
     };
 
-    private async Task<(string Id, TechnicalReport Report)> Study(int window, CancellationToken token)
+    private async Task<(string Id, TechnicalReport Report)> Study(int window, CancellationToken token, bool legacyOnly = false)
     {
         var store = Stores();
         var history = Stores();
@@ -107,6 +109,20 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         Assert.Equal("error", await Call("submitEvents", new { digest = "wrong", conclusion = "insufficient" }));
         Assert.Equal("error", await Call("technical", new { }));
         Assert.Equal("accepted", await Call("submitEvents", new { digest = events.GetProperty("digest"), conclusion = "insufficient" }));
+        if (legacyOnly)
+        {
+            var pending = (await store.Research.Read(run.Id, token))!;
+            var series = await source.Structure(pending, options, _ => Task.CompletedTask, token);
+            var prior = new TechnicalReport(series with { Rules = "structure-1", Configuration = "old-fingerprint" },
+                true, "Сохранённое исследование v5");
+            var json = JsonSerializer.Serialize(prior, ResearchProtocol.Json);
+            Assert.DoesNotContain("episodes", json);
+            Assert.True(await store.Research.AcceptTechnical(pending, json, token));
+            var stored = (await store.Research.Read(run.Id, token))!;
+            var done = stored with { ApiVersion = "v5-structure", Conclusion = prior.Conclusion };
+            Assert.NotNull(await store.Research.Change(stored, done.Finish(ResearchStatus.MarketReady), token));
+            return (run.Id, prior);
+        }
         var summary = await Call("technical", new { });
         Assert.Equal(summary, await Call("technical", new { }));
         var data = JsonDocument.Parse(summary).RootElement;
@@ -114,11 +130,19 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         Assert.True(data.GetProperty("newsGap").GetBoolean());
         var detail = JsonDocument.Parse(await Call("technical", new { scale = "M15", offset = 0 })).RootElement;
         Assert.Equal(100, detail.GetProperty("samples")[0].GetProperty("bar").GetProperty("close").GetDecimal());
+        var outcomes = data.GetProperty("outcomes").EnumerateArray().Single(x => x.GetProperty("scale").GetString() == "M15");
+        Assert.True(outcomes.GetProperty("depths").GetInt32() > 0);
+        Assert.True(outcomes.GetProperty("bounces").GetInt32() > 0);
+        foreach (var key in new[] { "depths", "bounces", "exits", "matrix", "comparisons", "rates", "links" })
+        {
+            Assert.Equal(Math.Min(20, outcomes.GetProperty(key).GetInt32()), detail.GetProperty(key).GetArrayLength());
+        }
         var digest = data.GetProperty("digest").GetString()!;
         var conclusion = data.GetProperty("conclusion").GetString()!;
         Assert.Contains("неполное", conclusion);
         Assert.Contains("BTCUSDT", conclusion);
         Assert.Contains("M15", conclusion);
+        Assert.Equal("error", await Call("submitTechnical", new { digest = "wrong", conclusion }));
         Assert.Equal("error", await Call("submitTechnical", new { digest, conclusion = "other" }));
         Assert.Equal("accepted", await Call("submitTechnical", new { digest, conclusion }));
         var latest = (await store.Research.Read(run.Id, token))!;
@@ -130,7 +154,12 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         Assert.DoesNotContain("percentZones", saved);
         Assert.DoesNotContain("multiplier", saved);
         var accepted = TechnicalReport.Decode(saved);
+        Assert.NotNull(accepted.Episodes);
         Assert.Equal(conclusion, accepted.Conclusion);
+        var legacy = accepted with { Episodes = null, Structure = accepted.Structure with { Rules = "structure-1" } };
+        var legacyJson = JsonSerializer.Serialize(legacy, ResearchProtocol.Json);
+        Assert.DoesNotContain("episodes", legacyJson);
+        Assert.Null(TechnicalReport.Decode(legacyJson).Episodes);
         var budget = new CandleBudget();
         budget.Update(64000000, 100);
         using var cache = new CandleCache(budget, token);
@@ -163,6 +192,8 @@ public sealed partial class TechnicalFlowTests : TestDatabase
             options, _ => Task.CompletedTask, token);
         var full = TechnicalReport.Compose(fullReplay, marketData, fullNews, "test");
         Assert.False(full.NewsGap);
+        var reproduced = await Outcomes.Analyze(replay, fullNews, options, _ => Task.CompletedTask, token);
+        Assert.Equal(JsonSerializer.Serialize(accepted.Episodes), JsonSerializer.Serialize(reproduced));
         Assert.Equal(JsonSerializer.Serialize(accepted.Structure), JsonSerializer.Serialize(full.Structure));
         var price = new Minute(form.Symbol, start.ToUnixTimeMilliseconds(), start.ToUnixTimeMilliseconds() + 60000,
             start.AddHours(3).ToUnixTimeMilliseconds(), 100, 150, 99, 150, 1, ResearchContract.Source);
