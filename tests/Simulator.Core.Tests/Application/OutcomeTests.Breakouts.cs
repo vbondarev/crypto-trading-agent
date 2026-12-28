@@ -28,6 +28,32 @@ public sealed partial class OutcomeTests
         Assert.Equal(2047, facts.Depths[0].Recovery.Length);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void OnlyReplacementOfTestedEdgeCancelsPendingApproach(bool up, bool replaceTested)
+    {
+        var top = up == replaceTested;
+        var lower = Level(0, false, 90);
+        var upper = Level(1, true, 100);
+        var scale = Example(Candle(0, 95), Candle(1, up ? 100.5m : 90.5m), Candle(2, up ? 102 : 89)) with
+        {
+            Zones = [lower with { Until = top ? null : 2 }, upper with { Until = top ? 2 : null },
+                Level(2, top, top ? 100 : 90) with { Known = 2 }],
+        };
+        var rows = new Series(scale, null, Token).Breakouts(Options()).Where(x => x.Up == up).ToArray();
+        if (replaceTested)
+        {
+            Assert.Empty(rows);
+        }
+        else
+        {
+            Assert.Equal(up ? 0 : 1, Assert.Single(rows).Opposite);
+        }
+    }
+
     [Fact]
     public void SeniorScaleSharesOneAnchorAcrossDisjointClocks()
     {

@@ -132,9 +132,23 @@ internal static partial class Outcomes
                 string? result = null;
                 if (reaction != null && !uncertain[k])
                 {
-                    result = reaction == false ? s == null ? "TN" : "FP" :
-                        s == null || s.Index >= hit ? "FN" :
-                        possible || s.Known >= Bars[hit!.Value].Known ? null : "TP";
+                    if (reaction == false)
+                    {
+                        result = s == null ? "TN" : "FP";
+                    }
+                    else if (s == null || s.Index >= hit)
+                    {
+                        result = "FN";
+                    }
+                    else
+                    {
+                        // A target belongs to the price interval, not the publication
+                        // time of its OHLC. A delayed signal may fall inside that interval.
+                        var goal = Bars[hit!.Value];
+                        var reachedAtOpen = sign * (goal.Open - edge) >= distance;
+                        result = s.Known >= goal.Closed || reachedAtOpen && s.Known >= goal.Time ? "FN" :
+                            possible || s.Known > goal.Time ? null : "TP";
+                    }
                     if (k == 0 && s != null && s.Index == hit && !possible && sign * (s.Price - edge) < distance)
                     {
                         // A single bar does not prove a separate, earlier confirmation.

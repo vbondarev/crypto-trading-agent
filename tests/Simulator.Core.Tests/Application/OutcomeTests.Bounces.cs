@@ -37,11 +37,29 @@ public sealed partial class OutcomeTests
         Assert.True(signal.Continued);
     }
 
+    [Theory]
+    [InlineData(20, 101, "TP")]
+    [InlineData(20, 102, "FN")]
+    [InlineData(22, 102, "FN")]
+    [InlineData(22, 101, null)]
+    [InlineData(31, 101, "FN")]
+    public void TargetTimeIsNotPublicationTime(int known, int open, string? expected)
+    {
+        var scale = Example(Candle(0, 102) with { Closed = 10, Known = 10 },
+            Candle(10, 101.5m, 101.5m, 101, 101) with { Closed = 20, Known = known },
+            Candle(20, 102, 102, 101, open) with { Closed = 30, Known = 32 }) with
+        {
+            Interval = 10, Zones = [Level(0, false, 100)], Contacts = [Contact(0, 10)],
+        };
+        var first = new Series(scale, null, Token).Bounces(Options()).First();
+        Assert.Equal(expected, first.Methods[1].Classification);
+    }
+
     [Fact]
     public void SameTouchAndSecondaryClock()
     {
         var scale = Example(Candle(0, 102), Candle(1, 101.5m, 101.5m, 101, 101),
-            Candle(2, 102.5m), Candle(3, 102), Candle(4, 102), Candle(5, 102))
+            Candle(2, 102.5m, 102.5m, 101.5m, 101.5m), Candle(3, 102), Candle(4, 102), Candle(5, 102))
             with { Zones = [Level(0, false, 100)], Contacts = [Contact(0, 1), Contact(0, 3)] };
         var rows = new Series(scale, null, Token).Bounces(Options()).ToArray();
         Assert.Equal(2, rows.Length);

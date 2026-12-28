@@ -36,14 +36,18 @@ internal static partial class Outcomes
                         blocked.Clear();
                         continue;
                     }
-                    var changed = active.RemoveAll(z => z.Until <= bar.Time) > 0;
-                    if (changed)
+                    // Only expiry of the tested edge ends its approach. Its opposite
+                    // remains frozen even if that zone has since been replaced.
+                    var changed = active.RemoveAll(z =>
                     {
-                        foreach (var id in pending.Where(x => x.Value?.Until <= bar.Time).Select(x => x.Key).ToArray())
+                        if (z.Until == null || z.Until > bar.Time)
                         {
-                            pending.Remove(id);
+                            return false;
                         }
-                    }
+                        pending.Remove(z.Version);
+                        blocked.Remove(z.Version);
+                        return true;
+                    }) > 0;
                     while (cursor < ordered.Length && ordered[cursor].Known <= bar.Time)
                     {
                         var z = ordered[cursor++];
