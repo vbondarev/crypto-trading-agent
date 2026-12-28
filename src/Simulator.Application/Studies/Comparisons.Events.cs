@@ -1,3 +1,4 @@
+using Simulator.Application.Storage.CandleHistory;
 using static Simulator.Application.Studies.ComparisonFeatures;
 using static Simulator.Application.Studies.PriceStructure;
 
@@ -7,7 +8,11 @@ internal static partial class Comparisons
 {
     internal sealed record Slice(string Scale, string Kind, bool Up, int H, decimal Parameter, string Market);
     internal sealed record Anchor(int Id, Slice Slice, int Source, int Sample, long Time, long Decision,
-        long End, long? Known, bool? Answer, string? Missing, string? Root, Dictionary<string, int> Legs);
+        long End, long? Known, bool? Answer, string? Missing, string? Root, Dictionary<string, int> Legs)
+    {
+        public long EventKnown { get; init; } = Decision;
+    }
+    private static readonly string[] RequiredTracks = ["basic", "atr", .. StructureOptions.TurnGrid.Select((_, i) => "r" + i)];
     internal sealed record History(int Version, int Prior);
     internal sealed record Feature(int Sample, long Known, Values Indicators, int?[][] Trends, History[] Zones,
         string? Phase, bool Confirmation, decimal? Excess);
@@ -18,18 +23,58 @@ internal static partial class Comparisons
     internal sealed record Trial(Anchor Anchor, string Family, string Variant, string Context,
         decimal? Base, decimal? Value, string? Missing, bool Numeric = false, bool Logistic = false);
 
-    private static Inventory Collect(string symbol, Scale scale, Outcomes.Result events, Input input,
-        StructureOptions options, long start, long end, long? delisting, List<Anchor> anchors, List<Trial> trials,
+    internal sealed record Start(string Kind, long Time, long Origin, bool Up, decimal Size, int Horizon);
+
+    internal static HashSet<Start> Starts(Scale scale, Outcomes.Result results)
+    {
+        var zones = scale.Zones.ToDictionary(z => z.Version);
+        var starts = new HashSet<Start>();
+        foreach (var depth in results.Depths)
+        {
+            var pivot = scale.Points[depth.Pivot];
+            starts.Add(new("depth", scale.Samples[depth.Recovery.Start].Bar.Time, pivot.Time, pivot.Top, depth.Threshold, 0));
+        }
+        foreach (var bounce in results.Bounces)
+        {
+            var contact = scale.Contacts[bounce.Contact];
+            var zone = zones[contact.Version];
+            if (zone.Rule == "exact")
+            {
+                starts.Add(new("bounce", contact.Time, zone.Members[0], contact.Above, bounce.B, bounce.H));
+            }
+        }
+        foreach (var exit in results.Exits.Where(e => !e.Wick && zones[e.Edge].Rule == "exact"))
+        {
+            starts.Add(new("exit", scale.Samples[exit.Start].Bar.Time, zones[exit.Edge].Members[0], exit.Up, 0, 0));
+        }
+        return starts;
+    }
+
+    internal static Inventory Collect(string symbol, Scale scale, Outcomes.Result events, Input input,
+        StructureOptions options, long start, long end, Outcomes.Delisting? termination, List<Anchor> anchors, List<Trial> trials,
         CancellationToken token)
     {
         var bars = input.Bars;
         var offset = bars.Count - scale.Samples.Length;
         var indicators = Indicators(bars, options.Comparison.RegimeBars, token);
         var alternatives = new List<Alternative>();
+        var original = Starts(scale, events);
         var trends = Widths.Select(w =>
         {
             var rows = Trends(bars, w, scale, out var summary, token);
-            alternatives.Add(summary);
+            if (w == options.Window)
+            {
+                alternatives.Add(summary with { OwnStarts = original.Count });
+                return rows;
+            }
+            var settings = options.WithWidth(w);
+            var candles = bars.Select(b => new Minute(symbol, b.Time, b.Closed, b.Known, b.Open, b.High,
+                b.Low, b.Close, b.Volume, "pinned"));
+            var other = Calculate(scale.Name, candles, start, end, settings, 0, token);
+            var own = Starts(other, Outcomes.Evaluate(other, settings, termination, token));
+            var count = own.Count;
+            own.SymmetricExceptWith(original);
+            alternatives.Add(summary with { OwnStarts = count, DifferentStarts = own.Count });
             return rows;
         }).ToArray();
         var zones = scale.Zones.ToDictionary(z => z.Version);
@@ -43,7 +88,6 @@ internal static partial class Comparisons
             .GroupBy(t => zones[t.Version].Rule).ToDictionary(g => g.Key, g => g.Count());
         var history = new List<Feature>();
         var tracks = scale.Legs.GroupBy(l => l.Rule).ToDictionary(g => g.Key, g => g.ToArray());
-        var confirmed = scale.Points.Select(p => p.Known).ToHashSet();
 
         void Add(string kind, int source, int index, int h, decimal parameter, bool up, bool? answer,
             int? pivot = null, Outcomes.Exit? exit = null, Touch? contact = null)
@@ -59,7 +103,7 @@ internal static partial class Comparisons
             var at = index + offset - (contact == null ? 0 : 1);
             var stop = row.Closed + h * scale.Interval;
             var full = h < scale.Samples.Length - index && scale.Samples[index + h].Bar.Closed == stop &&
-                stop < end && !(delisting < stop);
+                stop < end && !(termination?.Time < stop);
             var missing = !full ? "Неполный горизонт" : answer == null ? "Неизвестный исход" :
                 contact == null && decision > row.Closed ? "Исход начался до публикации" :
                 at < 0 || bars[at].Known > decision || (contact != null && bars[at].Closed != decision)
@@ -76,18 +120,25 @@ internal static partial class Comparisons
             }
             var regime = market.Count == input.Markets.Count && market.Count > 0 ? string.Join("/", market) : "?";
             var slice = new Slice(scale.Name, kind, up, h, parameter, regime);
+            var onConfirmation = pivot is int p && scale.Points[p].Known == decision;
             var legs = new Dictionary<string, int>();
+            var directions = new Dictionary<string, int>();
             foreach (var (rule, track) in tracks)
             {
+                var previous = Array.FindLastIndex(track, l => l.Start <= row.Time);
+                if (previous >= 0 && row.Time < track[previous].End)
+                {
+                    legs[rule] = track[previous].Id;
+                }
                 var j = Array.FindLastIndex(track, l => l.Start <= decision);
                 if (j >= 0 && decision < track[j].End)
                 {
-                    legs[rule] = track[j].Id;
+                    directions[rule] = track[j].Direction;
                 }
             }
             var anchor = new Anchor(anchors.Count, slice, source, index, row.Time, decision, stop,
                 full ? scale.Samples[index + h].Bar.Known : null, answer, missing,
-                pivot == null ? null : scale.Name + "/" + pivot, legs);
+                pivot == null ? null : scale.Name + "/" + pivot, legs) { EventKnown = row.Known };
             anchors.Add(anchor);
             var val = indicators[k];
             var profiles = trends.Select(t => t[k]).ToArray();
@@ -137,7 +188,7 @@ internal static partial class Comparisons
             {
                 foreach (var (v, i) in options.Reversals.Select((v, i) => (v, i)))
                 {
-                    var direction = legs.TryGetValue("r" + i, out var id) ? scale.Legs[id - scale.Legs[0].Id].Direction : (int?)null;
+                    var direction = directions.TryGetValue("r" + i, out var sign) ? sign : (int?)null;
                     Compare(Turn, FormattableString.Invariant($"{v}"), 0, direction, context);
                 }
             }
@@ -148,7 +199,7 @@ internal static partial class Comparisons
             Measure("Наклон 20", val.FastSlope);
             Measure("Наклон 50", val.SlowSlope);
             Measure("Порядок EMA", val.Order, false);
-            var timing = confirmed.Contains(decision) ? "pivot" : "later";
+            var timing = onConfirmation ? "pivot" : "later";
             Measure("RSI", val.Rsi, true, timing);
             Measure("Знак RSI", val.RsiSign, false, timing + "/" + (val.PriceSign?.ToString() ?? "?"));
             Measure("Предыдущее изменение RSI", val.PriorRsiChange, true, timing);
@@ -185,7 +236,7 @@ internal static partial class Comparisons
                     ? indicators[k - 1].Volume : null, true, k > 0 ? Phase(bars[k - 1]) ?? "?" : "?");
             }
 
-            history.Add(new(at - offset, b.Known, val, profiles, [.. matches], phase, confirmed.Contains(decision), exit?.Percent));
+            history.Add(new(at - offset, b.Known, val, profiles, [.. matches], phase, onConfirmation, exit?.Percent));
         }
 
         for (var i = 0; i < events.Depths.Length; i++)

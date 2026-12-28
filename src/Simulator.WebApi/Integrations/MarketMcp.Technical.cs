@@ -22,6 +22,12 @@ internal sealed partial class MarketMcp
         TechnicalReport report;
         if (run.TechnicalDigest == null)
         {
+            if (run.Comparison is { } card &&
+                (card.Configuration != structure.Fingerprint || card.Revision != run.DataVersion))
+            {
+                log.Write(Operation.TechnicalFailed, run);
+                return null;
+            }
             log.Write(Operation.TechnicalStarted, run);
             try
             {
@@ -33,7 +39,7 @@ internal sealed partial class MarketMcp
                 }
                 async Task Progress(int done)
                 {
-                    run = await store.Change(run, run with { Stage = 2, Done = done, Total = 2 * structure.Scales.Length + 1,
+                    run = await store.Change(run, run with { Stage = 2, Done = done, Total = 2 * structure.Scales.Length + 2,
                         Action = done > 2 * structure.Scales.Length ? "Сравниваем окна и индикаторы" :
                             done == 2 * structure.Scales.Length ? "Связываем наблюдения" :
                             done >= structure.Scales.Length ? "Откаты, пробои и отскоки · " + structure.Scales[done - structure.Scales.Length] :

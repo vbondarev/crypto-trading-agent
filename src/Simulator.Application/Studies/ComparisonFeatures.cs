@@ -121,8 +121,8 @@ internal static class ComparisonFeatures
         return result;
     }
 
-    internal sealed record Alternative(int Width, int Delay, int Peaks, int DifferentStarts,
-        int Changes, int Conflicts, int Available);
+    internal sealed record Alternative(int Width, int Delay, int Peaks, int DifferentExtremes,
+        int Changes, int Conflicts, int Available, int OwnStarts = 0, int DifferentStarts = 0);
 
     internal static readonly decimal[] Factors = [0.5m, 1, 1.5m, 2];
     internal static readonly int[] Widths = [3, 5, 7];

@@ -21,6 +21,15 @@ internal sealed class StructureOptions
 
     internal sealed record Cost(decimal Miss, decimal FalseSignal);
 
+    internal static readonly decimal[] TurnGrid = [0.5m, 1, 2, 3, 5];
+
+    internal StructureOptions WithWidth(int width)
+    {
+        var copy = (StructureOptions)MemberwiseClone();
+        copy.Window = width;
+        return copy;
+    }
+
     internal bool Valid => Comparison is { RegimeBars: >= 3, MarketBars: >= 3 } && Window is 3 or 5 or 7 && Period > 0 && Multiplier > 0 &&
         Scales.Length > 0 && Scales.Distinct().Count() == Scales.Length &&
         Scales.All(s => s is "D1" or "H4" or "H1" or "M15") &&

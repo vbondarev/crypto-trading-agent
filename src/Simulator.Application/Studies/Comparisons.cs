@@ -7,7 +7,8 @@ using Research = Simulator.Contracts.Studies.Research;
 internal static partial class Comparisons
 {
     internal const string Turn = "Разворот";
-    internal sealed record Pair(int Id, int Group, Prediction Forecast, decimal BaseLoss, decimal Loss, bool Common);
+    internal sealed record Pair(int Id, int Group, Prediction Forecast, decimal BaseLoss, decimal Loss, bool Common,
+        decimal? Reference = null, decimal? Observed = null, string? Context = null);
     internal sealed record Score(int Block, int Total, int Available, int Matched, int Common, int Groups,
         decimal? BaseLoss, decimal? Loss, Dictionary<string, int> Excluded, Pair[] Pairs,
         Dictionary<string, decimal> Sensitivity, int Unmarked, string? Reason)
@@ -37,13 +38,14 @@ internal static partial class Comparisons
         foreach (var s in structure.Scales)
         {
             var data = Collect(structure.Symbol, s, events.Scales[s.Name], inputs[s.Name], options,
-                structure.Start, structure.End, events.Delisting?.Time, anchors, attempts, token);
+                structure.Start, structure.End, events.Delisting, anchors, attempts, token);
             features.AddRange(data.Features);
             inventory.Add(s.Name, data);
         }
         var restriction = ComparisonPolicy.Restriction(run, options);
         var cuts = ComparisonPolicy.Cuts(structure.Start, structure.End);
-        var frames = Enumerable.Range(1, 4).Select(b => new Frame(anchors, cuts[b], cuts[b + 1], token)).ToArray();
+        var ends = structure.Scales.SelectMany(s => s.Legs).ToDictionary(l => l.Id, l => l.End);
+        var frames = Enumerable.Range(1, 4).Select(b => new Frame(anchors, cuts[b], cuts[b + 1], token, ends)).ToArray();
         var rows = new List<Row>();
         foreach (var family in attempts.GroupBy(t => (t.Anchor.Slice, t.Family)))
         {
@@ -91,7 +93,7 @@ internal static partial class Comparisons
         private readonly Dictionary<int, int> groups;
         private readonly HashSet<int> contaminated;
 
-        public Frame(List<Anchor> rows, long left, long right, CancellationToken token)
+        public Frame(List<Anchor> rows, long left, long right, CancellationToken token, Dictionary<int, long>? ends = null)
         {
             from = left;
             until = right;
@@ -100,7 +102,7 @@ internal static partial class Comparisons
                 var links = new List<Outcomes.Link>();
                 var shared = new List<(int, int)>();
                 var roots = new Dictionary<string, int>();
-                foreach (var a in rows.Where(a => a.Decision < time && a.Time < time))
+                foreach (var a in rows.Where(a => a.EventKnown < time && a.Time < time))
                 {
                     if (a.Root != null && !roots.TryAdd(a.Root, links.Count))
                     {
@@ -112,7 +114,8 @@ internal static partial class Comparisons
                 return Outcomes.Components(links, shared, token).ToDictionary(l => l.Index, l => l.Group);
             }
             var previous = Groups(left);
-            var open = previous.Where(p => rows[p.Key].End >= left || !(rows[p.Key].Known < left))
+            var open = previous.Where(p => rows[p.Key].End >= left || !(rows[p.Key].Known < left) ||
+                    ends != null && rows[p.Key].Legs.Values.Any(id => ends[id] >= left))
                 .Select(p => p.Value).ToHashSet();
             train = previous.Where(p => !open.Contains(p.Value) && rows[p.Key].Missing == null).Select(p => p.Key).ToHashSet();
             groups = Groups(right);
@@ -150,7 +153,8 @@ internal static partial class Comparisons
                     if (estimate != null)
                     {
                         var answer = a.Answer!.Value;
-                        result.Add(new(a.Id, groups[a.Id], estimate, Loss(estimate.Base, answer), Loss(estimate.Value, answer), false));
+                        result.Add(new(a.Id, groups[a.Id], estimate, Loss(estimate.Base, answer), Loss(estimate.Value, answer),
+                            false, t.Base, t.Value, t.Context));
                         continue;
                     }
                     reason = "Нет сопоставимых групп или истории";
@@ -169,11 +173,11 @@ internal static partial class Comparisons
         var pairs = set.Pairs.Select(p => p with { Common = common.Contains(p.Id) }).ToArray();
         var matched = pairs.Where(p => p.Common).ToArray();
         var groups = matched.Select(p => p.Group).Distinct().Count();
-        var marked = matched.Where(p => rows[p.Id].Legs.Count == 7).ToArray();
+        var marked = matched.Where(p => RequiredTracks.All(rows[p.Id].Legs.ContainsKey)).ToArray();
         var sensitivity = new Dictionary<string, decimal>();
         if (marked.Select(p => p.Group).Distinct().Count() >= 2)
         {
-            foreach (var rule in rows[marked[0].Id].Legs.Keys)
+            foreach (var rule in RequiredTracks)
             {
                 sensitivity[rule] = marked.GroupBy(p => p.Group).Average(g =>
                     g.GroupBy(p => rows[p.Id].Legs[rule]).Average(leg => leg.Average(p => p.BaseLoss - p.Loss)));
@@ -205,7 +209,7 @@ internal static partial class Comparisons
     internal static Row[] Rank(Row[] source, string? restriction, decimal effect)
     {
         var culture = System.Globalization.CultureInfo.InvariantCulture;
-        var grid = new decimal[] { 0.5m, 1, 2, 3, 5 };
+        var grid = StructureOptions.TurnGrid;
         var rows = source.OrderBy(r => decimal.Parse(r.Variant, culture)).ToArray();
         if (restriction != null || rows.Any(r => r.Slice.Market == "?") ||
             !rows.Select(r => decimal.Parse(r.Variant, culture)).SequenceEqual(grid))

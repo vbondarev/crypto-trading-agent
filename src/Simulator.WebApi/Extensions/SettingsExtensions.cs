@@ -10,6 +10,7 @@ internal static class WebSettings
         services.AddPostgresOptions(settings, "Application", web: true);
         services.AddStorageOptions(settings, environment, web: true);
         services.StartupOptions<StructureOptions>().Bind(settings.GetSection("Structure"), o => o.ErrorOnUnknownConfiguration = true)
+            .Validate(o => o.Reversals.SequenceEqual(StructureOptions.TurnGrid), "Для v7 нужны пороги разворота 0,5 / 1 / 2 / 3 / 5% по порядку.")
             .Validate(o => o.Valid, "Structure — проверьте масштабы, окно, период, множитель и непустые списки различных положительных допусков, глубин, целых горизонтов, расстояний и пар весов.");
         AddCoordinatorOptions(services, settings);
         AddWorkerOptions(services, settings);

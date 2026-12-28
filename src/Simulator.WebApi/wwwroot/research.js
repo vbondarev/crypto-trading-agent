@@ -1105,7 +1105,7 @@
         '<div class="utility-data" aria-live="polite"></div>'+
         (u.restriction?'<p class="limitations">Только описание · '+escaped(u.restriction)+'</p>':'')+
         '<details><summary>Покрытие окон и зон</summary>'+inventory.windows.map(w=>row(w.width+' свечей · задержка '+w.delay,
-          'Экстремумы '+w.peaks+' · несовпадения '+w.differentStarts+' · смены '+w.changes+' · конфликты '+w.conflicts+' · доступно '+w.available)).join('')+
+          'Экстремумы '+w.peaks+' · старты '+w.ownStarts+' · несовпадения стартов '+w.differentStarts+' · смены '+w.changes+' · конфликты '+w.conflicts+' · доступно '+w.available)).join('')+
         '<p>Подходы только к зоне</p>'+fields(inventory.zoneOnly)+
         Object.entries(inventory.durations).map(([rule,values])=>row(escaped(rule)+' · отрезки '+values.length,
           'Средняя длительность, ч · '+number(values.length?values.reduce((a,b)=>a+b,0)/values.length/3600000:null))).join('')+'</details>';
@@ -1175,8 +1175,18 @@
               (b.reason?'<p>'+escaped(b.reason)+'</p>':'')+fields(b.excluded)+fields(b.sensitivity)+
               b.pairs.map(p=>{
                 const a=u.anchors[p.id],f=mapping.get(p.id);
+                const candle=scale.samples[a.sample].bar;
+                const price=bar=>[bar.open,bar.high,bar.low,bar.close].map(number).join(' / ');
                 return '<details><summary>'+date(a.time)+' · группа '+p.group+(p.common?'':' · только пара')+'</summary>'+
+                  row('Правила',escaped(card.rules||result.structure.rules))+
+                  row('Признак · база / вариант',number(p.reference)+' / '+number(p.observed))+
+                  row('Контекст',escaped(p.context||'—'))+
                   row('Свеча / запись',a.sample+' / '+a.source)+row('Прогноз доступен',date(a.decision))+
+                  row('Старт · O / H / L / C',price(candle))+
+                  row('Событие известно',date(a.eventKnown))+
+                  (f.sample!==a.sample&&f.sample>=0?row('Свеча признаков · '+f.sample,price(scale.samples[f.sample].bar)):'')+
+                  '<details><summary>Свечи исхода</summary>'+scale.samples.slice(a.sample+1,a.sample+1+a.slice.h)
+                    .map(x=>row(date(x.bar.time),price(x.bar))).join('')+'</details>'+
                   row('Вероятность базы / варианта',number(p.forecast.base)+' / '+number(p.forecast.value))+
                   row('Исход',a.answer?'Да':'Нет')+row('Известен к',date(a.known))+
                   row('RSI / ATR, %',number(f.indicators.rsi)+' / '+number(f.indicators.relative))+'</details>';
@@ -1727,7 +1737,7 @@
     progress.innerHTML = `<div class="pxrow"><div><div class="pxsub">${escaped(p.symbol)} · ${escaped(p.side)} &nbsp; / &nbsp; ${period(p)} · МСК</div></div>
       <span class="pxflag" style="color:${colors[color]}">${escaped(run.conclusion && status===states.MarketReady?'Исследование завершено':status)}</span></div>
       ${stages}<div class="pxbox" style="margin-top:16px"><div class="pxrow"><strong>${preparing?'Подготовка истории':'Координатор'}</strong>
-      <span>${known ? run.done+' из '+run.total+(run.stage===2?' масштабов · ':' эпизодов · ')+percent+'%' : ''}</span></div>
+      <span>${known ? run.done+' из '+run.total+(run.stage===2?' шагов · ':' эпизодов · ')+percent+'%' : ''}</span></div>
       <div style="font-size:16px;color:${color===3?colors[3]:'#f1f5fc'}">${escaped(action)}</div>
       ${info ? '<div class="pxsub">'+info+'</div>' : ''}
       ${known ? '<div class="pxbar"><div style="width:'+percent+'%"></div></div>' : ''}

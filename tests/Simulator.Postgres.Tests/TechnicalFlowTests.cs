@@ -123,6 +123,11 @@ public sealed partial class TechnicalFlowTests : TestDatabase
             Assert.NotNull(await store.Research.Change(stored, done.Finish(ResearchStatus.MarketReady), token));
             return (run.Id, prior);
         }
+        var savedWidths = options.PercentZones;
+        options.PercentZones = [2];
+        Assert.Equal("error", await Call("technical", new { }));
+        Assert.Null((await store.Research.Read(run.Id, token))!.TechnicalDigest);
+        options.PercentZones = savedWidths;
         var summary = await Call("technical", new { });
         Assert.Equal(summary, await Call("technical", new { }));
         var data = JsonDocument.Parse(summary).RootElement;

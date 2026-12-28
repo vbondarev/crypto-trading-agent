@@ -161,6 +161,8 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
                   r.rank=[1,2,2,3,4][i];
                   r.range=i===1||i===2?[1,2]:null;
                   r.blocks.forEach((b,j)=>b.gain=(j===3?[-1,2,3,0,4]:[3,2,2,1,-1])[i]/100);
+                  r.blocks[0].pairs=[{id:u.anchors.find(x=>x.slice.scale==='M15').id,group:1,common:true,
+                    forecast:{base:0.4,value:0.75},reference:0,observed:1,context:'test'}];
                 });
                 document.querySelector('.technical').remove();
                 drawStructure(data,true);
@@ -171,6 +173,15 @@ const scales=['D1','H4','H1','M15'].map((name,i)=>{
               assert.deepEqual(await utility.locator('tbody td:nth-child(2)').allTextContents(),['1','2','2','3','4']);
               assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
               await utility.screenshot({path:'evidence/rank-example-'+width+'.png'});
+              for(let i=0;i<4;i++) await utility.locator('summary:visible').first().evaluate((el,n)=>{
+                let d=el.parentElement;
+                for(let j=0;j<n;j++) d=d.querySelector('details');
+                d.open=true;
+              },i);
+              assert.match(await utility.innerText(),/Признак · база/);
+              assert.match(await utility.innerText(),/S03-8.1/);
+              assert.match(await utility.innerText(),/Старт · O/);
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
             }
           }
         }

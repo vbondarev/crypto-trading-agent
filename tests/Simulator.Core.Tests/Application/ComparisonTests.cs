@@ -1,3 +1,4 @@
+using Simulator.Application.Storage.CandleHistory;
 using Simulator.Application.Studies;
 using Simulator.Contracts.Studies;
 using Xunit;
@@ -126,6 +127,83 @@ public sealed class ComparisonTests
         Assert.True(Decide(Scope, "Окно", "3", blocks, null, policy).Candidate);
         blocks[0].Sensitivity["atr"] = -0.01m;
         Assert.False(Decide(Scope, "Окно", "3", blocks, null, policy).Candidate);
+    }
+
+    [Fact]
+    public void OpenLegAndUnseenContactAreNotCompletedHistory()
+    {
+        var rows = Enumerable.Range(0, 5).Select(i => Event(i, 3 * i)).ToList();
+        rows[0] = rows[0] with { Legs = new() { ["basic"] = 1 } };
+        rows[1] = rows[1] with { Legs = new() { ["basic"] = 2 } };
+        rows.Add(Event(5, 19) with { Decision = 19, EventKnown = 22, End = 24, Known = 24, Legs = new() { ["basic"] = 2 } });
+        rows.Add(Event(6, 25));
+        var frame = new Frame(rows, 20, 40, Token, new() { [1] = 21, [2] = 18 });
+        var trials = rows.Select(a => new Trial(a, "test", "variant", "", 0, a.Id % 2, null)).ToArray();
+        var sample = frame.Evaluate(trials, new(), _ => throw new InvalidOperationException(), Token);
+        Assert.Equal(4, Assert.Single(sample.Pairs).Forecast.History);
+    }
+
+    [Fact]
+    public void EventsUseOriginalClockAndFixedContactTarget()
+    {
+        var unit = Interval("H1");
+        var settings = new StructureOptions
+        {
+            Window = 5, Period = 14, Multiplier = 1, Scales = ["H1"], Depths = [0.5m],
+            Horizons = [4], BounceDistances = [0.5m], Continuations = [1], Costs = [new(1, 1)],
+            Reversals = [0.5m, 1, 2, 3, 5], PercentZones = [0.5m, 1], AtrZones = [0.25m, 0.5m],
+        };
+        settings.Comparison.Schedule = [new("TEST", 0, 500 * unit, 480, 0, "fixture")];
+        var prices = new decimal[] { 105, 107, 110, 108, 107.8m, 104, 100, 103, 105, 108, 111, 109, 106, 103, 100.5m, 104 };
+        var raw = Enumerable.Range(0, 128).Select(i =>
+        {
+            var price = prices[i % prices.Length];
+            return new Minute("TEST", i * unit, (i + 1) * unit, (i + 1) * unit, price, price + 0.1m,
+                price - 0.1m, price, 10, "synthetic");
+        }).ToArray();
+        var end = 129 * unit;
+        var bars = new List<Bar>();
+        var scale = Calculate("H1", raw, 0, end, settings, 0, Token, bars.Add);
+        var outcomes = Outcomes.Evaluate(scale, settings, null, Token);
+        var anchors = new List<Anchor>();
+        var trials = new List<Trial>();
+        var input = new Input(bars, new() { ["BTCUSDT"] = Market(bars, 3), ["ETHUSDT"] = Market(bars, 3) });
+        var inventory = Collect("TEST", scale, outcomes, input, settings, 0, end, null, anchors, trials, Token);
+        Assert.Equal(0, inventory.Windows[1].DifferentStarts);
+        Assert.True(inventory.Windows[0].DifferentStarts > 0);
+        Assert.Contains(inventory.Features, f => f.Phase != null);
+        Assert.Contains(trials, t => t.Family == "Объём" && t.Value == 1 && t.Missing == null);
+        Assert.Contains(anchors, a => a.Slice.Kind == "bounce");
+        foreach (var a in anchors)
+        {
+            var feature = inventory.Features[a.Id];
+            var variants = trials.Where(t => t.Anchor.Id == a.Id).ToArray();
+            Assert.Equal(5, variants.Count(t => t.Family == Turn));
+            if (a.Slice.Kind == "depth")
+            {
+                var point = scale.Points[outcomes.Depths[a.Source].Pivot];
+                Assert.Equal(point.Known == a.Decision, feature.Confirmation);
+            }
+            if (a.Slice.Kind == "bounce")
+            {
+                Assert.Equal(a.Time, a.Decision);
+                Assert.True(a.EventKnown > a.Decision);
+                Assert.Equal(4, variants.Count(t => t.Family == "Зона"));
+                Assert.Equal(outcomes.Bounces[a.Source].Reaction, a.Answer);
+            }
+            foreach (var leg in a.Legs.Values.Select(i => scale.Legs[i]))
+            {
+                Assert.True(leg.Start <= a.Time && a.Time < leg.End);
+            }
+        }
+        var early = trials.Where(t => t.Family == Turn && t.Anchor.Decision < 85 * unit).Select(t => t.Value).ToArray();
+        raw[100] = raw[100] with { High = 300, Close = 300 };
+        bars.Clear();
+        var changed = Calculate("H1", raw, 0, end, settings, 0, Token, bars.Add);
+        var later = new List<Trial>();
+        Collect("TEST", changed, Outcomes.Evaluate(changed, settings, null, Token), input, settings, 0, end, null, [], later, Token);
+        Assert.NotEmpty(early);
+        Assert.Equal(early, later.Where(t => t.Family == Turn && t.Anchor.Decision < 85 * unit).Select(t => t.Value).ToArray());
     }
 
     [Fact]
