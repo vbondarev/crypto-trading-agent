@@ -12,6 +12,14 @@ internal sealed partial class MarketMcp(NewsSource news, MarketSource source, IR
         IResult Reply(string text) => Results.Json(new { jsonrpc = ResearchContract.JsonRpc, id = call,
             result = new { content = new[] { new { type = "text", text } } } });
 
+        if (tool is "statistics" or "submitStatistics")
+        {
+            var result = await Statistics(run, tool, args, token);
+            return result.Error == null ? Reply(result.Text!) : Results.Json(new
+            {
+                jsonrpc = ResearchContract.JsonRpc, id = call, error = new { code = -32602, message = result.Error },
+            });
+        }
         if (tool is "technical" or "submitTechnical")
         {
             var response = await Technical(run, tool, args, token);

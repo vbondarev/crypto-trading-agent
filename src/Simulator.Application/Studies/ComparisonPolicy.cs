@@ -28,15 +28,26 @@ internal sealed class ComparisonPolicy
         {
             return run;
         }
+        var tests = HypothesisCatalog.Enumerate(run.Conditions.Symbol, options);
+        var count = tests.Sum(t => t.Family == HypothesisCatalog.Activity ? 2 : 1);
         var card = new
         {
-            id = run.Id, run.DataVersion, run.ApiVersion, run.InstructionVersion, run.MethodologyVersion,
+            id = run.Id, order = run.Version + 1, run.DataVersion, run.ApiVersion, run.InstructionVersion, run.MethodologyVersion,
             run.Conditions.Symbol, run.Conditions.Start, run.Conditions.End,
             rules = "S03-8.1", request = "technical", options.Fingerprint, options.Comparison,
+            statistics = new
+            {
+                version = HypothesisCatalog.Version, run.Conditions, run.PreviousExposure, options.Inference, options.Costs,
+                m = count, alpha = 0.05m, generator = "SplitMix64", catalogue = ResearchProtocol.Hash(
+                    HypothesisCatalog.Version + "/" + run.Conditions.Symbol + "/" + options.Fingerprint),
+                controls = "Три правила и подтверждения §3.2, четыре RSI §3.5, шесть взаимодействий §3.6. Логит ridge 1.",
+                primary = "Пары частей 2–5, единый H, Брайер или ошибки подходов 1:1, группы поровну. Пропуски вне пары.",
+                intervals = "Двусторонний процентильный Бонферрони, половина/основа/двойная длина, две серии. Строго за ±δ.",
+            },
             origin = options.Window, atrLength = options.Period, atrFactor = options.Multiplier,
             families = new[] { "pivot", "structure-atr", "zone", "volume", "ema", "rsi", "atr", "turn" },
             indicators = new { ema = new[] { 20, 50 }, rsi = 14, atr = 14, volume = 20 },
-            issuedBeforePin = run.Session != null || run.ContextRead || run.MarketDigest != null || run.Sequence > 0,
+            issuedBeforePin = run.Issued != null || run.Session != null || run.ContextRead || run.MarketDigest != null || run.Sequence > 0,
             cuts = Cuts(run.Conditions.Start.ToUnixTimeMilliseconds(), run.Conditions.End.ToUnixTimeMilliseconds()),
             scales = options.Scales, options.Horizons, options.Depths, options.BounceDistances, options.Continuations,
             pivotSizes = new[] { 3, 5, 7 }, filters = new[] { 0.5m, 1, 1.5m, 2 }, turns = options.Reversals,
@@ -45,12 +56,12 @@ internal sealed class ComparisonPolicy
                 "Восстановление, реакция от точной цены, дополнительный ход. Время решения — старт, для касания до свечи. " +
                 "Частоты контекста и расширения, логит ATR. Брайер по группам, минимум трёх блоков, равные места, " +
                 "смежные точки с положительным знаком и поздним эффектом. Проверка значимости, интервалы и повторные " +
-                "выборки неприменимы до этапа 9.",
+                "выборки только на этапе 9.",
         };
         return run with
         {
             Comparison = new(now, JsonSerializer.Serialize(card, ResearchProtocol.Json), options.Fingerprint,
-                run.DataVersion, run.Session != null || run.ContextRead || run.MarketDigest != null || run.Sequence > 0),
+                run.DataVersion, card.issuedBeforePin),
         };
     }
 

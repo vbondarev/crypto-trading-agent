@@ -122,6 +122,8 @@ internal static partial class Comparisons
             contaminated = train.Select(i => groups[i]).ToHashSet();
         }
 
+        internal bool Training(int id) => train.Contains(id);
+
         public Sample Evaluate(Trial[] trials, ComparisonPolicy policy, Func<Trial, Feature> feature, CancellationToken token)
         {
             var training = trials.Where(t => train.Contains(t.Anchor.Id) && t.Missing == null)

@@ -23,7 +23,9 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         Assert.NotEqual(first.Id, second.Id);
         Assert.NotEqual(first.Report.Structure.Configuration, second.Report.Structure.Configuration);
         var previous = await Study(7, token, legacyOnly: true);
-        var runs = new[] { first, second, previous };
+        var comparisons = await Study(9, token, legacyOnly: true, v7: first.Report);
+        var outcomes = await Study(11, token, legacyOnly: true, v7: first.Report with { Utility = null });
+        var runs = new[] { first, second, previous, outcomes, comparisons };
         await using var db = new ResearchDb(OwnerConnection);
         var before = await db.TechnicalResults.AsNoTracking().OrderBy(r => r.RunId).Select(r => r.Report).ToArrayAsync(token);
         var entries = await db.ResearchChanges.AsNoTracking().Select(r => r.State).ToArrayAsync(token);
@@ -35,7 +37,7 @@ public sealed partial class TechnicalFlowTests : TestDatabase
                 Assert.DoesNotContain("\"" + key + "\"", text, StringComparison.OrdinalIgnoreCase);
             }
         }
-        Assert.Equal(3, before.Length);
+        Assert.Equal(5, before.Length);
         var expired = await CheckArchive(runs, 3, null, token);
         await CheckArchive(runs, 7, expired, token);
         Assert.Equal(before, await db.TechnicalResults.AsNoTracking().OrderBy(r => r.RunId).Select(r => r.Report).ToArrayAsync(token));
@@ -49,7 +51,7 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         Continuations = [0.5m, 1], Costs = [new(1, 1), new(2, 1), new(1, 2)], Reversals = [0.5m, 1, 2, 3, 5],
     };
 
-    private async Task<(string Id, TechnicalReport Report)> Study(int window, CancellationToken token, bool legacyOnly = false)
+    private async Task<(string Id, TechnicalReport Report)> Study(int window, CancellationToken token, bool legacyOnly = false, TechnicalReport? v7 = null)
     {
         var store = Stores();
         var history = Stores();
@@ -58,7 +60,7 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         var loader = history.Loader(exchange, null);
         var access = new HistoryAccess(history.Reader, history.Pages, exchange, loader, store.Research);
         var source = new MarketSource(exchange, store.Market, history.Reader, loader);
-        var options = Options(window);
+        var options = Options(v7 == null ? window : 3);
         var mcp = new MarketMcp(new NewsSource(null, NewsFixture.Limits), source, store.Research, store.News, log, options);
         var start = DateTimeOffset.UnixEpoch.AddDays(60 + window);
         var form = new Conditions("ATOMUSDT", "LONG", start, start.AddHours(6), 50, 500, 5, 50, 10, 10, 20);
@@ -85,9 +87,11 @@ public sealed partial class TechnicalFlowTests : TestDatabase
             options, DateTimeOffset.UtcNow);
         run = (await store.Research.Change(run, pinned with { Session = "session" }, token))!;
         Assert.False(run.Comparison!.Exposed);
+        var generation = 1;
+        var session = "session";
         async Task<string> Call(string name, object arguments)
         {
-            var reply = await ResearchMcp.Invoke(run.Id, 1, "session", JsonSerializer.SerializeToElement(new
+            var reply = await ResearchMcp.Invoke(run.Id, generation, session, JsonSerializer.SerializeToElement(new
             {
                 method = "tools/call", id = 1, @params = new { name, arguments },
             }), store.Research, store.News, log, access, mcp, token);
@@ -117,9 +121,32 @@ public sealed partial class TechnicalFlowTests : TestDatabase
                 true, "Сохранённое исследование v5");
             var json = JsonSerializer.Serialize(prior, ResearchProtocol.Json);
             Assert.DoesNotContain("episodes", json);
+            if (v7 is { Utility: null })
+            {
+                prior = v7 with { Structure = v7.Structure with { Run = run.Id, Configuration = "v6-fingerprint" },
+                    Conclusion = "Сохранённое исследование v6" };
+                json = JsonSerializer.Serialize(prior, ResearchProtocol.Json);
+            }
+            else if (v7 != null)
+            {
+                prior = v7 with { Structure = v7.Structure with { Run = run.Id, Configuration = "v7-fingerprint" },
+                    Conclusion = "Сохранённое исследование v7" };
+                var savedV7 = JsonSerializer.SerializeToNode(prior, ResearchProtocol.Json)!;
+                foreach (var inventory in savedV7["utility"]!["inventory"]!.AsObject())
+                {
+                    foreach (var feature in inventory.Value!["features"]!.AsArray())
+                    {
+                        feature!.AsObject().Remove("extraRsi");
+                    }
+                }
+                json = savedV7.ToJsonString();
+                Assert.DoesNotContain("extraRsi", json);
+                prior = TechnicalReport.Decode(json);
+            }
             Assert.True(await store.Research.AcceptTechnical(pending, json, token));
             var stored = (await store.Research.Read(run.Id, token))!;
-            var done = stored with { ApiVersion = "v5-structure", Conclusion = prior.Conclusion };
+            var version = v7 == null ? "v5-structure" : v7.Utility == null ? "v6-outcomes" : "v7-comparisons";
+            var done = stored with { ApiVersion = version, Probe = false, Conclusion = prior.Conclusion };
             Assert.NotNull(await store.Research.Change(stored, done.Finish(ResearchStatus.MarketReady), token));
             return (run.Id, prior);
         }
@@ -154,10 +181,60 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         Assert.Equal("error", await Call("submitTechnical", new { digest = "wrong", conclusion }));
         Assert.Equal("error", await Call("submitTechnical", new { digest, conclusion = "other" }));
         Assert.Equal("accepted", await Call("submitTechnical", new { digest, conclusion }));
+        var preliminary = (await store.Research.Read(run.Id, token))!;
+        Assert.Equal(ResearchStatus.Error, ResearchTransitions.Transition(preliminary, new(CoordinatorStatus.Done)).State);
+        async Task Recover(Research before)
+        {
+            var resumed = await Restart(before, store, log, token);
+            var stale = await ResearchMcp.Invoke(run.Id, generation, session, JsonSerializer.SerializeToElement(new
+            {
+                method = "tools/call", id = 1, @params = new { name = "statistics", arguments = new { } },
+            }), store.Research, store.News, log, access, mcp, token);
+            Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(stale).StatusCode);
+            generation = resumed.Generation;
+            session = resumed.Session!;
+            var restored = JsonSerializer.Deserialize<JsonElement>(await Call("context", new { }));
+            await Call("progress", new { contextHash = restored.GetProperty("contextHash"), message = ResearchContract.Confirmed });
+        }
+        if (window == 5)
+        {
+            await Recover(preliminary);
+        }
+        var stats = JsonSerializer.Deserialize<JsonElement>(await Call("statistics", new { }));
+        if (window == 5)
+        {
+            var calculated = (await Stores().Research.Read(run.Id, token))!;
+            Assert.Null(calculated.Snapshot().Statistics);
+            await Recover(calculated);
+            Assert.Equal(stats.GetRawText(), await Call("statistics", new { }));
+            var proposal = new { proposal = "Другой порог после просмотра" };
+            stats = JsonSerializer.Deserialize<JsonElement>(await Call("statistics", proposal));
+            Assert.Equal(stats.GetRawText(), await Call("statistics", proposal));
+            Assert.Single((await Stores().Research.Read(run.Id, token))!.Explorations!);
+        }
+        var manifest = stats.GetProperty("manifest").GetString();
+        Assert.Equal(run.Id, stats.GetProperty("run").GetString());
+        Assert.Equal(stats.GetProperty("count").GetInt32(), stats.GetProperty("counts")[3].GetInt32());
+        Assert.Equal(20, stats.GetProperty("rows").GetArrayLength());
+        Assert.Equal(manifest, JsonSerializer.Deserialize<JsonElement>(await Call("statistics", new { offset = 20 })).GetProperty("manifest").GetString());
+        var directions = new[] { new { card = -1, question = "Сравнить режимы", reason = "Мало групп ATOMUSDT",
+            conflicts = "Неполное покрытие событий", limits = "Только период подбора", revisit = "После накопления данных" } };
+        Assert.Equal("error", await Call("submitStatistics", new { manifest = "wrong", explanation = "Тест", directions }));
+        Assert.Equal("error", await Call("submitStatistics", new { manifest, explanation = "Тест", directions, count = 0 }));
+        var answer = new { manifest, explanation = "Мало данных для сравнения", directions };
+        Assert.Equal("accepted", await Call("submitStatistics", answer));
+        Assert.Equal("accepted", await Call("submitStatistics", answer));
         var latest = (await store.Research.Read(run.Id, token))!;
+        Assert.Equal(1, latest.Statistics!.Attempt);
+        Assert.NotNull(MarketMcp.Stored(latest));
+        Assert.Null(MarketMcp.Stored(latest with { Id = "foreign" }));
+        Assert.Null(MarketMcp.Stored(latest with { DataVersion = "later" }));
+        Assert.Null(MarketMcp.Stored(latest with { Statistics = latest.Statistics with { Digest = "tampered" } }));
+        Assert.Null(await TechnicalArchive.Ready(run.Id, "other", store.Research, token));
         var final = ResearchTransitions.Transition(latest, new(CoordinatorStatus.Done));
         Assert.Equal(ResearchStatus.MarketReady, final.State);
         await store.Research.Change(latest, final, token);
+        Assert.Null(await TechnicalArchive.Ready(run.Id, "other", store.Research, token));
         var saved = await Stores().Research.Technical(run.Id, digest, token);
         Assert.NotNull(saved);
         Assert.DoesNotContain("percentZones", saved);

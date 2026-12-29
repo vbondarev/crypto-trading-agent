@@ -5,6 +5,7 @@ namespace Simulator.Application.Studies;
 internal sealed class StructureOptions
 {
     public ComparisonPolicy Comparison { get; set; } = new();
+    public InferenceOptions Inference { get; set; } = new();
     public string[] Scales { get; set; } = [];
     public int Window { get; set; }
     public int Period { get; set; }
@@ -30,7 +31,7 @@ internal sealed class StructureOptions
         return copy;
     }
 
-    internal bool Valid => Comparison is { RegimeBars: >= 3, MarketBars: >= 3 } && Window is 3 or 5 or 7 && Period > 0 && Multiplier > 0 &&
+    internal bool Valid => Inference is { Valid: true } && Comparison is { RegimeBars: >= 3, MarketBars: >= 3 } && Window is 3 or 5 or 7 && Period > 0 && Multiplier > 0 &&
         Scales.Length > 0 && Scales.Distinct().Count() == Scales.Length &&
         Scales.All(s => s is "D1" or "H4" or "H1" or "M15") &&
         Positive(Reversals) && Positive(PercentZones) && Positive(AtrZones) &&

@@ -68,10 +68,10 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
             if (task is { IsCompleted: true })
             {
                 var state = await task;
-                if (confirmed)
+                if (confirmed && state.Status is CoordinatorStatus.Stopped or CoordinatorStatus.Stopping)
                 {
-                    // Сохранённый ответ не доказывает успешное завершение хода.
-                    state = state.Status is CoordinatorStatus.Done or CoordinatorStatus.ModelUnavailable ? state : new CoordinatorState(CoordinatorStatus.Failed);
+                    // Принятый итог без завершения хода не подтверждает успех.
+                    state = new(CoordinatorStatus.Failed);
                 }
                 if (state.Status is not (CoordinatorStatus.Login or CoordinatorStatus.Retry or CoordinatorStatus.Limit))
                 {
@@ -205,7 +205,10 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
                 return new(CoordinatorStatus.ModelUnavailable);
             }
             inFlight = true;
-            var turn = await thread.StartTurnAsync("Выполни context, progress, market, submitMarket, повторный context, events, submitEvents, technical и submitTechnical по инструкции. " + ResearchProtocol.ContextText(input.Run),
+            var request = input.Run.Conclusion == null
+                ? "Выполни context, progress, market, submitMarket, повторный context, events, submitEvents, technical, submitTechnical, statistics и submitStatistics по инструкции. "
+                : "Технический итог принят. Выполни context и progress, затем восстанови statistics без аргументов. Если accepted=true, заверши ход. Иначе продолжи по инструкции до submitStatistics. ";
+            var turn = await thread.StartTurnAsync(request + ResearchProtocol.ContextText(input.Run),
                 model.Turn, token);
             // После отмены дожидаемся подтверждения остановки в пределах заданных таймаутов.
             var completion = turn.RunToResultAsync(CancellationToken.None);
@@ -348,22 +351,46 @@ internal sealed class CodexRun(ProfileDirectory profiles, ResearchJournal log, I
         await Task.Delay(scenario is "hold" or "interrupt-failure" ? 180000 : 1500, token);
         await Call(ResearchContract.Progress, new { contextHash = context.GetProperty(ResearchContract.ContextHash), message = ResearchContract.Confirmed });
         await Task.Delay(1200, token);
-        var report = JsonSerializer.Deserialize<JsonElement>(await Call("market", new { }));
-        var choices = report.GetProperty("cells").EnumerateArray().Select(c =>
-            c.GetProperty("key").GetString() + ":" + (c.GetProperty("count").GetInt32() == 0 ? "empty" : "limited")).ToArray();
-        await Call("submitMarket", new { digest = report.GetProperty("digest").GetString(), choices });
-        await Task.Delay(1200, token);
-        var directory = JsonSerializer.Deserialize<JsonElement>(await Call(ResearchContract.Context, new { }));
-        var events = JsonSerializer.Deserialize<JsonElement>(await Call("events", new
+        if (run.Conclusion == null)
         {
-            sources = directory.GetProperty("sources"),
-            selection = directory.GetProperty("selection"),
-        }));
-        await Call("submitEvents", new { digest = events.GetProperty("digest").GetString(),
-            conclusion = events.GetProperty("count").GetInt32() == 0 ? "insufficient" : "descriptive" });
-        var analysis = JsonSerializer.Deserialize<JsonElement>(await Call("technical", new { }));
-        await Call("submitTechnical", new { digest = analysis.GetProperty("digest").GetString(),
-            conclusion = analysis.GetProperty("conclusion").GetString() });
+            var report = JsonSerializer.Deserialize<JsonElement>(await Call("market", new { }));
+            var choices = report.GetProperty("cells").EnumerateArray().Select(c =>
+                c.GetProperty("key").GetString() + ":" + (c.GetProperty("count").GetInt32() == 0 ? "empty" : "limited")).ToArray();
+            await Call("submitMarket", new { digest = report.GetProperty("digest").GetString(), choices });
+            await Task.Delay(1200, token);
+            var directory = JsonSerializer.Deserialize<JsonElement>(await Call(ResearchContract.Context, new { }));
+            var events = JsonSerializer.Deserialize<JsonElement>(await Call("events", new
+            {
+                sources = directory.GetProperty("sources"),
+                selection = directory.GetProperty("selection"),
+            }));
+            await Call("submitEvents", new { digest = events.GetProperty("digest").GetString(),
+                conclusion = events.GetProperty("count").GetInt32() == 0 ? "insufficient" : "descriptive" });
+            var analysis = JsonSerializer.Deserialize<JsonElement>(await Call("technical", new { }));
+            await Call("submitTechnical", new { digest = analysis.GetProperty("digest").GetString(),
+                conclusion = analysis.GetProperty("conclusion").GetString() });
+        }
+        var stats = JsonSerializer.Deserialize<JsonElement>(await Call("statistics", new { }));
+        while (stats.TryGetProperty("retry", out var retryStatus) && retryStatus.GetBoolean())
+        {
+            stats = JsonSerializer.Deserialize<JsonElement>(await Call("statistics", new
+            {
+                id = stats.GetProperty("id"), attempt = stats.GetProperty("attempt"), key = Guid.NewGuid().ToString("N"),
+            }));
+        }
+        if (stats.GetProperty("accepted").GetBoolean())
+        {
+            return new(CoordinatorStatus.Done);
+        }
+        if (await Call("submitStatistics", new
+        {
+            manifest = stats.GetProperty("manifest").GetString(),
+            explanation = "Синтетическая проверка. Статистическое преимущество на рынке не установлено.",
+            directions = Array.Empty<object>(),
+        }) != "accepted")
+        {
+            return new(CoordinatorStatus.Failed);
+        }
         return new(scenario == "failed-after-submit" ? CoordinatorStatus.Failed : CoordinatorStatus.Done);
     }
 

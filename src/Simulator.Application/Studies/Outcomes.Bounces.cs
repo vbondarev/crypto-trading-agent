@@ -52,7 +52,7 @@ internal static partial class Outcomes
             }
         }
 
-        private Bounce Test(int c, int i, int h, decimal b, long? since, Zone z, bool above)
+        internal Bounce Test(int c, int i, int h, decimal b, long? since, Zone z, bool above)
         {
             var sign = above ? 1 : -1;
             var edge = above ? z.Upper : z.Lower;

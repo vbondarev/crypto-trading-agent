@@ -14,7 +14,14 @@ internal sealed partial class ResearchController
             return NotFound();
         }
         var result = TechnicalReport.Decode(json);
-        return Ok(new { result, labels = result.Structure.Configuration == options.Fingerprint ? options : null });
+        if (await database.Read(id, token) is { ApiVersion: ResearchContract.ApiVersion } run)
+        {
+            var statistics = TechnicalArchive.Statistics(run);
+            return statistics == null ? NotFound() : Ok(new { result, labels = result.Structure.Configuration == options.Fingerprint ? options : null, statistics });
+        }
+        // Не добавлять поля более поздних версий в исторические данные.
+        var original = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(json);
+        return Ok(new { result = original, labels = result.Structure.Configuration == options.Fingerprint ? options : null });
     }
 
     [HttpPost("{id}/technical/grant")]

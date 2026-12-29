@@ -15,13 +15,16 @@ internal sealed class CoordinatorClient(BrowserSessions sessions, ScopedOperatio
             }
 
             var path = $"sessions/{run.Id}/{run.Generation}/{run.Session}";
-            using var response = run.Cancelling ? await client.DeleteAsync(path, token) : await client.GetAsync($"{path}?confirmed={run.Sequence == 2}", token);
+            var accepted = run.Statistics is { State: "accepted", Verdict: not null };
+            using var response = run.Cancelling ? await client.DeleteAsync(path, token) : await client.GetAsync($"{path}?confirmed={accepted}", token);
             CoordinatorState? status;
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound && !run.Cancelling)
             {
-                if (run.Sequence == 2)
+                // Для уже начатого хода 404 после рынка означает потерянную сессию.
+                // Сначала отзываем старый ключ в журнале. Следующий опрос запустит новый ход.
+                if (run.Sequence == 2 && run.ContextRead)
                 {
-                    return run.Finish(ResearchStatus.Error, "Нет подтверждения завершения хода координатора. Начните новый запуск.");
+                    return ResearchTransitions.Transition(run, new(CoordinatorStatus.Lost));
                 }
 
                 string bundle;
@@ -41,7 +44,7 @@ internal sealed class CoordinatorClient(BrowserSessions sessions, ScopedOperatio
                 }
 
                 log.Write(Operation.CoordinatorRequested, run);
-                using var start = await client.PostAsJsonAsync(path, new Launch(run, bundle, access.Value.Owner, profile), token);
+                using var start = await client.PostAsJsonAsync(path, new Launch(run with { Statistics = null }, bundle, access.Value.Owner, profile), token);
                 start.EnsureSuccessStatusCode();
                 status = await start.Content.ReadFromJsonAsync<CoordinatorState>(token);
             }

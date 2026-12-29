@@ -15,7 +15,10 @@ internal static partial class Comparisons
     private static readonly string[] RequiredTracks = ["basic", "atr", .. StructureOptions.TurnGrid.Select((_, i) => "r" + i)];
     internal sealed record History(int Version, int Prior);
     internal sealed record Feature(int Sample, long Known, Values Indicators, int?[][] Trends, History[] Zones,
-        string? Phase, bool Confirmation, decimal? Excess);
+        string? Phase, bool Confirmation, decimal? Excess)
+    {
+        public decimal?[] ExtraRsi { get; init; } = [];
+    }
     internal sealed record Inventory(Alternative[] Windows, Dictionary<string, int> ZoneOnly,
         Dictionary<string, long[]> Durations, Feature[] Features);
 
@@ -236,7 +239,10 @@ internal static partial class Comparisons
                     ? indicators[k - 1].Volume : null, true, k > 0 ? Phase(bars[k - 1]) ?? "?" : "?");
             }
 
-            history.Add(new(at - offset, b.Known, val, profiles, [.. matches], phase, onConfirmation, exit?.Percent));
+            history.Add(new(at - offset, b.Known, val, profiles, [.. matches], phase, onConfirmation, exit?.Percent)
+            {
+                ExtraRsi = HypothesisPairs.RsiValues(options.Inference, scale, bars, indicators, k, decision),
+            });
         }
 
         for (var i = 0; i < events.Depths.Length; i++)
