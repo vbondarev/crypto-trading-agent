@@ -61,6 +61,37 @@ public sealed partial class TechnicalFlowTests
         var attempt = (await login.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("attempt");
         browser.DefaultRequestHeaders.Add("X-Research-Attempt", attempt.GetString());
         (await browser.PostAsync("/api/v1/auth/poll", null, token)).EnsureSuccessStatusCode();
+        const string archivePath = "/api/v1/research/strategies";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await coordinator.GetAsync(archivePath, token)).StatusCode);
+        if (expired == null)
+        {
+            Assert.Empty((await browser.GetFromJsonAsync<JsonElement>(archivePath, token)).EnumerateArray());
+            await using var scope = app.Services.CreateAsyncScope();
+            var registry = scope.ServiceProvider.GetRequiredService<StrategySearch.IStrategyRegistry>();
+            var job = new StrategySearch.StrategyJob("owner", Guid.Parse(runs[0].Id), "test");
+            var candidate = new StrategySearch.StrategyCandidate(new("test", "volume", [new("entry", ["close"], [])]),
+                new("H1", "fixture", "full", "1", 0.1m, 0));
+            foreach (var rejected in new[] { false, true })
+            {
+                var next = candidate with { Terms = candidate.Terms with { FeePercent = rejected ? 0.2m : 0.1m } };
+                var lease = await registry.ReserveAsync(job, next, token);
+                Assert.NotNull(lease);
+                if (lease.NeedsBuild)
+                {
+                    Assert.True(await registry.BuiltAsync(job, lease.AttemptId, token));
+                }
+                Assert.True(await registry.FinishAsync(job, lease.AttemptId, new("test", new(1, 2, 3), rejected), token));
+                Assert.Null(await registry.ReserveAsync(job, next, token));
+            }
+            await registry.NoCandidatesAsync("owner", Guid.Parse(runs[1].Id), token);
+        }
+        var strategies = await browser.GetFromJsonAsync<JsonElement>(archivePath, token);
+        Assert.Equal(2, strategies.GetArrayLength());
+        Assert.Empty(strategies[0].GetProperty("cards").EnumerateArray());
+        Assert.Equal(2, strategies[1].GetProperty("checked").GetInt32());
+        Assert.Equal(1, strategies[1].GetProperty("rejected").GetInt32());
+        Assert.Equal(2, strategies[1].GetProperty("cards").GetArrayLength());
+        Assert.False(strategies[1].TryGetProperty("owner", out _));
         async Task<TechnicalArchive.Grant> Issue(string id)
         {
             var reply = await browser.PostAsync($"/api/v1/research/{id}/technical/grant", null, token);

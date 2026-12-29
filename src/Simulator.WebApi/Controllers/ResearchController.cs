@@ -25,6 +25,10 @@ internal sealed partial class ResearchController(ResearchService research, IRese
         return Ok(new { current, archive = (await store.Archive(owner, HttpContext.RequestAborted)).Select(item => item.Snapshot()) });
     }
 
+    [HttpGet("strategies")]
+    public async Task<IActionResult> Strategies([FromServices] Simulator.Application.Studies.StrategySearch.IStrategyRegistry registry) =>
+        Ok(await registry.ArchiveAsync(HttpContext.Viewer().Owner!, HttpContext.RequestAborted));
+
     [HttpGet("{id}/market")]
     public async Task<IActionResult> Market(string id, [FromServices] IResearchReports database) =>
         await database.Snapshot(id, HttpContext.Viewer().Owner!, HttpContext.RequestAborted) is { } json ? Content(json, "application/json") : NotFound();

@@ -16,7 +16,7 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225190000_Init";
+    public override string LastMigrationId => "20261229191721_StrategyRegistry";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -685,6 +685,10 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("author");
 
+                b.Property<int>("FactBytes")
+                    .HasColumnType("integer")
+                    .HasColumnName("fact_bytes");
+
                 b.Property<string>("Phase")
                     .IsRequired()
                     .HasColumnType("text")
@@ -713,10 +717,6 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("withdrawn")
                     .HasDefaultValueSql("false");
-
-                b.Property<int>("FactBytes")
-                    .HasColumnType("integer")
-                    .HasColumnName("fact_bytes");
 
                 b.HasKey("Revision", "Id", "Available")
                     .HasName("news_facts_pkey");
@@ -788,11 +788,11 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     {
                         t.ExcludeFromMigrations();
 
-                        t.HasCheckConstraint("news_intervals_metadata", "reason_bytes = octet_length(reason)");
-
                         t.HasCheckConstraint("news_intervals_check", "from_ms < to_ms");
 
                         t.HasCheckConstraint("news_intervals_items_check", "items >= 0");
+
+                        t.HasCheckConstraint("news_intervals_metadata", "reason_bytes = octet_length(reason)");
 
                         t.HasCheckConstraint("news_intervals_pages_check", "pages >= 0");
                     });
@@ -1117,26 +1117,6 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalEntity", b =>
-            {
-                b.Property<Guid>("RunId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("run_id");
-
-                b.Property<string>("Digest")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("digest");
-
-                b.Property<string>("Report")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("report");
-
-                b.HasKey("RunId");
-                b.ToTable("technical_results");
-            });
-
         modelBuilder.Entity("Simulator.Persistence.Entities.ResultRow", b =>
             {
                 b.Property<Guid>("RunId")
@@ -1348,6 +1328,169 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Simulator.Persistence.Entities.StrategyAttemptEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("account_id");
+
+                b.Property<string>("Agent")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("agent");
+
+                b.Property<bool>("Completed")
+                    .HasColumnType("boolean")
+                    .HasColumnName("completed");
+
+                b.Property<string>("ConditionsKey")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("conditions_key");
+
+                b.Property<DateTime>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.Property<DateTime?>("FinishedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("finished_at");
+
+                b.Property<string>("Hypothesis")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("hypothesis");
+
+                b.Property<string>("Outcome")
+                    .HasColumnType("text")
+                    .HasColumnName("outcome");
+
+                b.Property<Guid>("RunId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("run_id");
+
+                b.Property<DateTime>("StartedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("started_at");
+
+                b.Property<string>("Terms")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("terms");
+
+                b.Property<Guid>("VersionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("version_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AccountId", "RunId");
+
+                b.HasIndex("AccountId", "VersionId");
+
+                b.HasIndex("AccountId", "VersionId", "ConditionsKey")
+                    .IsUnique()
+                    .HasFilter("completed");
+
+                b.HasIndex(new[] { "AccountId", "VersionId" }, "active_strategy")
+                    .IsUnique()
+                    .HasFilter("finished_at IS NULL");
+
+                b.ToTable("strategy_attempts", t =>
+                    {
+                        t.HasCheckConstraint("strategy_outcome", "(finished_at IS NULL) = (outcome IS NULL) AND (NOT completed OR outcome IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.StrategyEmptyEntity", b =>
+            {
+                b.Property<Guid>("RunId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("run_id");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("account_id");
+
+                b.Property<DateTime>("FinishedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("finished_at");
+
+                b.HasKey("RunId");
+
+                b.HasIndex("AccountId", "RunId");
+
+                b.ToTable("strategy_empty");
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.StrategyVersionEntity", b =>
+            {
+                b.Property<long>("AccountId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("account_id");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Built")
+                    .HasColumnType("boolean")
+                    .HasColumnName("built");
+
+                b.Property<string>("Definition")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("definition");
+
+                b.Property<string>("Fingerprint")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("fingerprint");
+
+                b.Property<Guid?>("ParentId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("parent_id");
+
+                b.Property<int>("Revision")
+                    .HasColumnType("integer")
+                    .HasColumnName("revision");
+
+                b.HasKey("AccountId", "Id");
+
+                b.HasIndex("AccountId", "Fingerprint")
+                    .IsUnique();
+
+                b.HasIndex("AccountId", "ParentId");
+
+                b.ToTable("strategy_versions");
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalEntity", b =>
+            {
+                b.Property<Guid>("RunId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("run_id");
+
+                b.Property<string>("Digest")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("digest");
+
+                b.Property<string>("Report")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("report");
+
+                b.HasKey("RunId");
+
+                b.ToTable("technical_results");
+            });
+
         modelBuilder.Entity("Simulator.Persistence.Entities.CandleLease", b =>
             {
                 b.HasOne("Simulator.Persistence.Entities.InstrumentRow", null)
@@ -1499,15 +1642,6 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalEntity", b =>
-            {
-                b.HasOne("Simulator.Persistence.Entities.RunRow", null)
-                    .WithMany()
-                    .HasForeignKey("RunId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Simulator.Persistence.Entities.ResultRow", b =>
             {
                 b.HasOne("Simulator.Persistence.Entities.RunRow", null)
@@ -1528,6 +1662,55 @@ partial class ResearchDbModelSnapshot : ModelSnapshot
                 b.HasOne("Simulator.Persistence.Entities.InstrumentRow", null)
                     .WithMany()
                     .HasForeignKey("InstrumentId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.StrategyAttemptEntity", b =>
+            {
+                b.HasOne("Simulator.Persistence.Entities.RunRow", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId", "RunId")
+                    .HasPrincipalKey("AccountId", "Id")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired();
+
+                b.HasOne("Simulator.Persistence.Entities.StrategyVersionEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId", "VersionId")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.StrategyEmptyEntity", b =>
+            {
+                b.HasOne("Simulator.Persistence.Entities.RunRow", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId", "RunId")
+                    .HasPrincipalKey("AccountId", "Id")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.StrategyVersionEntity", b =>
+            {
+                b.HasOne("Simulator.Persistence.Entities.AccountRow", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired();
+
+                b.HasOne("Simulator.Persistence.Entities.StrategyVersionEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId", "ParentId")
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+
+        modelBuilder.Entity("Simulator.Persistence.Entities.TechnicalEntity", b =>
+            {
+                b.HasOne("Simulator.Persistence.Entities.RunRow", null)
+                    .WithMany()
+                    .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

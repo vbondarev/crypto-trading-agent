@@ -1677,6 +1677,8 @@
     clearMarket();
     current = delivery = opened = waiting = null;
     rows = [];
+    tab(0);
+    catalog.close();
     renderHistory();
     progress.replaceChildren();
     progress.before(title);
@@ -1697,6 +1699,7 @@
     login.textContent = '●  Codex подключён';
     login.title = 'Выйти из Codex';
     archive.hidden = false;
+    tab(0);
     connect();
   }
   async function sync() {
@@ -1780,6 +1783,7 @@
   login.onclick=()=>connected?abortLogin():promptLogin('header');
   find('a[href="#sol-strategies"]').addEventListener('click',event=>{
     if(!connected) {event.preventDefault();promptLogin('archive')}
+    else if (!personal.hidden) tab(0);
   });
   function preparation(run) {
     const p=run.conditions, d=run.preparation;
@@ -1861,20 +1865,130 @@
 
   const heading = find('#results-heading');
   const header = heading.querySelector('header');
-  heading.insertAdjacentHTML('afterbegin','<div class="archive-title"><span class="cap">Стратегии · демонстрационные данные</span></div>');
+  heading.insertAdjacentHTML('afterbegin','<div class="archive-title"><button type="button" id="archive-demo">Открыть демо</button></div>');
   heading.firstChild.prepend(find('#sol-results-title'));
   header.insertAdjacentHTML('afterbegin','<nav class="tabs2"><button>Стратегии</button><button>Исследования</button></nav>');
   heading.insertAdjacentHTML('beforeend','<div class="metrics history-metrics"></div>');
-  find('#sol-strategies').insertAdjacentHTML('beforeend','<article class="panel results-panel" id="history-card"><div class="scroll"><table class="preview" id="history"></table></div></article>');
+  archive.insertAdjacentHTML('beforeend','<article class="panel results-panel" id="history-card"><div class="scroll"><table class="preview" id="history"></table></div></article><div id="personal-strategies"></div>');
+  const personal = find('#personal-strategies');
+  const demo = find('#archive-demo');
+  let registryRequest = 0;
+  function clearStrategies() {
+    registryRequest++;
+    personal.replaceChildren();
+    personal.onclick = null;
+  }
   function tab(index) {
     heading.querySelectorAll('.tabs2 button').forEach((el,i) => {
       el.classList.toggle('on',i===index);
       el.setAttribute('aria-pressed',String(i===index));
       el.onclick = () => tab(i);
     });
-    find('#history-card').hidden = find('.history-metrics').hidden = !index;
+    const example = index === 2;
+    demo.textContent = example ? 'К личному архиву' : 'Открыть демо';
+    demo.onclick = () => tab(example ? 0 : 2);
+    find('#sol-results-title').textContent = example ? 'Демонстрационные данные' : 'Архив исследований';
+    find('#history-card').hidden = find('.history-metrics').hidden = index !== 1;
     for (const el of [find('#sol-package-results'),find('#sol-metrics'),header.querySelector('.bar'),find('#sol-package-status')])
-      el.style.display = index ? 'none' : '';
+      el.style.display = example ? '' : 'none';
+    personal.hidden = index !== 0;
+    clearStrategies();
+    if (connected && !personal.hidden) loadStrategies();
+  }
+  async function loadStrategies() {
+    const request = ++registryRequest;
+    const valid = () => request === registryRequest && connected;
+    personal.textContent = 'Загрузка стратегий…';
+    try {
+      const response = await fetch(api+'/strategies',{cache:'no-store',headers:boundHeaders()});
+      if (!valid()) return;
+      if (response.status === 401) return reset();
+      if (!response.ok) throw Error();
+      const items = await response.json();
+      if (valid()) showStrategies(items);
+    } catch {
+      if (valid()) personal.textContent = 'Не удалось загрузить стратегии. Откройте вкладку ещё раз.';
+    }
+  }
+  function showStrategies(items) {
+    const none = 'Не найдены подходящие стратегии';
+    const day = value => new Date(value).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'});
+    const pct = value => decimal.format(value)+'%';
+    let selected = 0, active = 0;
+    const back = [];
+    const links = items.flatMap((run,r) => run.cards.map((card,c) => ({r,c,card})));
+    const ref = (target,label) => target ? `<button class="jump" data-ref="${target.r},${target.c}">${label} · №${items[target.r].number} →</button>` : '';
+    function detail(card) {
+      const {idea,terms,decision,revision,finished,versionId} = card;
+      const metrics = decision.metrics;
+      const form = items[selected].form;
+      const steps = idea.steps.map(step => [step.action,...step.all,
+        ...Object.entries(step.parameters).map(([k,v])=>k+' = '+v)].map(escaped).join(' · ')).join('<br>');
+      const related = links.filter(x => x.card.versionId === idea.parentId || x.card.idea.parentId === versionId);
+      const history = related.map(target => {
+        const previous = target.card.versionId === idea.parentId;
+        return `<div class="event">Версия ${target.card.revision} · ${escaped(target.card.idea.change || 'Исходный вариант')}
+          <small>${date(target.card.finished)} МСК · ${escaped(target.card.decision.reason)}</small>
+          ${ref(target,previous ? 'Открыть исходную версию' : 'Перейти к улучшению')}</div>`;
+      }).join('');
+      return `<div class="detail"><small>Карточка стратегии · Версия ${revision}</small>
+        <div class="line"><h4>${escaped(idea.name)}</h4>${badge(card)}</div>
+        <p>${escaped(terms.interval)} · ${steps}</p>
+        <small>Проверена в этом исследовании · ${date(finished)} МСК</small>
+        <div class="measures">${[['Доходность за месяц',(metrics.monthlyReturn>0?'+':'')+pct(metrics.monthlyReturn)],['Макс. просадка',pct(metrics.drawdown)],['Сделок',metrics.trades]]
+          .map(([label,value],i)=>`<div><small>${label}</small><b class="${i===0?(metrics.monthlyReturn>0?'accepted':metrics.monthlyReturn<0?'rejected':''):''}">${value}</b></div>`).join('')}</div>
+        <p>${escaped(decision.reason)}</p>
+        <details><summary>Условия проверки</summary>
+          <p>${escaped(idea.hypothesis)}<br>${escaped(form.market)} · ${escaped(form.symbol)} · ${escaped(form.side)} · ${escaped(form.margin)}
+          <br>${period(form)} МСК · ${escaped(terms.interval)}<br>Депозит ${form.deposit} USDT · капитал ${form.capital} USDT · плечо ${form.leverage}× · реинвестирование ${pct(form.reinvest)}
+          <br>Цель ${pct(form.gain)} в месяц · МПУ ${pct(form.loss)} · чувствительность ${pct(form.sensitivity)}
+          <br>Данные ${escaped(terms.dataVersion)} · ${escaped(terms.rules)} · расчёт ${escaped(terms.engineVersion)}
+          <br>Комиссия ${pct(terms.feePercent)} · проскальзывание ${pct(terms.slippagePercent)}</p></details>
+        <div class="history"><b>История версий</b><div class="event">Версия ${revision} · ${escaped(idea.change || 'Исходный вариант')}
+          <small>№${items[selected].number} · ${date(finished)} МСК</small></div>${history}</div></div>`;
+    }
+    function badge(card) {
+      return card.decision.rejected ? '<span class="rejected">Отклонена</span>' : '<span class="accepted">Прошла отбор</span>';
+    }
+    function draw() {
+      if (!items.length) {
+        personal.textContent = 'В личном архиве пока нет результатов поиска стратегий.';
+        return;
+      }
+      const current = items[selected];
+      const list = items.map(({number,form,finished,cards,checked,rejected},i) =>
+        `<button class="run" data-run="${i}" aria-pressed="${selected===i}" aria-controls="strategy-detail">
+          <span><b>${escaped(form.symbol)}</b><small>№${number} · ${escaped(form.side)}</small></span>
+          <span><small class="mobile-label">Период анализа</small>${day(form.start)} – ${day(form.end)}</span>
+          <span><small class="mobile-label">Дата</small>${date(finished)} МСК</span>
+          <span>Проверено · ${checked}${checked ? '<small>Из них отклонено · '+rejected+'</small>' : ''}</span>
+          <span class="${checked?'accepted':'empty'}">${checked?'Завершено':none}</span></button>`).join('');
+      const cards = current.cards.map((c,i) =>
+        `<button class="candidate" data-card="${i}" aria-pressed="${i===active}"><b>${escaped(c.idea.name)}</b><small>Версия ${c.revision}</small>${badge(c)}</button>`).join('');
+      personal.innerHTML = `<div class="line"><b>Исследований · ${items.length}</b><small>С проверками · ${items.filter(x=>x.checked).length}</small></div>
+        <div class="box"><div class="columns"><span>Инструмент</span><span>Период анализа</span><span>Дата ↓</span><span>Стратегии</span><span>Статус</span></div>${list}</div>
+        <div id="strategy-detail" aria-live="polite">
+          <div class="line"><h3>Стратегии · №${current.number}</h3><small>${escaped(current.form.symbol)} · ${escaped(current.form.side)} · ${date(current.finished)} МСК</small></div>
+          ${back.length?'<button class="jump" data-back>← Назад к исследованию №'+items[back.at(-1)[0]].number+'</button>':''}
+          ${cards ? '<div class="box split"><div>'+cards+'</div>'+detail(current.cards[active])+'</div>' :
+            '<div class="box explanation"><h4>'+none+'</h4><p>Агент не нашёл ни одной стратегии, которая соответствует условиям исследования.</p><small>Новые проверки не запускались.</small></div>'}
+        </div>`;
+    }
+    personal.onclick = event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const {run,card,ref} = button.dataset;
+      if (run !== undefined) { selected = +run; active = 0; back.length = 0; }
+      else if (card !== undefined) active = +card;
+      else if (ref !== undefined) {
+        back.push([selected,active]);
+        [selected,active] = ref.split(',').map(Number);
+      } else if (button.hasAttribute('data-back') && back.length) [selected,active] = back.pop();
+      else return;
+      draw();
+      personal.querySelector(run !== undefined ? '[data-run="'+selected+'"]' : '[data-card="'+active+'"]').focus();
+    };
+    draw();
   }
   tab(0);
   let rows = [], opened = null;

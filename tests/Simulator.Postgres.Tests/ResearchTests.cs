@@ -29,7 +29,7 @@ public sealed class ResearchTests : TestDatabase
         await DatabaseAccess.MigrateAsync(OwnerConnection, token);
         await using var db = new ResearchDb(OwnerConnection);
         await DirectoryInitializer.InitializeAsync(db, Fixture.Files(), NullLogger.Instance, token);
-        Assert.Equal(["20261225190000_Init"], await db.Database.GetAppliedMigrationsAsync(token));
+        Assert.Equal(["20261225190000_Init", "20261229191721_StrategyRegistry"], await db.Database.GetAppliedMigrationsAsync(token));
         var after = await Stores().Research.Read(id, token);
         Assert.Equal(JsonSerializer.Serialize(before), JsonSerializer.Serialize(after));
     }

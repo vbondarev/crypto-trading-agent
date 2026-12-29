@@ -1019,3 +1019,61 @@ body { --landing-width: 100cqw; }
  #sol-progress .utility :is(th,td) {padding:10px 4px;font-size:12px}
  #sol-progress .utility button {min-height:44px;padding:8px;font-size:13px}
 }
+
+/* Личный архив исследований */
+#sol-research-ui #archive-demo, #personal-strategies button {
+  cursor:pointer; font:inherit; border:0; border-radius:0; background:transparent; color:inherit;
+  text-align:left; height:auto; white-space:normal; overflow-wrap:anywhere; min-width:0;
+}
+#sol-research-ui #archive-demo, #personal-strategies button.jump { color:#9eb8ff; padding:8px 0; font:14px system-ui; }
+#personal-strategies { container-type:inline-size; color:#e4eaf3; font:14px/1.5 system-ui; overflow-wrap:anywhere; }
+#personal-strategies * { box-sizing:border-box; min-width:0; }
+#personal-strategies small { display:block; font-size:12px; color:#aab9ce; margin-top:3px; }
+#personal-strategies .line { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
+#personal-strategies :is(h3,h4) { font:600 18px/1.4 system-ui; margin:0; }
+#personal-strategies .box { margin:14px 0 20px; background:#141f2e; border:1px solid #29374b; border-radius:12px; }
+#personal-strategies .columns, #personal-strategies button.run {
+  display:grid; grid-template-columns:1fr 1.15fr 1fr 1.3fr 1.12fr; align-items:center;
+  gap:10px; padding:12px 15px; width:100%; font-size:13px;
+}
+#personal-strategies small.mobile-label { display:none; }
+#personal-strategies .columns { color:#aab9ce; font-size:12px; }
+#personal-strategies button.candidate { display:block; width:100%; padding:14px; }
+#personal-strategies button.candidate + button, #personal-strategies button.run { border-top:1px solid #29374b; }
+#personal-strategies button[aria-pressed=true] { background:#1b2b42; box-shadow:inset 3px 0 #92adff; }
+#personal-strategies button[aria-pressed=true] b { color:#a5beff; }
+#personal-strategies button:hover { background:#20314a; }
+#personal-strategies :focus-visible, #sol-research-ui #archive-demo:focus-visible { outline:2px solid #a5beff; outline-offset:-2px; }
+#personal-strategies .accepted { color:#72d9a8; }
+#personal-strategies .rejected { color:#ffb1bd; }
+#personal-strategies .empty { color:#bac7da; }
+#personal-strategies .split { display:grid; grid-template-columns:31% 1fr; }
+#personal-strategies .detail { padding:17px; border-left:1px solid #29374b; }
+#personal-strategies .explanation { padding:24px; text-align:center; }
+#personal-strategies .measures { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:14px 0; }
+#personal-strategies .measures b { font-size:19px; }
+#personal-strategies .history { border-top:1px solid #29374b; padding-top:12px; margin-top:14px; }
+#personal-strategies .event { position:relative; padding-left:18px; margin:12px 0; }
+#personal-strategies .event::before { content:""; position:absolute; top:6px; left:0; width:9px; height:9px; border-radius:50%; background:#92adff; }
+#personal-strategies .run span:last-child::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:6px; background:currentColor; }
+#personal-strategies summary { cursor:pointer; color:#a5beff; }
+@container (max-width:760px) {
+  #personal-strategies small.mobile-label { display:block; }
+  #personal-strategies .columns { display:none; }
+  #personal-strategies button.run { grid-template-columns:1fr 1fr; gap:8px; padding:12px; }
+  #personal-strategies button.run span:last-child { grid-area:1/2; }
+  #personal-strategies button.run span:nth-child(4) { grid-column:span 2; }
+  #personal-strategies .split { grid-template-columns:1fr; }
+  #personal-strategies .detail { border-left:0; border-top:1px solid #29374b; padding:12px; }
+}
+@container (max-width:430px) {
+  #personal-strategies .measures { grid-template-columns:1fr 1fr; }
+}
+@container (max-width:260px) {
+  #personal-strategies .measures, #personal-strategies button.run { grid-template-columns:1fr; }
+  #personal-strategies button.run span:nth-child(n) { grid-area:auto; }
+}
+@media (max-width:300px) {
+  #sol-research-ui .tabs2 { flex-wrap:wrap; gap:4px; }
+  #sol-research-ui #results-heading { overflow-wrap:anywhere; }
+}

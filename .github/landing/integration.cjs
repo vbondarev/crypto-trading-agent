@@ -554,7 +554,7 @@ async function run() {
         JOIN research_changes c ON c.run_id=r.id AND c.version=r.version
         WHERE r.id='${failed.id}'::uuid;`).trim();
       assert(saved.length>0);
-      assert.equal(query('SELECT "MigrationId" FROM "__EFMigrationsHistory";').trim(),'20261225190000_Init');
+      assert.equal(query('SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY "MigrationId";').trim().split(/\r?\n/).join(','),'20261225190000_Init,20261229191721_StrategyRegistry');
       const directory=['coins','instruments','news_publishers','news_channels','project_sources','news_directory']
         .map(table=>query(`SELECT to_jsonb(t) FROM ${table} t ORDER BY 1;`));
       return require('node:crypto').createHash('sha256').update(JSON.stringify([saved,directory])).digest('hex');
@@ -799,6 +799,10 @@ async function visual(browser) {
     await submit(crypto.randomUUID(),{...form,symbol:'EMPTYUSDT'});
     await wait(r=>!r.active);
     const {page}=await open(browser);
+    const privateArchive=page.locator('#personal-strategies');
+    await privateArchive.getByText('В личном архиве пока нет результатов поиска стратегий.').waitFor();
+    assert.equal(await page.locator('#sol-package-results').isVisible(),false);
+    await page.locator('#archive-demo').click();
     const selected=await page.locator('#sol-package-select').inputValue();
     await page.locator('[data-archive-sort=trades]').click();
     const sort=await page.locator('[data-archive-sort=trades]').innerText();
@@ -814,6 +818,8 @@ async function visual(browser) {
     assert((await page.locator('#history').innerText()).includes('Сохранённый частичный результат'));
     await page.locator('#sol-strategies').screenshot({path:'evidence/history.png'});
     await page.locator('.tabs2 button').first().click();
+    await privateArchive.getByText('В личном архиве пока нет результатов поиска стратегий.').waitFor();
+    await page.locator('#archive-demo').click();
     assert.equal(await page.locator('#sol-package-select').inputValue(),selected);
     assert.equal(await page.locator('[data-archive-sort=trades]').innerText(),sort);
     assert.equal(await page.locator('#sol-archive-trades-min').inputValue(),'99999');
