@@ -33,7 +33,7 @@ public sealed class ModelCatalogTests : TestDatabase
         var sets = typeof(ResearchDb).GetProperties()
             .Where(p => p.PropertyType.IsGenericType && p.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>))
             .ToDictionary(p => p.PropertyType.GenericTypeArguments[0]);
-        Assert.Equal(30, sets.Count);
+        Assert.Equal(33, sets.Count);
         var configurations = typeof(ResearchDb).Assembly.GetTypes()
             .Where(t => !t.IsAbstract && !t.ContainsGenericParameters)
             .SelectMany(t => t.GetInterfaces().Where(i => i.IsGenericType &&
@@ -63,8 +63,8 @@ public sealed class ModelCatalogTests : TestDatabase
         await using var db = new ResearchDb(OwnerConnection);
         var model = db.GetService<IDesignTimeModel>().Model;
         var tables = model.GetRelationalModel().Tables.ToArray();
-        Assert.Equal(30, tables.Length);
-        Assert.Equal(206, tables.Sum(t => t.Columns.Count()));
+        Assert.Equal(33, tables.Length);
+        Assert.Equal(229, tables.Sum(t => t.Columns.Count()));
         Assert.Equal(12, tables.Count(t => t.IsExcludedFromMigrations));
         Assert.False(tables.Single(t => t.Name == "project_sources").IsExcludedFromMigrations);
         Assert.DoesNotContain(model.GetEntityTypes().SelectMany(e => e.GetProperties()), p => p.IsShadowProperty());

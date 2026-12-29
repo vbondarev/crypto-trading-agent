@@ -32,6 +32,11 @@ internal static class Program
             return await NewsDeliveryProbe.ExecuteAsync(channel, url, proof, seed, newsSettings, timeout.Token);
         }
 
+        if (args is ["--registry-restart"])
+        {
+            return await StrategyRegistryTests.ChildAsync();
+        }
+
         if (args is ["--shared-page"])
         {
             return await SharedPageTests.Child();

@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 # Используется только при проверке. Нет пути к данным Migrator или настройкам пользователя.
 $seedTables = 'coins','instruments','news_publishers','news_channels','project_sources','news_directory'
-$migrationHistory = '20261225190000_Init'
+$migrationHistory = '20261225190000_Init,20261229191721_StrategyRegistry'
 $migrationQuery = 'SELECT string_agg("MigrationId",'','' ORDER BY "MigrationId") FROM "__EFMigrationsHistory"'
 
 $coinsQuery = @'

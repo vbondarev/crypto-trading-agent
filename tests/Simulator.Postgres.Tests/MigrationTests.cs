@@ -13,7 +13,7 @@ namespace Simulator.Postgres.Tests;
 
 public sealed partial class MigrationTests : TestDatabase
 {
-    private static readonly string[] History = ["20261225190000_Init"];
+    private static readonly string[] History = ["20261225190000_Init", "20261229191721_StrategyRegistry"];
     protected override bool InitializeDirectory => false;
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed partial class MigrationTests : TestDatabase
         var token = TestContext.Current.CancellationToken;
         await using var db = new ResearchDb(OwnerConnection);
         await db.Database.ExecuteSqlAsync($"""
-            UPDATE "__EFMigrationsHistory" SET "MigrationId"={incompatible};
+            UPDATE "__EFMigrationsHistory" SET "MigrationId"={incompatible} WHERE "MigrationId"={History[0]};
             INSERT INTO news_directory(generation) VALUES (19)
             """, token);
         var previous = await db.Database.GetAppliedMigrationsAsync(token);
@@ -224,6 +224,6 @@ public sealed partial class MigrationTests : TestDatabase
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
         }
 
-        Assert.Equal(30, db.Model.GetEntityTypes().Count());
+        Assert.Equal(33, db.Model.GetEntityTypes().Count());
     }
 }

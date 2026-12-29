@@ -19,6 +19,9 @@ internal sealed class ResearchDb(DbContextOptions<ResearchDb> options) : DbConte
     internal ResearchDb(string? connection)
         : this(new DbContextOptionsBuilder<ResearchDb>().UseNpgsql(connection).Options) { }
 
+    public DbSet<StrategyVersionEntity> StrategyVersions { get; set; } = null!;
+    public DbSet<StrategyAttemptEntity> StrategyAttempts { get; set; } = null!;
+    public DbSet<StrategyEmptyEntity> StrategyEmpty { get; set; } = null!;
     public DbSet<AccountRow> Accounts { get; set; } = null!;
     public DbSet<CandleLease> CandleLeases { get; set; } = null!;
     public DbSet<CandleRow> CandleVersions { get; set; } = null!;

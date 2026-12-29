@@ -47,6 +47,7 @@ internal static class HistoryServices
         services.AddScoped<IHistoryPages, PostgresHistoryPages>();
         services.AddScoped<IPageReservations, PostgresPageReservations>();
         services.AddScoped<ResearchStore>();
+        services.AddScoped<Simulator.Application.Studies.StrategySearch.IStrategyRegistry, StrategyRegistry>();
         services.AddScoped<IResearchFeed>(sp => sp.GetRequiredService<ResearchStore>());
         services.AddScoped<IResearchJournal>(sp => sp.GetRequiredService<ResearchStore>());
         services.AddScoped<IResearchStore>(sp => sp.GetRequiredService<ResearchStore>());
@@ -66,6 +67,7 @@ internal static class HistoryServices
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ResearchDb>();
         await DatabaseAccess.RequireNewsWriterAsync(db, token);
+        await DatabaseAccess.RequireRegistryAsync(db, token);
         if (!await DatabaseAccess.DirectoryReadyAsync(db, token))
         {
             throw new InvalidSetting("Postgres", "не завершена инициализация справочников");

@@ -34,11 +34,29 @@ internal static class DatabaseAccess
         }
     }
 
+    internal static Task RequireRegistryAsync(ResearchDb db, CancellationToken token) =>
+        StrategySchema.RequireAsync(db, previous: false, token);
+
     internal static async Task CheckHistoryAsync(ResearchDb db, CancellationToken token, bool allowEmpty = false)
     {
         var applied = (await db.Database.GetAppliedMigrationsAsync(token)).ToArray();
         var known = db.Database.GetMigrations().ToArray();
-        // Только мигратор может начать с пустой базы. Повтор требует точного совпадения истории.
+        // Единственный разрешённый переход с заполненной схемы. Инициализатору нужен полный набор.
+        if (allowEmpty && applied is ["20261225190000_Init"] && known is ["20261225190000_Init", "20261229191721_StrategyRegistry"])
+        {
+            await RequireNewsWriterAsync(db, token);
+            await StrategySchema.RequireAsync(db, previous: true, token);
+            // Не применять миграцию поверх посторонних объектов или частичного реестра.
+            if (await db.Database.SqlQueryRaw<bool>("""
+                SELECT to_regclass('public.strategy_versions') IS NULL
+                    AND to_regclass('public.strategy_attempts') IS NULL
+                    AND to_regclass('public.strategy_empty') IS NULL
+                    AND to_regclass('public.research_runs') IS NOT NULL AS "Value"
+                """).SingleAsync(token))
+            {
+                return;
+            }
+        }
         if (applied.Length == 0 && allowEmpty)
         {
             var exists = await db.Database.SqlQueryRaw<bool>("""
@@ -58,6 +76,7 @@ internal static class DatabaseAccess
         else if (applied.Length > 0 && applied.SequenceEqual(known))
         {
             await RequireNewsWriterAsync(db, token);
+            await RequireRegistryAsync(db, token);
             return;
         }
 
