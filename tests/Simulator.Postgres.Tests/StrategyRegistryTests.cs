@@ -59,9 +59,31 @@ public sealed class StrategyRegistryTests : TestDatabase
         {
             Idea = c.Idea with { Name = "alias", Steps = [c.Idea.Steps[0] with { All = ["volume", "close"] }] },
         }).ToArray();
+        var builds = 0;
+        var calculations = 0;
+        async Task<StrategySelection?> Dispatch(StrategyJob job, StrategyCandidate[] candidates)
+        {
+            var choice = await NextAsync(store.ReserveAsync, job, candidates, token);
+            if (choice != null)
+            {
+                if (choice.Lease.NeedsBuild)
+                {
+                    builds++;
+                    Assert.True(await store.BuiltAsync(job, choice.Lease.AttemptId, token));
+                }
+                calculations++;
+                Assert.True(await store.FinishAsync(job, choice.Lease.AttemptId, Failed, token));
+            }
+            return choice;
+        }
+
         foreach (var job in new[] { a, b })
         {
-            Assert.Null(await NextAsync(store.ReserveAsync, job, repeated, token));
+            foreach (var duplicate in repeated)
+            {
+                Assert.Null(await Dispatch(job, [duplicate]));
+                Assert.Equal((0, 0), (builds, calculations));
+            }
         }
         var busy = await store.ReserveAsync(a, Candidate(3), token);
         Assert.NotNull(busy);
@@ -70,10 +92,10 @@ public sealed class StrategyRegistryTests : TestDatabase
         var row = Assert.Single(await store.ArchiveAsync("one", token));
         Assert.Equal((2, 1), (row.Checked, row.Rejected));
         Assert.Equal([second.AttemptId, first.AttemptId], row.Cards.Select(c => c.Id));
-        var selected = await NextAsync(store.ReserveAsync, b, [.. repeated, Candidate(3), Candidate(4, first.VersionId)], token);
+        var selected = await Dispatch(b, [.. repeated, Candidate(3), Candidate(4, first.VersionId)]);
         Assert.NotNull(selected);
-        Assert.True(await store.BuiltAsync(b, selected.Lease.AttemptId, token));
-        Assert.True(await store.FinishAsync(b, selected.Lease.AttemptId, Failed, token));
+        Assert.Equal(4m, selected.Candidate.Idea.Steps[0].Parameters["length"]);
+        Assert.Equal((1, 1), (builds, calculations));
         await CheckAsync(store, b, Candidate(5), Failed, token);
         var rows = await store.ArchiveAsync("one", token);
         Assert.Equal((2, 2), (rows[0].Checked, rows[0].Rejected));
@@ -313,6 +335,41 @@ public sealed class StrategyRegistryTests : TestDatabase
         await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseAccess.CheckHistoryAsync(db, token));
     }
 
+
+    [Theory]
+    [InlineData(true, "ALTER TABLE research_parameters RENAME sensitivity TO obsolete")]
+    [InlineData(true, "REVOKE SELECT ON research_parameters FROM research_app")]
+    [InlineData(false, "ALTER TABLE strategy_attempts DROP COLUMN terms")]
+    [InlineData(false, "GRANT UPDATE (definition) ON strategy_versions TO research_app")]
+    [InlineData(false, "GRANT UPDATE (terms) ON strategy_attempts TO research_app")]
+    [InlineData(false, "ALTER TABLE strategy_attempts DROP CONSTRAINT strategy_outcome")]
+    [InlineData(false, "DROP INDEX active_strategy")]
+    [InlineData(false, "DROP INDEX \"IX_strategy_attempts_account_id_version_id_conditions_key\"")]
+    [InlineData(false, "ALTER TABLE strategy_attempts DROP CONSTRAINT \"FK_strategy_attempts_research_runs_account_id_run_id\"")]
+    public async Task DamagedSchemaRefusedBeforeMigration(bool previous, string damage)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var job = await CreateAsync(token);
+        await using var db = new ResearchDb(OwnerConnection);
+        var run = await db.ResearchRuns.AsNoTracking().SingleAsync(r => r.Id == job.RunId, token);
+        if (previous)
+        {
+            await db.Database.MigrateAsync("20261225190000_Init", token);
+        }
+        // Только фиксированные повреждения каталога в одноразовой БД.
+        await db.Database.ExecuteSqlRawAsync(damage, token);
+        var before = (await db.Database.GetAppliedMigrationsAsync(token)).ToArray();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseAccess.MigrateAsync(OwnerConnection, token));
+        Assert.Equal(before, await db.Database.GetAppliedMigrationsAsync(token));
+        var after = await db.ResearchRuns.AsNoTracking().SingleAsync(r => r.Id == job.RunId, token);
+        Assert.Equal(JsonSerializer.Serialize(run), JsonSerializer.Serialize(after));
+        if (previous)
+        {
+            Assert.True(await db.Database.SqlQueryRaw<bool>("""
+                SELECT to_regclass('public.strategy_versions') IS NULL AS "Value"
+                """).SingleAsync(token));
+        }
+    }
 
     [Fact]
     public async Task JournalRecordsDecisionsWithoutCandidateText()

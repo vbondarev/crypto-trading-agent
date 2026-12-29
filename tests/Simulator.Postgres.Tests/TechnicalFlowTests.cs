@@ -25,7 +25,8 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         var previous = await Study(7, token, legacyOnly: true);
         var comparisons = await Study(9, token, legacyOnly: true, v7: first.Report);
         var outcomes = await Study(11, token, legacyOnly: true, v7: first.Report with { Utility = null });
-        var runs = new[] { first, second, previous, outcomes, comparisons };
+        var withoutDirections = await Study(3, token, withoutDirections: true);
+        var runs = new[] { first, second, previous, outcomes, comparisons, withoutDirections };
         await using var db = new ResearchDb(OwnerConnection);
         var before = await db.TechnicalResults.AsNoTracking().OrderBy(r => r.RunId).Select(r => r.Report).ToArrayAsync(token);
         var entries = await db.ResearchChanges.AsNoTracking().Select(r => r.State).ToArrayAsync(token);
@@ -37,7 +38,7 @@ public sealed partial class TechnicalFlowTests : TestDatabase
                 Assert.DoesNotContain("\"" + key + "\"", text, StringComparison.OrdinalIgnoreCase);
             }
         }
-        Assert.Equal(5, before.Length);
+        Assert.Equal(6, before.Length);
         var expired = await CheckArchive(runs, 3, null, token);
         await CheckArchive(runs, 7, expired, token);
         Assert.Equal(before, await db.TechnicalResults.AsNoTracking().OrderBy(r => r.RunId).Select(r => r.Report).ToArrayAsync(token));
@@ -51,7 +52,7 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         Continuations = [0.5m, 1], Costs = [new(1, 1), new(2, 1), new(1, 2)], Reversals = [0.5m, 1, 2, 3, 5],
     };
 
-    private async Task<(string Id, TechnicalReport Report)> Study(int window, CancellationToken token, bool legacyOnly = false, TechnicalReport? v7 = null)
+    private async Task<(string Id, TechnicalReport Report)> Study(int window, CancellationToken token, bool legacyOnly = false, TechnicalReport? v7 = null, bool withoutDirections = false)
     {
         var store = Stores();
         var history = Stores();
@@ -62,9 +63,10 @@ public sealed partial class TechnicalFlowTests : TestDatabase
         var source = new MarketSource(exchange, store.Market, history.Reader, loader);
         var options = Options(v7 == null ? window : 3);
         var mcp = new MarketMcp(new NewsSource(null, NewsFixture.Limits), source, store.Research, store.News, log, options);
-        var start = DateTimeOffset.UnixEpoch.AddDays(60 + window);
+        var sample = withoutDirections ? 13 : window;
+        var start = DateTimeOffset.UnixEpoch.AddDays(60 + sample);
         var form = new Conditions("ATOMUSDT", "LONG", start, start.AddHours(6), 50, 500, 5, 50, 10, 10, 20);
-        var run = (await store.Research.Create("flow" + window, JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult("v"),
+        var run = (await store.Research.Create("flow" + sample, JsonSerializer.SerializeToElement(1), form, _ => Task.FromResult("v"),
             owner: "owner", profile: Guid.NewGuid(), token: token)).Run!;
         if (window == 5)
         {
@@ -221,6 +223,10 @@ public sealed partial class TechnicalFlowTests : TestDatabase
             conflicts = "Неполное покрытие событий", limits = "Только период подбора", revisit = "После накопления данных" } };
         Assert.Equal("error", await Call("submitStatistics", new { manifest = "wrong", explanation = "Тест", directions }));
         Assert.Equal("error", await Call("submitStatistics", new { manifest, explanation = "Тест", directions, count = 0 }));
+        if (withoutDirections)
+        {
+            directions = [];
+        }
         var answer = new { manifest, explanation = "Мало данных для сравнения", directions };
         Assert.Equal("accepted", await Call("submitStatistics", answer));
         Assert.Equal("accepted", await Call("submitStatistics", answer));

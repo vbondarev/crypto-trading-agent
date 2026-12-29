@@ -111,6 +111,19 @@ public sealed partial class TechnicalFlowTests
             Assert.Equal(report.Structure.Configuration == Options(window).Fingerprint,
                 view.GetProperty("labels").ValueKind == JsonValueKind.Object);
             var legacy = report.Structure.Configuration is "old-fingerprint" or "v6-fingerprint" or "v7-fingerprint";
+            if (id == runs[^1].Id)
+            {
+                var verdict = view.GetProperty("statistics").GetProperty("verdict");
+                Assert.Empty(verdict.GetProperty("directions").EnumerateArray());
+                Assert.Equal("Мало данных для сравнения", verdict.GetProperty("explanation").GetString());
+                var archive = (await browser.GetFromJsonAsync<JsonElement>("/api/v1/research", token)).GetProperty("archive");
+                var archived = Assert.Single(archive.EnumerateArray(), r => r.GetProperty("id").GetString() == id);
+                Assert.Equal("v8-hypotheses", archived.GetProperty("apiVersion").GetString());
+                Assert.Equal(report.Conclusion, archived.GetProperty("conclusion").GetString());
+                // Обе строки поиска принадлежат другим исследованиям.
+                Assert.DoesNotContain(strategies.EnumerateArray(), s =>
+                    s.GetProperty("form").GetProperty("start").GetDateTimeOffset() == DateTimeOffset.UnixEpoch.AddDays(73));
+            }
             if (legacy)
             {
                 var overview = await browser.GetFromJsonAsync<JsonElement>("/api/v1/research", token);

@@ -104,6 +104,39 @@ async function test(browser,width,zoom) {
   assert.match(await ui.locator('.explanation').innerText(),/Не найдены подходящие стратегии/);
   assert.equal(await ui.locator('[data-card]').count(),0);
   await snap('empty');
+  // Дополнительная пара с двумя отказами и выбранной второй карточкой.
+  data=structuredClone(items);
+  data[2]=run(31,15,[card('other','Отклонённая идея','Другое правило',0.1,14,7),items[2].cards[0]]);
+  data[2].form={...form,deposit:75};
+  const parent=data[2].cards[1];
+  parent.terms={...terms,interval:'H4',dataVersion:'old',feePercent:0.2};
+  parent.idea.steps=[{action:'Пробой',all:['Подтверждение закрытием'],parameters:{length:14}}];
+  data[1].cards[0].idea.steps=[{action:'Пробой',all:['Фильтр объёма'],parameters:{length:20}}];
+  await page.locator('.tabs2 button').first().click();
+  await row(2).getByText('Из них отклонено · 2').waitFor();
+  await press(row(2));
+  assert.match(await row(2).innerText(),/Проверено · 2[\s\S]*Из них отклонено · 2/);
+  assert.equal(await ui.locator('[data-card] .rejected').count(),2);
+  await press(ui.locator('[data-card]').last());
+  const detail=ui.locator('.detail');
+  const verifyParent=async()=>{
+    assert.equal(await ui.locator('[data-card="1"]').getAttribute('aria-pressed'),'true');
+    await detail.locator('summary').click();
+    const text=await detail.innerText();
+    for(const value of ['Версия 1','H4','Подтверждение закрытием','length = 14','1,9%','11,6%','53',
+      'Депозит 75 USDT','Данные old','Комиссия 0,2%','Просадка превысила предел 10%.']) assert(text.includes(value),value);
+    await measure();
+  };
+  await verifyParent();
+  await press(ui.locator('[data-ref]'));
+  await detail.locator('summary').click();
+  const child=await detail.innerText();
+  for(const value of ['Версия 2','H1','Фильтр объёма','length = 20','3,4%','6,2%','38',
+    'Депозит 50 USDT','Данные sample','Комиссия 0,1%']) assert(child.includes(value),value);
+  assert(!child.includes('length = 14'));
+  await press(ui.locator('[data-back]'));
+  await verifyParent();
+  await snap('restored');
   data=structuredClone(items);
   data[0].cards[0].idea.name='<img onerror=alert(1)>'+ 'ДлинноеЗначение'.repeat(10);
   data[0].cards[0].terms.dataVersion='v'.repeat(100);

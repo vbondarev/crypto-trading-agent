@@ -34,24 +34,8 @@ internal static class DatabaseAccess
         }
     }
 
-    internal static async Task RequireRegistryAsync(ResearchDb db, CancellationToken token)
-    {
-        // Проверка каталога и минимальных прав перед запуском.
-        if (!await db.Database.SqlQueryRaw<bool>("""
-            SELECT NOT EXISTS (
-                SELECT FROM (VALUES ('strategy_versions'),('strategy_attempts'),('strategy_empty')) AS t(n)
-                WHERE has_table_privilege('research_app',to_regclass('public.' || n),'SELECT') IS NOT TRUE
-                   OR has_table_privilege('research_app',to_regclass('public.' || n),'INSERT') IS NOT TRUE
-                   OR has_table_privilege('research_app',to_regclass('public.' || n),'UPDATE,DELETE') IS NOT FALSE
-            ) AND has_column_privilege('research_app',to_regclass('public.strategy_versions'),'built','UPDATE') IS TRUE
-              AND NOT EXISTS (SELECT FROM unnest(ARRAY['expires_at','finished_at','outcome','completed']) AS a(n)
-                  WHERE has_column_privilege('research_app',to_regclass('public.strategy_attempts'),n,'UPDATE') IS NOT TRUE)
-              AS "Value"
-            """).SingleAsync(token))
-        {
-            throw new InvalidOperationException("Несовместимая схема или права реестра стратегий.");
-        }
-    }
+    internal static Task RequireRegistryAsync(ResearchDb db, CancellationToken token) =>
+        StrategySchema.RequireAsync(db, previous: false, token);
 
     internal static async Task CheckHistoryAsync(ResearchDb db, CancellationToken token, bool allowEmpty = false)
     {
@@ -61,6 +45,7 @@ internal static class DatabaseAccess
         if (allowEmpty && applied is ["20261225190000_Init"] && known is ["20261225190000_Init", "20261229191721_StrategyRegistry"])
         {
             await RequireNewsWriterAsync(db, token);
+            await StrategySchema.RequireAsync(db, previous: true, token);
             // Не применять миграцию поверх посторонних объектов или частичного реестра.
             if (await db.Database.SqlQueryRaw<bool>("""
                 SELECT to_regclass('public.strategy_versions') IS NULL
