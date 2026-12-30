@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using Microsoft.EntityFrameworkCore;
+using Simulator.Persistence.Database;
+using Simulator.Core.Replay;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -55,7 +58,7 @@ public sealed partial class TechnicalFlowTests
             var assignment = context.GetProperty("assignment");
             var name = assignment.GetProperty("proposal").GetProperty("title").GetString();
             var turn = assignment.GetProperty("turn").GetInt32();
-            var n = name == "a3" ? 4 : name == "a1" ? 11 : name == "a0" ? 1 : 0;
+            var n = name == "a4" ? 3 : name == "a3" ? 4 : name == "a1" ? 11 : name == "a0" ? 1 : 0;
             if (turn >= n)
             {
                 return Reply(new { stop = "stop " + name });
@@ -67,7 +70,16 @@ public sealed partial class TechnicalFlowTests
                 {
                     name, scale = "M15", window = name == "a3" && turn >= 2 ? 3 : 5,
                     filter = name != "a3" || turn % 2 == 0, period = 2, multiplier = 1, trend = name == "a3" ? 1 : 0, step = 0.0001,
-                    options = new { nextOpen = true, takeProfit = name is "a0" or "a3" ? 0.01 : 0.011 + turn * 0.001, stop = 0.02, exit = "fixed", stopBasis = "anchor_additive" },
+                    options = new
+                    {
+                        grid = name != "a4" ? null : turn switch
+                        {
+                            0 => new GridOptions([0], [1]),
+                            1 => new GridOptions([0, 0.1], [0.1, 0.4], "CUSTOM"),
+                            _ => new GridOptions([0, 0.1], [0.25, 0.75]),
+                        },
+                        nextOpen = true, takeProfit = name is "a0" or "a3" or "a4" ? 0.01 : 0.011 + turn * 0.001, stop = 0.02, exit = "fixed", stopBasis = "anchor_additive",
+                    },
                     signals = new
                     {
                         mode = "UnionCloses",
@@ -310,6 +322,16 @@ public sealed partial class TechnicalFlowTests
                 JsonSerializer.Deserialize<StrategyTrial>(v.GetProperty("configuration").GetString()!, SearchSimulation.Json)!);
             Assert.Equal(new[] { (3, false), (3, true), (5, false), (5, true) },
                 settings.Select(v => (v.Window, v.Filter)).Order());
+            (await browser.PostAsJsonAsync(endpoint, new[] { jobs[4].Id }, token)).EnsureSuccessStatusCode();
+            await Drain();
+            var last = SearchBoard.Read(run.SearchState!).Jobs[4];
+            Assert.Equal("stop a4", last.Reason);
+            Assert.True(last.Offered);
+            Assert.NotNull(last.Exclusion);
+            await using var db = new ResearchDb(OwnerConnection);
+            Assert.Equal(16, await db.StrategyAttempts.CountAsync(token));
+            Assert.Equal(16, await db.StrategyVersions.CountAsync(v => v.Built, token));
+            Assert.Equal(16, await db.StrategyAttempts.CountAsync(a => a.Completed, token));
         }
         await worker.StopAsync(token);
         foreach (var account in new[] { "owner", "other" })

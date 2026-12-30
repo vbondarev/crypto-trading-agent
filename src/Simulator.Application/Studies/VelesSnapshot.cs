@@ -32,6 +32,16 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
         {
             throw new InvalidDataException("Стадии Add, Stop или Exit несовместимы с выбранным режимом.");
         }
+        // ReplayGrid делит веса на сумму. Разрешены только исходные доли полного депозита.
+        // У SIMPLE произвольный ряд не подтверждает распределение по параметрам Veles.
+        if (options.Grid is { } gridInput)
+        {
+            if (gridInput.Mode == "SIMPLE" || gridInput.Weights.Any(w => !double.IsFinite(w) || w <= 0 || w > 1) ||
+                gridInput.Weights.Sum(VelesLimit.Exact) != 1m)
+            {
+                throw new InvalidDataException("Требуются доли на 100% и подтверждённая схема сетки.");
+            }
+        }
         PreparedReplay.ValidateOptions(options);
         var mode = options.Grid?.Mode ?? "SIMPLE";
         var profit = options.Exit switch
@@ -60,6 +70,10 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
         }
         if (options.PartialExit != null)
         {
+            if (options.PartialExit.Takes.Sum(t => VelesLimit.Exact(t.Share)) != 1m)
+            {
+                throw new InvalidDataException("Сумма долей выходов должна составлять 100%.");
+            }
             Check(profit, options.PartialExit.Takes.Length);
             foreach (var take in options.PartialExit.Takes)
             {

@@ -1,4 +1,8 @@
 using Simulator.Application.Studies;
+using Simulator.Core.History;
+using Simulator.Core.Indicators;
+using Simulator.Core.Replay;
+using Simulator.Core.Signals;
 using Simulator.Contracts.Studies;
 using Xunit;
 
@@ -82,6 +86,34 @@ public sealed class SearchTests
         Assert.Equal(2026, years[0].End.Year);
         Assert.All(years, p => Assert.True(p.End <= start));
         Assert.Equal(2, WebApi.Integrations.SearchSimulation.Seasons(form with { End = start.AddMonths(16) }, start.AddYears(-3)).Count());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void NetReconcilesOneFillWithSignedFunding(int sign)
+    {
+        var start = DateTimeOffset.UnixEpoch.AddMinutes(56);
+        var form = Form with { Deposit = 101, Start = start, End = start.AddMinutes(6) };
+        var bars = Enumerable.Range(-1, 7).Select(i => new Candle(start.AddMinutes(i).ToUnixTimeMilliseconds(),
+            100, i == 5 ? 120 : 100, 100, 100)).ToArray();
+        var data = new HistoricalData(bars.Select(b => new HistoryBar(b, 10, 1000)), bars,
+            new Dictionary<long, double> { [3600000] = sign * 0.003 }, 60, new(0.01m, 1, 1, 1), new Dictionary<int, HistoryBar[]>());
+        var scenario = new Scenario("synthetic", "1", form.Symbol, form.Side, start, form.End, 1000,
+            0.001m, 0.002m, 0.01m, 100, 0.1m, 0, 0, 0, 0, 0, 0.005m, 0.1m, 0.2m, 0.3m, 0.4m, 0, false, null, null);
+        var condition = new SignalCondition(new(new(ClosedValueKind.Candle, 1)), SignalOperator.GreaterThan,
+            new(new(ClosedValueKind.Constant) { Constant = 1 }));
+        var trial = new StrategyTrial("cost", "M15", 3, false, 14, 1, 0, 0.001m,
+            new ReplayOptions(101, 1, 0.001, 0.002, 0.10, Slippage: 0.01),
+            new(SignalScheduleMode.UnionCloses, new([[condition]])) { Exit = new([[condition]]) });
+        var actual = new TrialReplay(data, scenario, new()).Run(form, trial, TestContext.Current.CancellationToken);
+        // Одна монета. Вход 100 × 1,01, лимитный выход 101 × 1,10. Funding от цены маркировки 100.
+        const decimal fees = 101m * 0.002m + 111.1m * 0.001m + 10.1m * 0.1m;
+        Assert.Equal(1, actual.Trades);
+        Assert.Equal(fees, actual.Fees, 9);
+        Assert.Equal(-sign * 0.3m, actual.Funding, 9);
+        Assert.Equal(10.1m - fees - sign * 0.3m, actual.Net, 9);
+        Assert.Equal(actual.Net, Assert.Single(actual.Months).Net);
     }
 
     [Fact]

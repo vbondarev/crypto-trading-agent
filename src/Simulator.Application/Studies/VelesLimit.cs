@@ -5,13 +5,23 @@ namespace Simulator.Application.Studies;
 internal sealed record VelesLimit(string Field, string Unit, bool Integer = false, decimal? Minimum = null,
     decimal? Maximum = null, decimal? Step = null, decimal? Above = null, decimal? Below = null)
 {
-    internal void Check(double raw)
+    internal static decimal Exact(double raw)
     {
         if (!double.IsFinite(raw) || !decimal.TryParse(raw.ToString("R", CultureInfo.InvariantCulture),
             NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
         {
             throw new InvalidDataException();
         }
+        if ((double)value != raw)
+        {
+            throw new InvalidDataException();
+        }
+        return value;
+    }
+
+    internal void Check(double raw)
+    {
+        var value = Exact(raw);
         if (Unit == "percent")
         {
             value *= 100;

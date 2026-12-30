@@ -10,7 +10,7 @@ function mountStudySearch(root, initial, command, observe) {
   const date = t => new Date(t).toLocaleString('ru-RU', {timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'});
   const dates = r => date(r.start) + ' — ' + date(r.end);
   const fact = (k,v) => `<div><small>${k}</small>${v}</div>`;
-  const facts = list => `<div class="values">${list.map(([k,v])=>fact(k,`<b>${v}</b>`)).join('')}</div>`;
+  const facts = list => `<div class="values">${list.map(([k,v,positive])=>fact(k,`<b${positive?' class="ok"':''}>${v}</b>`)).join('')}</div>`;
   const button = (k,id,label,on) => `<button type="button" data-${k}="${text(id)}" aria-pressed="${on}">${text(label)}</button>`;
   const count = job => state.ranking.filter(r => r.agent === job.id).length;
   const status = j => ({
@@ -86,7 +86,7 @@ function mountStudySearch(root, initial, command, observe) {
       const cfg = JSON.parse(c.configuration), opts = cfg.options;
       html += '<div class="switch">'+list.map(x=>button('pick',x.card.attempt,x.card.name,x===choice)).join('')+'</div>'
         + `<section class="box pad"><div class="row"><h3>${text(c.name)}</h3><span class="ok">${rank?'Финалист · №'+rank.rank:'Прошла отбор'}</span></div>`
-        + facts([['Чистыми',money(c.net)+' USDT'],['За месяц',pct(c.monthlyReturn)],['МПУ',pct(c.loss)],['Снижение',pct(choice.drop)]])
+        + facts([['Чистыми, USDT',money(c.net),c.net>0],['Доходность в месяц',pct(c.monthlyReturn)],['МПУ',pct(c.loss)],['Снижение',pct(choice.drop)]])
         + '<div class="facts line">'+fact('Условие входа',cfg.trend===0?'Структура отключена':text(cfg.scale)+' · Окно '+number(cfg.window)+' · ATR '+(cfg.filter?'вкл.':'выкл.'))
         + fact('Выход и защита',(opts.exit==='partial'?'Уровни '+opts.partialExit.takes.map(t=>pct(t.offset*100)).join(', '):
           opts.exit==='signal'?'Порог сигнала '+pct(opts.signalTakeThreshold*100):'Цель '+pct(opts.takeProfit*100))+' · Стоп '+pct(opts.stop==null?null:opts.stop*100))

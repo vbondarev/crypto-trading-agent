@@ -124,7 +124,7 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
                 return job with
                 {
                     Pending = null, Turn = job.Turn + 1, Offered = job.Offered || supported,
-                    Exclusion = supported ? null : "Проверьте границы Veles и этапы. Add только при сетке SIGNAL, Stop вместе с SignalStop, Exit несовместим с partial.",
+                    Exclusion = supported ? null : "Проверьте границы Veles и этапы. Для SIMPLE опустите grid, для остальных сумма долей равна 1. Add только при сетке SIGNAL, Stop вместе с SignalStop, Exit несовместим с partial.",
                 };
             }
 

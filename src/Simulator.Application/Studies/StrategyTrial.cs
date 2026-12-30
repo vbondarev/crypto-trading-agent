@@ -18,6 +18,9 @@ internal sealed record StrategyTrial(string Name, string Scale, int Window, bool
         PriceStructure.Interval(Scale);
         var options = Options with
         {
+            Grid = Options.Grid is { Mode: "SIMPLE", Offsets: [0], Weights: [1], OneFill: false,
+                MaxRestingLimits: null, PullUp: null, LimitEntryPriority: "pull_up", LimitRounding: null,
+                AllowEntryOnExitBar: false } ? null : Options.Grid,
             Budget = (double)form.Deposit, Side = form.Side, Leverage = form.Leverage,
             Reinvest = form.Reinvest / 100d, Calculation = "Full Candle",
             MakerFee = (double)scenario.Maker, TakerFee = (double)scenario.Taker, Slippage = (double)scenario.Slippage,

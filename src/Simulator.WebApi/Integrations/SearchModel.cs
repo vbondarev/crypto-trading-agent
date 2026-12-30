@@ -26,6 +26,8 @@ internal sealed class SearchModel(IHttpClientFactory clients, BrowserSessions se
         firstOrderOffset и др.) и SignalStrategy (entry, add, exit, stop) локального ядра. Значения долями,
         step — шаг действующего тейка (takeProfit, signalTakeThreshold или первого partialExit.takes[].offset). Бюджет, плечо, сторона, комиссии, исполнение
         и реинвестирование берутся из формы и условий расчёта. Масштабы M15,H1,H4,D1. window 3,5,7.
+        SIMPLE без сетки добора — не задавай grid. Не передавай произвольные ряды для SIMPLE.
+        Для CUSTOM и SIGNAL указывай доли weights с суммой ровно 1 и нулевое первое смещение offsets.
         trend 1 для растущей и -1 для падающей структуры, 0 без ограничения. Не выдавай повторы.
         Для переработки предыдущей версии укажи parentId (version из результатов) и change (причина) в candidate.
         Не подменяй результаты симуляции своими числами. Остаток попыток не ограничен.

@@ -47,6 +47,20 @@ public sealed class VelesTests
         Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(2, 15, ClosedValueKind.MoneyFlowIndex)));
         Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(2, 15, ClosedValueKind.Research)));
         var trial = Candidate(5);
+        foreach (var mode in new[] { "CUSTOM", "SIGNAL" })
+        {
+            var snapshot = a with { Modes = [.. a.Modes, new(mode, "count", true),
+                new(mode + ".indent", "percent"), new(mode + ".volume", "percent", Maximum: 60)] };
+            StrategyTrial WithWeights(double x, double y) => trial with
+            {
+                Options = trial.Options with { Grid = new([0, 0.1], [x, y], mode) },
+                Signals = trial.Signals with { Add = mode == "SIGNAL" ? trial.Signals.Entry : null },
+            };
+            snapshot.Validate(WithWeights(0.4, 0.6));
+            Assert.Throws<InvalidDataException>(() => snapshot.Validate(WithWeights(0.1, 0.4)));
+            Assert.Throws<InvalidDataException>(() => snapshot.Validate(WithWeights(0.2, 0.8)));
+            Assert.Throws<InvalidDataException>(() => snapshot.Validate(WithWeights(0.5, 0.5000000000000001)));
+        }
         var percent = VelesModes.Numeric(JsonSerializer.SerializeToElement(new { type = "number", maximum = 2 }),
             "profit.SINGLE", "percent");
         Assert.NotNull(percent);
