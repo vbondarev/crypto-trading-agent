@@ -116,10 +116,14 @@ public sealed class VelesTests
         var trial = new StrategyTrial("a", "H1", 7, true, 12, 3, 0, 0.001m, options, new(SignalScheduleMode.UnionCloses, new([])));
         var baseline = trial.Normalize(form, scenario);
         Assert.Equal(baseline, (trial with { Filter = false, Scale = "H4", Period = 23, Window = 3 }).Normalize(form, scenario));
-        Assert.Equal(new[] { 0.009m, 0.011m }, baseline.Neighbours().Select(n => (decimal)n.Variant.Options.PartialExit!.Takes[0].Offset));
+        Assert.Collection(baseline.Neighbours(),
+            n => Assert.Equal(0.009, n.Variant.Options.PartialExit!.Takes[0].Offset, 15),
+            n => Assert.Equal(0.011, n.Variant.Options.PartialExit!.Takes[0].Offset, 15));
         var signal = (trial with { Options = options with { Exit = "signal", PartialExit = null, SignalTakeThreshold = 0.02 } })
             .Normalize(form, scenario);
-        Assert.Equal(new[] { 0.019m, 0.021m }, signal.Neighbours().Select(n => (decimal)n.Variant.Options.SignalTakeThreshold!.Value));
+        Assert.Collection(signal.Neighbours(),
+            n => Assert.Equal(0.019, n.Variant.Options.SignalTakeThreshold!.Value, 15),
+            n => Assert.Equal(0.021, n.Variant.Options.SignalTakeThreshold!.Value, 15));
         Assert.Equal(0.01, baseline.Options.PartialExit!.Takes[0].Offset);
     }
 
