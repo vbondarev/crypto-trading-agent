@@ -40,7 +40,7 @@ async function test(browser,width,zoom) {
   await page.route('**/*',route=>{
     const url=new URL(route.request().url());
     const file=url.pathname.slice(1)||'index.html';
-    if(['index.html','research.js','site.css','demo.js'].includes(file)) return route.fulfill({path:path.join(source,file)});
+    if(['index.html','research.js','search.js','site.css','demo.js'].includes(file)) return route.fulfill({path:path.join(source,file)});
     if(file==='api/v1/auth/status') return route.fulfill({json:{connected,attempt:'test'}});
     if(file==='api/v1/research') return route.fulfill({json:{current:null,archive:[]}});
     if(file==='api/v1/research/strategies') {

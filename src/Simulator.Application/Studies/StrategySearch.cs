@@ -64,7 +64,10 @@ internal static class StrategySearch
     internal sealed record StrategyLease(Guid AttemptId, Guid VersionId, bool NeedsBuild, DateTime ExpiresAt);
     internal sealed record StrategySelection(StrategyCandidate Candidate, StrategyLease Lease);
     internal sealed record StrategyMetrics(decimal MonthlyReturn, decimal Drawdown, int Trades);
-    internal sealed record StrategyDecision(string Reason, StrategyMetrics? Metrics = null, bool Rejected = false, bool Cancelled = false);
+    internal sealed record StrategyDecision(string Reason, StrategyMetrics? Metrics = null, bool Rejected = false, bool Cancelled = false)
+    {
+        public string? Report { get; init; }
+    }
     internal sealed record StrategyJob(string Owner, Guid RunId, string Agent);
 
     internal interface IStrategyRegistry
@@ -73,6 +76,7 @@ internal static class StrategySearch
         Task<bool> RenewAsync(StrategyJob job, Guid attemptId, CancellationToken token);
         Task<bool> BuiltAsync(StrategyJob job, Guid attemptId, CancellationToken token);
         Task<bool> FinishAsync(StrategyJob job, Guid attemptId, StrategyDecision decision, CancellationToken token);
+        Task<string[]> ReportsAsync(string owner, Guid run, CancellationToken token);
         Task NoCandidatesAsync(string owner, Guid runId, CancellationToken token);
         Task<StrategyArchiveRow[]> ArchiveAsync(string owner, CancellationToken token);
     }

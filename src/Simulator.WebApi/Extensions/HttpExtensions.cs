@@ -63,7 +63,7 @@ internal static class HttpExtensions
     public static void UseLanding(this WebApplication app)
     {
         app.UseDefaultFiles();
-        app.UseWhen(context => context.Request.Path.Value is "/index.html" or "/site.css" or "/demo.js" or "/research.js",
+        app.UseWhen(context => context.Request.Path.Value is "/index.html" or "/site.css" or "/demo.js" or "/research.js" or "/search.js",
             assets => assets.UseStaticFiles());
     }
 

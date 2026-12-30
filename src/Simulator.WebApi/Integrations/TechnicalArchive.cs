@@ -17,8 +17,8 @@ internal sealed class TechnicalArchive : IDisposable
     internal static async Task<string?> Ready(string id, string owner, IResearchReports store, CancellationToken token)
     {
         if ((await store.Access(id, token))?.Owner != owner ||
-            await store.Read(id, token) is not { Active: false, State: ResearchStatus.MarketReady,
-                Conclusion: not null, TechnicalDigest: { } digest })
+            await store.Read(id, token) is not { Conclusion: not null, TechnicalDigest: { } digest } run ||
+            (run.SearchState == null && (run.Active || run.State != ResearchStatus.MarketReady)))
         {
             return null;
         }

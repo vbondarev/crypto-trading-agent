@@ -70,6 +70,7 @@ internal sealed class SyntheticDirectory(DirectoryInfo root) : IDisposable
                 Reversals = new[] { 0.5m, 1, 2, 3, 5 }, PercentZones = new[] { 0.5m, 1 }, AtrZones = new[] { 0.25m, 0.5m } },
             News = NewsFixture.Limits,
             CandleCache = new { WarmupSymbols = new[] { "BTCUSDT", "ETHUSDT" }, Percent = 25 },
+            Research = new { Parallelism = 3, Debug = false },
             ResearchWorker = new { PollMilliseconds = 500 },
             Serilog = new
             {

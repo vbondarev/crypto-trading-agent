@@ -994,7 +994,53 @@
   const archive = find('#sol-strategies');
   const market = find('#market-result');
   let marketRequest = 0;
+  let searchPanel;
+  async function loadSearch(id) {
+    const ticket = marketRequest;
+    const valid = () => connected && ticket === marketRequest;
+    const url = api+'/'+id+'/search';
+    try {
+      const response = await fetch(url,{cache:'no-store',headers:boundHeaders()});
+      if(!valid() || response.status===404) return;
+      if(response.status===401) return reset();
+      if(!response.ok) throw Error();
+      const data = await response.json();
+      if(!valid() || data.id!==id) return;
+      if(searchPanel?.id===id) return searchPanel.update(data);
+      const root=document.createElement('section');
+      root.id='lab11';
+      root.setAttribute('aria-label','Исследование стратегий');
+      progress.after(root);
+      const update = mountStudySearch(root,data,async (ids,cancel=false)=>{
+        if(!valid()) return;
+        const result=await fetch(url+(cancel?'?cancel=true':''),{method:'POST',headers:boundHeaders({'Content-Type':'application/json'}),body:JSON.stringify(ids)});
+        if(!valid()) return;
+        if(result.status===401) return reset();
+        if(!result.ok) throw Error();
+        const run=await result.json();
+        if(valid()) {
+          accept(run);
+          await loadSearch(id);
+        }
+      },async (query,signal,compare)=>{
+        if(!valid()) throw Error();
+        const result=await fetch(url+'/veles'+(compare?'?compare=true':''),{method:'POST',signal,cache:'no-store',
+          headers:boundHeaders({'Content-Type':'application/json'}),body:JSON.stringify(query)});
+        if(result.status===401) reset();
+        const observation=await result.json().catch(()=>({}));
+        if(!valid()) throw Error();
+        if(!result.ok) throw Error(observation.reason || (result.status===409?'Прогон ещё не завершён':'Нет подтверждённого доступа к данным'));
+        return observation;
+      });
+      searchPanel={id,root,update};
+    } catch {
+      if(valid()) message.textContent='Не удалось получить результаты проверки гипотез.';
+    }
+  }
+
   function clearMarket() {
+    searchPanel?.root.remove();
+    searchPanel=null;
     progress.parentElement.querySelector('.technical')?.remove();
     market.stopNews?.();
     market.stopNews=null;
@@ -1008,6 +1054,7 @@
     clearMarket();
     const ticket = marketRequest;
     const valid = () => connected && ticket === marketRequest;
+    void loadSearch(id);
     try {
       const response = await fetch(api+'/'+id+'/market',{cache:'no-store',headers:boundHeaders()});
       if(!valid()) return;
@@ -1826,7 +1873,15 @@
   }
   function accept(run) {
     if (!run || run.version <= (current?.version || 0)) return;
-    if(run.state===states.MarketReady) void showMarket(run.id,false);
+    if(searchPanel?.id===run.id) {
+      void loadSearch(run.id);
+      if(run.state===states.MarketReady && market.hidden) void showMarket(run.id,false);
+    }
+    else if(run.state===states.MarketReady) void showMarket(run.id,false);
+    else if(run.hasSearch && run.active && run.stage===3 && !run.session) {
+      if(current?.id!==run.id) clearMarket();
+      void loadSearch(run.id);
+    }
     else if(current?.id!==run.id) clearMarket();
     current = run;
     const p = run.conditions;

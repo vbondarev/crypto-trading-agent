@@ -80,9 +80,11 @@ internal sealed partial class StrategyRegistry(ResearchDb db, ILogger<StrategyRe
         var key = JsonSerializer.Deserialize<StrategyIdea>(definition)!.Fingerprint();
         return WriteAsync<StrategyLease?>(job.Owner, job.RunId, "Select", async (source, now) =>
         {
-            if (await db.StrategyEmpty.AnyAsync(e => e.RunId == source.Id, token))
+            // После пустого поиска владелец может выбрать следующую гипотезу.
+            var empty = await db.StrategyEmpty.SingleOrDefaultAsync(e => e.RunId == source.Id, token);
+            if (empty != null)
             {
-                throw new InvalidOperationException("Поиск завершён без кандидатов.");
+                db.StrategyEmpty.Remove(empty);
             }
             var terms = candidate.Terms.Fingerprint(source.Form);
             var versions = db.StrategyVersions.Where(v => v.AccountId == source.Account);
@@ -191,6 +193,16 @@ internal sealed partial class StrategyRegistry(ResearchDb db, ILogger<StrategyRe
             row.Outcome = JsonSerializer.Serialize(decision);
             return (true, row.Completed ? decision.Rejected ? "Rejected" : "Accepted" : decision.Cancelled ? "Cancelled" : "Failed");
         }, token);
+
+    public async Task<string[]> ReportsAsync(string owner, Guid run, CancellationToken token)
+    {
+        var outcomes = await (from a in db.StrategyAttempts
+                              join s in Sources(owner) on a.RunId equals s.Id
+                              where s.Id == run && a.Completed
+                              orderby a.FinishedAt, a.Id
+                              select a.Outcome).ToListAsync(token);
+        return outcomes.Select(o => JsonSerializer.Deserialize<StrategyDecision>(o!)?.Report).OfType<string>().ToArray();
+    }
 
     public Task NoCandidatesAsync(string owner, Guid runId, CancellationToken token) =>
         WriteAsync<bool>(owner, runId, "NoCandidates", async (source, now) =>

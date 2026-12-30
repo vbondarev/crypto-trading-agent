@@ -17,7 +17,7 @@ internal sealed partial class ResearchStore(ResearchDb db) : IResearchStore, IRe
             db.Accounts.Any(a => a.Id == r.AccountId && a.CodexOwnerKey == owner));
 
     private static IQueryable<string> States(ResearchDb db, IQueryable<RunRow> runs) =>
-        runs.OrderByDescending(r => r.RunNo).Select(r =>
+        runs.OrderByDescending(r => r.Active).ThenByDescending(r => r.RunNo).Select(r =>
             db.ResearchChanges.Where(c => c.Version == r.Version && c.RunId == r.Id).Select(c => c.State).Single());
 
     private static async Task<Research?> First(ResearchDb db, IQueryable<RunRow> runs, CancellationToken token) =>
@@ -80,7 +80,7 @@ internal sealed partial class ResearchStore(ResearchDb db) : IResearchStore, IRe
             select (Guid?)previousRun.Id).FirstOrDefaultAsync(token);
         var run = new Research(id.ToString("N"), conditions, instructions, 0)
         {
-            OriginalTraceId = trace, PreviousExposure = prior?.ToString("N"),
+            HasSearch = owner != null, OriginalTraceId = trace, PreviousExposure = prior?.ToString("N"),
         };
         var row = new RunRow
         {
@@ -162,12 +162,19 @@ internal sealed partial class ResearchStore(ResearchDb db) : IResearchStore, IRe
         await using var tx = await db.Database.BeginTransactionAsync(token);
         await db.LockJournal(ResearchDb.ResearchJournalLock, token);
         var id = Guid.Parse(expected.Id);
-        var row = await db.ResearchRuns.SingleOrDefaultAsync(r => r.Id == id && r.Active && r.Version == expected.Version, token);
+        var row = await db.ResearchRuns.SingleOrDefaultAsync(r => r.Id == id && r.Version == expected.Version, token);
         if (row == null || expected.Id != next.Id || expected.Conditions != next.Conditions)
         {
             return null;
         }
 
+        // Повторный запуск в архивном исследовании конкурирует с созданием нового.
+        if (!row.Active && (!expected.HasSearch || expected.SearchState == null ||
+            expected.State != ResearchStatus.MarketReady || !next.Active || next.State != ResearchStatus.Analysis ||
+            await db.ResearchRuns.AnyAsync(r => r.AccountId == row.AccountId && r.Active, token)))
+        {
+            return null;
+        }
         var saved = await Save(db, row, next, token);
         await tx.CommitAsync(token);
         return saved;

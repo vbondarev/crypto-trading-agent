@@ -3,7 +3,7 @@ using Simulator.DatabaseHosting.Integrations;
 namespace Simulator.WebApi.Background;
 
 internal sealed class ResearchWorker(ScopedOperation<IResearchJournal> operations, HistoryLoader history, MarketSource market,
-    CoordinatorClient coordinator, ResearchJournal log, ResearchWorkerOptions options, StructureOptions structure) : BackgroundService
+    CoordinatorClient coordinator, ResearchJournal log, ResearchWorkerOptions options, StructureOptions structure, SearchFlow search) : BackgroundService
 {
     private sealed class Job(HistoryDownload loader) : IDisposable
     {
@@ -149,6 +149,10 @@ internal sealed class ResearchWorker(ScopedOperation<IResearchJournal> operation
 
     private async Task<Research> Step(Research run, HistoryDownload loader, CancellationToken token)
     {
+        if (run.SearchState != null)
+        {
+            return await search.Step(run, token);
+        }
         if (run.Session == null)
         {
             if (run.Cancelling)
@@ -172,6 +176,10 @@ internal sealed class ResearchWorker(ScopedOperation<IResearchJournal> operation
             return await loader.Step(run, token);
         }
 
-        return await coordinator.Poll(run, token);
+        var result = await coordinator.Poll(run, token);
+        return result is { HasSearch: true, State: ResearchStatus.MarketReady, Statistics.State: "accepted" }
+            ? result with { SearchState = "{}", Session = null, Active = true, Finished = null,
+                State = ResearchStatus.Analysis, Action = "Аналитик формулирует гипотезы" }
+            : result;
     }
 }
