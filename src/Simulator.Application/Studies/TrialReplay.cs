@@ -10,6 +10,9 @@ internal sealed class TrialReplay(HistoricalData data, Scenario scenario, Struct
     internal sealed record Outcome(decimal Net, decimal Monthly, decimal Mpu, decimal Fees, decimal Funding,
         int Trades, decimal EquityDrawdown, decimal Floating, decimal OpenQuantity, RiskEvidence Risk, PeriodResult[] Months);
 
+    internal static bool IncludesExit(long exit, DateTimeOffset until, DateTimeOffset end) =>
+        exit < until.ToUnixTimeMilliseconds() || until == end && exit == end.ToUnixTimeMilliseconds();
+
     internal static decimal Realized(decimal closedBeforeFunding, decimal openFees, decimal signedFunding, decimal service) =>
         closedBeforeFunding - openFees + signedFunding - service;
 
@@ -62,7 +65,7 @@ internal sealed class TrialReplay(HistoricalData data, Scenario scenario, Struct
             var part = 0m;
             var firstTrade = i;
             var worst = 0m;
-            while (i < trades.Count && trades[i].ExitMs < until.ToUnixTimeMilliseconds())
+            while (i < trades.Count && IncludesExit(trades[i].ExitMs, until, form.End))
             {
                 var t = trades[i++];
                 worst = Math.Max(worst, (decimal)report.Trades[i - 1].TradeMpu);

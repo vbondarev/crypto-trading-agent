@@ -5,13 +5,13 @@ using Simulator.Core.Signals;
 namespace Simulator.Application.Studies;
 
 internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeOffset Retrieved,
-    string Version, VelesRule[] Rules, string[] Signals, string[] Modes, string Fingerprint)
+    string Version, VelesRule[] Rules, string[] Signals, VelesLimit[] Modes, string Fingerprint)
 {
     internal const string Source = "Veles MCP · list_bot_conditions";
     internal const string Documents = "docs/platforms/veles.md · 2026-10-15 · §1.1 V-01 · Полный список настроек бота";
     internal const string Mapping = "OPERATION/CLOSE/1";
 
-    internal static VelesSnapshot Create(string id, string market, VelesRule[] rules, string[] signals, string[] modes)
+    internal static VelesSnapshot Create(string id, string market, VelesRule[] rules, string[] signals, VelesLimit[] modes)
     {
         var value = new VelesSnapshot(id, market, DateTimeOffset.UtcNow, Mapping, rules, signals, modes, "");
         return value with { Fingerprint = StrategySearch.Digest(value) };
@@ -24,6 +24,14 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
     {
         var signals = trial.Signals;
         var options = trial.Options;
+        if (options.Grid is { } ordersToCheck && (ordersToCheck.Offsets == null || ordersToCheck.Weights == null) ||
+            options.PartialExit is { Takes: null } ||
+            signals.Add != null && options.Grid?.Mode != "SIGNAL" ||
+            (signals.Stop == null) != (options.SignalStop == null) ||
+            options.Exit == "partial" && signals.Exit != null)
+        {
+            throw new InvalidDataException("Стадии Add, Stop или Exit несовместимы с выбранным режимом.");
+        }
         PreparedReplay.ValidateOptions(options);
         var mode = options.Grid?.Mode ?? "SIMPLE";
         var profit = options.Exit switch
@@ -31,9 +39,41 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
             "fixed" => "profit.SINGLE", "signal" => "profit.SIGNAL", "partial" => "profit.MULTIPLE",
             _ => throw new InvalidDataException(),
         };
-        if (!Modes.Contains(mode) || !Modes.Contains(profit) || !Modes.Contains("stopLoss.indent"))
+        var applied = new SortedDictionary<string, VelesLimit>(StringComparer.Ordinal);
+        void Check(string field, double value)
         {
-            throw new InvalidDataException();
+            var limit = Modes.SingleOrDefault(r => r.Field == field) ?? throw new InvalidDataException();
+            limit.Check(value);
+            applied[field] = limit;
+        }
+        Check(mode, options.Grid?.Offsets.Length ?? 1);
+        if (options.Grid is { } orders && mode != "SIMPLE")
+        {
+            foreach (var offset in orders.Offsets)
+            {
+                Check(mode + ".indent", offset);
+            }
+            foreach (var weight in orders.Weights)
+            {
+                Check(mode + ".volume", weight);
+            }
+        }
+        if (options.PartialExit != null)
+        {
+            Check(profit, options.PartialExit.Takes.Length);
+            foreach (var take in options.PartialExit.Takes)
+            {
+                Check(profit + ".indent", take.Offset);
+                Check(profit + ".volume", take.Share);
+            }
+        }
+        else
+        {
+            Check(profit, options.Exit == "signal" ? options.SignalTakeThreshold ?? throw new InvalidDataException() : options.TakeProfit);
+        }
+        if (options.Stop is { } stop)
+        {
+            Check("stopLoss.indent", stop);
         }
         if (signals.Mode != SignalScheduleMode.UnionCloses || signals.LegacyAddUsesExitSignals ||
             signals.LegacyTriggerMinutes != null || !options.NextOpen || options.Exit == "fixed" && (options.TakeProfit is <= 0 or >= 1) ||
@@ -108,6 +148,6 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
                 }
             }
         }
-        return StrategySearch.Digest(new { Version, mode, profit, used });
+        return StrategySearch.Digest(new { Version, applied, used });
     }
 }

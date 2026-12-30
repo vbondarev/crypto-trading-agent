@@ -1,13 +1,15 @@
 using System.Net;
+using Simulator.Application.Studies;
 using System.Text.Json;
 
 namespace Simulator.Postgres.Tests;
 
 internal sealed class ControlledVeles : HttpMessageHandler
 {
-    internal static string[] Modes => ["SIMPLE", "profit.SINGLE", "stopLoss.indent"];
+    internal static VelesLimit[] Modes => [new("SIMPLE", "count", true), new("profit.SINGLE", "percent"), new("stopLoss.indent", "percent")];
     internal int Calls;
     internal bool Denied;
+    internal Action? OnCall;
     internal bool Loop;
     internal int Max = 100;
     internal static readonly string[] Names = ["list_bot_conditions", "list_available_signals", "get_bot",
@@ -69,9 +71,9 @@ internal sealed class ControlledVeles : HttpMessageHandler
                         {
                             properties = new { request = new { properties = new
                             {
-                                settings = new { properties = new { type = new { @const = "SIMPLE" }, orders = new { } } },
-                                profit = new { properties = new { type = new { @const = "SINGLE" }, percent = new { } } },
-                                stopLoss = new { properties = new { indent = new { } } },
+                                settings = new { properties = new { type = new { @const = "SIMPLE" }, orders = new { type = "integer" } } },
+                                profit = new { properties = new { type = new { @const = "SINGLE" }, percent = new { type = "number" } } },
+                                stopLoss = new { properties = new { indent = new { type = "number" } } },
                             } } },
                         } : new { type = "object",
                         properties = new { id = new { }, page = new { }, size = new { }, groupId = new { }, profitType = new { } } } }),
@@ -81,6 +83,7 @@ internal sealed class ControlledVeles : HttpMessageHandler
             var input = body.GetProperty("params");
             var name = input.GetProperty("name").GetString();
             Interlocked.Increment(ref Calls);
+            OnCall?.Invoke();
             object payload = name switch
             {
                 "list_bot_conditions" => Catalog(),

@@ -5,7 +5,7 @@ namespace Simulator.WebApi.Integrations;
 
 internal static class VelesCatalog
 {
-    internal static VelesSnapshot Parse(string id, string market, JsonElement data, string[] modes)
+    internal static VelesSnapshot Parse(string id, string market, JsonElement data, VelesLimit[] modes)
     {
         var format = data.GetProperty("format");
         var operation = format.GetProperty("operation").GetString()!;

@@ -87,8 +87,9 @@ function mountStudySearch(root, initial, command, observe) {
       html += '<div class="switch">'+list.map(x=>button('pick',x.card.attempt,x.card.name,x===choice)).join('')+'</div>'
         + `<section class="box pad"><div class="row"><h3>${text(c.name)}</h3><span class="ok">${rank?'Финалист · №'+rank.rank:'Прошла отбор'}</span></div>`
         + facts([['Чистыми',money(c.net)+' USDT'],['За месяц',pct(c.monthlyReturn)],['МПУ',pct(c.loss)],['Снижение',pct(choice.drop)]])
-        + '<div class="facts line">'+fact('Условие входа',text(cfg.scale)+' · Окно '+number(cfg.window)+' · ATR '+(cfg.filter?'вкл.':'выкл.'))
-        + fact('Выход и защита','Цель '+pct(opts.takeProfit*100)+' · Стоп '+pct(opts.stop==null?null:opts.stop*100))
+        + '<div class="facts line">'+fact('Условие входа',cfg.trend===0?'Структура отключена':text(cfg.scale)+' · Окно '+number(cfg.window)+' · ATR '+(cfg.filter?'вкл.':'выкл.'))
+        + fact('Выход и защита',(opts.exit==='partial'?'Уровни '+opts.partialExit.takes.map(t=>pct(t.offset*100)).join(', '):
+          opts.exit==='signal'?'Порог сигнала '+pct(opts.signalTakeThreshold*100):'Цель '+pct(opts.takeProfit*100))+' · Стоп '+pct(opts.stop==null?null:opts.stop*100))
         + fact('Исполнение',number(c.trades)+' сделок · '+number(c.fees)+' USDT сборов')+'</div>'
         + `<details data-detail="${c.attempt}"><summary>Условия и расчёт</summary><div class="facts">`
         + fact('Попытка',text(c.attempt))+fact('Версия',text(c.version))+fact('Срез',text(c.evidence))

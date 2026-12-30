@@ -47,6 +47,17 @@ public sealed class VelesTests
         Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(2, 15, ClosedValueKind.MoneyFlowIndex)));
         Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(2, 15, ClosedValueKind.Research)));
         var trial = Candidate(5);
+        var percent = VelesModes.Numeric(JsonSerializer.SerializeToElement(new { type = "number", maximum = 2 }),
+            "profit.SINGLE", "percent");
+        Assert.NotNull(percent);
+        Assert.Null(VelesModes.Numeric(JsonSerializer.SerializeToElement(new { type = "string" }), "profit.SINGLE", "percent"));
+        Assert.Null(VelesModes.Numeric(JsonSerializer.SerializeToElement(new { type = "number", unit = "fraction" }),
+            "profit.SINGLE", "percent"));
+        var bounded = a with { Modes = [a.Modes[0], percent, a.Modes[2]] };
+        Assert.NotEqual(original, bounded.Validate(trial));
+        Assert.Throws<InvalidDataException>(() => bounded.Validate(trial.Neighbours().Last().Variant));
+        Assert.Throws<InvalidDataException>(() => a.Validate(trial with { Signals = trial.Signals with { Add = trial.Signals.Entry } }));
+        Assert.Throws<InvalidDataException>(() => a.Validate(trial with { Signals = trial.Signals with { Stop = trial.Signals.Entry } }));
         Assert.Throws<InvalidDataException>(() => a.Validate(trial with { Signals = trial.Signals with { Entry = new([[]]) } }));
         Assert.Throws<InvalidDataException>(() => a.Validate(trial with { Signals = trial.Signals with { Mode = SignalScheduleMode.LegacyTriggerOnly } }));
         Assert.Equal(original, (a with { Signals = ["OTHER"] }).Validate(trial));
@@ -75,6 +86,10 @@ public sealed class VelesTests
         allowed = false;
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => mcp.Read(new("signals"), token));
         Assert.Equal(12, server.Calls);
+        allowed = true;
+        server.OnCall = () => allowed = false;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => mcp.Read(new("signals"), token));
+        Assert.Equal(13, server.Calls);
         allowed = true;
         server.Denied = true;
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => mcp.Read(new("signals"), token));

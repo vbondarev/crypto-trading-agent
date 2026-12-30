@@ -91,5 +91,9 @@ public sealed class SearchTests
         var months = TrialReplay.Months(start, start.AddDays(44.5)).ToArray();
         Assert.Equal(new decimal[] { 0.5m, 1 }, months.Select(x => x.Weight));
         Assert.Equal(months[0].End, months[1].Start);
+        var end = months[1].End;
+        var exits = new[] { months[0].End.ToUnixTimeMilliseconds(), end.ToUnixTimeMilliseconds() };
+        Assert.False(TrialReplay.IncludesExit(exits[0], months[0].End, end));
+        Assert.All(exits, time => Assert.True(TrialReplay.IncludesExit(time, end, end)));
     }
 }

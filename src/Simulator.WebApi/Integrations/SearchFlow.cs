@@ -30,7 +30,7 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
             {
                 var data = await veles.Read(run, access, new("catalog"), token);
                 var catalog = VelesCatalog.Parse(run.Id, run.Conditions.Symbol,
-                    data.GetProperty("conditions"), data.GetProperty("modes").Deserialize<string[]>()!);
+                    data.GetProperty("conditions"), data.GetProperty("modes").Deserialize<VelesLimit[]>()!);
                 if (board.CatalogKey != null || board.Jobs.Length > 0)
                 {
                     catalog = catalog with
@@ -124,7 +124,7 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
                 return job with
                 {
                     Pending = null, Turn = job.Turn + 1, Offered = job.Offered || supported,
-                    Exclusion = supported ? null : "Настройки или варианты чувствительности вне подтверждённого пересечения Veles и симулятора",
+                    Exclusion = supported ? null : "Проверьте границы Veles и этапы. Add только при сетке SIGNAL, Stop вместе с SignalStop, Exit несовместим с partial.",
                 };
             }
 

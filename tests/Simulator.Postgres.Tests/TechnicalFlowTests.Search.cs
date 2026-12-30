@@ -27,6 +27,8 @@ public sealed partial class TechnicalFlowTests
 {
     private sealed class ControlledSearch(int count) : HttpMessageHandler
     {
+        internal TaskCompletionSource? Hold;
+        internal string Account = "owner";
         internal readonly ConcurrentQueue<JsonElement> Requests = new();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -37,7 +39,7 @@ public sealed partial class TechnicalFlowTests
             }
             if (request.RequestUri.AbsolutePath != "/search")
             {
-                return Reply(new { owner = "owner", url = "about:blank", code = "TEST" });
+                return Reply(new { owner = Account, url = "about:blank", code = "TEST" });
             }
             var input = await request.Content!.ReadFromJsonAsync<SearchTurn>(token);
             var context = JsonSerializer.Deserialize<JsonElement>(input!.Context);
@@ -46,10 +48,14 @@ public sealed partial class TechnicalFlowTests
             {
                 return Reply(Enumerable.Range(0, count).Select(i => new Proposal("a" + i, "b", "c", "d", "e", "f")).ToArray());
             }
+            if (Hold != null)
+            {
+                await Hold.Task.WaitAsync(token);
+            }
             var assignment = context.GetProperty("assignment");
             var name = assignment.GetProperty("proposal").GetProperty("title").GetString();
             var turn = assignment.GetProperty("turn").GetInt32();
-            var n = name == "a1" ? 11 : name == "a0" ? 1 : 0;
+            var n = name == "a3" ? 4 : name == "a1" ? 11 : name == "a0" ? 1 : 0;
             if (turn >= n)
             {
                 return Reply(new { stop = "stop " + name });
@@ -59,8 +65,9 @@ public sealed partial class TechnicalFlowTests
                 comparison = "baseline",
                 candidate = new
                 {
-                    name, scale = "M15", window = 5, filter = true, period = 2, multiplier = 1, trend = 0, step = 0.0001,
-                    options = new { nextOpen = true, takeProfit = name == "a0" ? 0.01 : 0.011 + turn * 0.001, stop = 0.02, exit = "fixed", stopBasis = "anchor_additive" },
+                    name, scale = "M15", window = name == "a3" && turn >= 2 ? 3 : 5,
+                    filter = name != "a3" || turn % 2 == 0, period = 2, multiplier = 1, trend = name == "a3" ? 1 : 0, step = 0.0001,
+                    options = new { nextOpen = true, takeProfit = name is "a0" or "a3" ? 0.01 : 0.011 + turn * 0.001, stop = 0.02, exit = "fixed", stopBasis = "anchor_additive" },
                     signals = new
                     {
                         mode = "UnionCloses",
@@ -116,9 +123,23 @@ public sealed partial class TechnicalFlowTests
     }
 
     [Theory]
-    [InlineData(true, 5)]
-    [InlineData(false, 3)]
-    public async Task OneThenTwoAccumulateAcrossServerCommands(bool inspect, int count)
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task CancelFive(int parallelism) => await Exercise(false, 5, parallelism);
+
+    [Fact]
+    public async Task OneThenTwoAccumulateAcrossServerCommands()
+    {
+        var baseline = await Exercise(false, 5);
+        await using var independent = new TechnicalFlowTests();
+        await independent.InitializeAsync();
+        Assert.Equal(baseline, await independent.Exercise(true, 5));
+    }
+
+    [Fact]
+    public async Task ThreeProposals() => await Exercise(false, 3);
+
+    private async Task<string> Exercise(bool inspect, int count, int? cancelAt = null)
     {
         var token = TestContext.Current.CancellationToken;
         var root = Path.GetDirectoryName(Fixture.Settings)!;
@@ -135,7 +156,7 @@ public sealed partial class TechnicalFlowTests
         services.AddSingleton(_ => new ResearchJournal(new LoggerConfiguration()));
         services.AddSingleton<DeliveryReceipts>();
         services.AddSingleton(Options(5));
-        services.AddSingleton(new SearchSettings { Parallelism = 3, EvidenceDirectory = root });
+        services.AddSingleton(new SearchSettings { Parallelism = cancelAt ?? 3, EvidenceDirectory = root });
         var veles = new ControlledVeles();
         services.AddHttpClient("veles").ConfigurePrimaryHttpMessageHandler(() => veles);
         services.AddSingleton(sp => new VelesAccess(sp.GetRequiredService<BrowserSessions>(), root));
@@ -200,6 +221,27 @@ public sealed partial class TechnicalFlowTests
         var jobs = SearchBoard.Read(run.SearchState!).Jobs;
         Assert.Equal(count, jobs.Length);
         Assert.Single(replies.Requests);
+        if (cancelAt is int parallelism)
+        {
+            replies.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            (await browser.PostAsJsonAsync(endpoint, jobs.Select(j => j.Id).ToArray(), token)).EnsureSuccessStatusCode();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            while (replies.Requests.Count < parallelism + 1)
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+            var active = SearchBoard.Read((await store.Read(run.Id, token))!.SearchState!).Jobs;
+            Assert.Equal(parallelism, active.Count(j => j.Phase == SearchPhase.Running));
+            Assert.Equal(5 - parallelism, active.Count(j => j.Phase == SearchPhase.Queued));
+            (await browser.PostAsync("/api/v1/research/" + run.Id + "/cancel", null, token)).EnsureSuccessStatusCode();
+            replies.Hold.SetResult();
+            await Drain();
+            Assert.All(SearchBoard.Read(run.SearchState!).Jobs, j => Assert.Equal(SearchPhase.Cancelled, j.Phase));
+            Assert.Equal(parallelism + 1, replies.Requests.Count);
+            await worker.StopAsync(token);
+            return "";
+        }
         var first = new[] { jobs[0].Id };
         (await browser.PostAsJsonAsync(endpoint, first, token)).EnsureSuccessStatusCode();
         (await browser.PostAsJsonAsync(endpoint, first, token)).EnsureSuccessStatusCode();
@@ -216,6 +258,13 @@ public sealed partial class TechnicalFlowTests
                 if (query.Kind == "statistics")
                 {
                     Assert.Contains("881177", external);
+                    var ticket = JsonSerializer.Deserialize<JsonElement>(external).GetProperty("ticket").GetGuid();
+                    using var visible = await browser.PostAsJsonAsync(endpoint + "/veles/current", ticket, token);
+                    Assert.Equal(HttpStatusCode.NoContent, visible.StatusCode);
+                    veles.Denied = true;
+                    using var hidden = await browser.PostAsJsonAsync(endpoint + "/veles/current", ticket, token);
+                    Assert.Equal(HttpStatusCode.Forbidden, hidden.StatusCode);
+                    veles.Denied = false;
                 }
                 Assert.DoesNotContain("PRIVATE", external);
             }
@@ -223,14 +272,14 @@ public sealed partial class TechnicalFlowTests
         veles.Max = 30;
         var scenarioPath = Path.Combine(root, form.Symbol, form.Side, "scenario.json");
         var source = await File.ReadAllTextAsync(scenarioPath, token);
-        if (inspect)
+        if (count == 5)
         {
             await File.WriteAllTextAsync(scenarioPath, source.Replace("v1", "v2", StringComparison.Ordinal), token);
         }
         var next = new[] { jobs[1].Id, jobs[2].Id };
         (await browser.PostAsJsonAsync(endpoint, next, token)).EnsureSuccessStatusCode();
         await Drain();
-        if (inspect)
+        if (count == 5)
         {
             var paused = SearchBoard.Read(run.SearchState!);
             Assert.NotNull(paused.Gap);
@@ -248,19 +297,37 @@ public sealed partial class TechnicalFlowTests
             result.GetProperty("ranking")[3].GetProperty("attempt").GetGuid());
         Assert.All(replies.Requests, c => Assert.Equal("context", c.GetProperty("conclusion").GetString()));
         Assert.Equal("stop a2", result.GetProperty("jobs")[2].GetProperty("reason").GetString());
-        await worker.StopAsync(token);
         Assert.Equal(16, replies.Requests.Count);
-        using var second = new HttpClient { BaseAddress = browser.BaseAddress };
-        second.DefaultRequestHeaders.Add("Origin", app.Urls.Single());
-        second.DefaultRequestHeaders.Add("X-Research-Auth", "1");
-        using var otherLogin = await second.PostAsync("/api/v1/auth/begin", null, token);
-        var other = (await otherLogin.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("attempt");
-        second.DefaultRequestHeaders.Add("X-Research-Attempt", other.GetString());
-        (await second.PostAsync("/api/v1/auth/poll", null, token)).EnsureSuccessStatusCode();
-        var before = veles.Calls;
-        var denied = await second.PostAsJsonAsync(endpoint + "/veles", new VelesQuery("statistics", 42), token);
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
-        Assert.Equal(before, veles.Calls);
+        if (count == 5)
+        {
+            (await browser.PostAsJsonAsync(endpoint, new[] { jobs[3].Id }, token)).EnsureSuccessStatusCode();
+            await Drain();
+            var comparison = SearchBoard.Read(run.SearchState!).Jobs[3];
+            Assert.Equal("stop a3", comparison.Reason);
+            var variants = replies.Requests.Last().GetProperty("assignment").GetProperty("results");
+            Assert.Equal(4, variants.GetArrayLength());
+            var settings = variants.EnumerateArray().Select(v =>
+                JsonSerializer.Deserialize<StrategyTrial>(v.GetProperty("configuration").GetString()!, SearchSimulation.Json)!);
+            Assert.Equal(new[] { (3, false), (3, true), (5, false), (5, true) },
+                settings.Select(v => (v.Window, v.Filter)).Order());
+        }
+        await worker.StopAsync(token);
+        foreach (var account in new[] { "owner", "other" })
+        {
+            replies.Account = account;
+            using var second = new HttpClient { BaseAddress = browser.BaseAddress };
+            second.DefaultRequestHeaders.Add("Origin", app.Urls.Single());
+            second.DefaultRequestHeaders.Add("X-Research-Auth", "1");
+            using var otherLogin = await second.PostAsync("/api/v1/auth/begin", null, token);
+            var other = (await otherLogin.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("attempt");
+            second.DefaultRequestHeaders.Add("X-Research-Attempt", other.GetString());
+            (await second.PostAsync("/api/v1/auth/poll", null, token)).EnsureSuccessStatusCode();
+            var before = veles.Calls;
+            var denied = await second.PostAsJsonAsync(endpoint + "/veles", new VelesQuery("statistics", 42), token);
+            Assert.Equal(account == "owner" ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound, denied.StatusCode);
+            Assert.Equal(before, veles.Calls);
+        }
+        replies.Account = "owner";
         veles.Denied = true;
         using var revoked = await browser.PostAsJsonAsync(endpoint + "/veles", new VelesQuery("statistics", 42), token);
         Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
@@ -272,6 +339,23 @@ public sealed partial class TechnicalFlowTests
             Assert.DoesNotContain("881177", input.GetRawText());
             Assert.DoesNotContain("PRIVATE", input.GetRawText());
             Assert.Equal(100, input.GetProperty("veles").GetProperty("rules")[1].GetProperty("maximum").GetInt32());
+        });
+        // Сопоставляем по настройкам и месту, исключая случайные ключи двух изолированных БД.
+        var cards = result.GetProperty("jobs").EnumerateArray().SelectMany(j => j.GetProperty("passed").EnumerateArray())
+            .Select(p => p.GetProperty("card").Deserialize<SearchResult>(SearchSimulation.Json)!)
+            .ToDictionary(c => c.Attempt);
+        return JsonSerializer.Serialize(new
+        {
+            jobs = result.GetProperty("jobs").EnumerateArray().Select(j => new
+            {
+                proposal = j.GetProperty("proposal"), reason = j.GetProperty("reason"), count = j.GetProperty("count"),
+            }),
+            local = cards.Values.OrderBy(c => c.Configuration, StringComparer.Ordinal)
+                .Select(c => c with { Attempt = default, Agent = default, Version = default }),
+            ranking = result.GetProperty("ranking").EnumerateArray().Select(r => new
+            {
+                rank = r.GetProperty("rank"), cards[r.GetProperty("attempt").GetGuid()].Configuration,
+            }),
         });
     }
 }

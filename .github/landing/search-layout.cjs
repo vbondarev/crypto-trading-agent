@@ -86,6 +86,17 @@ function complete(state,id,profits) {
       await check(width+'-ranking');
       await page.locator('[data-open="0-0"]').click();
       assert(await page.locator('[data-pick="0-0"]').isVisible());
+      for(const [options,expected] of [
+        [{exit:'signal',signalTakeThreshold:0.03},/Порог сигнала 3%/],
+        [{exit:'partial',partialExit:{takes:[{offset:0.01},{offset:0.05}]}},/Уровни 1%, 5%/]
+      ]) {
+        s.jobs[0].passed[0].card.configuration=JSON.stringify({trend:0,options});
+        s.version++;
+        await show(s);
+        const info=await page.locator('#lab11').innerText();
+        assert.match(info,expected);
+        assert.match(info,/Структура отключена/);
+      }
       await page.locator('[data-agent="2"]').click();
       assert.match(await page.locator('#lab11').innerText(),/Ни один вариант/);
       assert.equal(await page.locator('img').count(),0);
