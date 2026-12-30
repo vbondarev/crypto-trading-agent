@@ -19,7 +19,7 @@ internal sealed partial class ResearchController
         var rank = SearchRanking.Rank(run.Conditions, reports.Where(r => finished.Contains(r.Agent)));
         return Ok(new
         {
-            board.Gap, catalog = board.Catalog == null ? null : new
+            board.Gap, board.Evidence, board.SnapshotTime, board.CatalogKey, catalog = board.Catalog == null ? null : new
             {
                 source = VelesSnapshot.Source, documents = VelesSnapshot.Documents, board.Catalog.Version,
                 board.Catalog.Retrieved, board.Catalog.Fingerprint, valid = board.Catalog.Valid(run.Id, run.Conditions.Symbol),
@@ -43,6 +43,11 @@ internal sealed partial class ResearchController
         });
     }
 
+    [HttpPost("{id}/search/veles/current")]
+    public async Task<IActionResult> CurrentObservation(string id, [FromBody] Guid ticket, [FromServices] VelesReader reader,
+        CancellationToken token) =>
+        await reader.Current(id, HttpContext.Viewer(), ticket, token) ? NoContent() : StatusCode(403);
+
     [HttpPost("{id}/search/veles")]
     public async Task<IActionResult> Observe(string id, [FromBody] VelesQuery query, [FromServices] VelesReader reader, [FromQuery] bool compare,
         CancellationToken token)
@@ -56,19 +61,12 @@ internal sealed partial class ResearchController
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, viewer.Revocation.Token);
         try
         {
-            if (query.Kind == "statistics")
+            var observation = await reader.Observe(run, access, query, compare, lifetime.Token);
+            if (observation == null)
             {
-                var test = await reader.Read(run, access, new("test", query.Id), lifetime.Token);
-                if (test.GetProperty("id").GetInt64() != query.Id ||
-                    test.GetProperty("status").GetString() is not ("FINISHED" or "COMPLETED"))
-                {
-                    return Conflict();
-                }
+                return Conflict();
             }
-            var data = await reader.Read(run, access, query, lifetime.Token);
-            var observation = VelesObservation.Create(query, data);
-            var missing = compare ? await reader.Compare(run, access, query, observation, lifetime.Token) : null;
-            return viewer.Valid ? Ok(observation with { Missing = missing }) : Unauthorized();
+            return viewer.Valid ? Ok(observation) : Unauthorized();
         }
         catch (Exception e) when (!token.IsCancellationRequested)
         {
@@ -89,7 +87,12 @@ internal sealed partial class ResearchController
             return BadRequest();
         }
         var selected = board.Gap == null ? board.Select(ids.ToHashSet()) :
-            ids.Length == 0 ? board with { Gap = null } : null;
+            ids.Length == 0 ? board with
+            {
+                Gap = null,
+                Jobs = board.Jobs.Select(j => j.Phase == SearchPhase.Waiting
+                    ? j with { Phase = SearchPhase.Queued, Reason = null } : j).ToArray(),
+            } : null;
         if (selected == null)
         {
             return BadRequest();

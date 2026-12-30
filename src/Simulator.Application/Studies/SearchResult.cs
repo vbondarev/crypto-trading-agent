@@ -4,6 +4,7 @@ internal sealed record SearchResult(Guid Agent, Guid Attempt, Guid Version, stri
     decimal Net, decimal MonthlyReturn, decimal Loss, decimal Fees, decimal Funding, decimal Slippage, int Trades,
     string? RiskFailure, Neighbour[] Sensitivity)
 {
+    public RiskEvidence? Risk { get; init; }
     public string? Evidence { get; init; }
     public decimal EquityDrawdown { get; init; }
     public decimal Floating { get; init; }
@@ -13,6 +14,14 @@ internal sealed record SearchResult(Guid Agent, Guid Attempt, Guid Version, stri
 
     internal string? Failure(Conditions form)
     {
+        if (Risk == null)
+        {
+            return "NOT_EVALUABLE — отсутствует расчёт риска";
+        }
+        if (Risk.Check(form) is { } reason)
+        {
+            return reason;
+        }
         if (RiskFailure != null)
         {
             return RiskFailure;

@@ -41,20 +41,32 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
         return new(scenario, Digest(new { scenario, manifestBytes }), manifest);
     }
 
-    internal async Task<bool> Check(Research run, StrategyJob job, Assignment assignment, Trial candidate,
+    internal async Task<string> Revision(Conditions form, CancellationToken token) => (await Read(form, token)).Version;
+
+    private async Task<Source> Pinned(Research run, CancellationToken token)
+    {
+        var source = await Read(run.Conditions, token);
+        if (source.Version != SearchBoard.Read(run.SearchState!).Evidence)
+        {
+            throw new InvalidDataException("Расчётное основание изменилось.");
+        }
+        return source;
+    }
+
+    internal async Task<bool> Check(Research run, StrategyJob job, Assignment assignment, StrategyTrial candidate,
         ScopedOperation<IStrategyRegistry> registry, CancellationToken token)
     {
         var form = run.Conditions;
-        var source = await Read(form, token);
+        var source = await Pinned(run, token);
         var profile = source.Scenario;
-        Trial trial;
+        StrategyTrial trial;
         var catalog = SearchBoard.Read(run.SearchState!).Catalog ?? throw new InvalidDataException();
         if (!catalog.Valid(run.Id, form.Symbol))
         {
             throw new InvalidDataException();
         }
         string conditions;
-        (string Parameter, decimal Value, Trial Trial)[] neighbours;
+        (string Parameter, decimal Value, StrategyTrial Variant)[] neighbours;
         try
         {
             trial = candidate.Normalize(form, profile);
@@ -62,7 +74,7 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
             neighbours = trial.Neighbours().ToArray();
             foreach (var neighbour in neighbours)
             {
-                catalog.Validate(neighbour.Trial);
+                catalog.Validate(neighbour.Variant);
             }
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException or NotSupportedException)
@@ -96,12 +108,12 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
             }
             var value = replay.Run(form, trial, lifetime.Token);
             var probes = neighbours.Select(n => new Neighbour(n.Parameter, n.Value,
-                replay.Run(form, n.Trial, lifetime.Token).Monthly)).ToArray();
+                replay.Run(form, n.Variant, lifetime.Token).Monthly)).ToArray();
             var card = new SearchResult(assignment.Id, lease.AttemptId, lease.VersionId, trial.Name, configuration,
                 value.Net, value.Monthly, value.Mpu, value.Fees, value.Funding, profile.Slippage * 100, value.Trades,
-                value.Risk, probes)
+                value.Risk.Check(form), probes)
             {
-                Evidence = source.Version, EquityDrawdown = value.EquityDrawdown,
+                Risk = value.Risk, Evidence = source.Version, EquityDrawdown = value.EquityDrawdown,
                 OpenQuantity = value.OpenQuantity, Floating = value.Floating,
             };
             var failure = card.Failure(form);
@@ -169,12 +181,12 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
             return [];
         }
         var form = run.Conditions;
-        var source = await Read(form, token);
+        var source = await Pinned(run, token);
         var first = DateTimeOffset.FromUnixTimeMilliseconds(source.Manifest.Start).ToOffset(form.Start.Offset);
         var replay = new TrialReplay(source.Manifest.Load().Data, source.Scenario, structure);
         return finalists.Select(row =>
         {
-            var trial = JsonSerializer.Deserialize<Trial>(row.Result.Configuration, Json)!;
+            var trial = JsonSerializer.Deserialize<StrategyTrial>(row.Result.Configuration, Json)!;
             PeriodResult Evaluate(DateTimeOffset start, DateTimeOffset end, out PeriodResult[] months)
             {
                 months = [];

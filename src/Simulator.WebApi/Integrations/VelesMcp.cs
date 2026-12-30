@@ -88,6 +88,9 @@ internal sealed class VelesMcp(HttpClient client, Func<CancellationToken, Task> 
         } while (cursor != null);
     }
 
+    internal string[] Modes() => schemas.TryGetValue("preview_dca_bot_orders", out var schema)
+        ? VelesModes.Parse(schema) : throw new NotSupportedException();
+
     internal async Task<JsonElement> Read(VelesQuery query, CancellationToken token)
     {
         var (name, args) = query.Operation();

@@ -24,7 +24,7 @@ internal sealed class SearchModel(IHttpClientFactory clients, BrowserSessions se
         "intervalMinutes":15,"period":14}},"operator":"GreaterThan","right":{"spec":{"kind":"Constant","constant":55}}}]]}}}}.
         Это пример схемы, не рекомендация. Разрешены настройки ReplayOptions (grid, signalStop, partialExit,
         firstOrderOffset и др.) и SignalStrategy (entry, add, exit, stop) локального ядра. Значения долями,
-        step — положительный шаг чувствительности takeProfit. Бюджет, плечо, сторона, комиссии, исполнение
+        step — шаг действующего тейка (takeProfit, signalTakeThreshold или первого partialExit.takes[].offset). Бюджет, плечо, сторона, комиссии, исполнение
         и реинвестирование берутся из формы и условий расчёта. Масштабы M15,H1,H4,D1. window 3,5,7.
         trend 1 для растущей и -1 для падающей структуры, 0 без ограничения. Не выдавай повторы.
         Для переработки предыдущей версии укажи parentId (version из результатов) и change (причина) в candidate.
@@ -41,7 +41,7 @@ internal sealed class SearchModel(IHttpClientFactory clients, BrowserSessions se
         var catalog = SearchBoard.Read(run.SearchState!).Catalog ?? throw new InvalidDataException();
         var context = JsonSerializer.Serialize(new
         {
-            veles = new { catalog.Version, catalog.Rules, catalog.Fingerprint, source = VelesSnapshot.Source,
+            veles = new { catalog.Version, catalog.Modes, catalog.Rules, catalog.Fingerprint, source = VelesSnapshot.Source,
                 mapping = "OPERATION CLOSE, length=period, поля свечи Field, только поддерживаемые индикаторы. Не использовать SIGNAL или PARTNER." },
             run.Id, run.Conditions, run.DataVersion, run.Warning, run.NewsConclusion, run.Conclusion,
             run.MarketDigest, run.TechnicalDigest, run.Statistics!.Verdict, assignment,

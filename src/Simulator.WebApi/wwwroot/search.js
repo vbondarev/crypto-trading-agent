@@ -14,7 +14,7 @@ function mountStudySearch(root, initial, command, observe) {
   const button = (k,id,label,on) => `<button type="button" data-${k}="${text(id)}" aria-pressed="${on}">${text(label)}</button>`;
   const count = job => state.ranking.filter(r => r.agent === job.id).length;
   const status = j => ({
-    Running:'Выполняется', Queued:'В очереди', Cancelled:'Отменено', Failed:'Проверка прервана',
+    Waiting:'Ожидание данных', Running:'Выполняется', Queued:'В очереди', Cancelled:'Отменено', Failed:'Проверка прервана',
     Done: j.count ? '✓ Проверена · Финалистов ' + count(j) :
       j.offered ? 'Нет новых проверок' : j.exclusion ? 'Нет подтверждённых настроек' : 'Не найдены подходящие стратегии'
   })[j.phase] || '';
@@ -36,7 +36,7 @@ function mountStudySearch(root, initial, command, observe) {
           <div class="facts">${fact('Основание',text(p.basis))+fact('Ожидаемый эффект',text(p.effect))+
             fact('Проверка',text(p.method))+fact('Ограничение',text(p.limits))}</div></details></section>`;
       }).join('') + `<div class="row"><span class="minor">${done===jobs.length?'Все результаты доступны в рейтинге и по исполнителям.':'Локальный симулятор'}</span>
-        <button class="action" data-start ${busy||!selected.size?'disabled':''}>Проверить гипотезы</button></div>`;
+        <button class="action" data-start ${busy||state.gap||!selected.size?'disabled':''}>Проверить гипотезы</button></div>`;
   }
 
   function ranking(jobs) {
@@ -110,7 +110,7 @@ function mountStudySearch(root, initial, command, observe) {
   let privateRead;
   function sources() {
     const c=state.catalog;
-    if(state.gap) return '<div class="box pad"><strong>'+text(state.gap)+'</strong><p>Зависимая проверка приостановлена. Отчёт исследования сохранён.</p><button data-retry>Повторить</button> <button data-dismiss>Отменить</button></div>';
+    if(state.gap) return '<div class="box pad"><strong>'+text(state.gap)+'</strong><p>Veles MCP · '+text(c?.retrieved||state.snapshotTime||'время неизвестно')+' · '+text(c?.version||'редакция не подтверждена')+'</p><p>Основание расчёта · '+text(state.evidence||'не закреплено')+'</p><p>Зависимая проверка приостановлена. Отчёт исследования сохранён.</p><button data-retry>Повторить</button> <button data-dismiss>Отменить</button></div>';
     if(!c) return '';
     const options={signals:'Доступные сигналы',templates:'Настройки',conditions:'Шаблоны условий',presets:'Пресеты',preset:'Настройки пресета',bot:'Настройки бота',tests:'Мои бэктесты',test:'Параметры бэктеста',statistics:'Результат после издержек',group:'Группа',archive:'Обезличенный архив',exchanges:'Биржи'};
     return '<details data-detail="veles" class="box pad"><summary>Veles · '+text(c.version)+' · '+text(c.retrieved)+'</summary>'
@@ -167,13 +167,26 @@ function mountStudySearch(root, initial, command, observe) {
       out.textContent='Получение данных…';
       try {
         const result=await observe(query,request.signal,d.compare!==undefined);
-        if(!request.signal.aborted && root.isConnected) {
+        if(result.current && !await result.current()) throw Error('Доступ отозван');
+        if(!request.signal.aborted && root.isConnected && !document.hidden) {
           out.textContent=result.source+' · '+result.retrieved+'\n'+result.coverage+'\n'+JSON.stringify(result.data,null,2);
           if(result.missing) {
             const names={market:'рынок',period:'период',fees:'издержки',execution:'исполнение',units:'единицы',version:'версия'};
             out.textContent+='\nПробелы по оценке агента · '+(result.missing.map(k=>names[k]).join(', ')||'не указаны');
           }
-          setTimeout(()=>{if(privateRead===request)clearObservation()},30000);
+          if(result.reproduction) out.textContent+='\n'+result.reproduction;
+          const clear=()=>{if(privateRead===request) clearObservation()};
+          document.addEventListener('visibilitychange',clear,{signal:request.signal});
+          window.addEventListener('pagehide',clear,{signal:request.signal});
+          const check=async()=>{
+            if(request.signal.aborted) return;
+            try {
+              if(!root.isConnected || !out.closest('details')?.open || !await result.current()) return clear();
+              setTimeout(check,1000);
+            } catch {clear();}
+          };
+          if(result.current) setTimeout(check,1000);
+          setTimeout(clear,30000);
         }
       } catch(error) {
         if(!request.signal.aborted) out.textContent=error.message||'Нет ответа Veles';

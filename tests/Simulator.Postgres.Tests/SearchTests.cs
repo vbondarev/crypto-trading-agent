@@ -10,7 +10,8 @@ public sealed class SearchTests
         100, 1000, 1, 0, 10, 10, 20);
 
     private static SearchResult Card(Guid id, decimal net) => new(id, Guid.NewGuid(), Guid.NewGuid(), "entry", "{}", net,
-        10, 10, 1, -2, 0.1m, 1, null, [new("tp", 1, 8)]);
+        10, 10, 1, -2, 0.1m, 1, null, [new("tp", 1, 8)])
+        { Risk = new(true, true, false, null, null, false, 1, 0.30m, 0.05m, 0.001m) };
 
     [Fact]
     public void LimitsUseUnroundedValuesAndRequireEvidence()
@@ -32,7 +33,11 @@ public sealed class SearchTests
     {
         var agents = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToArray();
         var rows = agents.SelectMany(a => Enumerable.Range(1, 12).Select(i => Card(a, i))).ToArray();
-        var intruder = Card(agents[0], 500) with { RiskFailure = "risk" };
+        var candidate = Card(agents[0], 500);
+        var intruder = candidate with { Risk = candidate.Risk! with { Margin = 0.30001m } };
+        Assert.Null(intruder.RiskFailure);
+        Assert.NotNull((candidate with { Risk = null }).Failure(Form));
+        Assert.NotNull((candidate with { Risk = candidate.Risk! with { StressBuffer = 0 } }).Failure(Form));
         var top = SearchRanking.Rank(Form, [intruder, .. rows, .. rows]);
         Assert.Equal(15, top.Length);
         Assert.Equal(new[] { 1, 6, 11 }, top.Select(t => t.Rank).Distinct());

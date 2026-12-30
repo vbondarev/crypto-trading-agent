@@ -2,7 +2,7 @@ using Simulator.Core.Replay;
 
 namespace Simulator.Application.Studies;
 
-internal sealed class SelectionRisk(Conditions form, Scenario scenario, Trial trial)
+internal sealed class SelectionRisk(Conditions form, Scenario scenario, StrategyTrial trial)
 {
     private decimal planned;
     private decimal maxExposure;
@@ -43,39 +43,20 @@ internal sealed class SelectionRisk(Conditions form, Scenario scenario, Trial tr
         worstFunding = Math.Max(worstFunding, -(decimal)m.Funding);
     }
 
-    internal string? Check(ReplayReport report)
+    internal RiskEvidence Evidence(ReplayReport report)
     {
-        if (!scenario.Covers(form) || trial.Options.Stop is not > 0 || report.Replay.Trades.Count == 0)
-        {
-            return "NOT_EVALUABLE — нет подтверждённых условий риска, защиты или сделок";
-        }
-        if (scenario.Blocked || scenario.Drawdown >= 0.15m || scenario.DailyLoss >= 0.03m || drawdown ||
-            scenario.OtherPositions >= 3 || form.Leverage is < 1 or > 5)
-        {
-            return "Нарушен лимит портфеля";
-        }
         var offsets = trial.Options.Grid?.Offsets;
         var depth = offsets is { Length: > 0 } ? (decimal)offsets.Max() : 0m;
         var full = Math.Max(maxExposure, (decimal)report.Statistics.MaxNotional);
         var costs = Math.Max(worstFunding, scenario.FundingBound) + scenario.CostReserve +
             full * (2 * Math.Max(scenario.Maker, scenario.Taker) + scenario.WorstFillGap);
-        if (full / form.Leverage + costs + scenario.OtherMargin > minEquity * 0.30m)
-        {
-            return "Маржа с резервом превышает 30%";
-        }
-        if (full * (depth + (decimal)trial.Options.Stop.Value) + costs > minEquity * 0.05m)
-        {
-            return "Убыток с защитой превышает 5%";
-        }
-        // Консервативная проверка покрытия на каждой границе с пиковым объёмом и минимальным капиталом.
-        foreach (var shock in new[] { 0.15m, scenario.FixedShock, scenario.AdaptiveShock, scenario.HistoricalShock, scenario.ReverseShock })
-        {
-            var remaining = minEquity - scenario.CorrelatedLoss - scenario.OtherMargin - costs - full * shock;
-            if (remaining <= full * (1 + shock) * scenario.MaintenanceRate)
-            {
-                return "Недостаточный запас Cross при стрессе";
-            }
-        }
-        return null;
+        var shocks = new[] { 0.15m, scenario.FixedShock, scenario.AdaptiveShock, scenario.HistoricalShock, scenario.ReverseShock };
+        var buffer = shocks.Min(shock => minEquity - scenario.CorrelatedLoss - scenario.OtherMargin - costs -
+            full * shock - full * (1 + shock) * scenario.MaintenanceRate);
+        var denominator = minEquity > 0 ? minEquity : 1;
+        return new(minEquity > 0 && scenario.Covers(form) && report.Replay.Trades.Count > 0,
+            trial.Options.Stop > 0, scenario.Blocked, scenario.Drawdown, scenario.DailyLoss, drawdown,
+            scenario.OtherPositions, (full / form.Leverage + costs + scenario.OtherMargin) / denominator,
+            (full * (depth + (decimal)(trial.Options.Stop ?? 0)) + costs) / denominator, buffer / denominator);
     }
 }

@@ -8,7 +8,7 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
 {
     private readonly ScopedOperation<IStrategyRegistry> registry = new(scopes);
 
-    private sealed record Answer(string? Stop, string? Comparison, Trial? Candidate);
+    private sealed record Answer(string? Stop, string? Comparison, StrategyTrial? Candidate);
 
     internal static async Task<SearchResult[]> Reports(IStrategyRegistry store, string owner, Research run, CancellationToken token) =>
         (await store.ReportsAsync(owner, Guid.Parse(run.Id), token))
@@ -22,22 +22,28 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
         {
             return Finish(run, board?.Cancel() ?? new([]), "Проверка отменена");
         }
-        if (board?.Catalog == null || !board.Catalog.Valid(run.Id, run.Conditions.Symbol))
+        if (board?.Catalog == null || board.CatalogKey != board.Catalog.Fingerprint ||
+            !board.Catalog.Valid(run.Id, run.Conditions.Symbol))
         {
             board ??= new([]) { AwaitingAnalyst = true };
             try
             {
                 var data = await veles.Read(run, access, new("catalog"), token);
-                var catalog = VelesCatalog.Parse(run.Id, run.Conditions.Symbol, data);
-                if (board.Catalog != null)
+                var catalog = VelesCatalog.Parse(run.Id, run.Conditions.Symbol,
+                    data.GetProperty("conditions"), data.GetProperty("modes").Deserialize<string[]>()!);
+                if (board.CatalogKey != null || board.Jobs.Length > 0)
                 {
-                    catalog = catalog with { Retrieved = board.Catalog.Retrieved, Fingerprint = board.Catalog.Fingerprint };
+                    catalog = catalog with
+                    {
+                        Retrieved = board.SnapshotTime ?? throw new InvalidDataException(),
+                        Fingerprint = board.CatalogKey ?? throw new InvalidDataException(),
+                    };
                     if (!catalog.Valid(run.Id, run.Conditions.Symbol))
                     {
                         throw new InvalidDataException();
                     }
                 }
-                return run with { SearchState = (board with { Catalog = catalog, Gap = null }).Encode(),
+                return run with { SearchState = (board with { Catalog = catalog, CatalogKey = catalog.Fingerprint, SnapshotTime = catalog.Retrieved, Gap = null }).Encode(),
                     Action = "Возможности Veles зафиксированы" };
             }
             catch (Exception e) when (!token.IsCancellationRequested)
@@ -51,12 +57,25 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
             try
             {
                 var proposals = await model.Ask<Proposal[]>(run, access, SearchModel.Analyst, new { }, token);
-                return Finish(run, SearchBoard.Create(proposals) with { Catalog = board.Catalog }, "Выбор гипотез");
+                return Finish(run, board with { Jobs = SearchBoard.Create(proposals).Jobs, AwaitingAnalyst = false }, "Выбор гипотез");
             }
             catch (Exception e) when (!token.IsCancellationRequested)
             {
                 Failure(run, Guid.Empty, e);
                 return Finish(run, board with { Gap = "Нет ответа аналитика" }, "Не удалось получить гипотезы аналитика");
+            }
+        }
+        if (board.Evidence == null)
+        {
+            try
+            {
+                var version = await simulation.Revision(run.Conditions, token);
+                return run with { SearchState = (board with { Evidence = version }).Encode() };
+            }
+            catch (Exception e) when (!token.IsCancellationRequested)
+            {
+                Failure(run, Guid.Empty, e);
+                return Finish(run, board with { Gap = "Нет подтверждённой версии истории, риска и издержек" }, "Ожидание данных");
             }
         }
         var dispatched = board.Dispatch(settings.Parallelism);
@@ -75,7 +94,12 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
         {
             return run with { SearchState = next.Encode() };
         }
-        if (next.Jobs.Any(j => j.Phase == SearchPhase.Done) && next.Jobs.All(j => !j.Offered && j.Exclusion == null))
+        if (next.Jobs.Any(j => j.Phase == SearchPhase.Waiting))
+        {
+            return Finish(run, next with { Gap = "Есть задания, ожидающие данных или корректного ответа" }, "Ожидание данных");
+        }
+        if (next.Jobs.Any(j => j.Phase == SearchPhase.Done) &&
+            next.Jobs.All(j => j.Phase is SearchPhase.Available or SearchPhase.Done && !j.Offered && j.Exclusion == null))
         {
             await registry.Run(s => s.NoCandidatesAsync(access.Owner, Guid.Parse(run.Id), token));
         }
@@ -94,7 +118,7 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
                 run.OriginalTraceId, run.Id, job.Id, job.Turn, job.Pending == null ? "Proposal" : "Replay");
             if (job.Pending != null)
             {
-                var candidate = JsonSerializer.Deserialize<Trial>(job.Pending, SearchSimulation.Json)!;
+                var candidate = JsonSerializer.Deserialize<StrategyTrial>(job.Pending, SearchSimulation.Json)!;
                 var supported = await simulation.Check(run, new(access.Owner, Guid.Parse(run.Id), job.Id.ToString("N")),
                     job, candidate, registry, token);
                 return job with
@@ -105,7 +129,7 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
             }
 
             var answer = await model.Ask<Answer>(run, access, SearchModel.Worker,
-                new { job.Id, job.Proposal, job.Comparison, job.Turn, job.Exclusion, results }, token);
+                new { job.Id, job.Proposal, job.Comparison, job.Turn, job.Exclusion, results = results.Select(r => r with { Risk = null }) }, token);
             if (!string.IsNullOrWhiteSpace(answer.Stop) && answer.Candidate == null)
             {
                 var finalists = SearchRanking.Rank(run.Conditions, results);
@@ -128,8 +152,8 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
         catch (Exception e) when (!token.IsCancellationRequested)
         {
             Failure(run, job.Id, e);
-            return job with { Phase = SearchPhase.Failed, Pending = null, Reason = e is FileNotFoundException or DirectoryNotFoundException or InvalidDataException
-                ? "Недостаточно данных об истории, риске или издержках" : "Не удалось завершить проверку" };
+            return job with { Phase = SearchPhase.Waiting, Reason = e is IOException or InvalidDataException
+                ? "Нет данных той же версии об истории, риске или издержках" : "Проверка прервана. Нужен повтор" };
         }
     }
 

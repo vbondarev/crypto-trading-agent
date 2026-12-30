@@ -8,7 +8,7 @@ namespace Simulator.Application.Studies;
 internal sealed class TrialReplay(HistoricalData data, Scenario scenario, StructureOptions structure)
 {
     internal sealed record Outcome(decimal Net, decimal Monthly, decimal Mpu, decimal Fees, decimal Funding,
-        int Trades, decimal EquityDrawdown, decimal Floating, decimal OpenQuantity, string? Risk, PeriodResult[] Months);
+        int Trades, decimal EquityDrawdown, decimal Floating, decimal OpenQuantity, RiskEvidence Risk, PeriodResult[] Months);
 
     internal static decimal Realized(decimal closedBeforeFunding, decimal openFees, decimal signedFunding, decimal service) =>
         closedBeforeFunding - openFees + signedFunding - service;
@@ -25,7 +25,7 @@ internal sealed class TrialReplay(HistoricalData data, Scenario scenario, Struct
         }
     }
 
-    internal Outcome Run(Conditions form, Trial trial, CancellationToken token)
+    internal Outcome Run(Conditions form, StrategyTrial trial, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var start = form.Start.ToUnixTimeMilliseconds();
@@ -62,7 +62,7 @@ internal sealed class TrialReplay(HistoricalData data, Scenario scenario, Struct
             var part = 0m;
             var firstTrade = i;
             var worst = 0m;
-            while (i < trades.Count && trades[i].ExitMs <= until.ToUnixTimeMilliseconds())
+            while (i < trades.Count && trades[i].ExitMs < until.ToUnixTimeMilliseconds())
             {
                 var t = trades[i++];
                 worst = Math.Max(worst, (decimal)report.Trades[i - 1].TradeMpu);
@@ -90,10 +90,10 @@ internal sealed class TrialReplay(HistoricalData data, Scenario scenario, Struct
         return new(net, 100m * net / form.Deposit / months.Sum(m => m.Weight),
             100m * (decimal)stats.TradeMpu / form.Deposit, (decimal)(replay.Fees + stats.ServiceFee),
             (decimal)replay.Funding, trades.Count, (decimal)stats.EquityDrawdown,
-            (decimal)(replay.Position?.Net ?? 0), (decimal)(replay.Position?.Quantity ?? 0), risk.Check(report), [.. rows]);
+            (decimal)(replay.Position?.Net ?? 0), (decimal)(replay.Position?.Quantity ?? 0), risk.Evidence(report), [.. rows]);
     }
 
-    private PreparedReplay Filter(Conditions form, Trial trial, HistoryWindow window, ScheduledReplaySignals schedule,
+    private PreparedReplay Filter(Conditions form, StrategyTrial trial, HistoryWindow window, ScheduledReplaySignals schedule,
         long start, long end, CancellationToken token)
     {
         var settings = structure.WithWidth(trial.Window);

@@ -1030,6 +1030,8 @@
         const observation=await result.json().catch(()=>({}));
         if(!valid()) throw Error();
         if(!result.ok) throw Error(observation.reason || (result.status===409?'Прогон ещё не завершён':'Нет подтверждённого доступа к данным'));
+        observation.current=async()=>valid() && (await fetch(url+'/veles/current',{method:'POST',signal,cache:'no-store',
+          headers:boundHeaders({'Content-Type':'application/json'}),body:JSON.stringify(observation.ticket)})).ok && valid();
         return observation;
       });
       searchPanel={id,root,update};

@@ -8,6 +8,8 @@ namespace Simulator.WebApi.Integrations;
 internal sealed record VelesObservation(string Source, string Kind, int Page, DateTimeOffset Retrieved,
     string Fingerprint, JsonNode Data, string Coverage)
 {
+    public Guid Ticket { get; init; }
+    public string Reproduction => "Частный ответ не сохраняется. Повторный просмотр требует нового чтения.";
     public string[]? Missing { get; init; }
 
     internal static VelesObservation Create(VelesQuery query, JsonElement response)
@@ -15,7 +17,13 @@ internal sealed record VelesObservation(string Source, string Kind, int Page, Da
         if (response.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array) ||
             response.ValueKind == JsonValueKind.Object &&
             (response.TryGetProperty("error", out _) ||
-            query.Id.HasValue && response.TryGetProperty("id", out var id) && id.GetInt64() != query.Id))
+            query.Id.HasValue && (!response.TryGetProperty("id", out var id) || id.GetInt64() != query.Id) ||
+            query.Group.HasValue && (!response.TryGetProperty("groupId", out var group) || group.GetGuid() != query.Group) ||
+            query.Kind is "tests" or "presets" or "archive" &&
+                (!response.TryGetProperty("page", out var page) || page.GetInt32() != query.Page ||
+                 !response.EnumerateObject().Any(p => p.Name is "items" or "content" or "finished" or "results" or "presets" &&
+                    p.Value.ValueKind == JsonValueKind.Array))) ||
+            response.ValueKind == JsonValueKind.Array && (query.Id.HasValue || query.Group.HasValue || query.Page != 0))
         {
             throw new InvalidDataException();
         }
@@ -31,7 +39,7 @@ internal sealed record VelesObservation(string Source, string Kind, int Page, Da
             StrategySearch.Digest(data), data, coverage);
     }
 
-    private static JsonNode? Project(JsonElement item, string field, int depth)
+    private static JsonNode? Project(JsonElement item, string field, int depth, bool parentComplete = true)
     {
         if (depth > 16)
         {
@@ -42,7 +50,7 @@ internal sealed record VelesObservation(string Source, string Kind, int Page, Da
             var array = new JsonArray();
             foreach (var member in item.EnumerateArray())
             {
-                if (Project(member, field, depth + 1) is { } value)
+                if (Project(member, field, depth + 1, parentComplete) is { } value)
                 {
                     array.Add(value);
                 }
@@ -52,8 +60,8 @@ internal sealed record VelesObservation(string Source, string Kind, int Page, Da
         if (item.ValueKind == JsonValueKind.Object)
         {
             var result = new JsonObject();
-            var complete = !item.TryGetProperty("status", out var status) ||
-                status.GetString() is "FINISHED" or "COMPLETED";
+            var complete = parentComplete && (!item.TryGetProperty("status", out var status) ||
+                status.GetString() is "FINISHED" or "COMPLETED");
             foreach (var property in item.EnumerateObject())
             {
                 if (property.Name is not ("items" or "content" or "results" or "data" or "finished" or "running" or
@@ -71,7 +79,7 @@ internal sealed record VelesObservation(string Source, string Kind, int Page, Da
                 {
                     continue;
                 }
-                if (Project(property.Value, property.Name, depth + 1) is { } value)
+                if (Project(property.Value, property.Name, depth + 1, complete) is { } value)
                 {
                     result.Add(property.Name, value);
                 }

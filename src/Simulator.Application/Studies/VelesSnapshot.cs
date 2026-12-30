@@ -5,28 +5,38 @@ using Simulator.Core.Signals;
 namespace Simulator.Application.Studies;
 
 internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeOffset Retrieved,
-    string Version, VelesRule[] Rules, string[] Signals, string Fingerprint)
+    string Version, VelesRule[] Rules, string[] Signals, string[] Modes, string Fingerprint)
 {
     internal const string Source = "Veles MCP · list_bot_conditions";
-    internal const string Documents = "docs/platforms/veles.md · 2026-10-15 · https://help.veles.finance/ru/platform/settings/full/";
+    internal const string Documents = "docs/platforms/veles.md · 2026-10-15 · §1.1 V-01 · Полный список настроек бота";
     internal const string Mapping = "OPERATION/CLOSE/1";
 
-    internal static VelesSnapshot Create(string id, string market, VelesRule[] rules, string[] signals)
+    internal static VelesSnapshot Create(string id, string market, VelesRule[] rules, string[] signals, string[] modes)
     {
-        var value = new VelesSnapshot(id, market, DateTimeOffset.UtcNow, Mapping, rules, signals, "");
+        var value = new VelesSnapshot(id, market, DateTimeOffset.UtcNow, Mapping, rules, signals, modes, "");
         return value with { Fingerprint = StrategySearch.Digest(value) };
     }
 
     internal bool Valid(string id, string market) => ResearchId == id && Market == market && Version == Mapping &&
-        Rules is { Length: > 0 } && Signals != null && Fingerprint == StrategySearch.Digest(this with { Fingerprint = "" });
+        Rules is { Length: > 0 } && Signals != null && Modes is { Length: > 0 } && Fingerprint == StrategySearch.Digest(this with { Fingerprint = "" });
 
-    internal string Validate(Trial trial)
+    internal string Validate(StrategyTrial trial)
     {
         var signals = trial.Signals;
         var options = trial.Options;
         PreparedReplay.ValidateOptions(options);
+        var mode = options.Grid?.Mode ?? "SIMPLE";
+        var profit = options.Exit switch
+        {
+            "fixed" => "profit.SINGLE", "signal" => "profit.SIGNAL", "partial" => "profit.MULTIPLE",
+            _ => throw new InvalidDataException(),
+        };
+        if (!Modes.Contains(mode) || !Modes.Contains(profit) || !Modes.Contains("stopLoss.indent"))
+        {
+            throw new InvalidDataException();
+        }
         if (signals.Mode != SignalScheduleMode.UnionCloses || signals.LegacyAddUsesExitSignals ||
-            signals.LegacyTriggerMinutes != null || !options.NextOpen || options.TakeProfit is <= 0 or >= 1 ||
+            signals.LegacyTriggerMinutes != null || !options.NextOpen || options.Exit == "fixed" && (options.TakeProfit is <= 0 or >= 1) ||
             options.Stop is <= 0 or >= 1 || options.FirstOrderOffset is < 0 or >= 1 ||
             options.Exit is not ("fixed" or "signal" or "partial") ||
             options.Exit == "signal" && signals.Exit == null || options.SignalStop != null && signals.Stop == null ||
@@ -98,6 +108,6 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
                 }
             }
         }
-        return StrategySearch.Digest(new { Version, used });
+        return StrategySearch.Digest(new { Version, mode, profit, used });
     }
 }

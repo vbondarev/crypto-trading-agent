@@ -31,8 +31,8 @@ public sealed class VelesTests
     public void RulesCheckBothSidesBeforeReservation()
     {
         using var server = new ControlledVeles();
-        var a = VelesCatalog.Parse("a", "AAA", server.Catalog());
-        Trial Candidate(int period, int interval = 15, ClosedValueKind kind = ClosedValueKind.RelativeStrengthIndex)
+        var a = VelesCatalog.Parse("a", "AAA", server.Catalog(), ControlledVeles.Modes);
+        StrategyTrial Candidate(int period, int interval = 15, ClosedValueKind kind = ClosedValueKind.RelativeStrengthIndex)
         {
             var condition = new SignalCondition(new(new(kind, interval) { Period = period }), SignalOperator.GreaterThan,
                 new(new(ClosedValueKind.Constant) { Constant = 50 }));
@@ -51,7 +51,7 @@ public sealed class VelesTests
         Assert.Throws<InvalidDataException>(() => a.Validate(trial with { Signals = trial.Signals with { Mode = SignalScheduleMode.LegacyTriggerOnly } }));
         Assert.Equal(original, (a with { Signals = ["OTHER"] }).Validate(trial));
         server.Max = 30;
-        Assert.NotEqual(original, VelesCatalog.Parse("b", "AAA", server.Catalog()).Validate(trial));
+        Assert.NotEqual(original, VelesCatalog.Parse("b", "AAA", server.Catalog(), ControlledVeles.Modes).Validate(trial));
     }
 
     [Fact]
@@ -91,13 +91,46 @@ public sealed class VelesTests
     }
 
     [Fact]
+    public void NestedResultsAndUnverifiedPagesAreNotEvidence()
+    {
+        static JsonElement Json(object input) => JsonSerializer.SerializeToElement(input);
+        var running = VelesObservation.Create(new("test", 42),
+            Json(new { id = 42, status = "RUNNING", data = new { netProfit = 881177, status = "FINISHED" } }));
+        Assert.DoesNotContain("881177", running.Data.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => VelesObservation.Create(new("bot", 42), Json(new { leverage = 2 })));
+        Assert.Throws<InvalidDataException>(() => VelesObservation.Create(new("archive"), Json(new { page = 0, totalPages = 2 })));
+        Assert.Throws<InvalidDataException>(() => VelesObservation.Create(new("tests", Page: 2), Json(new { page = 1, items = new[] { 1 } })));
+    }
+
+    [Fact]
+    public void EffectiveParametersAndInactiveStructureAreCanonical()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var form = new Simulator.Contracts.Studies.Conditions("ATOMUSDT", "LONG", start, start.AddHours(1), 100, 10000, 1, 0, 1, 10, 20);
+        var scenario = new Scenario("synthetic", "v1", form.Symbol, form.Side, start, form.End, form.Capital,
+            0.0001m, 0.0002m, 0.0001m, 0, 0, 0, 0, 1, 0.001m, 0.1m, 0.005m, 0.1m, 0.2m, 0.3m, 0.4m, 0, false, null, null);
+        var options = new ReplayOptions(100, 1, 0, 0, 0.04, Exit: "partial")
+        {
+            PartialExit = new([new(0.01, 0.5), new(0.03, 0.5)]),
+        };
+        var trial = new StrategyTrial("a", "H1", 7, true, 12, 3, 0, 0.001m, options, new(SignalScheduleMode.UnionCloses, new([])));
+        var baseline = trial.Normalize(form, scenario);
+        Assert.Equal(baseline, (trial with { Filter = false, Scale = "H4", Period = 23, Window = 3 }).Normalize(form, scenario));
+        Assert.Equal(new[] { 0.009m, 0.011m }, baseline.Neighbours().Select(n => (decimal)n.Variant.Options.PartialExit!.Takes[0].Offset));
+        var signal = (trial with { Options = options with { Exit = "signal", PartialExit = null, SignalTakeThreshold = 0.02 } })
+            .Normalize(form, scenario);
+        Assert.Equal(new[] { 0.019m, 0.021m }, signal.Neighbours().Select(n => (decimal)n.Variant.Options.SignalTakeThreshold!.Value));
+        Assert.Equal(0.01, baseline.Options.PartialExit!.Takes[0].Offset);
+    }
+
+    [Fact]
     public void SnapshotSurvivesRestartAndRejectsTampering()
     {
         using var server = new ControlledVeles();
-        var catalog = VelesCatalog.Parse("a", "ATOMUSDT", server.Catalog());
+        var catalog = VelesCatalog.Parse("a", "ATOMUSDT", server.Catalog(), ControlledVeles.Modes);
         var board = new SearchBoard([]) { Catalog = catalog };
         server.Max = 30;
-        var next = VelesCatalog.Parse("b", "ATOMUSDT", server.Catalog());
+        var next = VelesCatalog.Parse("b", "ATOMUSDT", server.Catalog(), ControlledVeles.Modes);
         var original = SearchBoard.Read(board.Encode()).Catalog!;
         Assert.True(original.Valid("a", "ATOMUSDT"));
         Assert.False(original.Valid("b", "ATOMUSDT"));

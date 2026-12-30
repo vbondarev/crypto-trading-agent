@@ -5,7 +5,7 @@ namespace Simulator.WebApi.Integrations;
 
 internal static class VelesCatalog
 {
-    internal static VelesSnapshot Parse(string id, string market, JsonElement data)
+    internal static VelesSnapshot Parse(string id, string market, JsonElement data, string[] modes)
     {
         var format = data.GetProperty("format");
         var operation = format.GetProperty("operation").GetString()!;
@@ -53,6 +53,6 @@ internal static class VelesCatalog
         {
             throw new InvalidDataException();
         }
-        return VelesSnapshot.Create(id, market, rules.Values.ToArray(), signals);
+        return VelesSnapshot.Create(id, market, rules.Values.ToArray(), signals, modes);
     }
 }

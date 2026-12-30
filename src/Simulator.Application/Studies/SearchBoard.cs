@@ -3,6 +3,9 @@ namespace Simulator.Application.Studies;
 internal sealed record SearchBoard(Assignment[] Jobs)
 {
     public VelesSnapshot? Catalog { get; init; }
+    public string? Evidence { get; init; }
+    public string? CatalogKey { get; init; }
+    public DateTimeOffset? SnapshotTime { get; init; }
     public string? Gap { get; init; }
     public bool AwaitingAnalyst { get; init; }
 
@@ -35,6 +38,6 @@ internal sealed record SearchBoard(Assignment[] Jobs)
             ? j with { Phase = SearchPhase.Running } : j).ToArray() };
     }
 
-    internal SearchBoard Cancel() => this with { Jobs = Jobs.Select(j => j.Active
+    internal SearchBoard Cancel() => this with { Jobs = Jobs.Select(j => j.Active || j.Phase == SearchPhase.Waiting
         ? j with { Phase = SearchPhase.Cancelled, Pending = null, Reason = "Отменено пользователем" } : j).ToArray() };
 }

@@ -5,6 +5,7 @@ namespace Simulator.Postgres.Tests;
 
 internal sealed class ControlledVeles : HttpMessageHandler
 {
+    internal static string[] Modes => ["SIMPLE", "profit.SINGLE", "stopLoss.indent"];
     internal int Calls;
     internal bool Denied;
     internal bool Loop;
@@ -63,7 +64,16 @@ internal sealed class ControlledVeles : HttpMessageHandler
             {
                 return new
                 {
-                    tools = Names.Select(name => new { name, inputSchema = new { type = "object",
+                    tools = Names.Append("preview_dca_bot_orders").Select(name => new { name,
+                        inputSchema = name == "preview_dca_bot_orders" ? (object)new
+                        {
+                            properties = new { request = new { properties = new
+                            {
+                                settings = new { properties = new { type = new { @const = "SIMPLE" }, orders = new { } } },
+                                profit = new { properties = new { type = new { @const = "SINGLE" }, percent = new { } } },
+                                stopLoss = new { properties = new { indent = new { } } },
+                            } } },
+                        } : new { type = "object",
                         properties = new { id = new { }, page = new { }, size = new { }, groupId = new { }, profitType = new { } } } }),
                     nextCursor = Loop ? "again" : null,
                 };
@@ -75,8 +85,9 @@ internal sealed class ControlledVeles : HttpMessageHandler
             {
                 "list_bot_conditions" => Catalog(),
                 "get_backtest" => new { id = 42, status = "FINISHED", settings = new { leverage = 2 } },
-                "get_backtest_statistics" => new { netProfit = 881177, secret = "PRIVATE", connectionId = 999 },
-                "list_backtests" => new { items = new[] { new { id = 42, status = "RUNNING", profit = 999 } },
+                "get_backtest_statistics" => new { id = 42, netProfit = 881177, secret = "PRIVATE", connectionId = 999 },
+                "get_group_backtest_statistics" => new { groupId = input.GetProperty("arguments").GetProperty("groupId").GetString(), results = new[] { new { roi = 8 } } },
+                "search_backtest_archive" or "list_presets" or "list_backtests" => new { items = new[] { new { id = 42, status = "RUNNING", profit = 999 } },
                     page = input.GetProperty("arguments").GetProperty("page").GetInt32(), totalPages = 2 },
                 _ => new { id = 42, key = "CONTROL", secret = "PRIVATE" },
             };
