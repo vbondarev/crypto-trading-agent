@@ -44,11 +44,7 @@ internal sealed class TrialReplay(HistoricalData data, Scenario scenario, Struct
             Filter(form, trial, window, schedule, start, end, token);
         var risk = new SelectionRisk(form, scenario, trial);
         var report = ReplayEngine.RunReport(input, new((double)scenario.ServiceCap, (double)scenario.ServiceShare),
-            minute =>
-            {
-                token.ThrowIfCancellationRequested();
-                risk.Mark(minute);
-            }, risk.Observe);
+            _ => token.ThrowIfCancellationRequested(), risk.Observe);
         var replay = report.Replay;
         var stats = report.Statistics;
         // Издержки исполнения уже в ценах. Чистый результат открытой позиции выводится отдельно.
@@ -59,7 +55,19 @@ internal sealed class TrialReplay(HistoricalData data, Scenario scenario, Struct
         var trades = replay.Trades;
         var i = 0;
         var allocated = 0m;
-        var paid = new Dictionary<(int, int), decimal>();
+        // Минуты ядра до сервисного сбора. Используем те же начисления, что и итог, без переноса
+        // будущих расходов в прошлое. Месячный лимит сбрасывается в UTC, уплаченная сумма остаётся.
+        var accruedService = 0m;
+        var closed = 0;
+        foreach (var minute in replay.Minutes)
+        {
+            token.ThrowIfCancellationRequested();
+            while (closed < trades.Count && trades[closed].ExitMs <= minute.TimeMs)
+            {
+                accruedService += (decimal)report.Trades[closed++].ServiceFee;
+            }
+            risk.Mark(minute, accruedService);
+        }
         foreach (var (from, until, _) in months)
         {
             var part = 0m;
@@ -69,12 +77,7 @@ internal sealed class TrialReplay(HistoricalData data, Scenario scenario, Struct
             {
                 var t = trades[i++];
                 worst = Math.Max(worst, (decimal)report.Trades[i - 1].TradeMpu);
-                var stamp = DateTimeOffset.FromUnixTimeMilliseconds(t.ExitMs);
-                var key = (stamp.Year, stamp.Month);
-                var due = Math.Min(scenario.ServiceCap - paid.GetValueOrDefault(key),
-                    scenario.ServiceShare * Math.Max(0, (decimal)t.PricePnl));
-                paid[key] = paid.GetValueOrDefault(key) + due;
-                part += (decimal)(t.Net - t.Funding) - due;
+                part += (decimal)(t.Net - t.Funding) - (decimal)report.Trades[i - 1].ServiceFee;
             }
             var flows = data.Funding.Keys.Where(t => t >= from.ToUnixTimeMilliseconds() && t < until.ToUnixTimeMilliseconds());
             foreach (var time in flows)
@@ -92,8 +95,8 @@ internal sealed class TrialReplay(HistoricalData data, Scenario scenario, Struct
         }
         return new(net, 100m * net / form.Deposit / months.Sum(m => m.Weight),
             100m * (decimal)stats.TradeMpu / form.Deposit, (decimal)(replay.Fees + stats.ServiceFee),
-            (decimal)replay.Funding, trades.Count, (decimal)stats.EquityDrawdown,
-            (decimal)(replay.Position?.Net ?? 0), (decimal)(replay.Position?.Quantity ?? 0), risk.Evidence(report), [.. rows]);
+            (decimal)replay.Funding, trades.Count, risk.EquityDrawdown,
+            (decimal)(replay.Position?.Net ?? 0), (decimal)(replay.Position?.Quantity ?? 0), risk.Evidence(trades.Count, (decimal)stats.MaxNotional), [.. rows]);
     }
 
     private PreparedReplay Filter(Conditions form, StrategyTrial trial, HistoryWindow window, ScheduledReplaySignals schedule,

@@ -39,5 +39,5 @@ internal sealed record SearchBoard(Assignment[] Jobs)
     }
 
     internal SearchBoard Cancel() => this with { Jobs = Jobs.Select(j => j.Active || j.Phase == SearchPhase.Waiting
-        ? j with { Phase = SearchPhase.Cancelled, Pending = null, Reason = "Отменено пользователем" } : j).ToArray() };
+        ? j with { Phase = SearchPhase.Cancelled, Pending = null, RetryReservationAt = null, Reason = "Отменено пользователем" } : j).ToArray() };
 }

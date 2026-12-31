@@ -4,6 +4,7 @@ internal sealed record Assignment(Guid Id, Proposal Proposal, SearchPhase Phase 
 {
     public string? Reason { get; init; }
     public string? Comparison { get; init; }
+    public DateTimeOffset? RetryReservationAt { get; init; }
     public string? Pending { get; init; }
     public string? Exclusion { get; init; }
     public bool Offered { get; init; }

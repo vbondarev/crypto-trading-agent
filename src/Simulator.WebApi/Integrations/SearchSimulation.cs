@@ -53,7 +53,9 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
         return source;
     }
 
-    internal async Task<bool> Check(Research run, StrategyJob job, Assignment assignment, StrategyTrial candidate,
+    internal enum CheckResult { Unsupported, Processed, Pending }
+
+    internal async Task<CheckResult> Check(Research run, StrategyJob job, Assignment assignment, StrategyTrial candidate,
         ScopedOperation<IStrategyRegistry> registry, CancellationToken token)
     {
         var form = run.Conditions;
@@ -79,7 +81,7 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException or NotSupportedException)
         {
-            return false;
+            return CheckResult.Unsupported;
         }
         var configuration = JsonSerializer.Serialize(trial, Json);
         var rules = JsonSerializer.Serialize(new { trial.Options, trial.Signals }, Json);
@@ -91,10 +93,10 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
         var idea = new StrategyIdea(trial.Name, assignment.Proposal.Idea, [step], trial.ParentId, trial.Change);
         var terms = new CalculationTerms("1m", source.Version, "full-candle:" + Number(trial.Step),
             "research-1:" + conditions, profile.Taker * 100, profile.Slippage * 100);
-        var lease = await registry.Run(s => s.ReserveAsync(job, new(idea, terms), token));
-        if (lease == null)
+        var reservation = await registry.Run(s => s.ReservePendingAsync(job, new(idea, terms), token));
+        if (reservation.Lease is not { } lease)
         {
-            return true;
+            return reservation.OwnPending ? CheckResult.Pending : CheckResult.Processed;
         }
 
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -126,7 +128,7 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
             {
                 throw new InvalidOperationException("Не удалось подтвердить результат.");
             }
-            return true;
+            return CheckResult.Processed;
         }
         catch
         {

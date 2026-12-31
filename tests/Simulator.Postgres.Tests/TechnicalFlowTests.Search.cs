@@ -260,6 +260,38 @@ public sealed partial class TechnicalFlowTests
         await Drain();
         var old = await browser.GetFromJsonAsync<JsonElement>(endpoint, token);
         Assert.Equal(1, old.GetProperty("jobs")[0].GetProperty("count").GetInt32());
+        if (count == 3)
+        {
+            // Воспроизводим сохранённую заявку и аренду на момент падения процесса после сборки.
+            var card = old.GetProperty("jobs")[0].GetProperty("passed")[0].GetProperty("card");
+            var id = card.GetProperty("attempt").GetGuid();
+            var board = SearchBoard.Read(run.SearchState!);
+            var pending = card.GetProperty("configuration").GetString();
+            board.Jobs[0] = jobs[0] with { Phase = SearchPhase.Running, Pending = pending, Comparison = "baseline" };
+            await using var admin = new ResearchDb(OwnerConnection);
+            await admin.StrategyAttempts.Where(a => a.Id == id).ExecuteUpdateAsync(set => set
+                .SetProperty(a => a.Completed, false).SetProperty(a => a.FinishedAt, (DateTime?)null)
+                .SetProperty(a => a.Outcome, (string?)null), token);
+            var flow = app.Services.GetRequiredService<SearchFlow>();
+            var waiting = await flow.Step(run with { SearchState = board.Encode(), Active = true }, token);
+            var held = SearchBoard.Read(waiting.SearchState!);
+            Assert.Equal(pending, held.Jobs[0].Pending);
+            Assert.Equal(0, held.Jobs[0].Turn);
+            Assert.NotNull(held.Jobs[0].RetryReservationAt);
+            Assert.Equal(SearchPhase.Cancelled, held.Cancel().Jobs[0].Phase);
+            Assert.Equal(1, await admin.StrategyAttempts.CountAsync(token));
+            await admin.StrategyAttempts.Where(a => a.Id == id)
+                .ExecuteUpdateAsync(set => set.SetProperty(a => a.ExpiresAt, a => a.StartedAt), token);
+            held.Jobs[0] = held.Jobs[0] with { RetryReservationAt = DateTimeOffset.UnixEpoch };
+            var resumed = await flow.Step(waiting with { SearchState = held.Encode() }, token);
+            var done = SearchBoard.Read(resumed.SearchState!).Jobs[0];
+            Assert.Null(done.Pending);
+            Assert.Equal(1, done.Turn);
+            Assert.Equal(1, await admin.StrategyAttempts.CountAsync(a => a.Completed, token));
+            Assert.Equal(2, await admin.StrategyAttempts.CountAsync(token));
+            old = await browser.GetFromJsonAsync<JsonElement>(endpoint, token);
+            Assert.Equal(1, old.GetProperty("jobs")[0].GetProperty("count").GetInt32());
+        }
         if (inspect)
         {
             foreach (var query in new VelesQuery[] { new("archive"), new("group", Group: Guid.NewGuid()), new("statistics", 42) })

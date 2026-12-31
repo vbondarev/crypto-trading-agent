@@ -181,6 +181,17 @@ public sealed class StrategyRegistryTests : TestDatabase
         var live = await store.ReserveAsync(job, Candidate(5), token);
         Assert.NotNull(live);
         Assert.True(await store.RenewAsync(job, live.AttemptId, token));
+        await using (var reopened = new ResearchDb(Connection))
+        {
+            var restarted = new StrategyRegistry(reopened);
+            var same = await restarted.ReservePendingAsync(job, Candidate(5), token);
+            Assert.True(same.OwnPending);
+            Assert.Null(same.Lease);
+            Assert.False((await restarted.ReservePendingAsync(job with { Agent = "other" }, Candidate(5), token)).OwnPending);
+            Assert.False((await restarted.ReservePendingAsync(job, Candidate(5) with
+                { Terms = Terms with { Rules = "changed" } }, token)).OwnPending);
+            Assert.False((await restarted.ReservePendingAsync(job, Candidate(), token)).OwnPending);
+        }
         var after = await db.StrategyAttempts.AsNoTracking().SingleAsync(a => a.Id == live.AttemptId, token);
         Assert.True(after.ExpiresAt > live.ExpiresAt);
         var info = new ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true };

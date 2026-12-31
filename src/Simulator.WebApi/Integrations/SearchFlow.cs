@@ -84,8 +84,15 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
             return run with { SearchState = dispatched.Encode(), Action = "Исполнители проверяют гипотезы" };
         }
 
+        var now = DateTimeOffset.UtcNow;
+        bool Runnable(Assignment j) => j.Phase == SearchPhase.Running &&
+            (j.RetryReservationAt == null || j.RetryReservationAt <= now);
+        if (board.Jobs.Any(j => j.Active) && !board.Jobs.Any(Runnable))
+        {
+            return run;
+        }
         var saved = await registry.Run(s => Reports(s, access.Owner, run, token));
-        var tasks = board.Jobs.Select(j => j.Phase == SearchPhase.Running
+        var tasks = board.Jobs.Select(j => Runnable(j)
             ? Advance(run, access, j, saved.Where(r => r.Agent == j.Id).ToArray(), token)
             : Task.FromResult(j));
         var next = board with { Jobs = await Task.WhenAll(tasks) };
@@ -119,11 +126,16 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
             if (job.Pending != null)
             {
                 var candidate = JsonSerializer.Deserialize<StrategyTrial>(job.Pending, SearchSimulation.Json)!;
-                var supported = await simulation.Check(run, new(access.Owner, Guid.Parse(run.Id), job.Id.ToString("N")),
+                var outcome = await simulation.Check(run, new(access.Owner, Guid.Parse(run.Id), job.Id.ToString("N")),
                     job, candidate, registry, token);
+                if (outcome == SearchSimulation.CheckResult.Pending)
+                {
+                    return job with { RetryReservationAt = DateTimeOffset.UtcNow.AddSeconds(5) };
+                }
+                var supported = outcome == SearchSimulation.CheckResult.Processed;
                 return job with
                 {
-                    Pending = null, Turn = job.Turn + 1, Offered = job.Offered || supported,
+                    Pending = null, RetryReservationAt = null, Turn = job.Turn + 1, Offered = job.Offered || supported,
                     Exclusion = supported ? null : "Проверьте границы Veles и этапы. Для SIMPLE опустите grid, для остальных сумма долей равна 1. Add только при сетке SIGNAL, Stop вместе с SignalStop, Exit несовместим с partial.",
                 };
             }

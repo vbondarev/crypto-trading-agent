@@ -88,6 +88,27 @@ public sealed class SearchTests
         Assert.Equal(2, WebApi.Integrations.SearchSimulation.Seasons(form with { End = start.AddMonths(16) }, start.AddYears(-3)).Count());
     }
 
+    [Fact]
+    public void AccruedServiceChangesMarginAndHistoricalLimitOnlyFromPayment()
+    {
+        var scenario = new Scenario("synthetic", "1", Form.Symbol, Form.Side, Form.Start, Form.End, 1000,
+            0, 0, 0, 10, 0.1m, 0, 0, 0, 0, 0, 0.005m, 0.1m, 0.2m, 0.3m, 0.4m, 0, false, null, null);
+        var trial = new StrategyTrial("fee", "M15", 3, false, 14, 1, 0, 0.001m,
+            new ReplayOptions(100, 1, 0, 0, 0.01, Stop: 0.01), new(SignalScheduleMode.UnionCloses, new([])));
+        var risk = new SelectionRisk(Form, scenario, trial);
+        risk.Mark(new(60000, 0, 0, 0, 100), 0);
+        Assert.Null(risk.Evidence(1, 300).Check(Form));
+        risk.Mark(new(120000, 0, 0, 0, 100), 10);
+        Assert.Equal(300m / 990m, risk.Evidence(1, 300).Margin);
+        Assert.NotNull(risk.Evidence(1, 300).Check(Form));
+        risk.Mark(new(180000, -139, 0, 0, 100), 10);
+        Assert.False(risk.Evidence(1, 300).HistoricalLimit);
+        Assert.Equal(149m, risk.EquityDrawdown);
+        risk.Mark(new(240000, -140, 0, 0, 100), 10);
+        Assert.True(risk.Evidence(1, 300).HistoricalLimit);
+        Assert.Equal(150m, risk.EquityDrawdown);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(-1)]
