@@ -17,9 +17,14 @@ internal sealed partial class ResearchStore
             return null;
         }
 
+        var state = await First(db, Runs(db, owner).Where(r => r.Id == key), token);
+        if (state == null || state.SearchState == null && (state.Active || state.State != ResearchStatus.MarketReady))
+        {
+            return null;
+        }
         return await (from result in db.MarketResults
                 join run in Runs(db, owner) on result.RunId equals run.Id
-                where run.Id == key && !run.Active && run.Status == "MarketReady" && run.MarketDigest == result.CalculationDigest
+                where run.Id == key && run.Version == state.Version && run.MarketDigest == result.CalculationDigest
                 select result.Snapshot).SingleOrDefaultAsync(token);
     }
 

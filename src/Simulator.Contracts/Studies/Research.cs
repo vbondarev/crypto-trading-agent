@@ -4,6 +4,10 @@ namespace Simulator.Contracts.Studies;
 
 internal sealed record Research(string Id, Conditions Conditions, string InstructionVersion, long Version)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SearchState { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasSearch { get; init; }
     public ComparisonCard? Comparison { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PreviousExposure { get; init; }
@@ -46,7 +50,7 @@ internal sealed record Research(string Id, Conditions Conditions, string Instruc
 
     internal Research Snapshot() => this with
     {
-        Session = null, Statistics = null, Issued = null,
+        SearchState = null, Session = null, Statistics = null, Issued = null,
         PreviousExposure = ApiVersion == ResearchContract.ApiVersion ? PreviousExposure : null,
         Explorations = ApiVersion == ResearchContract.ApiVersion ? [] : null,
     };

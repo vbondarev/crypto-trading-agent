@@ -80,7 +80,9 @@ public sealed class ReplayStatisticsTests
         var replay = new SeriesResult("LONG", trades, [], open, 12, realized, realized + open.Net,
             [new(february + 60_000, realized + open.Net, realized, 1, 130)], 0, 0);
 
-        var statistics = collector.Complete(input, replay, new(3, .2)).Statistics;
+        var report = collector.Complete(input, replay, new(3, .2));
+        var statistics = report.Statistics;
+        Assert.Equal(new double[] { 2, 0, 1, 1 }.Take(count), report.Trades.Select(t => t.ServiceFee));
 
         Assert.Equal(expectedFee, statistics.ServiceFee, 10);
         Assert.Equal(replay.TotalNet - expectedFee, statistics.EconomicNet, 10);

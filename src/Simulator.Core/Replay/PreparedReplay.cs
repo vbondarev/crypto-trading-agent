@@ -170,6 +170,12 @@ public sealed class PreparedReplay
 
     private static void ValidateOptions(InstrumentRules instrument, ReplayOptions options)
     {
+        ValidateOptions(options);
+        ValidateInstrument(instrument);
+    }
+
+    public static void ValidateOptions(ReplayOptions options)
+    {
         if (options.Calculation is not ("Full Candle" or "Candle" or "Tick Data") || options.Side is not ("LONG" or "SHORT")
             || options.Exit is not ("fixed" or "signal" or "partial" or "reference"))
         {
@@ -199,20 +205,9 @@ public sealed class PreparedReplay
             throw new ArgumentException("Недопустимое смещение первого ордера.", nameof(options));
         }
 
-        if (instrument.PriceScale is < 0 or > 15)
-        {
-            throw new ArgumentException("Недопустимая точность цены.", nameof(instrument));
-        }
-
         if (options.Grid is { } grid)
         {
             ValidateGrid(grid);
-        }
-
-        if (instrument.PriceTick <= 0 || instrument.PriceTick.Scale > 15 || !Positive(instrument.QuantityStep)
-            || !NonNegative(instrument.MinimumQuantity) || !NonNegative(instrument.MinimumNotional))
-        {
-            throw new ArgumentException("Некорректные шаги или биржевые минимумы.", nameof(instrument));
         }
 
         if (!double.IsFinite(options.Slippage) || !double.IsFinite(options.Reinvest) || options.Reinvest is < 0 or > 1)
@@ -224,6 +219,20 @@ public sealed class PreparedReplay
             || !NonNegative(options.MakerFee) || !NonNegative(options.TakerFee) || !NonNegative(options.TakeProfit))
         {
             throw new ArgumentException("Некорректный бюджет, плечо, комиссия или тейк.", nameof(options));
+        }
+    }
+
+    private static void ValidateInstrument(InstrumentRules instrument)
+    {
+        if (instrument.PriceScale is < 0 or > 15)
+        {
+            throw new ArgumentException("Недопустимая точность цены.", nameof(instrument));
+        }
+
+        if (instrument.PriceTick <= 0 || instrument.PriceTick.Scale > 15 || !Positive(instrument.QuantityStep)
+            || !NonNegative(instrument.MinimumQuantity) || !NonNegative(instrument.MinimumNotional))
+        {
+            throw new ArgumentException("Некорректные шаги или биржевые минимумы.", nameof(instrument));
         }
     }
 

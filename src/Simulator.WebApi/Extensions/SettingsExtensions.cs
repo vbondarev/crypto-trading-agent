@@ -12,6 +12,8 @@ internal static class WebSettings
         services.StartupOptions<StructureOptions>().Bind(settings.GetSection("Structure"), o => o.ErrorOnUnknownConfiguration = true)
             .Validate(o => o.Reversals.SequenceEqual(StructureOptions.TurnGrid), "Для v7 нужны пороги разворота 0,5 / 1 / 2 / 3 / 5% по порядку.")
             .Validate(o => o.Valid, "Structure — проверьте масштабы, окно, период, множитель и непустые списки различных положительных допусков, глубин, целых горизонтов, расстояний и пар весов.");
+        services.StartupOptions<SearchSettings>().Bind(settings.GetSection("Research"), o => o.ErrorOnUnknownConfiguration = true)
+            .Validate(o => o.Parallelism > 0, "Research:Parallelism должен быть положительным.");
         AddCoordinatorOptions(services, settings);
         AddWorkerOptions(services, settings);
         AddCacheOptions(services, settings, environment);

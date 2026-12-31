@@ -173,8 +173,13 @@ internal sealed class ReplayStatisticsCollector
             var utc = DateTimeOffset.FromUnixTimeMilliseconds(trade.ExitMs);
             var month = (utc.Year, utc.Month);
             var paid = billed.GetValueOrDefault(month);
-            billed[month] = paid + Math.Min(Math.Max(0, options.MonthlyCapUsdt - paid),
+            var charge = Math.Min(Math.Max(0, options.MonthlyCapUsdt - paid),
                 options.PositiveGrossShare * Math.Max(0, trade.PricePnl));
+            billed[month] = paid + charge;
+            if (charge != 0)
+            {
+                trades[i] = trades[i] with { ServiceFee = charge };
+            }
         }
 
         var sum = new CompensatedSum();

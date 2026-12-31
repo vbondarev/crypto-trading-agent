@@ -1,5 +1,5 @@
 param([switch]$SyntheticContext)
-$staticFiles = 'index.html','site.css','demo.js','research.js'
+$staticFiles = 'index.html','site.css','demo.js','research.js','search.js'
 $seedFiles = @(foreach ($entry in git ls-files --stage -- 'src/Simulator.Migrator/Seed/') {
     if ($entry -cnotmatch '^100644 [0-9a-f]+ 0\tsrc/Simulator\.Migrator/(Seed/[a-z][a-z0-9_]*\.json)\z') {
         throw 'Unexpected seed path or file type'

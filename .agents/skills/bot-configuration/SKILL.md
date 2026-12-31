@@ -112,6 +112,8 @@ For each mode, record the minimum and the counts formed, passed screening after 
 
 ### Historical finalist selection
 
+For Landing S03 [#261](https://github.com/vbondarev/crypto-trading-agent/issues/261), apply items 1–3 below using all three inclusive form thresholds. Apply the one-parameter sensitivity calculation in item 5 before admission, using the form ceiling. Undefined mandatory results stay unranked. Order eligible candidates by descending realized selection Net after costs. Freeze up to three per selected hypothesis with stable identifier tie breaking and equal ranks. Merge all finalists without an overall cap. Reuse unchanged settings on the full preceding interval and equivalent calendar periods in prior years. Report separately. No prospective validation claim. The following legacy orchestration and items 4–6 apply only to the standalone parallel workflow.
+
 For background on the proposed validation scenarios, see [clean start and state carryover](../../../docs/historical-research/methodology.md#5-заморозка-и-независимая-проверка).
 
 Use this rule for complete Veles configurations (entry, order mode, grid, exit and protection) after the intermediate comparisons above. For parallel research follow the [coordinator](../../../docs/prompts/historical-research/coordinator.md) and [worker](../../../docs/prompts/historical-research/worker.md) instructions. Record the effective thresholds before selection. Defaults are inclusive and configurable. Compare unrounded values, including month fractions.
