@@ -116,6 +116,38 @@ public sealed class StrategyRegistryTests : TestDatabase
     }
 
     [Fact]
+    public async Task LegacyAdmissionIsNotAnExecutionChange()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var job = await CreateAsync(token);
+        var other = await CreateAsync(token, "two");
+        var longer = await CreateAsync(token, days: 2);
+        await using var left = new ResearchDb(Connection);
+        await using var right = new ResearchDb(Connection);
+        var store = new StrategyRegistry(left);
+        var second = new StrategyRegistry(right);
+        StrategyCandidate WithEngine(string version) => Candidate() with { Terms = Terms with { EngineVersion = version } };
+        var current = WithEngine("research-1");
+        foreach (var source in new[] { 'A', 'B' })
+        {
+            await CheckAsync(store, job, WithEngine("research-1:" + new string(source, 64)), Passed, token);
+        }
+        var parallel = await Task.WhenAll(store.ReserveAsync(job, current, token), second.ReserveAsync(job, current, token));
+        Assert.All(parallel, lease => Assert.Null(lease));
+        Assert.Equal(2, await left.StrategyAttempts.CountAsync(token));
+        Assert.Equal(2, (await store.ArchiveAsync(job.Owner, token)).SelectMany(x => x.Cards).Count());
+        await CheckAsync(store, longer, current, Passed, token);
+        await CheckAsync(store, job, current with { Terms = current.Terms with { FeePercent = 1 } }, Passed, token);
+        await CheckAsync(store, other, current, Passed, token);
+
+        var busy = Candidate(2) with { Terms = Terms with { EngineVersion = "research-1:" + new string('C', 64) } };
+        Assert.NotNull(await store.ReserveAsync(job, busy, token));
+        var pending = busy with { Terms = current.Terms };
+        Assert.True((await second.ReservePendingAsync(job, pending, token)).OwnPending);
+        Assert.False((await second.ReservePendingAsync(job with { Agent = "another" }, pending, token)).OwnPending);
+    }
+
+    [Fact]
     public async Task NewConditionsCheckSameVersionAndRetainOriginal()
     {
         var token = TestContext.Current.CancellationToken;

@@ -53,7 +53,7 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
         return source;
     }
 
-    internal enum CheckResult { Unsupported, Processed, Pending }
+    internal sealed record CheckResult(bool Pending = false, string? Reason = null);
 
     internal async Task<CheckResult> Check(Research run, StrategyJob job, Assignment assignment, StrategyTrial candidate,
         ScopedOperation<IStrategyRegistry> registry, CancellationToken token)
@@ -62,17 +62,12 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
         var source = await Pinned(run, token);
         var profile = source.Scenario;
         StrategyTrial trial;
-        var catalog = SearchBoard.Read(run.SearchState!).Catalog ?? throw new InvalidDataException();
-        if (!catalog.Valid(run.Id, form.Symbol))
-        {
-            throw new InvalidDataException();
-        }
-        string conditions;
+        var catalog = SearchBoard.Read(run.SearchState!).LocalRules ?? throw new InvalidDataException();
         (string Parameter, decimal Value, StrategyTrial Variant)[] neighbours;
         try
         {
             trial = candidate.Normalize(form, profile);
-            conditions = catalog.Validate(trial);
+            catalog.Validate(trial);
             neighbours = trial.Neighbours().ToArray();
             foreach (var neighbour in neighbours)
             {
@@ -81,7 +76,8 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException or NotSupportedException)
         {
-            return CheckResult.Unsupported;
+            return new(Reason: e is InvalidDataException && e.Message != new InvalidDataException().Message
+                ? e.Message : "Несовместимые параметры стратегии или соседнего варианта.");
         }
         var configuration = JsonSerializer.Serialize(trial, Json);
         var rules = JsonSerializer.Serialize(new { trial.Options, trial.Signals }, Json);
@@ -92,11 +88,11 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
         });
         var idea = new StrategyIdea(trial.Name, assignment.Proposal.Idea, [step], trial.ParentId, trial.Change);
         var terms = new CalculationTerms("1m", source.Version, "full-candle:" + Number(trial.Step),
-            "research-1:" + conditions, profile.Taker * 100, profile.Slippage * 100);
+            CalculationTerms.ResearchEngine, profile.Taker * 100, profile.Slippage * 100);
         var reservation = await registry.Run(s => s.ReservePendingAsync(job, new(idea, terms), token));
         if (reservation.Lease is not { } lease)
         {
-            return reservation.OwnPending ? CheckResult.Pending : CheckResult.Processed;
+            return new(reservation.OwnPending);
         }
 
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -115,7 +111,7 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
                 value.Net, value.Monthly, value.Mpu, value.Fees, value.Funding, profile.Slippage * 100, value.Trades,
                 value.Risk.Check(form), probes)
             {
-                Risk = value.Risk, Evidence = source.Version, EquityDrawdown = value.EquityDrawdown,
+                RulesVersion = catalog.Version, Risk = value.Risk, Evidence = source.Version, EquityDrawdown = value.EquityDrawdown,
                 OpenQuantity = value.OpenQuantity, Floating = value.Floating,
             };
             var failure = card.Failure(form);
@@ -128,7 +124,7 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
             {
                 throw new InvalidOperationException("Не удалось подтвердить результат.");
             }
-            return CheckResult.Processed;
+            return new();
         }
         catch
         {

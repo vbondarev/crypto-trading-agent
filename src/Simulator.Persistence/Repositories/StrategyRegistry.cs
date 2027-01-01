@@ -115,6 +115,20 @@ internal sealed partial class StrategyRegistry(ResearchDb db, ILogger<StrategyRe
                 {
                     return (new(null), "Duplicate");
                 }
+                bool Legacy(string key, string json) =>
+                    JsonSerializer.Deserialize<CalculationTerms>(json) is { } previous &&
+                    candidate.Terms.MatchesLegacy(source.Form, key, previous);
+                if (candidate.Terms.EngineVersion == CalculationTerms.ResearchEngine)
+                {
+                    var history = attempts.Where(a => a.Completed).Select(a => new { a.ConditionsKey, a.Terms });
+                    await foreach (var row in history.AsAsyncEnumerable().WithCancellation(token))
+                    {
+                        if (Legacy(row.ConditionsKey, row.Terms))
+                        {
+                            return (new(null), "Duplicate");
+                        }
+                    }
+                }
                 var busy = await attempts.SingleOrDefaultAsync(a => a.FinishedAt == null, token);
                 if (busy != null)
                 {
@@ -122,7 +136,8 @@ internal sealed partial class StrategyRegistry(ResearchDb db, ILogger<StrategyRe
                     {
                         // После рестарта не отдаём действующую аренду второму процессу.
                         // Решение о повторном резерве всегда принимает БД под блокировкой аккаунта.
-                        var own = busy.RunId == source.Id && busy.Agent == job.Agent && busy.ConditionsKey == terms;
+                        var own = busy.RunId == source.Id && busy.Agent == job.Agent &&
+                            (busy.ConditionsKey == terms || Legacy(busy.ConditionsKey, busy.Terms));
                         return (new(null, own), "Busy");
                     }
                     busy.FinishedAt = busy.ExpiresAt;

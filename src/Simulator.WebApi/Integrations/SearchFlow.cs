@@ -4,7 +4,7 @@ using static Simulator.Application.Studies.StrategySearch;
 namespace Simulator.WebApi.Integrations;
 
 internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, IServiceScopeFactory scopes,
-    VelesReader veles, SearchModel model, SearchSimulation simulation, SearchSettings settings, ILogger<SearchFlow> logger)
+    SearchModel model, SearchSimulation simulation, SearchSettings settings, ILogger<SearchFlow> logger)
 {
     private readonly ScopedOperation<IStrategyRegistry> registry = new(scopes);
 
@@ -22,36 +22,12 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
         {
             return Finish(run, board?.Cancel() ?? new([]), "Проверка отменена");
         }
-        if (board?.Catalog == null || board.CatalogKey != board.Catalog.Fingerprint ||
-            !board.Catalog.Valid(run.Id, run.Conditions.Symbol))
+        board = (board ?? new SearchBoard([]) { AwaitingAnalyst = true }).Pin(run.Id, run.Conditions.Symbol);
+        if (board.Gap == SearchBoard.MissingRules)
         {
-            board ??= new([]) { AwaitingAnalyst = true };
-            try
-            {
-                var data = await veles.Read(run, access, new("catalog"), token);
-                var catalog = VelesCatalog.Parse(run.Id, run.Conditions.Symbol,
-                    data.GetProperty("conditions"), data.GetProperty("modes").Deserialize<VelesLimit[]>()!);
-                if (board.CatalogKey != null || board.Jobs.Length > 0)
-                {
-                    catalog = catalog with
-                    {
-                        Retrieved = board.SnapshotTime ?? throw new InvalidDataException(),
-                        Fingerprint = board.CatalogKey ?? throw new InvalidDataException(),
-                    };
-                    if (!catalog.Valid(run.Id, run.Conditions.Symbol))
-                    {
-                        throw new InvalidDataException();
-                    }
-                }
-                return run with { SearchState = (board with { Catalog = catalog, CatalogKey = catalog.Fingerprint, SnapshotTime = catalog.Retrieved, Gap = null }).Encode(),
-                    Action = "Возможности Veles зафиксированы" };
-            }
-            catch (Exception e) when (!token.IsCancellationRequested)
-            {
-                var reason = VelesReader.Failure(e);
-                return Finish(run, board with { Gap = reason }, reason);
-            }
+            return Finish(run, board, board.Gap);
         }
+        run = run with { SearchState = board.Encode() };
         if (board.AwaitingAnalyst)
         {
             try
@@ -128,15 +104,15 @@ internal sealed class SearchFlow(ScopedOperation<IResearchJournal> journal, ISer
                 var candidate = JsonSerializer.Deserialize<StrategyTrial>(job.Pending, SearchSimulation.Json)!;
                 var outcome = await simulation.Check(run, new(access.Owner, Guid.Parse(run.Id), job.Id.ToString("N")),
                     job, candidate, registry, token);
-                if (outcome == SearchSimulation.CheckResult.Pending)
+                if (outcome.Pending)
                 {
                     return job with { RetryReservationAt = DateTimeOffset.UtcNow.AddSeconds(5) };
                 }
-                var supported = outcome == SearchSimulation.CheckResult.Processed;
+                var supported = outcome.Reason == null;
                 return job with
                 {
                     Pending = null, RetryReservationAt = null, Turn = job.Turn + 1, Offered = job.Offered || supported,
-                    Exclusion = supported ? null : "Проверьте границы Veles и этапы. Для SIMPLE опустите grid, для остальных сумма долей равна 1. Add только при сетке SIGNAL, Stop вместе с SignalStop, Exit несовместим с partial.",
+                    Exclusion = outcome.Reason,
                 };
             }
 

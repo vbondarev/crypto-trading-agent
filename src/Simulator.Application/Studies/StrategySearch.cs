@@ -41,6 +41,20 @@ internal static class StrategySearch
     internal sealed record CalculationTerms(string Interval, string DataVersion, string Rules, string EngineVersion,
         decimal FeePercent, decimal SlippagePercent)
     {
+        internal const string ResearchEngine = "research-1";
+
+        // #261 добавлял к версии движка SHA-256 применённых правил допуска.
+        // Пересчитываем прежний ключ с ТЕКУЩЕЙ формой, чтобы различать периоды, риск и капитал.
+        internal bool MatchesLegacy(Conditions form, string key, CalculationTerms previous)
+        {
+            const string prefix = ResearchEngine + ":";
+            var version = previous.EngineVersion;
+            return EngineVersion == ResearchEngine && version is not null &&
+                version.Length == prefix.Length + 64 && version.StartsWith(prefix, StringComparison.Ordinal) &&
+                !version.AsSpan(prefix.Length).ContainsAnyExcept("0123456789ABCDEF") &&
+                this == (previous with { EngineVersion = ResearchEngine }) && previous.Fingerprint(form) == key;
+        }
+
         internal string Fingerprint(Conditions form)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(Interval);

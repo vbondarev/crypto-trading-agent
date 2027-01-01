@@ -40,11 +40,11 @@ internal sealed class SearchModel(IHttpClientFactory clients, BrowserSessions se
         {
             throw new UnauthorizedAccessException();
         }
-        var catalog = SearchBoard.Read(run.SearchState!).Catalog ?? throw new InvalidDataException();
+        var catalog = SearchBoard.Read(run.SearchState!).LocalRules ?? throw new InvalidDataException();
         var context = JsonSerializer.Serialize(new
         {
-            veles = new { catalog.Version, catalog.Modes, catalog.Rules, catalog.Fingerprint, source = VelesSnapshot.Source,
-                mapping = "OPERATION CLOSE, length=period, поля свечи Field, только поддерживаемые индикаторы. Не использовать SIGNAL или PARTNER." },
+            localRules = new { catalog.Version, catalog.Modes, catalog.Rules, catalog.Fingerprint, source = "Локальная модель симулятора",
+                mapping = "OPERATION CLOSE, length=period, поля свечи Field, только поддерживаемые индикаторы. Внешние сигналы не поддерживаются. SIGNAL обозначает сетку." },
             run.Id, run.Conditions, run.DataVersion, run.Warning, run.NewsConclusion, run.Conclusion,
             run.MarketDigest, run.TechnicalDigest, run.Statistics!.Verdict, assignment,
         }, ResearchProtocol.Json);
