@@ -3,6 +3,31 @@ namespace Simulator.Application.Studies;
 internal sealed record SearchBoard(Assignment[] Jobs)
 {
     public VelesSnapshot? Catalog { get; init; }
+    public VelesSnapshot? LocalRules { get; init; }
+    public Guid[]? ArchivedJobs { get; init; }
+    internal const string MissingRules = "Не удалось восстановить исходные правила. Архив сохранён.";
+
+    internal SearchBoard Pin(string id, string market)
+    {
+        // Снимок нужен только для происхождения ранее выполненных проверок.
+        var archived = LocalRules == null
+            ? Jobs.Where(j => j.Offered || j.Turn > 0 || j.Phase == SearchPhase.Done).Select(j => j.Id).ToArray()
+            : ArchivedJobs;
+        if (archived is { Length: > 0 } &&
+            (Catalog == null || CatalogKey != Catalog.Fingerprint || !Catalog.ValidArchive(id, market)))
+        {
+            return this with { Gap = MissingRules };
+        }
+
+        var current = VelesSnapshot.Local(id, market);
+        if (LocalRules != null)
+        {
+            return StrategySearch.Digest(LocalRules) == StrategySearch.Digest(current)
+                ? this : this with { Gap = MissingRules };
+        }
+        return this with { LocalRules = current, ArchivedJobs = archived, Gap = null };
+    }
+
     public string? Evidence { get; init; }
     public string? CatalogKey { get; init; }
     public DateTimeOffset? SnapshotTime { get; init; }

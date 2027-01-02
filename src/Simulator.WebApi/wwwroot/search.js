@@ -1,5 +1,10 @@
+function studyUnavailable(panel) {
+  panel.replaceChildren();
+  panel.textContent='Исследование недоступно для этого профиля.';
+}
+
 // Архив и активное исследование используют одну накопительную выдачу.
-function mountStudySearch(root, initial, command, observe) {
+function mountStudySearch(root, initial, command) {
   let state = initial, page = 0, agent, picked, season = false, busy = false;
   const selected = new Set();
   const text = value => String(value ?? '').replace(/[&<>"']/g, ch =>
@@ -92,6 +97,7 @@ function mountStudySearch(root, initial, command, observe) {
           opts.exit==='signal'?'Порог сигнала '+pct(opts.signalTakeThreshold*100):'Цель '+pct(opts.takeProfit*100))+' · Стоп '+pct(opts.stop==null?null:opts.stop*100))
         + fact('Исполнение',number(c.trades)+' сделок · '+number(c.fees)+' USDT сборов')+'</div>'
         + `<details data-detail="${c.attempt}"><summary>Условия и расчёт</summary><div class="facts">`
+        + fact('Правила',text(c.rulesVersion||state.catalog?.version||'Версия неизвестна'))
         + fact('Попытка',text(c.attempt))+fact('Версия',text(c.version))+fact('Срез',text(c.evidence))
         + fact('Финансирование, USDT',money(c.funding))+fact('Проскальзывание',pct(c.slippage))
         + fact('Просадка Equity, USDT',number(c.equityDrawdown))+fact('Открытый объём',number(c.openQuantity))
@@ -108,27 +114,17 @@ function mountStudySearch(root, initial, command, observe) {
     return html + (prior ? history(prior) : '');
   }
 
-  let privateRead;
   function sources() {
-    const c=state.catalog;
-    if(state.gap) return '<div class="box pad"><strong>'+text(state.gap)+'</strong><p>Veles MCP · '+text(c?.retrieved||state.snapshotTime||'время неизвестно')+' · '+text(c?.version||'редакция не подтверждена')+'</p><p>Основание расчёта · '+text(state.evidence||'не закреплено')+'</p><p>Зависимая проверка приостановлена. Отчёт исследования сохранён.</p><button data-retry>Повторить</button> <button data-dismiss>Отменить</button></div>';
-    if(!c) return '';
-    const options={signals:'Доступные сигналы',templates:'Настройки',conditions:'Шаблоны условий',presets:'Пресеты',preset:'Настройки пресета',bot:'Настройки бота',tests:'Мои бэктесты',test:'Параметры бэктеста',statistics:'Результат после издержек',group:'Группа',archive:'Обезличенный архив',exchanges:'Биржи'};
-    return '<details data-detail="veles" class="box pad"><summary>Veles · '+text(c.version)+' · '+text(c.retrieved)+'</summary>'
-      +'<p>'+text(c.source)+' · '+text(c.valid?c.fingerprint:'Снимок повреждён')+'</p><p class="minor">Документация · '+text(c.documents)+'</p>'
-      +'<h3>Отдельное сопоставление</h3><p>Внешние результаты не участвуют в подборе. Сверяйте рынок, период, единицы, модель исполнения и комиссии.</p>'
-      +'<label>Данные <select data-source>'+Object.entries(options).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select></label> '
-      +'<label hidden data-object>ID <input autocomplete="off"></label> <label hidden data-offset>Страница с 0 <input type="number" value="0" min="0"></label> '
-      +'<button data-read>Получить</button> <button data-read data-compare>Передать агенту для сопоставления</button><pre data-response aria-live="polite"></pre></details>';
-  }
-  function clearObservation() {
-    privateRead?.abort();
-    privateRead=null;
-    const output=root.querySelector('[data-response]');
-    if(output) output.textContent='';
+    const local=state.localVersion ? '<p>Правила симулятора · '+text(state.localVersion)+'</p>' : '';
+    const archive=state.catalog ? '<details data-detail="archive"><summary>Источник прежних расчётов</summary><p>'
+      +text(state.catalog.source)+' · '+text(state.catalog.version)+' · '+text(state.catalog.retrieved)+'</p><p>'
+      +text(state.catalog.valid?state.catalog.fingerprint:'Снимок повреждён')+'</p></details>' : '';
+    if(state.unavailable) return archive+'<p role="status">'+text(state.gap)+'</p>';
+    if(!state.gap) return local+archive;
+    return local+archive+'<div class="box pad"><strong>'+text(state.gap)+'</strong><p>Основание расчёта · '
+      +text(state.evidence||'не закреплено')+'</p><button data-retry>Продолжить</button> <button data-dismiss>Отменить</button></div>';
   }
   function render() {
-    clearObservation();
     const jobs = state.jobs.filter(j=>j.phase!=='Available'), f = state.conditions;
     const expanded = [...root.querySelectorAll('details[open]')].map(el=>el.dataset.detail);
     root.innerHTML = `<div class="ey">Личный архив / Исследование</div><div class="row"><h2>${text(f.symbol)} <span class="ok">${text(f.side)}</span></h2>
@@ -140,13 +136,6 @@ function mountStudySearch(root, initial, command, observe) {
     root.querySelectorAll('details').forEach(el=>{el.open=expanded.includes(el.dataset.detail)});
   }
   root.onchange = event => {
-    if(event.target.matches('[data-source],[data-object] input,[data-offset] input')) {
-      clearObservation();
-      const kind=root.querySelector('[data-source]').value;
-      root.querySelector('[data-object]').hidden=!['bot','test','statistics','group','preset'].includes(kind);
-      root.querySelector('[data-offset]').hidden=!['tests','archive','presets'].includes(kind);
-      return;
-    }
     const id = event.target.dataset.idea;
     if (!id || busy) return;
     if (event.target.checked) selected.add(id); else selected.delete(id);
@@ -157,43 +146,6 @@ function mountStudySearch(root, initial, command, observe) {
     const b = event.target.closest('button');
     if (!b || b.disabled) return;
     const d = b.dataset;
-    if(d.read!==undefined) {
-      clearObservation();
-      const source=root.querySelector('[data-source]'), kind=source.value, out=root.querySelector('[data-response]');
-      const field=root.querySelector('[data-object]'), value=field.querySelector('input').value;
-      const offset=root.querySelector('[data-offset]');
-      const query={kind,page:offset.hidden?0:Number(offset.querySelector('input').value)};
-      if(!field.hidden) query[kind==='group'?'group':'id']=kind==='group'?value:Number(value);
-      const request=privateRead=new AbortController();
-      out.textContent='Получение данных…';
-      try {
-        const result=await observe(query,request.signal,d.compare!==undefined);
-        if(result.current && !await result.current()) throw Error('Доступ отозван');
-        if(!request.signal.aborted && root.isConnected && !document.hidden) {
-          out.textContent=result.source+' · '+result.retrieved+'\n'+result.coverage+'\n'+JSON.stringify(result.data,null,2);
-          if(result.missing) {
-            const names={market:'рынок',period:'период',fees:'издержки',execution:'исполнение',units:'единицы',version:'версия'};
-            out.textContent+='\nПробелы по оценке агента · '+(result.missing.map(k=>names[k]).join(', ')||'не указаны');
-          }
-          if(result.reproduction) out.textContent+='\n'+result.reproduction;
-          const clear=()=>{if(privateRead===request) clearObservation()};
-          document.addEventListener('visibilitychange',clear,{signal:request.signal});
-          window.addEventListener('pagehide',clear,{signal:request.signal});
-          const check=async()=>{
-            if(request.signal.aborted) return;
-            try {
-              if(!root.isConnected || !out.closest('details')?.open || !await result.current()) return clear();
-              setTimeout(check,1000);
-            } catch {clear();}
-          };
-          if(result.current) setTimeout(check,1000);
-          setTimeout(clear,30000);
-        }
-      } catch(error) {
-        if(!request.signal.aborted) out.textContent=error.message||'Нет ответа Veles';
-      }
-      return;
-    }
     if(d.dismiss!==undefined || d.retry!==undefined) {
       try {await command([],d.dismiss!==undefined);}
       catch {root.querySelector('[role=alert]').textContent='Не удалось изменить состояние исследования.';}

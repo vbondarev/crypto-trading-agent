@@ -5,7 +5,7 @@ const root = 'src/Simulator.WebApi/wwwroot/';
 const widths = [375,464,466,735,737,1280];
 const out = process.env.SEARCH_SCREENSHOTS;
 const fixture = {
-  version:1, parallelism:3, active:false, ranking:[], debug:true,
+  version:1, localVersion:"local-1", parallelism:3, active:false, ranking:[], debug:true,
   conditions:{symbol:'XRPUSDT',side:'LONG',start:'2026-10-01T00:00:00+03:00',end:'2026-11-01T00:00:00+03:00',
     gain:10,loss:10,sensitivity:20,deposit:1000},
   jobs:Array.from({length:5},(_,i)=>({id:String(i),phase:'Available',count:0,passed:[],rejected:[],history:[],
@@ -50,8 +50,7 @@ function complete(state,id,profits) {
       const s=structuredClone(fixture);
       await page.evaluate(state=>{
         window.calls=[];
-        window.update=mountStudySearch(document.querySelector('#lab11'),state,async ids=>window.calls.push(ids),
-          async query=>({source:'Veles MCP',retrieved:'UTC',coverage:'Страница',data:{symbol:'ATOMUSDT',page:query.page}}));
+        window.update=mountStudySearch(document.querySelector('#lab11'),state,async ids=>window.calls.push(ids));
       },s);
       assert(await start.isDisabled());
       await select(0);
@@ -100,21 +99,24 @@ function complete(state,id,profits) {
       await page.locator('[data-agent="2"]').click();
       assert.match(await page.locator('#lab11').innerText(),/Ни один вариант/);
       assert.equal(await page.locator('img').count(),0);
-      s.catalog={version:'A',valid:true,fingerprint:'A'.repeat(64),retrieved:'UTC',documents:'Проект',source:'Veles MCP'};
+      await check(width+'-empty');
+      assert.equal(await page.locator('[data-source],[data-read],[data-compare],[data-retry]').count(),0);
+      assert.match(await page.locator('#lab11').innerText(),/Правила симулятора/);
+      s.gap='Нет подтверждённой версии истории, риска и издержек';
       s.version++;
       await show(s);
-      await page.locator('[data-detail="veles"] summary').click();
-      await page.locator('[data-source]').selectOption('tests');
-      await page.locator('[data-offset] input').fill('1');
-      await page.locator('[data-read]:not([data-compare])').click();
-      assert.match(await page.locator('[data-response]').innerText(),/ATOMUSDT/);
-      await check(width+'-external');
-      s.gap='Нет доступа к источнику';
-      s.version++;
-      await show(s);
-      assert.equal(await page.locator('[data-response]').count(),0);
       assert(await page.locator('[data-retry]').isVisible());
       await check(width+'-gap');
+      s.unavailable=true;
+      s.gap='Не удалось восстановить исходные правила. Архив сохранён.';
+      s.version++;
+      await show(s);
+      assert.equal(await page.locator('[data-retry],[data-dismiss]').count(),0);
+      assert.match(await page.locator('#lab11').innerText(),/Архив сохранён/);
+      await page.evaluate(()=>studyUnavailable(document.querySelector('#lab11')));
+      assert.equal(await page.locator('#lab11 button').count(),0);
+      assert.equal(await page.locator('#lab11').innerText(),'Исследование недоступно для этого профиля.');
+      await check(width+'-denied');
       assert.deepEqual(errors,[]);
     }
     console.log('Search layout passed',widths);

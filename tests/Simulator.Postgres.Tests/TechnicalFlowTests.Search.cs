@@ -28,6 +28,15 @@ namespace Simulator.Postgres.Tests;
 
 public sealed partial class TechnicalFlowTests
 {
+    private sealed class DenyNetwork(ConcurrentQueue<string> attempts) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            attempts.Enqueue(request.RequestUri!.Host);
+            throw new InvalidOperationException("Внешний вызов в автономном подборе.");
+        }
+    }
+
     private sealed class ControlledSearch(int count) : HttpMessageHandler
     {
         internal TaskCompletionSource? Hold;
@@ -76,7 +85,7 @@ public sealed partial class TechnicalFlowTests
                         {
                             0 => new GridOptions([0], [1]),
                             1 => new GridOptions([0, 0.1], [0.1, 0.4], "CUSTOM"),
-                            _ => new GridOptions([0, 0.1], [0.25, 0.75]),
+                            _ => new GridOptions([0, 0.1], [0.25, 0.75], "UNKNOWN"),
                         },
                         nextOpen = true, takeProfit = name is "a0" or "a3" or "a4" ? 0.01 : 0.011 + turn * 0.001, stop = 0.02, exit = "fixed", stopBasis = "anchor_additive",
                     },
@@ -143,6 +152,9 @@ public sealed partial class TechnicalFlowTests
     public async Task OneThenTwoAccumulateAcrossServerCommands()
     {
         var baseline = await Exercise(false, 5);
+        // Канонические карточки и места на синтетической истории 8aba1ac, без случайных ID.
+        Assert.Equal("9F6E3816FDB980D200F7D0CCBA73CB36F638AB648E177156C62B6A40B135EC49",
+            Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(baseline))));
         await using var independent = new TechnicalFlowTests();
         await independent.InitializeAsync();
         Assert.Equal(baseline, await independent.Exercise(true, 5));
@@ -169,10 +181,8 @@ public sealed partial class TechnicalFlowTests
         services.AddSingleton<DeliveryReceipts>();
         services.AddSingleton(Options(5));
         services.AddSingleton(new SearchSettings { Parallelism = cancelAt ?? 3, EvidenceDirectory = root });
-        var veles = new ControlledVeles();
-        services.AddHttpClient("veles").ConfigurePrimaryHttpMessageHandler(() => veles);
-        services.AddSingleton(sp => new VelesAccess(sp.GetRequiredService<BrowserSessions>(), root));
-        services.AddSingleton<VelesReader>();
+        var outgoing = new ConcurrentQueue<string>();
+        services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(() => new DenyNetwork(outgoing)));
         services.AddSingleton<SearchFlow>();
         services.AddSingleton<SearchModel>();
         services.AddSingleton<SearchSimulation>();
@@ -210,7 +220,28 @@ public sealed partial class TechnicalFlowTests
             State = ResearchStatus.Analysis, Probe = false, Conclusion = "context",
             Statistics = new("id", 1, 1, "key", "accepted", "digest", "{}") { Verdict = "directions" },
         }, token))!;
+        if (inspect)
+        {
+            var stale = VelesSnapshot.Create(run.Id, form.Symbol, [new("RSI", 2, 3, ["CLOSE"])], ["PRIVATE"],
+                [new("SIMPLE", "count", true, 10)]);
+            var waiting = new SearchBoard([]) { AwaitingAnalyst = true, Catalog = stale,
+                CatalogKey = stale.Fingerprint, SnapshotTime = stale.Retrieved, Gap = "Сервисное подключение Veles не настроено" };
+            run = (await store.Change(run, run.Finish(ResearchStatus.MarketReady) with { SearchState = waiting.Encode(), Session = null, Action = waiting.Gap }, token))!;
+        }
         var endpoint = "/api/v1/research/" + run.Id + "/search";
+        if (inspect)
+        {
+            var archive = await browser.GetFromJsonAsync<JsonElement>(endpoint, token);
+            Assert.Equal("Продолжить подбор по локальным правилам", archive.GetProperty("gap").GetString());
+            Assert.Equal(Research.ContinueSearch, archive.GetProperty("action").GetString());
+            var metadata = archive.GetProperty("catalog");
+            Assert.Equal("Veles MCP · list_bot_conditions", metadata.GetProperty("source").GetString());
+            Assert.Equal("docs/platforms/veles.md · 2026-10-15 · §1.1 V-01 · Полный список настроек бота",
+                metadata.GetProperty("documents").GetString());
+            var summary = await browser.GetFromJsonAsync<JsonElement>("/api/v1/research/" + run.Id, token);
+            Assert.Equal(Research.ContinueSearch, summary.GetProperty("action").GetString());
+            (await browser.PostAsJsonAsync(endpoint, Array.Empty<Guid>(), token)).EnsureSuccessStatusCode();
+        }
         using var worker = app.Services.GetRequiredService<ResearchWorker>();
         await worker.StartAsync(token);
         async Task Drain()
@@ -224,12 +255,7 @@ public sealed partial class TechnicalFlowTests
             Assert.Equal(ResearchStatus.MarketReady, run.State);
         }
         await Drain();
-        Assert.NotNull(SearchBoard.Read(run.SearchState!).Gap);
-        Assert.Empty(replies.Requests);
-        await ControlledVeles.Bind(root, profile, token);
-        (await browser.PostAsJsonAsync(endpoint, Array.Empty<Guid>(), token)).EnsureSuccessStatusCode();
-        await Drain();
-        Assert.Equal(1, veles.Calls);
+        Assert.Null(SearchBoard.Read(run.SearchState!).Gap);
         var jobs = SearchBoard.Read(run.SearchState!).Jobs;
         Assert.Equal(count, jobs.Length);
         Assert.Single(replies.Requests);
@@ -292,28 +318,14 @@ public sealed partial class TechnicalFlowTests
             old = await browser.GetFromJsonAsync<JsonElement>(endpoint, token);
             Assert.Equal(1, old.GetProperty("jobs")[0].GetProperty("count").GetInt32());
         }
-        if (inspect)
+        foreach (var route in new[] { "/veles", "/veles/current" })
         {
-            foreach (var query in new VelesQuery[] { new("archive"), new("group", Group: Guid.NewGuid()), new("statistics", 42) })
-            {
-                using var archive = await browser.PostAsJsonAsync(endpoint + "/veles", query, token);
-                archive.EnsureSuccessStatusCode();
-                var external = await archive.Content.ReadAsStringAsync(token);
-                if (query.Kind == "statistics")
-                {
-                    Assert.Contains("881177", external);
-                    var ticket = JsonSerializer.Deserialize<JsonElement>(external).GetProperty("ticket").GetGuid();
-                    using var visible = await browser.PostAsJsonAsync(endpoint + "/veles/current", ticket, token);
-                    Assert.Equal(HttpStatusCode.NoContent, visible.StatusCode);
-                    veles.Denied = true;
-                    using var hidden = await browser.PostAsJsonAsync(endpoint + "/veles/current", ticket, token);
-                    Assert.Equal(HttpStatusCode.Forbidden, hidden.StatusCode);
-                    veles.Denied = false;
-                }
-                Assert.DoesNotContain("PRIVATE", external);
-            }
+            using var removed = await browser.PostAsJsonAsync(endpoint + route, new { }, token);
+            Assert.Equal(HttpStatusCode.NotFound, removed.StatusCode);
         }
-        veles.Max = 30;
+        await worker.StopAsync(token);
+        using var restarted = ActivatorUtilities.CreateInstance<ResearchWorker>(app.Services);
+        await restarted.StartAsync(token);
         var scenarioPath = Path.Combine(root, form.Symbol, form.Side, "scenario.json");
         var source = await File.ReadAllTextAsync(scenarioPath, token);
         if (count == 5)
@@ -359,13 +371,13 @@ public sealed partial class TechnicalFlowTests
             var last = SearchBoard.Read(run.SearchState!).Jobs[4];
             Assert.Equal("stop a4", last.Reason);
             Assert.True(last.Offered);
-            Assert.NotNull(last.Exclusion);
+            Assert.Contains("Неизвестный режим сетки", last.Exclusion);
             await using var db = new ResearchDb(OwnerConnection);
             Assert.Equal(16, await db.StrategyAttempts.CountAsync(token));
             Assert.Equal(16, await db.StrategyVersions.CountAsync(v => v.Built, token));
             Assert.Equal(16, await db.StrategyAttempts.CountAsync(a => a.Completed, token));
         }
-        await worker.StopAsync(token);
+        await restarted.StopAsync(token);
         foreach (var account in new[] { "owner", "other" })
         {
             replies.Account = account;
@@ -376,15 +388,32 @@ public sealed partial class TechnicalFlowTests
             var other = (await otherLogin.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("attempt");
             second.DefaultRequestHeaders.Add("X-Research-Attempt", other.GetString());
             (await second.PostAsync("/api/v1/auth/poll", null, token)).EnsureSuccessStatusCode();
-            var before = veles.Calls;
-            var denied = await second.PostAsJsonAsync(endpoint + "/veles", new VelesQuery("statistics", 42), token);
-            Assert.Equal(account == "owner" ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound, denied.StatusCode);
-            Assert.Equal(before, veles.Calls);
+            using var denied = await second.GetAsync(endpoint, token);
+            if (account != "owner")
+            {
+                using var change = await second.PostAsJsonAsync(endpoint, first, token);
+                Assert.Equal(HttpStatusCode.NotFound, change.StatusCode);
+            }
+            Assert.Equal(account == "owner" ? HttpStatusCode.OK : HttpStatusCode.NotFound, denied.StatusCode);
         }
         replies.Account = "owner";
-        veles.Denied = true;
-        using var revoked = await browser.PostAsJsonAsync(endpoint + "/veles", new VelesQuery("statistics", 42), token);
-        Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
+        if (inspect)
+        {
+            var damaged = SearchBoard.Read(run.SearchState!) with { Catalog = null, LocalRules = null, Gap = null };
+            var active = (await store.Change(run, run with
+            {
+                Active = true, Finished = null, State = ResearchStatus.Analysis,
+            }, token))!;
+            run = (await store.Change(active, active.Finish(ResearchStatus.MarketReady) with { SearchState = damaged.Encode() }, token))!;
+            var broken = await browser.GetFromJsonAsync<JsonElement>(endpoint, token);
+            Assert.True(broken.GetProperty("unavailable").GetBoolean());
+            Assert.Equal(SearchBoard.MissingRules, broken.GetProperty("gap").GetString());
+            Assert.Equal(4, broken.GetProperty("ranking").GetArrayLength());
+            using var refused = await browser.PostAsJsonAsync(endpoint, first, token);
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            Assert.Equal(run.Version, (await store.Read(run.Id, token))!.Version);
+        }
+        Assert.Empty(outgoing);
         var retained = await browser.GetFromJsonAsync<JsonElement>(endpoint, token);
         Assert.Equal(4, retained.GetProperty("ranking").GetArrayLength());
         Assert.DoesNotContain("881177", retained.GetRawText());
@@ -392,12 +421,13 @@ public sealed partial class TechnicalFlowTests
         {
             Assert.DoesNotContain("881177", input.GetRawText());
             Assert.DoesNotContain("PRIVATE", input.GetRawText());
-            Assert.Equal(100, input.GetProperty("veles").GetProperty("rules")[1].GetProperty("maximum").GetInt32());
+            Assert.Equal(100, input.GetProperty("localRules").GetProperty("rules")[1].GetProperty("maximum").GetInt32());
         });
         // Сопоставляем по настройкам и месту, исключая случайные ключи двух изолированных БД.
         var cards = result.GetProperty("jobs").EnumerateArray().SelectMany(j => j.GetProperty("passed").EnumerateArray())
             .Select(p => p.GetProperty("card").Deserialize<SearchResult>(SearchSimulation.Json)!)
             .ToDictionary(c => c.Attempt);
+        Assert.All(cards.Values, c => Assert.Equal("local-1", c.RulesVersion));
         return JsonSerializer.Serialize(new
         {
             jobs = result.GetProperty("jobs").EnumerateArray().Select(j => new
@@ -405,7 +435,7 @@ public sealed partial class TechnicalFlowTests
                 proposal = j.GetProperty("proposal"), reason = j.GetProperty("reason"), count = j.GetProperty("count"),
             }),
             local = cards.Values.OrderBy(c => c.Configuration, StringComparer.Ordinal)
-                .Select(c => c with { Attempt = default, Agent = default, Version = default }),
+                .Select(c => c with { Attempt = default, Agent = default, Version = default, RulesVersion = null }),
             ranking = result.GetProperty("ranking").EnumerateArray().Select(r => new
             {
                 rank = r.GetProperty("rank"), cards[r.GetProperty("attempt").GetGuid()].Configuration,

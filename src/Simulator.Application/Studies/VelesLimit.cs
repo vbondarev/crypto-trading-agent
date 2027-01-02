@@ -10,11 +10,11 @@ internal sealed record VelesLimit(string Field, string Unit, bool Integer = fals
         if (!double.IsFinite(raw) || !decimal.TryParse(raw.ToString("R", CultureInfo.InvariantCulture),
             NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
         {
-            throw new InvalidDataException();
+            throw new InvalidDataException("Некорректное числовое значение параметра.");
         }
         if ((double)value != raw)
         {
-            throw new InvalidDataException();
+            throw new InvalidDataException("Некорректное числовое значение параметра.");
         }
         return value;
     }
@@ -26,10 +26,14 @@ internal sealed record VelesLimit(string Field, string Unit, bool Integer = fals
         {
             value *= 100;
         }
+        else if (Unit != "count")
+        {
+            throw new InvalidDataException("Неизвестная единица параметра.");
+        }
         if (value < Minimum || value > Maximum || value <= Above || value >= Below ||
             Integer && decimal.Truncate(value) != value || Step is { } size && (size <= 0 || value % size != 0))
         {
-            throw new InvalidDataException("Параметр вне границ Veles.");
+            throw new InvalidDataException("Параметр вне локальных границ.");
         }
     }
 }

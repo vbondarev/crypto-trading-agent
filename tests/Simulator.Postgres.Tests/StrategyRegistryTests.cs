@@ -116,6 +116,68 @@ public sealed class StrategyRegistryTests : TestDatabase
     }
 
     [Fact]
+    public async Task LegacyAdmissionIsNotAnExecutionChange()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var job = await CreateAsync(token);
+        var other = await CreateAsync(token, "two");
+        var longer = await CreateAsync(token, days: 2);
+        await using var left = new ResearchDb(Connection);
+        await using var right = new ResearchDb(Connection);
+        var store = new StrategyRegistry(left);
+        var second = new StrategyRegistry(right);
+        StrategyCandidate WithEngine(string version) => Candidate() with { Terms = Terms with { EngineVersion = version } };
+        var current = WithEngine("research-1");
+        foreach (var source in new[] { 'A', 'B' })
+        {
+            await CheckAsync(store, job, WithEngine("research-1:" + new string(source, 64)), Passed, token);
+        }
+        var parallel = await Task.WhenAll(store.ReserveAsync(job, current, token), second.ReserveAsync(job, current, token));
+        Assert.All(parallel, lease => Assert.Null(lease));
+        Assert.Equal(2, await left.StrategyAttempts.CountAsync(token));
+        Assert.Equal(2, (await store.ArchiveAsync(job.Owner, token)).SelectMany(x => x.Cards).Count());
+        await CheckAsync(store, longer, current, Passed, token);
+        await CheckAsync(store, job, current with { Terms = current.Terms with { FeePercent = 1 } }, Passed, token);
+        await CheckAsync(store, other, current, Passed, token);
+
+        var busy = Candidate(2) with { Terms = Terms with { EngineVersion = "research-1:" + new string('C', 64) } };
+        Assert.NotNull(await store.ReserveAsync(job, busy, token));
+        var pending = busy with { Terms = current.Terms };
+        Assert.True((await second.ReservePendingAsync(job, pending, token)).OwnPending);
+        Assert.False((await second.ReservePendingAsync(job with { Agent = "another" }, pending, token)).OwnPending);
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public async Task InvalidLegacyTermsCannotGrantAReservation(string damaged)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var job = await CreateAsync(token);
+        await using var db = new ResearchDb(Connection);
+        await using var admin = new ResearchDb(OwnerConnection);
+        var store = new StrategyRegistry(db);
+        var old = Terms with { EngineVersion = "research-1:" + new string('A', 64) };
+        var current = Terms with { EngineVersion = "research-1" };
+        await CheckAsync(store, job, Candidate() with { Terms = old }, Passed, token);
+        Assert.NotNull(await store.ReserveAsync(job, Candidate(2) with { Terms = old }, token));
+        Assert.Equal(2, await admin.StrategyAttempts.ExecuteUpdateAsync(
+            update => update.SetProperty(a => a.Terms, damaged), token));
+
+        await using var reopened = new ResearchDb(Connection);
+        var restarted = new StrategyRegistry(reopened);
+        foreach (var id in new[] { 1, 2 })
+        {
+            var result = await restarted.ReservePendingAsync(job, Candidate(id) with { Terms = current }, token);
+            Assert.Null(result.Lease);
+            Assert.False(result.OwnPending);
+        }
+        Assert.Equal(2, await admin.StrategyAttempts.CountAsync(a => a.Terms == damaged, token));
+        Assert.Single(await admin.StrategyAttempts.Where(a => a.Completed).ToArrayAsync(token));
+    }
+
+    [Fact]
     public async Task NewConditionsCheckSameVersionAndRetainOriginal()
     {
         var token = TestContext.Current.CancellationToken;

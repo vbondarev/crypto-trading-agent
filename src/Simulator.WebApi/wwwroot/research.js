@@ -1001,12 +1001,20 @@
     const url = api+'/'+id+'/search';
     try {
       const response = await fetch(url,{cache:'no-store',headers:boundHeaders()});
-      if(!valid() || response.status===404) return;
+      if(!valid()) return;
+      if(response.status===404 || response.status===403) {
+        if(searchPanel && searchPanel.id===id) {
+          studyUnavailable(searchPanel.root);
+          searchPanel.update=null;
+        }
+        return;
+      }
       if(response.status===401) return reset();
       if(!response.ok) throw Error();
       const data = await response.json();
       if(!valid() || data.id!==id) return;
-      if(searchPanel?.id===id) return searchPanel.update(data);
+      if(searchPanel?.update && searchPanel.id===id) return searchPanel.update(data);
+      searchPanel?.root.remove();
       const root=document.createElement('section');
       root.id='lab11';
       root.setAttribute('aria-label','Исследование стратегий');
@@ -1022,17 +1030,6 @@
           accept(run);
           await loadSearch(id);
         }
-      },async (query,signal,compare)=>{
-        if(!valid()) throw Error();
-        const result=await fetch(url+'/veles'+(compare?'?compare=true':''),{method:'POST',signal,cache:'no-store',
-          headers:boundHeaders({'Content-Type':'application/json'}),body:JSON.stringify(query)});
-        if(result.status===401) reset();
-        const observation=await result.json().catch(()=>({}));
-        if(!valid()) throw Error();
-        if(!result.ok) throw Error(observation.reason || (result.status===409?'Прогон ещё не завершён':'Нет подтверждённого доступа к данным'));
-        observation.current=async()=>valid() && (await fetch(url+'/veles/current',{method:'POST',signal,cache:'no-store',
-          headers:boundHeaders({'Content-Type':'application/json'}),body:JSON.stringify(observation.ticket)})).ok && valid();
-        return observation;
       });
       searchPanel={id,root,update};
     } catch {
@@ -1875,7 +1872,7 @@
   }
   function accept(run) {
     if (!run || run.version <= (current?.version || 0)) return;
-    if(searchPanel?.id===run.id) {
+    if(searchPanel?.update && searchPanel.id===run.id) {
       void loadSearch(run.id);
       if(run.state===states.MarketReady && market.hidden) void showMarket(run.id,false);
     }

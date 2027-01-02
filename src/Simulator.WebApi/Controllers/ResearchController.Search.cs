@@ -14,17 +14,20 @@ internal sealed partial class ResearchController
             return NotFound();
         }
         var board = SearchBoard.Read(state);
+        var unavailable = board.Pin(run.Id, run.Conditions.Symbol).Gap == SearchBoard.MissingRules;
         var reports = await SearchFlow.Reports(registry, HttpContext.Viewer().Owner!, run, token);
         var finished = board.Jobs.Where(j => j.Phase == SearchPhase.Done).Select(j => j.Id).ToHashSet();
         var rank = SearchRanking.Rank(run.Conditions, reports.Where(r => finished.Contains(r.Agent)));
         return Ok(new
         {
-            board.Gap, board.Evidence, board.SnapshotTime, board.CatalogKey, catalog = board.Catalog == null ? null : new
+            gap = unavailable ? SearchBoard.MissingRules : Research.DisplayAction(board.Gap),
+            unavailable,
+            localVersion = board.LocalRules?.Version, board.ArchivedJobs, board.Evidence, board.SnapshotTime, board.CatalogKey, catalog = board.Catalog == null ? null : new
             {
                 source = VelesSnapshot.Source, documents = VelesSnapshot.Documents, board.Catalog.Version,
-                board.Catalog.Retrieved, board.Catalog.Fingerprint, valid = board.Catalog.Valid(run.Id, run.Conditions.Symbol),
+                board.Catalog.Retrieved, board.Catalog.Fingerprint, valid = board.Catalog.ValidArchive(run.Id, run.Conditions.Symbol),
             },
-            run.Id, run.Version, run.Active, run.Conditions, run.Action, run.Reason, settings.Debug, settings.Parallelism,
+            run.Id, run.Version, run.Active, run.Conditions, action = Research.DisplayAction(run.Action), run.Reason, settings.Debug, settings.Parallelism,
             jobs = board.Jobs.Select(job =>
             {
                 var results = reports.Where(r => r.Agent == job.Id).ToArray();
@@ -43,37 +46,6 @@ internal sealed partial class ResearchController
         });
     }
 
-    [HttpPost("{id}/search/veles/current")]
-    public async Task<IActionResult> CurrentObservation(string id, [FromBody] Guid ticket, [FromServices] VelesReader reader,
-        CancellationToken token) =>
-        await reader.Current(id, HttpContext.Viewer(), ticket, token) ? NoContent() : StatusCode(403);
-
-    [HttpPost("{id}/search/veles")]
-    public async Task<IActionResult> Observe(string id, [FromBody] VelesQuery query, [FromServices] VelesReader reader, [FromQuery] bool compare,
-        CancellationToken token)
-    {
-        var viewer = HttpContext.Viewer();
-        if (await store.Read(id, token) is not { HasSearch: true, SearchState: not null } run ||
-            await store.Access(id, token) is not { } access || access.Owner != viewer.Owner || access.Profile != viewer.Profile)
-        {
-            return StatusCode(403);
-        }
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, viewer.Revocation.Token);
-        try
-        {
-            var observation = await reader.Observe(run, access, query, compare, lifetime.Token);
-            if (observation == null)
-            {
-                return Conflict();
-            }
-            return viewer.Valid ? Ok(observation) : Unauthorized();
-        }
-        catch (Exception e) when (!token.IsCancellationRequested)
-        {
-            return StatusCode(e is UnauthorizedAccessException ? 403 : 422, new { reason = VelesReader.Failure(e) });
-        }
-    }
-
     [HttpPost("{id}/search")]
     public async Task<IActionResult> Select(string id, [FromBody] Guid[] ids, [FromQuery] bool cancel, CancellationToken token)
     {
@@ -82,6 +54,10 @@ internal sealed partial class ResearchController
             return Conflict();
         }
         var board = SearchBoard.Read(state);
+        if (board.Pin(run.Id, run.Conditions.Symbol).Gap == SearchBoard.MissingRules)
+        {
+            return Conflict(new { reason = SearchBoard.MissingRules });
+        }
         if (cancel && board.Gap == null)
         {
             return BadRequest();

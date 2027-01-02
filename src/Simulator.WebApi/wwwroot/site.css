@@ -1133,5 +1133,4 @@ body { --landing-width: 100cqw; }
 #lab11 {margin:20px auto;max-width:100%}
 #lab11 pre {white-space:pre-wrap;overflow-wrap:anywhere}
 #lab11 button.row {width:100%}
-#lab11 details[data-detail="veles"] { overflow-wrap:anywhere; margin-block:12px }
-#lab11 details[data-detail="veles"] :is(button,input,select) { max-width:100%; margin-block:5px; white-space:normal }
+#lab11 details[data-detail="archive"] { overflow-wrap:anywhere; margin-block:12px }

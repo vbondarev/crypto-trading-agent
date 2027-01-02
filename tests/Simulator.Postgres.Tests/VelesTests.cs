@@ -1,12 +1,7 @@
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
-using System.Text.Json;
 using Simulator.Core.Indicators;
 using Simulator.Core.Replay;
 using Simulator.Core.Signals;
-using Simulator.Hosting.Integrations;
 using Simulator.Application.Studies;
-using Simulator.WebApi.Integrations;
 using Xunit;
 
 namespace Simulator.Postgres.Tests;
@@ -14,24 +9,29 @@ namespace Simulator.Postgres.Tests;
 public sealed class VelesTests
 {
     [Fact]
-    public void ComparisonRejectsExpiredOrDifferentPeer()
+    public void ArchiveKeepsOriginAndRejectsMissingRules()
     {
-        using var key = ECDsa.Create();
-        var request = new CertificateRequest("CN=synthetic", key, HashAlgorithmName.SHA256);
-        var now = DateTime.UtcNow;
-        using var cert = request.CreateSelfSigned(now.AddMinutes(-5), now.AddMinutes(5));
-        var pin = cert.GetCertHashString(HashAlgorithmName.SHA256);
-        Assert.True(ObservationChannel.Matches(cert, pin, now));
-        Assert.False(ObservationChannel.Matches(null, pin, now));
-        Assert.False(ObservationChannel.Matches(cert, "another", now));
-        Assert.False(ObservationChannel.Matches(cert, pin, now.AddMinutes(6)));
+        var old = VelesSnapshot.Create("a", "AAA", [new("RSI", 2, 3, ["CLOSE"])], [], [new("SIMPLE", "count")]);
+        var job = new Assignment(Guid.NewGuid(), new("a", "b", "c", "d", "e", "f"), SearchPhase.Done);
+        var board = new SearchBoard([job]) { Catalog = old, CatalogKey = old.Fingerprint };
+        var pinned = SearchBoard.Read(board.Encode()).Pin("a", "AAA");
+        Assert.Equal(job.Id, Assert.Single(pinned.ArchivedJobs!));
+        Assert.Equal(old.Fingerprint, pinned.Catalog!.Fingerprint);
+        Assert.True(pinned.Catalog.ValidArchive("a", "AAA"));
+        Assert.False(pinned.LocalRules!.ValidArchive("a", "AAA"));
+        Assert.Null(SearchBoard.Read(pinned.Encode()).Pin("a", "AAA").Gap);
+        Assert.Equal(100, pinned.LocalRules!.Rules.Single(r => r.Key == "RSI").Maximum);
+        Assert.Equal(SearchBoard.MissingRules, (board with { Catalog = null }).Pin("a", "AAA").Gap);
+        Assert.Equal(SearchBoard.MissingRules, (pinned with { Catalog = null }).Pin("a", "AAA").Gap);
+        Assert.Equal(SearchBoard.MissingRules, (pinned with { CatalogKey = "damaged" }).Pin("a", "AAA").Gap);
+        Assert.Null((pinned with { ArchivedJobs = [], Catalog = null }).Pin("a", "AAA").Gap);
+        Assert.Equal(SearchBoard.MissingRules, (pinned with { LocalRules = old }).Pin("a", "AAA").Gap);
     }
 
     [Fact]
     public void RulesCheckBothSidesBeforeReservation()
     {
-        using var server = new ControlledVeles();
-        var a = VelesCatalog.Parse("a", "AAA", server.Catalog(), ControlledVeles.Modes);
+        var a = VelesSnapshot.Local("a", "AAA");
         StrategyTrial Candidate(int period, int interval = 15, ClosedValueKind kind = ClosedValueKind.RelativeStrengthIndex)
         {
             var condition = new SignalCondition(new(new(kind, interval) { Period = period }), SignalOperator.GreaterThan,
@@ -44,13 +44,21 @@ public sealed class VelesTests
         Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(101)));
         Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(1)));
         Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(2, 0)));
-        Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(2, 15, ClosedValueKind.MoneyFlowIndex)));
+        a.Validate(Candidate(0, 1, ClosedValueKind.Candle));
+        Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(0, 129601, ClosedValueKind.Candle)));
+        foreach (var kind in new[] { ClosedValueKind.MoneyFlowIndex, ClosedValueKind.ExponentialMovingAverage })
+        {
+            a.Validate(Candidate(2, 1, kind));
+            a.Validate(Candidate(100, 129600, kind));
+            Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(1, 15, kind)));
+            Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(101, 15, kind)));
+        }
         Assert.Throws<InvalidDataException>(() => a.Validate(Candidate(2, 15, ClosedValueKind.Research)));
         var trial = Candidate(5);
         foreach (var mode in new[] { "CUSTOM", "SIGNAL" })
         {
-            var snapshot = a with { Modes = [.. a.Modes, new(mode, "count", true),
-                new(mode + ".indent", "percent"), new(mode + ".volume", "percent", Maximum: 60)] };
+            var snapshot = a with { Modes = a.Modes.Select(limit => limit.Field == mode + ".volume"
+                ? limit with { Maximum = 60 } : limit).ToArray() };
             StrategyTrial WithWeights(double x, double y) => trial with
             {
                 Options = trial.Options with { Grid = new([0, 0.1], [x, y], mode) },
@@ -61,12 +69,8 @@ public sealed class VelesTests
             Assert.Throws<InvalidDataException>(() => snapshot.Validate(WithWeights(0.2, 0.8)));
             Assert.Throws<InvalidDataException>(() => snapshot.Validate(WithWeights(0.5, 0.5000000000000001)));
         }
-        var percent = VelesModes.Numeric(JsonSerializer.SerializeToElement(new { type = "number", maximum = 2 }),
-            "profit.SINGLE", "percent");
-        Assert.NotNull(percent);
-        Assert.Null(VelesModes.Numeric(JsonSerializer.SerializeToElement(new { type = "string" }), "profit.SINGLE", "percent"));
-        Assert.Null(VelesModes.Numeric(JsonSerializer.SerializeToElement(new { type = "number", unit = "fraction" }),
-            "profit.SINGLE", "percent"));
+        var percent = new VelesLimit("profit.SINGLE", "percent", Maximum: 2);
+        Assert.Throws<InvalidDataException>(() => (percent with { Unit = "unknown" }).Check(0.01));
         var bounded = a with { Modes = [a.Modes[0], percent, a.Modes[2]] };
         Assert.NotEqual(original, bounded.Validate(trial));
         Assert.Throws<InvalidDataException>(() => bounded.Validate(trial.Neighbours().Last().Variant));
@@ -75,60 +79,6 @@ public sealed class VelesTests
         Assert.Throws<InvalidDataException>(() => a.Validate(trial with { Signals = trial.Signals with { Entry = new([[]]) } }));
         Assert.Throws<InvalidDataException>(() => a.Validate(trial with { Signals = trial.Signals with { Mode = SignalScheduleMode.LegacyTriggerOnly } }));
         Assert.Equal(original, (a with { Signals = ["OTHER"] }).Validate(trial));
-        server.Max = 30;
-        Assert.NotEqual(original, VelesCatalog.Parse("b", "AAA", server.Catalog(), ControlledVeles.Modes).Validate(trial));
-    }
-
-    [Fact]
-    public async Task ReadsOnlyWhitelistedQueries()
-    {
-        var token = TestContext.Current.CancellationToken;
-        using var server = new ControlledVeles();
-        using var client = new HttpClient(server) { BaseAddress = new Uri("https://example.invalid/") };
-        var allowed = true;
-        var mcp = new VelesMcp(client, _ => allowed ? Task.CompletedTask : throw new UnauthorizedAccessException());
-        await mcp.Open(token);
-        foreach (var query in new VelesQuery[] { new("signals"), new("bot", 42), new("test", 42),
-            new("group", Group: Guid.NewGuid()), new("archive"), new("presets"), new("templates"),
-            new("conditions"), new("preset", 42), new("exchanges"), new("tests"), new("tests", Page: 1) })
-        {
-            var result = VelesObservation.Create(query, await mcp.Read(query, token));
-            Assert.DoesNotContain("PRIVATE", result.Data.ToJsonString());
-            Assert.DoesNotContain("999", result.Data.ToJsonString());
-        }
-        await Assert.ThrowsAsync<NotSupportedException>(() => mcp.Read(new("start_bot"), token));
-        allowed = false;
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => mcp.Read(new("signals"), token));
-        Assert.Equal(12, server.Calls);
-        allowed = true;
-        server.OnCall = () => allowed = false;
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => mcp.Read(new("signals"), token));
-        Assert.Equal(13, server.Calls);
-        allowed = true;
-        server.Denied = true;
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => mcp.Read(new("signals"), token));
-    }
-
-    [Fact]
-    public async Task PartialToolsAreNotAnEmptyCatalog()
-    {
-        using var server = new ControlledVeles { Loop = true };
-        using var client = new HttpClient(server) { BaseAddress = new Uri("https://example.invalid/") };
-        var mcp = new VelesMcp(client, _ => Task.CompletedTask);
-        await Assert.ThrowsAsync<InvalidDataException>(() => mcp.Open(TestContext.Current.CancellationToken));
-        Assert.Equal(0, server.Calls);
-    }
-
-    [Fact]
-    public void NestedResultsAndUnverifiedPagesAreNotEvidence()
-    {
-        static JsonElement Json(object input) => JsonSerializer.SerializeToElement(input);
-        var running = VelesObservation.Create(new("test", 42),
-            Json(new { id = 42, status = "RUNNING", data = new { netProfit = 881177, status = "FINISHED" } }));
-        Assert.DoesNotContain("881177", running.Data.ToJsonString());
-        Assert.Throws<InvalidDataException>(() => VelesObservation.Create(new("bot", 42), Json(new { leverage = 2 })));
-        Assert.Throws<InvalidDataException>(() => VelesObservation.Create(new("archive"), Json(new { page = 0, totalPages = 2 })));
-        Assert.Throws<InvalidDataException>(() => VelesObservation.Create(new("tests", Page: 2), Json(new { page = 1, items = new[] { 1 } })));
     }
 
     [Fact]
@@ -154,24 +104,5 @@ public sealed class VelesTests
             n => Assert.Equal(0.019, n.Variant.Options.SignalTakeThreshold!.Value, 15),
             n => Assert.Equal(0.021, n.Variant.Options.SignalTakeThreshold!.Value, 15));
         Assert.Equal(0.01, baseline.Options.PartialExit!.Takes[0].Offset);
-    }
-
-    [Fact]
-    public void SnapshotSurvivesRestartAndRejectsTampering()
-    {
-        using var server = new ControlledVeles();
-        var catalog = VelesCatalog.Parse("a", "ATOMUSDT", server.Catalog(), ControlledVeles.Modes);
-        var board = new SearchBoard([]) { Catalog = catalog };
-        server.Max = 30;
-        var next = VelesCatalog.Parse("b", "ATOMUSDT", server.Catalog(), ControlledVeles.Modes);
-        var original = SearchBoard.Read(board.Encode()).Catalog!;
-        Assert.True(original.Valid("a", "ATOMUSDT"));
-        Assert.False(original.Valid("b", "ATOMUSDT"));
-        Assert.Equal(100, original.Rules[1].Maximum);
-        Assert.Equal(30, next.Rules[1].Maximum);
-        original.Rules[1] = next.Rules[1];
-        Assert.False(original.Valid("a", "ATOMUSDT"));
-        Assert.Throws<InvalidDataException>(() => VelesObservation.Create(new("archive"), JsonSerializer.SerializeToElement(new { })));
-        Assert.Contains("пустой", VelesObservation.Create(new("archive"), JsonSerializer.SerializeToElement(Array.Empty<int>())).Coverage);
     }
 }

@@ -15,7 +15,6 @@ public static class Program
             throw new InvalidSetting("appsettings.json", "ошибка чтения конфигурации хоста");
         }
         builder.ConfigureResearch(CoordinatorSettings.AddCoordinatorSettings);
-        ObservationChannel.Listen(builder.WebHost);
         builder.Services.AddResearchLogging();
         builder.Services.AddHttpPresentation<SessionsController>();
         builder.Services.AddCodexRuntime();

@@ -4,6 +4,8 @@ internal sealed record SearchResult(Guid Agent, Guid Attempt, Guid Version, stri
     decimal Net, decimal MonthlyReturn, decimal Loss, decimal Fees, decimal Funding, decimal Slippage, int Trades,
     string? RiskFailure, Neighbour[] Sensitivity)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RulesVersion { get; init; }
     public RiskEvidence? Risk { get; init; }
     public string? Evidence { get; init; }
     public decimal EquityDrawdown { get; init; }
