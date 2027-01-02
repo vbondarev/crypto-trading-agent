@@ -85,7 +85,7 @@ public sealed partial class TechnicalFlowTests
                         {
                             0 => new GridOptions([0], [1]),
                             1 => new GridOptions([0, 0.1], [0.1, 0.4], "CUSTOM"),
-                            _ => new GridOptions([0, 0.1], [0.25, 0.75]),
+                            _ => new GridOptions([0, 0.1], [0.25, 0.75], "UNKNOWN"),
                         },
                         nextOpen = true, takeProfit = name is "a0" or "a3" or "a4" ? 0.01 : 0.011 + turn * 0.001, stop = 0.02, exit = "fixed", stopBasis = "anchor_additive",
                     },
@@ -226,13 +226,16 @@ public sealed partial class TechnicalFlowTests
                 [new("SIMPLE", "count", true, 10)]);
             var waiting = new SearchBoard([]) { AwaitingAnalyst = true, Catalog = stale,
                 CatalogKey = stale.Fingerprint, SnapshotTime = stale.Retrieved, Gap = "Сервисное подключение Veles не настроено" };
-            run = (await store.Change(run, run.Finish(ResearchStatus.MarketReady) with { SearchState = waiting.Encode(), Session = null }, token))!;
+            run = (await store.Change(run, run.Finish(ResearchStatus.MarketReady) with { SearchState = waiting.Encode(), Session = null, Action = waiting.Gap }, token))!;
         }
         var endpoint = "/api/v1/research/" + run.Id + "/search";
         if (inspect)
         {
             var archive = await browser.GetFromJsonAsync<JsonElement>(endpoint, token);
             Assert.Equal("Продолжить подбор по локальным правилам", archive.GetProperty("gap").GetString());
+            Assert.Equal(Research.ContinueSearch, archive.GetProperty("action").GetString());
+            var summary = await browser.GetFromJsonAsync<JsonElement>("/api/v1/research/" + run.Id, token);
+            Assert.Equal(Research.ContinueSearch, summary.GetProperty("action").GetString());
             (await browser.PostAsJsonAsync(endpoint, Array.Empty<Guid>(), token)).EnsureSuccessStatusCode();
         }
         using var worker = app.Services.GetRequiredService<ResearchWorker>();
@@ -364,7 +367,7 @@ public sealed partial class TechnicalFlowTests
             var last = SearchBoard.Read(run.SearchState!).Jobs[4];
             Assert.Equal("stop a4", last.Reason);
             Assert.True(last.Offered);
-            Assert.NotNull(last.Exclusion);
+            Assert.Contains("Неизвестный режим сетки", last.Exclusion);
             await using var db = new ResearchDb(OwnerConnection);
             Assert.Equal(16, await db.StrategyAttempts.CountAsync(token));
             Assert.Equal(16, await db.StrategyVersions.CountAsync(v => v.Built, token));
@@ -390,6 +393,22 @@ public sealed partial class TechnicalFlowTests
             Assert.Equal(account == "owner" ? HttpStatusCode.OK : HttpStatusCode.NotFound, denied.StatusCode);
         }
         replies.Account = "owner";
+        if (inspect)
+        {
+            var damaged = SearchBoard.Read(run.SearchState!) with { Catalog = null, LocalRules = null, Gap = null };
+            var active = (await store.Change(run, run with
+            {
+                Active = true, Finished = null, State = ResearchStatus.Analysis,
+            }, token))!;
+            run = (await store.Change(active, active.Finish(ResearchStatus.MarketReady) with { SearchState = damaged.Encode() }, token))!;
+            var broken = await browser.GetFromJsonAsync<JsonElement>(endpoint, token);
+            Assert.True(broken.GetProperty("unavailable").GetBoolean());
+            Assert.Equal(SearchBoard.MissingRules, broken.GetProperty("gap").GetString());
+            Assert.Equal(4, broken.GetProperty("ranking").GetArrayLength());
+            using var refused = await browser.PostAsJsonAsync(endpoint, first, token);
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            Assert.Equal(run.Version, (await store.Read(run.Id, token))!.Version);
+        }
         Assert.Empty(outgoing);
         var retained = await browser.GetFromJsonAsync<JsonElement>(endpoint, token);
         Assert.Equal(4, retained.GetProperty("ranking").GetArrayLength());

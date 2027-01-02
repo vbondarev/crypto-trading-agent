@@ -59,6 +59,10 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
         // У SIMPLE произвольный ряд не подтверждает распределение по параметрам Veles.
         if (options.Grid is { } gridInput)
         {
+            if (gridInput.Mode is not ("SIMPLE" or "CUSTOM" or "SIGNAL"))
+            {
+                throw new InvalidDataException("Неизвестный режим сетки. Допустимы SIMPLE, CUSTOM и SIGNAL.");
+            }
             if (gridInput.Mode == "SIMPLE" || gridInput.Weights.Any(w => !double.IsFinite(w) || w <= 0 || w > 1) ||
                 gridInput.Weights.Sum(VelesLimit.Exact) != 1m)
             {
@@ -75,7 +79,7 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
         var applied = new SortedDictionary<string, VelesLimit>(StringComparer.Ordinal);
         void Check(string field, double value)
         {
-            var limit = Modes.SingleOrDefault(r => r.Field == field) ?? throw new InvalidDataException();
+            var limit = Modes.SingleOrDefault(r => r.Field == field) ?? throw new InvalidDataException("Отсутствует правило параметра.");
             limit.Check(value);
             applied[field] = limit;
         }
@@ -106,7 +110,7 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
         }
         else
         {
-            Check(profit, options.Exit == "signal" ? options.SignalTakeThreshold ?? throw new InvalidDataException() : options.TakeProfit);
+            Check(profit, options.Exit == "signal" ? options.SignalTakeThreshold ?? throw new InvalidDataException("Не указан порог сигнального выхода.") : options.TakeProfit);
         }
         if (options.Stop is { } stop)
         {
@@ -143,7 +147,7 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
                 ClosedValueKind.MoneyFlowIndex => "MFI",
                 _ => throw new InvalidDataException("Неподдерживаемый тип выхода или индикатора."),
             };
-            var rule = Rules.SingleOrDefault(r => r.Key == key) ?? throw new InvalidDataException();
+            var rule = Rules.SingleOrDefault(r => r.Key == key) ?? throw new InvalidDataException("Отсутствует правило параметра.");
             var expected = new ClosedIndicatorSpec(spec.Kind, spec.IntervalMinutes);
             if (key == "CANDLE")
             {
@@ -165,20 +169,20 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
         {
             if (stage.Groups is not { Length: >= 1 and <= 10 } || stage.Clocks != null)
             {
-                throw new InvalidDataException();
+                throw new InvalidDataException("Нужно от 1 до 10 групп без дополнительных часов.");
             }
             foreach (var group in stage.Groups)
             {
                 if (group is not { Length: >= 1 and <= 50 })
                 {
-                    throw new InvalidDataException();
+                    throw new InvalidDataException("В группе требуется от 1 до 50 условий.");
                 }
                 foreach (var condition in group)
                 {
                     if (condition?.Left?.Spec == null || condition.Right?.Spec == null ||
                         !Enum.IsDefined(condition.Operator) || condition.Left.Spec.Kind == ClosedValueKind.Constant)
                     {
-                        throw new InvalidDataException();
+                        throw new InvalidDataException("Неизвестный оператор или недопустимые операнды условия.");
                     }
                     Operand(condition.Left);
                     Operand(condition.Right);

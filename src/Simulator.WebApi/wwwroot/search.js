@@ -119,6 +119,7 @@ function mountStudySearch(root, initial, command) {
     const archive=state.catalog ? '<details data-detail="archive"><summary>Источник прежних расчётов</summary><p>'
       +text(state.catalog.source)+' · '+text(state.catalog.version)+' · '+text(state.catalog.retrieved)+'</p><p>'
       +text(state.catalog.valid?state.catalog.fingerprint:'Снимок повреждён')+'</p></details>' : '';
+    if(state.unavailable) return archive+'<p role="status">'+text(state.gap)+'</p>';
     if(!state.gap) return local+archive;
     return local+archive+'<div class="box pad"><strong>'+text(state.gap)+'</strong><p>Основание расчёта · '
       +text(state.evidence||'не закреплено')+'</p><button data-retry>Продолжить</button> <button data-dismiss>Отменить</button></div>';

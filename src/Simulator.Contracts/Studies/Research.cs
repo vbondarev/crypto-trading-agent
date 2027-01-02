@@ -48,9 +48,21 @@ internal sealed record Research(string Id, Conditions Conditions, string Instruc
     public int? Total { get; init; }
     public string[] Results { get; init; } = [];
 
+    internal const string ContinueSearch = "Продолжить подбор по локальным правилам";
+
+    // #261 сохранял причину ожидания в Action и в состоянии подбора. Архив не изменяем.
+    internal static string? DisplayAction(string? action) => action switch
+    {
+        "Не подтверждены права на данные Veles" or "Сервисное подключение Veles не настроено" or
+        "Операция MCP Veles недоступна" or "Нет связи с MCP Veles" or
+        "Неполный ответ или несовместимый формат Veles" => ContinueSearch,
+        "Возможности Veles зафиксированы" => "Подготовка подбора",
+        _ => action,
+    };
+
     internal Research Snapshot() => this with
     {
-        SearchState = null, Session = null, Statistics = null, Issued = null,
+        Action = DisplayAction(Action), SearchState = null, Session = null, Statistics = null, Issued = null,
         PreviousExposure = ApiVersion == ResearchContract.ApiVersion ? PreviousExposure : null,
         Explorations = ApiVersion == ResearchContract.ApiVersion ? [] : null,
     };

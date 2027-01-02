@@ -107,6 +107,12 @@ function complete(state,id,profits) {
       await show(s);
       assert(await page.locator('[data-retry]').isVisible());
       await check(width+'-gap');
+      s.unavailable=true;
+      s.gap='Не удалось восстановить исходные правила. Архив сохранён.';
+      s.version++;
+      await show(s);
+      assert.equal(await page.locator('[data-retry],[data-dismiss]').count(),0);
+      assert.match(await page.locator('#lab11').innerText(),/Архив сохранён/);
       await page.evaluate(()=>studyUnavailable(document.querySelector('#lab11')));
       assert.equal(await page.locator('#lab11 button').count(),0);
       assert.equal(await page.locator('#lab11').innerText(),'Исследование недоступно для этого профиля.');

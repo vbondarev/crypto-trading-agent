@@ -1003,7 +1003,7 @@
       const response = await fetch(url,{cache:'no-store',headers:boundHeaders()});
       if(!valid()) return;
       if(response.status===404 || response.status===403) {
-        if(searchPanel?.id===id) {
+        if(searchPanel && searchPanel.id===id) {
           studyUnavailable(searchPanel.root);
           searchPanel.update=null;
         }
@@ -1013,7 +1013,7 @@
       if(!response.ok) throw Error();
       const data = await response.json();
       if(!valid() || data.id!==id) return;
-      if(searchPanel?.id===id && searchPanel.update) return searchPanel.update(data);
+      if(searchPanel?.update && searchPanel.id===id) return searchPanel.update(data);
       searchPanel?.root.remove();
       const root=document.createElement('section');
       root.id='lab11';
@@ -1872,7 +1872,7 @@
   }
   function accept(run) {
     if (!run || run.version <= (current?.version || 0)) return;
-    if(searchPanel?.id===run.id && searchPanel.update) {
+    if(searchPanel?.update && searchPanel.id===run.id) {
       void loadSearch(run.id);
       if(run.state===states.MarketReady && market.hidden) void showMarket(run.id,false);
     }

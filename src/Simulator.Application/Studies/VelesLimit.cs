@@ -10,11 +10,11 @@ internal sealed record VelesLimit(string Field, string Unit, bool Integer = fals
         if (!double.IsFinite(raw) || !decimal.TryParse(raw.ToString("R", CultureInfo.InvariantCulture),
             NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
         {
-            throw new InvalidDataException();
+            throw new InvalidDataException("Некорректное числовое значение параметра.");
         }
         if ((double)value != raw)
         {
-            throw new InvalidDataException();
+            throw new InvalidDataException("Некорректное числовое значение параметра.");
         }
         return value;
     }

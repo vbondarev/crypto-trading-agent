@@ -64,6 +64,7 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
         StrategyTrial trial;
         var catalog = SearchBoard.Read(run.SearchState!).LocalRules ?? throw new InvalidDataException();
         (string Parameter, decimal Value, StrategyTrial Variant)[] neighbours;
+        string? probe = null;
         try
         {
             trial = candidate.Normalize(form, profile);
@@ -71,13 +72,23 @@ internal sealed class SearchSimulation(SearchSettings settings, StructureOptions
             neighbours = trial.Neighbours().ToArray();
             foreach (var neighbour in neighbours)
             {
+                probe = neighbour.Parameter;
                 catalog.Validate(neighbour.Variant);
             }
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException or NotSupportedException)
         {
-            return new(Reason: e is InvalidDataException && e.Message != new InvalidDataException().Message
-                ? e.Message : "Несовместимые параметры стратегии или соседнего варианта.");
+            // Только диагностика локального нормализатора и ValidateOptions, без данных запроса.
+            var reason = e switch
+            {
+                ArgumentOutOfRangeException => "Неизвестный масштаб структуры. Допустимы M15, H1, H4 и D1.",
+                ArgumentException { ParamName: "Name" } => "Не задано название стратегии.",
+                ArgumentException { ParamName: "grid" } => "Проверьте смещения, веса и параметры исполнения сетки.",
+                ArgumentException { ParamName: "options" } => e.Message.Split(" (", StringSplitOptions.None)[0],
+                NotSupportedException or InvalidDataException => e.Message,
+                _ => "Недопустимые настройки исполнения стратегии.",
+            };
+            return new(Reason: probe == null ? reason : $"Соседний вариант ({probe}). {reason}");
         }
         var configuration = JsonSerializer.Serialize(trial, Json);
         var rules = JsonSerializer.Serialize(new { trial.Options, trial.Signals }, Json);
