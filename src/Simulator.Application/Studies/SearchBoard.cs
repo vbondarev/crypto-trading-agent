@@ -9,20 +9,23 @@ internal sealed record SearchBoard(Assignment[] Jobs)
 
     internal SearchBoard Pin(string id, string market)
     {
+        // Снимок нужен только для происхождения ранее выполненных проверок.
+        var archived = LocalRules == null
+            ? Jobs.Where(j => j.Offered || j.Turn > 0 || j.Phase == SearchPhase.Done).Select(j => j.Id).ToArray()
+            : ArchivedJobs;
+        if (archived is { Length: > 0 } &&
+            (Catalog == null || CatalogKey != Catalog.Fingerprint || !Catalog.Valid(id, market)))
+        {
+            return this with { Gap = MissingRules };
+        }
+
         var current = VelesSnapshot.Local(id, market);
         if (LocalRules != null)
         {
             return StrategySearch.Digest(LocalRules) == StrategySearch.Digest(current)
                 ? this : this with { Gap = MissingRules };
         }
-
-        // Ранее выполненные задания остаются при своём источнике. Снимок не задаёт новые правила.
-        var existing = Jobs.Where(j => j.Offered || j.Turn > 0 || j.Phase == SearchPhase.Done).ToArray();
-        if (existing.Length > 0 && (Catalog == null || CatalogKey != Catalog.Fingerprint || !Catalog.Valid(id, market)))
-        {
-            return this with { Gap = MissingRules };
-        }
-        return this with { LocalRules = current, ArchivedJobs = existing.Select(j => j.Id).ToArray(), Gap = null };
+        return this with { LocalRules = current, ArchivedJobs = archived, Gap = null };
     }
 
     public string? Evidence { get; init; }

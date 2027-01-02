@@ -19,6 +19,9 @@ public sealed class VelesTests
         Assert.Equal(old.Fingerprint, pinned.Catalog!.Fingerprint);
         Assert.Equal(100, pinned.LocalRules!.Rules.Single(r => r.Key == "RSI").Maximum);
         Assert.Equal(SearchBoard.MissingRules, (board with { Catalog = null }).Pin("a", "AAA").Gap);
+        Assert.Equal(SearchBoard.MissingRules, (pinned with { Catalog = null }).Pin("a", "AAA").Gap);
+        Assert.Equal(SearchBoard.MissingRules, (pinned with { CatalogKey = "damaged" }).Pin("a", "AAA").Gap);
+        Assert.Null((pinned with { ArchivedJobs = [], Catalog = null }).Pin("a", "AAA").Gap);
         Assert.Equal(SearchBoard.MissingRules, (pinned with { LocalRules = old }).Pin("a", "AAA").Gap);
     }
 
