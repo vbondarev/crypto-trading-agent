@@ -17,6 +17,9 @@ public sealed class VelesTests
         var pinned = SearchBoard.Read(board.Encode()).Pin("a", "AAA");
         Assert.Equal(job.Id, Assert.Single(pinned.ArchivedJobs!));
         Assert.Equal(old.Fingerprint, pinned.Catalog!.Fingerprint);
+        Assert.True(pinned.Catalog.ValidArchive("a", "AAA"));
+        Assert.False(pinned.LocalRules!.ValidArchive("a", "AAA"));
+        Assert.Null(SearchBoard.Read(pinned.Encode()).Pin("a", "AAA").Gap);
         Assert.Equal(100, pinned.LocalRules!.Rules.Single(r => r.Key == "RSI").Maximum);
         Assert.Equal(SearchBoard.MissingRules, (board with { Catalog = null }).Pin("a", "AAA").Gap);
         Assert.Equal(SearchBoard.MissingRules, (pinned with { Catalog = null }).Pin("a", "AAA").Gap);

@@ -24,8 +24,8 @@ internal sealed partial class ResearchController
             unavailable,
             localVersion = board.LocalRules?.Version, board.ArchivedJobs, board.Evidence, board.SnapshotTime, board.CatalogKey, catalog = board.Catalog == null ? null : new
             {
-                source = "Veles MCP · list_bot_conditions", board.Catalog.Version,
-                board.Catalog.Retrieved, board.Catalog.Fingerprint, valid = board.Catalog.Valid(run.Id, run.Conditions.Symbol),
+                source = VelesSnapshot.Source, documents = VelesSnapshot.Documents, board.Catalog.Version,
+                board.Catalog.Retrieved, board.Catalog.Fingerprint, valid = board.Catalog.ValidArchive(run.Id, run.Conditions.Symbol),
             },
             run.Id, run.Version, run.Active, run.Conditions, action = Research.DisplayAction(run.Action), run.Reason, settings.Debug, settings.Parallelism,
             jobs = board.Jobs.Select(job =>

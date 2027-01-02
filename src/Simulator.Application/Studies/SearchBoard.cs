@@ -14,7 +14,7 @@ internal sealed record SearchBoard(Assignment[] Jobs)
             ? Jobs.Where(j => j.Offered || j.Turn > 0 || j.Phase == SearchPhase.Done).Select(j => j.Id).ToArray()
             : ArchivedJobs;
         if (archived is { Length: > 0 } &&
-            (Catalog == null || CatalogKey != Catalog.Fingerprint || !Catalog.Valid(id, market)))
+            (Catalog == null || CatalogKey != Catalog.Fingerprint || !Catalog.ValidArchive(id, market)))
         {
             return this with { Gap = MissingRules };
         }

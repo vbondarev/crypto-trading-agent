@@ -115,15 +115,36 @@ internal sealed partial class StrategyRegistry(ResearchDb db, ILogger<StrategyRe
                 {
                     return (new(null), "Duplicate");
                 }
-                bool Legacy(string key, string json) =>
-                    JsonSerializer.Deserialize<CalculationTerms>(json) is { } previous &&
-                    candidate.Terms.MatchesLegacy(source.Form, key, previous);
+                bool? Legacy(string key, string json)
+                {
+                    try
+                    {
+                        var previous = JsonSerializer.Deserialize<CalculationTerms>(json);
+                        if (previous == null || string.IsNullOrWhiteSpace(previous.EngineVersion) ||
+                            string.IsNullOrWhiteSpace(previous.DataVersion) || string.IsNullOrWhiteSpace(previous.Interval) ||
+                            string.IsNullOrWhiteSpace(previous.Rules))
+                        {
+                            return null;
+                        }
+                        return candidate.Terms.MatchesLegacy(source.Form, key, previous);
+                    }
+                    catch (JsonException)
+                    {
+                        return null;
+                    }
+                }
                 if (candidate.Terms.EngineVersion == CalculationTerms.ResearchEngine)
                 {
                     var history = attempts.Where(a => a.Completed).Select(a => new { a.ConditionsKey, a.Terms });
                     await foreach (var row in history.AsAsyncEnumerable().WithCancellation(token))
                     {
-                        if (Legacy(row.ConditionsKey, row.Terms))
+                        // Нечитаемая история не доказывает, что расчёт новый.
+                        var match = Legacy(row.ConditionsKey, row.Terms);
+                        if (match == null)
+                        {
+                            return (new(null), "InvalidTerms");
+                        }
+                        if (match.Value)
                         {
                             return (new(null), "Duplicate");
                         }
@@ -137,7 +158,7 @@ internal sealed partial class StrategyRegistry(ResearchDb db, ILogger<StrategyRe
                         // После рестарта не отдаём действующую аренду второму процессу.
                         // Решение о повторном резерве всегда принимает БД под блокировкой аккаунта.
                         var own = busy.RunId == source.Id && busy.Agent == job.Agent &&
-                            (busy.ConditionsKey == terms || Legacy(busy.ConditionsKey, busy.Terms));
+                            (busy.ConditionsKey == terms || Legacy(busy.ConditionsKey, busy.Terms) == true);
                         return (new(null, own), "Busy");
                     }
                     busy.FinishedAt = busy.ExpiresAt;

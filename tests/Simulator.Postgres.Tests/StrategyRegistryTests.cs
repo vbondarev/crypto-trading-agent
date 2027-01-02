@@ -147,6 +147,36 @@ public sealed class StrategyRegistryTests : TestDatabase
         Assert.False((await second.ReservePendingAsync(job with { Agent = "another" }, pending, token)).OwnPending);
     }
 
+    [Theory]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public async Task InvalidLegacyTermsCannotGrantAReservation(string damaged)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var job = await CreateAsync(token);
+        await using var db = new ResearchDb(Connection);
+        await using var admin = new ResearchDb(OwnerConnection);
+        var store = new StrategyRegistry(db);
+        var old = Terms with { EngineVersion = "research-1:" + new string('A', 64) };
+        var current = Terms with { EngineVersion = "research-1" };
+        await CheckAsync(store, job, Candidate() with { Terms = old }, Passed, token);
+        Assert.NotNull(await store.ReserveAsync(job, Candidate(2) with { Terms = old }, token));
+        Assert.Equal(2, await admin.StrategyAttempts.ExecuteUpdateAsync(
+            update => update.SetProperty(a => a.Terms, damaged), token));
+
+        await using var reopened = new ResearchDb(Connection);
+        var restarted = new StrategyRegistry(reopened);
+        foreach (var id in new[] { 1, 2 })
+        {
+            var result = await restarted.ReservePendingAsync(job, Candidate(id) with { Terms = current }, token);
+            Assert.Null(result.Lease);
+            Assert.False(result.OwnPending);
+        }
+        Assert.Equal(2, await admin.StrategyAttempts.CountAsync(a => a.Terms == damaged, token));
+        Assert.Single(await admin.StrategyAttempts.Where(a => a.Completed).ToArrayAsync(token));
+    }
+
     [Fact]
     public async Task NewConditionsCheckSameVersionAndRetainOriginal()
     {

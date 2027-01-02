@@ -234,6 +234,10 @@ public sealed partial class TechnicalFlowTests
             var archive = await browser.GetFromJsonAsync<JsonElement>(endpoint, token);
             Assert.Equal("Продолжить подбор по локальным правилам", archive.GetProperty("gap").GetString());
             Assert.Equal(Research.ContinueSearch, archive.GetProperty("action").GetString());
+            var metadata = archive.GetProperty("catalog");
+            Assert.Equal("Veles MCP · list_bot_conditions", metadata.GetProperty("source").GetString());
+            Assert.Equal("docs/platforms/veles.md · 2026-10-15 · §1.1 V-01 · Полный список настроек бота",
+                metadata.GetProperty("documents").GetString());
             var summary = await browser.GetFromJsonAsync<JsonElement>("/api/v1/research/" + run.Id, token);
             Assert.Equal(Research.ContinueSearch, summary.GetProperty("action").GetString());
             (await browser.PostAsJsonAsync(endpoint, Array.Empty<Guid>(), token)).EnsureSuccessStatusCode();

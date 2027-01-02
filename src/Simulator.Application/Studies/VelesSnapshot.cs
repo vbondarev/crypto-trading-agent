@@ -7,6 +7,8 @@ namespace Simulator.Application.Studies;
 internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeOffset? Retrieved,
     string Version, VelesRule[] Rules, string[] Signals, VelesLimit[] Modes, string Fingerprint)
 {
+    internal const string Source = "Veles MCP · list_bot_conditions";
+    internal const string Documents = "docs/platforms/veles.md · 2026-10-15 · §1.1 V-01 · Полный список настроек бота";
     internal const string Mapping = "OPERATION/CLOSE/1"; // Формат архивов #261.
     internal const string LocalVersion = "local-1";
 
@@ -40,7 +42,7 @@ internal sealed record VelesSnapshot(string ResearchId, string Market, DateTimeO
         return value with { Fingerprint = StrategySearch.Digest(value) };
     }
 
-    internal bool Valid(string id, string market) => ResearchId == id && Market == market && Version == Mapping && Retrieved != null &&
+    internal bool ValidArchive(string id, string market) => ResearchId == id && Market == market && Version == Mapping && Retrieved != null &&
         Rules is { Length: > 0 } && Signals != null && Modes is { Length: > 0 } && Fingerprint == StrategySearch.Digest(this with { Fingerprint = "" });
 
     internal string Validate(StrategyTrial trial)
